@@ -17,4 +17,4 @@ serde_json.workspace = true
 sysinfo.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-llama-cpp-2 = { version = "=0.1.160", default-features = false }
+llama-cpp-2 = { version = "=0.1.161", default-features = false }
