@@ -394,7 +394,7 @@ pub fn view(app: &App) -> El<'_> {
 
     let mut bar = row![].spacing(t::SP_15);
     for i in 0..STEPS {
-        let color = if i < f.step { t::ACCENT } else if i == f.step { t::SIGNAL } else { t::LINE };
+        let color = if i < f.step { t::ACCENT } else if i == f.step { t::OBELYX } else { t::LINE };
         bar = bar.push(
             container(sp_h(t::SP_1))
                 .width(Length::Fill)
@@ -476,7 +476,7 @@ pub fn view(app: &App) -> El<'_> {
             row![
                 txf("Orion", 28.0, t::FG, t::UI_MED),
                 grow(),
-                column![txf(counter, 12.0, t::FG3, t::MONO), txf(star.to_uppercase(), 12.0, t::SIGNAL, t::MONO)]
+                column![txf(counter, 12.0, t::FG3, t::MONO), txf(star.to_uppercase(), 12.0, t::OBELYX, t::MONO)]
                     .spacing(t::SP_1)
                     .align_x(iced::alignment::Horizontal::Right)
             ]

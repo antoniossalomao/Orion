@@ -67,6 +67,10 @@ pub const FG3: Color = rgb(0x8e, 0x8f, 0x96);
 pub const RIGEL: Color = rgb(0xa4, 0xb3, 0xde);
 /// Etapa atual, selo recomendado, nome da estrela, alerta: `#e9b467`.
 pub const BETEL: Color = rgb(0xe9, 0xb4, 0x67);
+/// Destaque da marca Obelyx (petróleo vivo, variante para fundo escuro): `#2b9ab0`.
+pub const PETROLEO: Color = rgb(0x2b, 0x9a, 0xb0);
+pub const PETROLEO_SOFT: Color = rgba(43, 154, 176, 0.10);
+pub const PETROLEO_LINE: Color = rgba(43, 154, 176, 0.42);
 /// Botão principal: `#b9c6ea`.
 pub const PRIMARY: Color = rgb(0xb9, 0xc6, 0xea);
 /// Texto sobre `primary`: `#0f1320`.

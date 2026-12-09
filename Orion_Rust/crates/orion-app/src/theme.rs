@@ -85,6 +85,8 @@ pub const PRIMARY: Color = rgb(0xb9, 0xc6, 0xea);
 pub const PRIMARY_INK: Color = rgb(0x0f, 0x13, 0x20);
 pub const ACCENT: Color = rgb(0xa4, 0xb3, 0xde);
 pub const ACCENT_SOFT: Color = rgba(164, 179, 222, 0.12);
+/// Destaque da marca Obelyx (petróleo vivo): etapa atual e nome da estrela no onboarding.
+pub const OBELYX: Color = rgb(0x2b, 0x9a, 0xb0);
 pub const SIGNAL: Color = rgb(0xe9, 0xb4, 0x67);
 pub const SIGNAL_SOFT: Color = rgba(233, 180, 103, 0.11);
 pub const OK: Color = rgb(0x74, 0xcf, 0xae);
