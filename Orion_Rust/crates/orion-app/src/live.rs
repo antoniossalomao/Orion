@@ -841,7 +841,13 @@ impl App {
                 let voice_status = Task::perform(async move { a2.get("/voz/estado").await }, |r| Msg::L(Lm::VoiceStatus(r)));
                 Some((Task::batch([pull_basic(&api), extra, voice_status]), false))
             }
-            Msg::OpenSettings(Some(sec)) | Msg::SetSec(sec) => Some((pull_sec(&api, *sec), true)),
+            Msg::OpenSettings(Some(sec)) | Msg::SetSec(sec) => {
+                // a página reúne várias seções: busca o que cada uma precisa
+                let page = crate::views::settings::page_of(*sec);
+                let ms = crate::views::settings::members(page);
+                let tasks: Vec<Task<Msg>> = if ms.is_empty() { vec![pull_sec(&api, *sec)] } else { ms.iter().map(|m| pull_sec(&api, *m)).collect() };
+                Some((Task::batch(tasks), true))
+            }
             Msg::NuvemTrazer(i) => {
                 let id = self.nuvem.get(*i)?.id.clone();
                 let a2 = api.clone();

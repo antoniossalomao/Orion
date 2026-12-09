@@ -19,32 +19,56 @@ const GROUPS: [(&str, &[Entry]); 2] = [
     (
         "Configurações",
         &[
-            (Sec::Geral, "gear", "Geral", "idioma fonte texto largura escala densidade movimento tom respostas"),
-            (Sec::Notificacoes, "bell", "Notificações e sons", "notificações sons não perturbe"),
-            (Sec::Conta, "user", "Conta", "nome apelido senha sair"),
-            (Sec::Privacidade, "shield", "Privacidade e autonomia", "modo autônomo permissões nunca sai pausar apagar histórico"),
-            (Sec::Tools, "wrench", "Ferramentas", "permissões computador web abrir apps confirmação autorização"),
-            (Sec::Uso, "gauge", "Uso", "limite tokens cotas"),
-            (Sec::Painel, "bars", "Painel", "Cotas, modelos e a semana, direto do servidor"),
-            (Sec::Modelos, "cpu", "Modelos", "auto claude codex gemini orion provedores ordem cotas chaves"),
-            (Sec::Memoria, "graph", "Memória", "vault fatos grafo pasta commit diário"),
-            (Sec::Fontes, "db", "Fontes", "vault calendário email web repositório"),
-            (Sec::Automation, "clock", "Automações e pesquisa", "rotinas downloads briefing pesquisa agenda diário revisão"),
-            (Sec::Conectores, "puzzle", "Conectores", "mcp skills plugins wasm importar claude codex telegram"),
+            (Sec::Geral, "gear", "Geral", "idioma fonte texto largura escala densidade movimento tom respostas notificações sons não perturbe"),
+            (Sec::Conta, "user", "Conta e privacidade", "nome apelido senha sair modo autônomo permissões nunca sai pausar apagar histórico ferramentas computador web abrir apps confirmação autorização"),
+            (Sec::Modelos, "cpu", "Modelos e uso", "auto claude codex gemini orion provedores ordem cotas chaves limite tokens painel llama.cpp qwen fallback baixar"),
+            (Sec::Memoria, "graph", "Memória e fontes", "vault fatos grafo pasta commit diário calendário email web repositório"),
+            (Sec::Conectores, "puzzle", "Conectores e automações", "mcp skills plugins wasm importar claude codex telegram rotinas downloads briefing pesquisa agenda revisão"),
         ],
     ),
     (
         "Este computador",
         &[
-            (Sec::Sistema, "monitor", "Sistema", "ram memória inicialização win+shift+espaço mica bandeja atualizações backup drive pastas versão"),
-            (Sec::Locais, "download", "Modelos locais", "llama.cpp qwen fallback baixar"),
-            (Sec::Terminais, "term", "Terminais", "maestro agentes claude codex orion planeja canvas"),
-            (Sec::Voz, "wave", "Voz", "palavra orion palmas idioma estilo mini barra"),
-            (Sec::Camera, "camera", "Câmera", "presença onde eu deixei rosto legenda objetos"),
-            (Sec::Atalhos, "keys", "Atalhos", "teclado comandos"),
+            (Sec::Voz, "wave", "Voz e câmera", "palavra orion palmas idioma estilo mini barra presença onde eu deixei rosto legenda objetos"),
+            (Sec::Sistema, "monitor", "Sistema", "ram memória inicialização win+shift+espaço mica bandeja atualizações backup drive pastas versão atalhos teclado comandos terminais maestro agentes"),
         ],
     ),
 ];
+
+/// Cada entrada do menu reúne várias seções internas (minimalismo: menos lugares para procurar).
+pub fn members(page: Sec) -> &'static [Sec] {
+    match page {
+        Sec::Geral => &[Sec::Geral, Sec::Notificacoes],
+        Sec::Conta => &[Sec::Conta, Sec::Privacidade, Sec::Tools],
+        Sec::Modelos => &[Sec::Modelos, Sec::Uso, Sec::Painel, Sec::Locais],
+        Sec::Memoria => &[Sec::Memoria, Sec::Fontes],
+        Sec::Conectores => &[Sec::Conectores, Sec::Automation],
+        Sec::Voz => &[Sec::Voz, Sec::Camera],
+        Sec::Sistema => &[Sec::Sistema, Sec::Terminais, Sec::Atalhos],
+        _ => &[],
+    }
+}
+
+pub fn page_of(sec: Sec) -> Sec {
+    GROUPS.iter().flat_map(|g| g.1.iter()).map(|e| e.0).find(|p| members(*p).contains(&sec)).unwrap_or(sec)
+}
+
+fn sub_title(sec: Sec) -> &'static str {
+    match sec {
+        Sec::Notificacoes => "Notificações e sons",
+        Sec::Privacidade => "Privacidade e autonomia",
+        Sec::Tools => "Ferramentas",
+        Sec::Uso => "Uso",
+        Sec::Painel => "Painel",
+        Sec::Locais => "Modelos locais",
+        Sec::Fontes => "Fontes",
+        Sec::Automation => "Automações e pesquisa",
+        Sec::Camera => "Câmera",
+        Sec::Terminais => "Terminais",
+        Sec::Atalhos => "Atalhos",
+        _ => "",
+    }
+}
 
 fn all() -> impl Iterator<Item = &'static Entry> {
     GROUPS.iter().flat_map(|g| g.1.iter())
@@ -143,20 +167,36 @@ pub(crate) fn voice_key_card<'a>(app: &'a App) -> El<'a> {
 }
 
 fn section<'a>(app: &'a App) -> El<'a> {
+    let page = page_of(app.sec);
+    let ms = members(page);
+    if ms.len() <= 1 {
+        return section_one(app, app.sec);
+    }
+    let mut col = column![].spacing(t::SP_8);
+    for (i, m) in ms.iter().enumerate() {
+        if i > 0 {
+            col = col.push(container(txf(crate::i18n::text(sub_title(*m)), 18.0, t::FG, t::SERIF)).padding(pad(t::SP_4, 0.0, 0.0, 0.0)));
+        }
+        col = col.push(section_one(app, *m));
+    }
+    col.into()
+}
+
+fn section_one<'a>(app: &'a App, sec: Sec) -> El<'a> {
     let p = &app.p;
     let sw = |on: bool, k: &'static str| switch(on, Msg::Toggle(k));
     let swa = |arr: &'static str, i: usize, on: bool| switch(on, Msg::TogA(arr, i));
     let toast = |s: &str| Msg::Toast(s.to_string());
     let mut c = column![].spacing(0);
     if app.api.is_some() {
-        match app.sec {
+        match sec {
             Sec::Voz=>return crate::resources::settings(app,"voice"),
             Sec::Camera=>return crate::resources::settings(app,"camera"),
             Sec::Automation=>return crate::resources::settings(app,"automation"),
             _=>{}
         }
     }
-    match app.sec {
+    match sec {
         Sec::Automation => return crate::resources::settings(app,"automation"),
         Sec::Geral => {
             c = c.push(sh(crate::i18n::text("Interface")));
@@ -740,7 +780,7 @@ pub fn modal(app: &App) -> El<'_> {
         any = true;
         nav = nav.push(container(tx(crate::i18n::text(g), 11.5, t::FG3)).padding(pad(if gi == 0 { 6.0 } else { 16.0 }, t::SP_25, t::SP_1, t::SP_25)));
         for (s, ic, l, _) in vis {
-            let cur = app.sec == *s;
+            let cur = page_of(app.sec) == *s;
             nav = nav.push(
                 button(container(row![icon(ic, 16.0, if cur { t::FG } else { t::FG2 }), tx(crate::i18n::text(l), 13.5, if cur { t::FG } else { t::FG2 })].spacing(t::SP_3).align_y(Vertical::Center)).center_y(Length::Fill))
                     .width(Length::Fill)
@@ -758,7 +798,7 @@ pub fn modal(app: &App) -> El<'_> {
         .width(if mobile { Length::Fill } else { Length::Fixed(236.0) })
         .height(Length::Fill)
         .style(|_| container::Style { background: Some(t::SIDE.into()), ..Default::default() });
-    let label = all().find(|e| e.0 == app.sec).map(|e| e.2).unwrap_or("");
+    let label = all().find(|e| e.0 == page_of(app.sec)).map(|e| e.2).unwrap_or("");
     let mut main = column![].spacing(0);
     if mobile {
         main = main.push(container(btn(crate::i18n::text("Configurações"), Kind::Ghost, false, Some("back"), Some(Msg::SetBack))).padding(pad(t::SP_25, 0.0, 0.0, 0.0)));
