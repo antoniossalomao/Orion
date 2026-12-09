@@ -1,6 +1,6 @@
 # Orion (Rust)
 
-Workspace Cargo do Orion: app iced, núcleo, servidor, instalador, atualizador, voz e worker de modelos locais. Visão geral do projeto: [README da raiz](../README.md); documentação: [docs/](../docs/README.md).
+Workspace Cargo do Orion: app iced, núcleo, servidor, instalador, atualizador, voz e worker de modelos locais. Visão geral do projeto: [README da raiz](../README.md); documentação: [estado e guia](../docs/ORION.md).
 
 ## Requisitos (Windows 10/11 x64)
 
@@ -23,7 +23,7 @@ cargo build -p orion-server -p orion-llama                  # orion.exe + orion-
 cargo build -p orion-server -p orion-setup -p orion-llama \
   --features orion-server/local-vulkan,orion-server/sqlcipher,orion-llama/vulkan   # pacote Vulkan
 cargo snap snaps                  # fotos das telas, sem janela
-cargo dev                         # app com painel de depuração e hot reload (docs/FERRAMENTAS-DEV.md)
+cargo dev                         # app com painel de depuração e hot reload (docs/ORION.md#ferramentas-de-desenvolvimento)
 cargo verificar                   # cargo check --locked de todo o workspace
 ```
 
@@ -31,7 +31,7 @@ Atalhos definidos em `.cargo/config.toml`. Os executáveis ficam em `target/debu
 
 ## Testar
 
-Os testes continuam no código (`cargo test --locked -p <crate>`), mas **testes novos e CI estão pausados desde 21/10/2026** (ver [ADR 0007](../docs/decisoes/0007-testes-e-ci-pausados.md)). Os testes de `orion-vault` falham no Windows hoje.
+Os testes continuam no código (`cargo test --locked -p <crate>`). O CI foi reativado em 26/11/2026 (ver [ADR 0007](../docs/ORION.md#adr-0007--testes-e-ci-pausados)).
 
 ## Dependências
 

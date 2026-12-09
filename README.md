@@ -24,7 +24,7 @@ O Orion é um produto da [Obelyx](https://github.com/antoniossalomao/obelyx), em
 
 ## Estado
 
-App nativo para Windows em Rust: `orion.exe` reúne interface iced e núcleo no mesmo processo, sem porta de API e sem Python obrigatório. O worker opcional `orion-llama.exe` atende modelos locais. O código inclui diário no vault, Windows Hello, anexos e configurações reais de recursos; o aceite de dispositivos, a distribuição assinada e o release publicado continuam pendentes. O estado detalhado fica em [ORION.md](Memorias%20Do%20Projeto/ORION.md).
+App nativo para Windows em Rust: `orion.exe` reúne interface iced e núcleo no mesmo processo, sem porta de API e sem Python obrigatório. O worker opcional `orion-llama.exe` atende modelos locais. O código inclui diário no vault, Windows Hello, anexos e configurações reais de recursos; o aceite de dispositivos, a distribuição assinada e o release publicado continuam pendentes. O estado detalhado fica em [ORION.md](docs/ORION.md).
 
 O [PR #62](https://github.com/antoniossalomao/Orion/pull/62) foi mergeado em 27/10, com a main do PR #61, removendo n8n e ligando os recursos às configurações e ações do app. Os 550 testes existentes e verificações com modelos ONNX reais passaram. O [pacote Windows atualizado](https://github.com/antoniossalomao/Orion/actions/runs/40604552924/artifacts/12782072444) foi gerado e conferido, com app e instalador, SQLCipher e sem pesos/worker de IA local. A interface usa GPU automaticamente quando disponível; transcrição e modelos ONNX usam CPU neste pacote. Extraia o ZIP inteiro e mantenha a pasta `cpu` junto de `Orion Setup.exe`. O pacote manual não é um release assinado.
 
@@ -46,11 +46,13 @@ Renderizadas pelo `orion-snap` a partir de dados de exemplo.
 
 | Arquivo | Conteúdo |
 |---|---|
-| [ORION.md](Memorias%20Do%20Projeto/ORION.md) | Visão, estado por etapa, pendências suas, plano Rust, backlog e decisões |
-| [REGRAS.md](Memorias%20Do%20Projeto/REGRAS.md) | Princípios do projeto, onde o código os impõe e o teste que os prova |
-| [ARQUITETURA.md](Memorias%20Do%20Projeto/ARQUITETURA.md) | Módulos, dados, saídas para fora, fluxos e referências |
-| [ORION_MELHORIAS_PRE_V1.md](Memorias%20Do%20Projeto/ORION_MELHORIAS_PRE_V1.md) | Pendências e critérios para concluir a v1 |
-| [ORION_LEGADO.md](Memorias%20Do%20Projeto/ORION_LEGADO.md) | Operação do Python antigo (referência histórica), o legado e a tabela de opt-ins |
+| [ORION.md](docs/ORION.md) | Visão, estado por etapa, pendências suas, plano Rust, backlog e decisões |
+| [REGRAS.md](docs/REGRAS.md) | Princípios do projeto, onde o código os impõe e o teste que os prova |
+| [ARQUITETURA.md](docs/ARQUITETURA.md) | Módulos, dados, saídas para fora, fluxos e referências |
+| [ORION_MELHORIAS_PRE_V1.md](docs/ORION.md#melhorias-pre-v1) | Pendências e critérios para concluir a v1 |
+| [ORION_LEGADO.md](https://github.com/antoniossalomao/Orion/blob/9d5deb9f0132e5e4b6538d340d0b9eb061d6de43/Memorias%20Do%20Projeto/ORION_LEGADO.md) | Operação do Python antigo (referência histórica), o legado e a tabela de opt-ins |
+| [Roadmap pós-v1](docs/ORION.md#melhorias-pos-v1) | Planejamento após a v1 |
+| Protótipos | [Interface](docs/ORION_UI_MOCKUP.html) e [instalador](docs/ORION_INSTALADOR_PROTOTIPO.html) |
 | [AGENTS.md](AGENTS.md) | Instruções para agentes de IA que trabalham no repositório |
 
 ## Como rodar
@@ -100,11 +102,11 @@ O arquivo de exemplo é `.env.example`; as escolhas salvas no app prevalecem par
 | `ORION_VAULT_DIR` | Vault do Obsidian, reindexado de hora em hora (vazio: não indexa) |
 | `ORION_JOBS_ENABLED`, `ORION_CONSOLIDATE` | Jobs em segundo plano (lembretes, backup, consolidação) |
 
-A lista completa de opt-ins, com o que sai do computador em cada um, está na tabela-resumo do [ORION_LEGADO.md](Memorias%20Do%20Projeto/ORION_LEGADO.md) (§16).
+A lista completa de opt-ins, com o que sai do computador em cada um, está na tabela-resumo do [ORION_LEGADO.md](https://github.com/antoniossalomao/Orion/blob/9d5deb9f0132e5e4b6538d340d0b9eb061d6de43/Memorias%20Do%20Projeto/ORION_LEGADO.md) (§16).
 
 ## Testes
 
-> Testes novos e CI estão pausados desde 21/10/2026 ([ADR 0007](docs/decisoes/0007-testes-e-ci-pausados.md)); a suíte existente pode ser rodada à mão.
+> O CI foi reativado em 26/11/2026 ([ADR 0007](docs/ORION.md#adr-0007--testes-e-ci-pausados)).
 
 ```
 cd Orion_Rust
@@ -120,8 +122,7 @@ O workflow manual `Windows App e instalador (GPU automática)` pode incluir o in
 
 ```
 Orion_Rust/                # workspace Rust (16 crates): app, núcleo, servidor, instalador, atualizador, voz, llama (README próprio)
-docs/                      # índice, arquitetura, decisões (ADR), contribuição, glossário, spikes
-Memorias Do Projeto/       # documentação: ORION, REGRAS, ARQUITETURA, planos e especificações
+docs/                      # documentação, planos e decisões
 tests/mcp_cliente/         # servidor MCP cru usado no teste de paridade
 scripts/                   # smoke dos modelos no Windows e treino da palavra de ativação (Python, fora do produto)
 .github/workflows/         # CI e release do Windows
@@ -133,8 +134,8 @@ mcp.example.json · .env.example
 - O app não abre porta: a interface chama o núcleo no mesmo processo. Só `orion serve --features http` escuta, em `127.0.0.1`, com login obrigatório.
 - Entrada com usuário e senha (Argon2id); ligar o modo autônomo pede a senha de novo.
 - As ferramentas seguem a política de risco. Sem concessão única, execução e ações destrutivas pedem aprovação por botão no canal autenticado. Configurações → Ferramentas permite conceder ou revogar a dispensa de confirmações; pânico, limites e revisão de extensões continuam valendo. Voz e frase nunca concedem permissões.
-- Os princípios e o teste que prova cada um estão em [REGRAS.md](Memorias%20Do%20Projeto/REGRAS.md).
-- O backend antigo, seus scripts de inicialização e dependências de Qdrant/SurrealDB foram removidos. O histórico continua no Git e em `ORION_LEGADO.md`.
+- Os princípios e o teste que prova cada um estão em [REGRAS.md](docs/REGRAS.md).
+- O backend antigo, seus scripts de inicialização e dependências de Qdrant/SurrealDB foram removidos. O histórico está no Git, incluindo o [documento de legado](https://github.com/antoniossalomao/Orion/blob/9d5deb9f0132e5e4b6538d340d0b9eb061d6de43/Memorias%20Do%20Projeto/ORION_LEGADO.md).
 - `.env`, chaves de API e credenciais OAuth nunca são versionados.
 
 **Reportar vulnerabilidade:** não abra Issue pública. Mande um e-mail para antonio.assuino.salomao@gmail.com com os passos para reproduzir, o impacto e o commit afetado. Sem SLA formal.

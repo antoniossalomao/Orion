@@ -4,8 +4,8 @@
 
 ## Leia primeiro
 
-1. [ORION.md](Memorias%20Do%20Projeto/ORION.md): estado de cada etapa, pendências do Antônio, plano Rust e decisões.
-2. [ARQUITETURA.md](Memorias%20Do%20Projeto/ARQUITETURA.md): módulos, dados e saídas para fora do computador.
+1. [ORION.md](docs/ORION.md): estado de cada etapa, pendências do Antônio, plano Rust e decisões.
+2. [ARQUITETURA.md](docs/ARQUITETURA.md): módulos, dados e saídas para fora do computador.
 
 ## Trabalho no código
 
@@ -25,7 +25,7 @@
 - `ORION.md` é a única fonte do estado. Ao concluir uma mudança relevante, atualize a etapa e, se for decisão, registre-a com data no registro de decisões.
 - `ARQUITETURA.md` muda quando um módulo muda de papel ou quando entra uma saída nova para fora do computador.
 - `REGRAS.md` muda quando entra ou sai um princípio. Cada princípio cita onde é imposto e o teste que o prova.
-- `ORION_LEGADO.md` é referência. Não atualize por rotina; ele só muda para correção de fato.
+- `ORION_LEGADO.md` é referência histórica no Git (commit 165c916).
 - Não crie novo arquivo `.md` de documentação sem pedido do Antônio.
 
 ## Repositório e vault

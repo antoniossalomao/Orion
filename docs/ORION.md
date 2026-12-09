@@ -1,6 +1,6 @@
 # Orion — estado, plano e decisões
 
-> Fonte única do estado do projeto. Atualizado em 19/11/2026. Princípios e regras: [REGRAS.md](REGRAS.md). Arquitetura, módulos e referências: [ARQUITETURA.md](ARQUITETURA.md). Melhorias pré-lançamento v1: [ORION_MELHORIAS_PRE_V1.md](ORION_MELHORIAS_PRE_V1.md). Roadmap pós-v1: [ORION_MELHORIAS_POS_V1.md](ORION_MELHORIAS_POS_V1.md). Como rodar: [README](../README.md). Material antigo e detalhado: [ORION_LEGADO.md](ORION_LEGADO.md).
+> Fonte única do estado do projeto. Atualizado em 19/11/2026. Princípios e regras: [REGRAS.md](REGRAS.md). Arquitetura, módulos e referências: [ARQUITETURA.md](ARQUITETURA.md). Melhorias pré-lançamento v1: [ORION_MELHORIAS_PRE_V1.md](ORION.md#melhorias-pre-v1). Roadmap pós-v1: [ORION_MELHORIAS_POS_V1.md](ORION.md#melhorias-pos-v1). Como rodar: [README](../README.md). Material antigo e detalhado: [ORION_LEGADO.md](https://github.com/antoniossalomao/Orion/blob/165c9166b066f2bb539d985f58c7d14919913e19/Memorias%20Do%20Projeto/ORION_LEGADO.md).
 
 ## Visão
 
@@ -277,7 +277,7 @@ Validação desta correção: **550 testes existentes passaram, zero falhas e ze
 
 ## Pendências de código da v1 — 27/10/2026
 
-Branch `claude/kind-bohr-j6hi1g`. Entram, como `[~]` (código compilado e suíte existente verde no Linux; **sem testes novos** pela pausa de 21/10/2026; sem aceite na janela real do Windows): F08.06/F08.07 (nota raiz e clone de projeto), F06.07 (diário), F06.08 (comparação de conflitos), F05.11/F05.12 (imagens e áudio no chat), F04.09 (guarda de injeção), F09.04/F09.05 (tokens no painel e "Você fez") e F07.08 (recarga de configurações). Detalhes e limites de cada item em [ORION_MELHORIAS_PRE_V1.md](ORION_MELHORIAS_PRE_V1.md). Limites que valem para o conjunto: o ModernBERT ainda não está ligado (o guarda usa heurística); tokens do painel são estimados por bytes; clone só de repositório público; a tela de criação de projeto tem o campo `git_url`, mas ele só foi renderizado, não usado de verdade. Capturas headless das telas novas em `orion-app/src/snap.rs` (cenas `80` a `85`: respondendo com ferramentas, anexos com miniatura, conflito do vault, novo projeto e Configurações › Memória); o painel com os gráficos de tokens não tem cena porque exige o servidor. Os princípios novos (guarda de injeção, diário, relatório) precisam de aprovação sua para entrar em REGRAS.md.
+Branch `claude/kind-bohr-j6hi1g`. Entram, como `[~]` (código compilado e suíte existente verde no Linux; **sem testes novos** pela pausa de 21/10/2026; sem aceite na janela real do Windows): F08.06/F08.07 (nota raiz e clone de projeto), F06.07 (diário), F06.08 (comparação de conflitos), F05.11/F05.12 (imagens e áudio no chat), F04.09 (guarda de injeção), F09.04/F09.05 (tokens no painel e "Você fez") e F07.08 (recarga de configurações). Detalhes e limites de cada item em [ORION_MELHORIAS_PRE_V1.md](ORION.md#melhorias-pre-v1). Limites que valem para o conjunto: o ModernBERT ainda não está ligado (o guarda usa heurística); tokens do painel são estimados por bytes; clone só de repositório público; a tela de criação de projeto tem o campo `git_url`, mas ele só foi renderizado, não usado de verdade. Capturas headless das telas novas em `orion-app/src/snap.rs` (cenas `80` a `85`: respondendo com ferramentas, anexos com miniatura, conflito do vault, novo projeto e Configurações › Memória); o painel com os gráficos de tokens não tem cena porque exige o servidor. Os princípios novos (guarda de injeção, diário, relatório) precisam de aprovação sua para entrar em REGRAS.md.
 
 **Windows (mesma branch, 27/10/2026), sem aceite físico:** estilo da janela e Mica pelo DWM (F01.25/R1.09/F01.05), Hello com a janela do Orion como dona (F02.08), bloqueio de tela lido pelo WTS com duas leituras (F02.09), `AllowSetForegroundWindow` na instância única (F01.06) e aviso amigável ao cancelar o UAC do instalador (Passo 1). Os arquivos novos de plataforma só foram checados de tipo para `x86_64-pc-windows-msvc`; nada rodou no Windows.
 
@@ -316,7 +316,7 @@ Rodada `codex/orion-backend-notion`, iniciada sobre a main `efb2cbc` (PR #54 mer
 
 ## Rodada R1 — execução em 23/10/2026
 
-Antônio autorizou implementar o [plano de correção R1](ORION_MELHORIAS_PRE_V1.md#rodada-r1-estabilização-de-hardware-real-windows-1011), após consultar os 15 cards do Notion. Correções de provedores em uso imediato, janelas iniciais/login, logs, splash, desempenho e pendências de chat estão implementadas e em validação. Provedores automáticos ficam no SQLite sem segredos; chaves continuam no cofre. A troca do gateway espera o turno atual, preservando agente/política/orçamento. Opt-ins de captura e ferramentas não mudaram.
+Antônio autorizou implementar o [plano de correção R1](ORION.md#rodada-r1-estabilização-de-hardware-real-windows-1011), após consultar os 15 cards do Notion. Correções de provedores em uso imediato, janelas iniciais/login, logs, splash, desempenho e pendências de chat estão implementadas e em validação. Provedores automáticos ficam no SQLite sem segredos; chaves continuam no cofre. A troca do gateway espera o turno atual, preservando agente/política/orçamento. Opt-ins de captura e ferramentas não mudaram.
 
 A UI pausa ticks sem foco/oculta, não redesenha pelo polling vazio da bandeja, reutiliza geometrias/Markdown/diagramas e calcula o layout do grafo fora da thread da interface. Anexos de documentos só são confirmados após a extração, como conteúdo externo no escopo da conversa; artefatos usam as versões do banco. Nova conversa continua sem sessão até enviar.
 
@@ -331,7 +331,7 @@ A UI pausa ticks sem foco/oculta, não redesenha pelo polling vazio da bandeja, 
 
 **Comparação Gemini 3.5 Flash-Lite no PC do Antônio (24/10/2026):** as três chamadas diretas com a mesma chave/máquina retornaram HTTP 200 e 40 caracteres: nativa em 1.661 ms; compatível sem streaming em 779 ms; compatível com streaming em 822 ms, primeiro texto em 781 ms. Isso valida uma alternativa real, embora não prove falha permanente/exclusiva do 3.8. O padrão automático passa a `gemini-3.5-flash-lite`, também na cota gratuita. Na abertura, migram somente as configurações antigas exatas de `gemini-2.5-flash` e `gemini-3.8-flash`; `ORION_PROVEDORES` explícito, URLs/camadas/limites personalizados e chaves permanecem preservados. A primeira resposta pelo aplicativo ainda depende de reteste após o novo build.
 
-**Revisão crítica visual e grafo orgânico da Memória (`FE-VIS 01..11`, 24/10/2026):** executada a revisão completa de `orion-app` frente à especificação, ao protótipo, ao R1 e aos 11 cards `FE-VIS` (`ORI-533..544`). O grafo da Memória (`graph.rs`, `views/memory.rs`) ganhou `layout_forca` orgânico multiescala (semeadura topológica por hubs, repulsão grade 5×5 + centro de massa das células distantes, mola com viés de grau estilo d3-force/Obsidian e amortecimento de índices de grau >110, gravidade progressiva, `equalize_roundness` nos 4 quadrantes e 12 passadas de `resolve_collisions`), `canvas::Cache` ativo, arestas graduadas pela raiz do grau na seleção (`(1.05 / deg_f).clamp(0.15, 0.46)`), rótulos em pílulas translúcidas escuras (`#0C0E13`) sem colisão, filtro real de **Grafo local** em 1 e 2 saltos (`Msg::MemLocal` + chip na barra), `fit(w, h)` descontando o painel lateral (`332 px`) e botões `+ / - / fit` deslocados para `right: 344 px` quando o detalhe está aberto. Na casca e nas páginas: divisória na gaveta (`60-gaveta`), controles de janela e busca visíveis na topbar estreita (`<= 760 px`), selo `✓ Salvo no vault` visível no rodapé das mensagens salvas, aba `Terminal` preenchendo a altura inteira (`Length::Fill`), badges dos cards de `Projetos` em `Row::wrap()` com `Wrapping::None` nas pílulas (`ui::badge`, `ui::badge_ic`) eliminando o corte de `C:\Projetos\Orion`, e pausa de `Msg::Tick` também quando `self.fundo` está ativo. Segundo o registro do Antigravity, validado em 48 capturas antes/depois (`orion-snap` `tiny-skia`) e nos 33 testes de `orion-app`. As capturas não foram incluídas no commit `7ae8efd`; essa evidência não foi reproduzida nesta conciliação. Cache de geometria e parte das telas já existiam; a [auditoria consolidada](ORION_MELHORIAS_PRE_V1.md) distingue as alterações novas.
+**Revisão crítica visual e grafo orgânico da Memória (`FE-VIS 01..11`, 24/10/2026):** executada a revisão completa de `orion-app` frente à especificação, ao protótipo, ao R1 e aos 11 cards `FE-VIS` (`ORI-533..544`). O grafo da Memória (`graph.rs`, `views/memory.rs`) ganhou `layout_forca` orgânico multiescala (semeadura topológica por hubs, repulsão grade 5×5 + centro de massa das células distantes, mola com viés de grau estilo d3-force/Obsidian e amortecimento de índices de grau >110, gravidade progressiva, `equalize_roundness` nos 4 quadrantes e 12 passadas de `resolve_collisions`), `canvas::Cache` ativo, arestas graduadas pela raiz do grau na seleção (`(1.05 / deg_f).clamp(0.15, 0.46)`), rótulos em pílulas translúcidas escuras (`#0C0E13`) sem colisão, filtro real de **Grafo local** em 1 e 2 saltos (`Msg::MemLocal` + chip na barra), `fit(w, h)` descontando o painel lateral (`332 px`) e botões `+ / - / fit` deslocados para `right: 344 px` quando o detalhe está aberto. Na casca e nas páginas: divisória na gaveta (`60-gaveta`), controles de janela e busca visíveis na topbar estreita (`<= 760 px`), selo `✓ Salvo no vault` visível no rodapé das mensagens salvas, aba `Terminal` preenchendo a altura inteira (`Length::Fill`), badges dos cards de `Projetos` em `Row::wrap()` com `Wrapping::None` nas pílulas (`ui::badge`, `ui::badge_ic`) eliminando o corte de `C:\Projetos\Orion`, e pausa de `Msg::Tick` também quando `self.fundo` está ativo. Segundo o registro do Antigravity, validado em 48 capturas antes/depois (`orion-snap` `tiny-skia`) e nos 33 testes de `orion-app`. As capturas não foram incluídas no commit `7ae8efd`; essa evidência não foi reproduzida nesta conciliação. Cache de geometria e parte das telas já existiam; a [auditoria consolidada](ORION.md#melhorias-pre-v1) distingue as alterações novas.
 
 **Rodada F01 (`orion-app`, 26/10/2026, [PR #56](https://github.com/antoniossalomao/Orion/pull/56)):** decisão do Antônio de cortar a tela Resultados (núcleo e `/resultados` ficam), tirar Fontes de Mais (só Configurações > Fontes) e manter Conhecimento. Entregas sem aceite Windows: paleta Ctrl+K com prefixo `>` (F01.21); atalhos Ctrl+K, Ctrl+Shift+O, Ctrl+B e Ctrl+, editáveis em Configurações > Atalhos com conflito, restauração e `atalhos.txt` (F01.22); `/config <seção>` (F01.23); Ctrl + e Ctrl − com escala e densidade guardadas em `interface.txt` (F01.07); projetos recentes na tela inicial (F01.24). Só o app real grava esses arquivos. Validação: `cargo check` sem avisos, suíte do `orion-app` aprovada e testes temporários (não commitados) da lógica de atalhos e da gravação; sem teste novo no repositório, conforme a pausa de 21/10. Cinco rodadas de revisão do Codex e uma revisão manual corrigiram casos de borda dos atalhos (tecla sem Ctrl/Alt, Enter/setas/edição de texto/escala reservados, recarga, tradução Fluent). Cards F01.07, 08, 21, 22, 23 e 24 em revisão; faltam F01.05, 06, 25, 27, 29 e 31 e tudo o que exige Windows (bandeja, instância única, Mica, autostart, faixa branca).
 
@@ -353,7 +353,7 @@ A UI pausa ticks sem foco/oculta, não redesenha pelo polling vazio da bandeja, 
 
 **A v1 (M1, F01–F10) ainda não está pronta.** Há código funcional, implementação parcial e aceite Windows pendente. Projetos, onboarding, integração segura do vault e backup/restauração continuam entre os bloqueios. F11–F27 são posteriores; F27 não amplia o escopo da v1.
 
-**Decisões vigentes:** BM25 + LSA para o vault (embeddings locais só se necessário); sync por log de eventos próprio; stable no começo; F25.06 antes de F20 após a v1; palavra "Orion" desligada na v1. D03 libera implementar leitura de uso pelas CLIs, mas F13.01/F13.02 continuam não implementados; a verificação dos termos (F00.29/F03.26) foi feita em 21/10/2026 e está em `docs/termos-provedores.md`. Decididos em 21/10/2026: D06 (token do GitHub com acesso total; Drive só `drive.file`), D09 (manter os 8 modelos locais), tela Vida cortada e Alexa (D10) adiada para depois da v1; em 26/10/2026 a tela **Resultados** foi cortada (item de Mais, paleta, captura e dados de exemplo removidos do `orion-app`; núcleo, `/resultados` e artefatos versionados ficam) e **Fontes** deixou de ser tela, ficando só em Configurações > Fontes; Conhecimento permanece em Mais; testes novos e CI pausados.
+**Decisões vigentes:** BM25 + LSA para o vault (embeddings locais só se necessário); sync por log de eventos próprio; stable no começo; F25.06 antes de F20 após a v1; palavra "Orion" desligada na v1. D03 libera implementar leitura de uso pelas CLIs, mas F13.01/F13.02 continuam não implementados; a verificação dos termos (F00.29/F03.26) foi feita em 21/10/2026 e está em `docs/ORION.md#termos-dos-provedores`. Decididos em 21/10/2026: D06 (token do GitHub com acesso total; Drive só `drive.file`), D09 (manter os 8 modelos locais), tela Vida cortada e Alexa (D10) adiada para depois da v1; em 26/10/2026 a tela **Resultados** foi cortada (item de Mais, paleta, captura e dados de exemplo removidos do `orion-app`; núcleo, `/resultados` e artefatos versionados ficam) e **Fontes** deixou de ser tela, ficando só em Configurações > Fontes; Conhecimento permanece em Mais; testes novos e CI pausados.
 
 **Verificação:** o workflow `rust-windows.yml` foi **desativado nos PRs em 21/10/2026 e removido em 03/11/2026 (junto com `release.yml`, recriado em 06/11/2026 só para publicar o release assinado por tag `v*`; os builds manuais são `windows-app-cpu.yml` e `windows-app-completo.yml`)** (rodava ~30 min e falhava). **Reativado em 26/11/2026 (#109):** `rust-windows.yml` volta a rodar nos PRs (testes Windows, `cargo deny`, `cargo audit`). Antes disso, o CI configurava testes Rust/SQLCipher, builds CPU/Vulkan e smoke GGUF CPU; não tem fmt/clippy. Execuções antigas citadas abaixo não comprovam o commit atual. As mudanças de alinhamento de 20/10 foram compiladas, sem testes dessa rodada nem aceite físico no Windows.
 
@@ -480,7 +480,7 @@ Os registros datados abaixo preservam a evolução. Para o estado atual, valem o
   - 6, interface e voz: front só desktop; voz por clique, voz ao vivo e palavra de ativação no código; falta testar a palavra com seu microfone.
   - 7, limpeza: backend pré-reescrita, launchers antigos, dependências Qdrant/SurrealDB e empacotamento PyInstaller removidos. Python de referência, testes de paridade, sidecar e utilitários ativos preservados.
 
-- **Não verificado** (detalhes em [ORION_LEGADO.md](ORION_LEGADO.md), documento ORION_MELHORIAS):
+- **Não verificado** (detalhes em [ORION_LEGADO.md](https://github.com/antoniossalomao/Orion/blob/165c9166b066f2bb539d985f58c7d14919913e19/Memorias%20Do%20Projeto/ORION_LEGADO.md), documento ORION_MELHORIAS):
   - Telegram, voz e foto no Telegram: só contra API falsa.
   - Embeddings do Gemini, consolidação e pesquisa com Google Search: só com modelo ou API falsos.
   - Formato do export real do SurrealDB: nunca visto.
@@ -515,11 +515,11 @@ Os registros datados abaixo preservam a evolução. Para o estado atual, valem o
 
 ### Situação de todas as fases do plano F00–F27
 
-Os caminhos abaixo são relativos a `Orion_Rust/crates/`, salvo indicação. O detalhamento e os critérios de aceite da v1 estão em [ORION_MELHORIAS_PRE_V1.md](ORION_MELHORIAS_PRE_V1.md) e o roadmap pós-v1 em [ORION_MELHORIAS_POS_V1.md](ORION_MELHORIAS_POS_V1.md).
+Os caminhos abaixo são relativos a `Orion_Rust/crates/`, salvo indicação. O detalhamento e os critérios de aceite da v1 estão em [ORION_MELHORIAS_PRE_V1.md](ORION.md#melhorias-pre-v1) e o roadmap pós-v1 em [ORION_MELHORIAS_POS_V1.md](ORION.md#melhorias-pos-v1).
 
 | Fase / marco | Estado | Evidência entregue | O que falta para concluir |
 |---|---|---|---|
-| F00 / M0 | Parcial | Workspace, lock, iced fixado, toolchain 1.97.0, `deny.toml`, `docs/`, README do Rust, Dependabot, templates, skills de auditoria, `cargo dev`, benchmark, spikes de áudio/local | métricas no PC, export real, branch protegida; spikes F00.16/17/23/24/26/27 medidos só em Linux/CPU em 22/10/2026 (resultados em `docs/spikes/README.md`), faltam Windows, GPU e dados reais; spikes restantes de hardware (`docs/spikes/`); testes/CI/snapshots/evals cancelados por ora (21/10/2026) |
+| F00 / M0 | Parcial | Workspace, lock, iced fixado, toolchain 1.97.0, `deny.toml`, `docs/`, README do Rust, Dependabot, templates, skills de auditoria, `cargo dev`, benchmark, spikes de áudio/local | métricas no PC, export real, branch protegida; spikes F00.16/17/23/24/26/27 medidos só em Linux/CPU em 22/10/2026 (resultados em `docs/ORION.md#spikes`), faltam Windows, GPU e dados reais; spikes restantes de hardware (`docs/ORION.md#spikes`); testes/CI/snapshots/evals cancelados por ora (21/10/2026) |
 | F01 / M1 | Parcial | `orion-server/src/desktop.rs`, `orion-platform`, céu do setup; onboarding de 7 passos, login, paleta Ctrl+K, menu `/`, Configurações e páginas navegados no app real em 22/10/2026 (Linux/Xvfb); chave de API de provedor cadastrada pelas Configurações › Modelos (`POST /config/chave`, vale na hora desde a R1); hora local real e telas sem dados de exemplo no uso real; FE-VIS `7ae8efd` refina topbar estreita, gaveta, selo de mensagem salva, Terminal, badges de Projetos e pausa de tick em segundo plano | Casca principal conforme UI, sidebar/paleta, Mica, fontes, instância única, hotkeys completas, acessibilidade e aceite Windows; Fluent integrado na R1 |
 | F02 / M1 | Parcial | `orion-core/src/{auth,dbkey,dbopen,logcrypt}.rs`, `orion-store/src/crypto.rs`, `orion-policy` (máscara de PII, 25 testes), `two_factor.rs`, cofre e saídas | Rodar `db-cifrar` no banco real, Hello, janela de senha no autostart, restaurar backup cifrado, `auth.db`, PII fora de log e audit, Win+L provado no Windows e aceites de segurança |
 | F03 / M1 | Parcial | `orion-ai`, `orion-local`, `orion-llama`, `orion-server/src/embedded.rs` | ACP/stream-json completo, esforço/modelo por CLI, cache, catálogo/UI finais, modelos de visão, medição Vulkan e gestão completa de modelos |
@@ -668,7 +668,7 @@ Validação da limpeza (histórica; Python e Node saíram do CI): `uv sync --pyt
 | 26/10/2026 | Céu do instalador em resolução cheia (antes 60% ampliado), 60 quadros, queda automática para 75% se o quadro passar de 14 ms; "reduzir movimento" do Windows lido e respeitado (4 quadros/s); onboarding a 60 quadros com GPU; GPU não-NVIDIA detectada via Vulkan (sem VRAM) | Pedido do Antônio: qualidade da animação da constelação estava ruim. Suíte de orion-sky/setup/app passa no Linux; sem medição de CPU/GPU nem aceite no Windows. Mini tela "O que mudou" e canais beta/stable seguem pendentes |
 | 13/11/2026 | Voz do Orion e esfera de presença: (1) `orion-core/src/gemini_voice.rs`: Gemini TTS `gemini-3.8-flash-tts`, voz **Charon** com a marcação `[calmly]` antes do texto (instrução em frase é lida em voz alta; `systemInstruction` não é aceito); chave própria `ORION_VOZ_GEMINI_KEY` no cofre, separada de `ORION_KEY_GEMINI`, para o chat nunca gastar o crédito da voz; teto mensal `ORION_VOICE_TTS_BUDGET_USD` (padrão US$ 10) contado pelo áudio gerado (25 tokens/s, US$ 9/milhão até 2026, US$ 18 depois) em `voz-gasto.json`; **sem voz de reserva** (`ORION_VOICE_TTS_ENGINE=gemini` padrão; `edge` volta ao Edge com reserva do Windows): sem chave, sem crédito ou erro do Google, a fala não sai e o aviso "A voz está indisponível: …" vai para `/voz/estado`, para o canal `/ws/voz` (`voice_unavailable`) e vira aviso no app; (2) áudio WAV tratado no `/ws/voz` e no Telegram; (3) `orion-voice/src/level.rs`: 8 faixas (Goertzel) do que está tocando, publicadas ~60×/s por gancho ligado no `appmode`; (4) `orion-app/src/presence.rs`: esfera de poeira (1800 pontos, 10 camadas) centralizada acima da barra de chat na tela inicial e na ilha de voz; estados repouso/ouvindo/pensando/falando/aguarda (âmbar); reação ao som 20% acima do protótipo; respeita reduzir movimento; (5) Configurações › Voz: voz do Orion, chave da voz e crédito do mês | Pedido do Antônio após protótipos e testes de 15+ vozes (Azure, Polly, ElevenLabs, Kokoro, XTTS, Chatterbox). `cargo check --workspace`; suíte existente de `orion-core`, `orion-app` e `orion-voice` verde no Linux, sem testes novos (pausa da ADR 0007); `duplex.rs` (só Windows) compilado à parte no Linux com microfone falso. Sem teste no Windows nem com a chave real; palavra "Orion" segue dependendo de modelo treinado e validado |
 | 13/11/2026 | Modo **Maestro** (`orion-core/src/maestro.rs`, rotas `/maestro`, seção na página Segundo plano, comando `/maestro`): o Claude Sonnet, pela CLI da assinatura (`claude -p --model sonnet`, pelo `Delegator`), analisa o pedido e devolve um plano JSON de até 8 subtarefas com agente (`orion`, `claude`, `codex`, `gemini`) e esforço (baixo/médio/alto). O Orion confere o plano (agentes e esforços de lista fixa, só CLI instalada, dependência só para trás), traduz o esforço em argumentos fixos no código (Claude: Haiku/Sonnet/Opus; Codex: `model_reasoning_effort`) e executa até 3 subtarefas em paralelo; o agente `orion` roda só leitura (pesquisa, memória, modelos gratuitos). Plano que usa CLI espera o botão Aprovar no app; plano só com `orion` começa sozinho. Tudo só lê e propõe (CLIs no modo padrão, sem liberar edição). Resultado de subtarefa entra no prompt seguinte como dado; o Sonnet junta o resultado final. Avisos pelo `ops.notify` (tipo `maestro`, no grupo de tarefas do Telegram). Missões em `maestro/<id>.json`; ao reabrir, a que estava no meio fica `interrompida` e pode ser aprovada de novo. `Delegator::delegate_with` passa argumentos extras por CLI | Pedido do Antônio. Princípio novo para REGRAS.md proposto e **aguardando aprovação** (núcleo imutável). Antigravity fica de fora até ter CLI ou MCP confirmado; tarefa na nuvem e edição de arquivos pelas CLIs também (exigem regra própria). `cargo check` verde; leitura do plano e argumentos conferidos à parte com CLI falsa, sem testes novos (ADR 0007). Sem teste com as CLIs reais |
-| 15/11/2026 | **Canvas do Maestro** (aba lateral "Maestro", `orion-core/src/canvas.rs`, rotas `/canvas` e `/canvas-config`, `orion-app/src/canvas_ui.rs` e `views/maestro.rs`): espaço infinito com nós de **chat** (cada um com seu agente: Orion, Claude ou Codex), **tarefa** (subtarefa do Maestro, mostra estado e saída ao vivo), **nota**, **página** (só o link) e **moldura**, ligados por setas. O Maestro monta o canvas sozinho: depois do plano cria um nó por subtarefa, mais as notas e páginas que pediu (`notas` e `paginas` no JSON do plano, conferidas), e ao terminar deixa o resultado numa nota. Configurações > **Terminais** define qual agente é o Maestro (`claude`, `codex` ou `orion`; Gemini não pode: termos do Google). Chat do nó só lê; a saída de um chat só entra em outro por clique na seta, como dado. Zoom em degraus: 100% mostra o conteúdo dos nós, abaixo disso vira mapa de cartões. Sem terminal interativo e sem navegador embutido: "terminais" são os agentes; página abre no navegador do sistema. `cargo check` verde, rotas conferidas de ponta a ponta com o LLM de teste (teste temporário, não commitado: testes novos pausados) e capturas do `orion-snap` (15 e 15b). **Falta:** aceite no Windows real, parar uma resposta em andamento e nós de página com captura. | Pedido do Antônio, com o protótipo em artefato como referência; REGRAS.md ganhou 3 princípios (aprovação: "pode implementar" sobre o plano `docs/plano-canvas-agentes.md`) |
+| 15/11/2026 | **Canvas do Maestro** (aba lateral "Maestro", `orion-core/src/canvas.rs`, rotas `/canvas` e `/canvas-config`, `orion-app/src/canvas_ui.rs` e `views/maestro.rs`): espaço infinito com nós de **chat** (cada um com seu agente: Orion, Claude ou Codex), **tarefa** (subtarefa do Maestro, mostra estado e saída ao vivo), **nota**, **página** (só o link) e **moldura**, ligados por setas. O Maestro monta o canvas sozinho: depois do plano cria um nó por subtarefa, mais as notas e páginas que pediu (`notas` e `paginas` no JSON do plano, conferidas), e ao terminar deixa o resultado numa nota. Configurações > **Terminais** define qual agente é o Maestro (`claude`, `codex` ou `orion`; Gemini não pode: termos do Google). Chat do nó só lê; a saída de um chat só entra em outro por clique na seta, como dado. Zoom em degraus: 100% mostra o conteúdo dos nós, abaixo disso vira mapa de cartões. Sem terminal interativo e sem navegador embutido: "terminais" são os agentes; página abre no navegador do sistema. `cargo check` verde, rotas conferidas de ponta a ponta com o LLM de teste (teste temporário, não commitado: testes novos pausados) e capturas do `orion-snap` (15 e 15b). **Falta:** aceite no Windows real, parar uma resposta em andamento e nós de página com captura. | Pedido do Antônio, com o protótipo em artefato como referência; REGRAS.md ganhou 3 princípios (aprovação: "pode implementar" sobre o plano `docs/ORION.md#plano-canvas-agentes`) |
 | 16/11/2026 | **Canvas do Maestro, rodada de polimento e correções** (`views/maestro.rs`, `canvas_ui.rs`, `orion-core/src/canvas.rs`, `rotas/canvas.rs`). **Corrigido:** no mapa, clicar no canto superior direito de um cartão apagava o nó (o × só existe em 100%, mas a área clicável valia sempre); moldura não podia ser redimensionada; a falha de um turno sumia da tela em 2 s (agora fica no chat como aviso, papel `erro`, que nunca entra em prompt); pedido HTTP abandonado deixava o chat preso em "já está respondendo" (o turno roda em tarefa própria e solta o nó sozinho); nó voltava à posição antiga por um instante depois de arrastar; apagar um nó com conteúdo não pedia confirmação. **Novo:** parar uma resposta em andamento (`POST /canvas/:id/nos/:nid/parar`; a CLI já lançada termina no tempo-limite do Delegator e a saída é descartada, como no cancelar do Maestro), zoom contínuo de 20% a 100% no ponto do cursor (Ctrl+roda), grade de pontos, setas com ponta que saem pelo lado que olha para o destino, seleção de seta, seleção múltipla (Shift+clique, Shift+arrastar), arrastar em grupo e moldura que leva o que está dentro (`PUT /canvas/:id/posicoes`, uma gravação só), alinhamento à grade de 8 px, duplicar (`POST .../duplicar`, Ctrl+D), trazer para a frente ao clicar, minimapa clicável, controles de zoom flutuantes, Delete/Esc/Ctrl+A/Ctrl+0, duplo clique (nota no vazio; no mapa abre o nó em 100%), renomear e apagar espaço pela barra, retomar missão interrompida, saída da tarefa em Markdown, copiar resposta. Na revisão do resto do workspace: `cargo clippy --workspace --all-targets` parava em dois erros (`6.28` no lugar de `TAU` em `orion-sky` e em `presence.rs`), corrigidos; os cortes de texto por byte foram conferidos um a um e todos respeitam o limite de caractere. **Chat por assinatura (os dois achados que seguiam abertos do PR #106):** o turno pela CLI agora toma a mesma trava de conversa do agente (`Agent::try_session_guard`), recusa no modo pânico, e editar e reenviar com Claude ou Codex escolhido roda pela mesma CLI (`/historico/:id/editar` aceita `assinatura`) em vez de cair no agente do Orion. **Delegação no Windows:** `which` passou a preferir o binário de verdade em todo o PATH; antes, um shim `.cmd` do npm numa pasta anterior escondia o `.exe` oficial e a delegação recusava a CLI. Lidos por inteiro, sem achado: `orion-updater` (assinatura, SHA-256, sem downgrade, rollback) e `orion-ai/netguard.rs` (barreira de rede). Dois achados do Codex no PR #107 aplicados: a ordem dos widgets dos nós não muda mais ao trazer um nó para a frente (o foco não passa para outro chat) e o guarda que solta o nó nasce antes da tarefa do turno. Suíte existente verde no Linux (555 testes), clippy do workspace sem erro, capturas `orion-snap` 15, 15b, 15c e 15d e interação conferida pelo simulador do iced num teste descartável (clique no canto do cartão, arrasto, moldura com conteúdo, ×, Esc, Delete na seta, Ctrl+roda no cursor, seleção por área, duplo clique). **Decisão do Antônio (16/11/2026):** nó de página continua só link, sem captura (o princípio de REGRAS.md fica como está). **Falta:** aceite no Windows real (mouse, teclado e DPI). Sem teste novo (pausa de 21/10/2026). | Pedido do Antônio ("deixa nível profissional"); nenhum princípio de REGRAS.md mudou |
 | 12/11/2026 | Revisão do PR #103: (1) aspas retas dentro da persona quebravam a compilação; (2) `abrir_app` com `argumentos` e `enviar_teclas` marcados como shell na política (`ToolSpec::shell`): com pasta bloqueada sempre confirmam e argumento que cita pasta bloqueada é negado (F02.23); (3) `enviar_teclas` exige título e não age se ele casar mais de uma janela (Windows e Linux, título escapado no `xdotool`); (4) cadência envia cada toque do SendKeys inteiro (antes partia `{ENTER}`); (5) Linux voltou a abrir arquivo sem argumentos com `xdg-open` em vez de executá-lo; (6) `silencioso` do `navegador_agir` vale só para a ação; (7) descrições do navegador voltaram a dizer que página é dado, nunca instrução, e que não digita senha nem cartão | Auditoria de segurança do PR. `cargo check --workspace` e suítes de `orion-policy`/`orion-core` no Linux; código `cfg(windows)` e SendKeys sem teste no Windows |
 | 11/11/2026 | Automação ativa de apps, modo visual (estilo Playwright) e modo silencioso: (1) `abrir_app` atualizado com argumentos estruturados, URIs de protocolo (`spotify:...`, `https:...`) e parâmetro `silencioso` (janela oculta com `WindowStyle Hidden` no Windows); (2) `navegador_ler` e `navegador_agir` com modo visual por padrão via `with_head()`, cursor animado estilo Playwright e highlight de cliques (`SCRIPT_DESTAQUE_CLIQUE`), além de modo headless sob `silencioso: true` ou `ORION_BROWSER_SILENT`; (3) nova ferramenta `enviar_teclas` (`Risk::Exec`, rate limit 30/60) com suporte a `cadencia_ms` para digitação ao vivo na tela e recusa automática se solicitada em modo silencioso; (4) persona instruída a alternar entre visualização completa e execução em segundo plano sem mexer na tela | Pedido do Antônio: permitir uso ativo de apps com acompanhamento visual na tela e modo silencioso estrito quando solicitado |
@@ -682,7 +682,7 @@ Validação da limpeza (histórica; Python e Node saíram do CI): `uv sync --pyt
 | 20/10/2026 | Corrigir contradições documentais a pedido do Antônio | Estado vigente consolidado; implementação, testes e aceite separados; nenhuma funcionalidade declarada pronta por esta correção |
 
 
-Registro cronológico: vale a decisão mais recente de cada tema; as anteriores são históricas. O histórico completo, desde 25/06/2026, está em [ORION_LEGADO.md](ORION_LEGADO.md) (plano antigo, seção 8).
+Registro cronológico: vale a decisão mais recente de cada tema; as anteriores são históricas. O histórico completo, desde 25/06/2026, está em [ORION_LEGADO.md](https://github.com/antoniossalomao/Orion/blob/165c9166b066f2bb539d985f58c7d14919913e19/Memorias%20Do%20Projeto/ORION_LEGADO.md) (plano antigo, seção 8).
 
 | Data | Decisão | Motivo |
 |---|---|---|
@@ -693,11 +693,11 @@ Registro cronológico: vale a decisão mais recente de cada tema; as anteriores 
 | 20/10/2026 | App nativo de um só executável, núcleo no processo, **sem porta**, sem HTTP; um só modo (`--background` na bandeja); atualizador como subcomando; `orion-llama.exe` separado; instalador baixa do GitHub Releases | Pedido do Antônio: instalação nativa leve, como o Claude desktop |
 | 20/10/2026 | Sem Python no produto: leitura de páginas (Readability) e navegador guiado por CDP em Rust; `orion-sidecar` e `Orion_Rust/python/` removidos. Sem WebView2; navegador headless guiado por CDP, sem aba no painel. MCP Apps só em texto, pós-1.0 | Substitui C11/C28 e F21.01 (aba no painel) |
 | 20/10/2026 | Segundo plano (`/tarefas-bg`) e nuvem Claude/Codex pelas CLIs oficiais coexistem; nuvem implementada parcialmente | D03 decidiu implementar leitura de uso com estimativa de reserva; F13.01/F13.02 e verificação dos termos ainda pendentes |
-| 22/10/2026 | Spikes F00.16/17/23/24/26/27 rodados em Linux/CPU: sqlite-vec 0.1.9 fixado (0.1.10-alpha não compila); `git2` serve para o vault (pull só ff, bloqueia nota suja do Obsidian); injection: ModernBERT multilíngue (Horizon-Labs, Apache-2.0) vence Shield Small (CC-BY-NC) e DeBERTa (só inglês); `SecretScanner` ganhou CPF, RG, conta, PIX e cartão rotulados (CNPJ de fora, dado público); híbrido FTS5 + e5 dá +6,4 pts de R@1, decisão BM25 + LSA mantida até medir no PC | Pedido do Antônio: fazer sozinho o que dá; números em `docs/spikes/README.md`, falta Windows/GPU |
+| 22/10/2026 | Spikes F00.16/17/23/24/26/27 rodados em Linux/CPU: sqlite-vec 0.1.9 fixado (0.1.10-alpha não compila); `git2` serve para o vault (pull só ff, bloqueia nota suja do Obsidian); injection: ModernBERT multilíngue (Horizon-Labs, Apache-2.0) vence Shield Small (CC-BY-NC) e DeBERTa (só inglês); `SecretScanner` ganhou CPF, RG, conta, PIX e cartão rotulados (CNPJ de fora, dado público); híbrido FTS5 + e5 dá +6,4 pts de R@1, decisão BM25 + LSA mantida até medir no PC | Pedido do Antônio: fazer sozinho o que dá; números em `docs/ORION.md#spikes`, falta Windows/GPU |
 | 22/10/2026 | UI nativa: título da conversa nova = primeira linha do pedido (até 48 caracteres, sem chamar modelo; dá para renomear); links do chat só abrem `http(s)` (REGRAS.md: conteúdo externo é dado); telas em uso real mostram só dados do núcleo (nada de cotas, backup ou gráficos de exemplo); hora sempre no fuso local do PC | Teste do app real sob Xvfb com LLM de teste; pedido do Antônio: UI pronta para testar |
 | 21/10/2026 | Testes novos e CI pausados; F00.07, F00.08, F00.09 e F00.12 cancelados; workflow Windows só manual | Pedido do Antônio: o CI levava ~30 min e falhava |
 | 21/10/2026 | Tela Vida cortada do app (rotas e dados do núcleo ficam); Alexa (D10) adiada para depois da v1; D06: token do GitHub com acesso total, Drive só `drive.file`; D09: manter os 8 modelos locais | Decisões do Antônio na rodada da F00 |
-| 21/10/2026 | 21 skills de auditoria (temas da Trail of Bits, textos originais) no Orion (`orion-auditoria`) e no Claude Code (`.claude/skills`); termos dos provedores verificados | Pedido do Antônio; ver `docs/skills.md` e `docs/termos-provedores.md` |
+| 21/10/2026 | 21 skills de auditoria (temas da Trail of Bits, textos originais) no Orion (`orion-auditoria`) e no Claude Code (`.claude/skills`); termos dos provedores verificados | Pedido do Antônio; ver `docs/ORION.md#skills-de-auditoria` e `docs/ORION.md#termos-dos-provedores` |
 | 20/10/2026 | Atalhos globais: **Ctrl+Alt+Espaço** (mini barra), **Ctrl+Alt+P** (pânico), **Ctrl+Alt+O** (captura rápida) e **Ctrl+Alt+I** ("Isso?"); Win+combinações são reservadas pelo Windows | Substitui U3/U4 |
 | 20/10/2026 | Instalador: som ambiente sempre ligado, **sem botão de mudo** (spec original); ligar o modo autônomo **pede a senha de novo** (F04.17); com banco cifrado, o início com o Windows abre a tela de senha; Telegram e MCP ficam com cliente próprio; Python de referência apagado do repositório (fica no Git) | Escolhas do Antônio; implementação pendente onde indicado no plano |
 | 20/10/2026 | Telegram e MCP usam cliente próprio (não `teloxide`/`rmcp`) | Menos dependências; plano editado |
@@ -746,3 +746,1231 @@ Pesquisas de Rust e de modelos do Hugging Face, com links e licenças: [ARQUITET
 - **Enxame na constelação, tom da voz, modo turbo e arquivo evolutivo — 05/11/2026:** (F3) no chat, enquanto o Orion responde, `orion_app::sky::swarm` desenha uma mini constelação com uma estrela por ferramenta do turno (até 5), pulsando enquanto roda; os dados vêm dos eventos `tool` já recebidos. (V7) `orion_core::prosody` mede energia e altura da fala (local, sem modelo) e a voz ao vivo expõe `mood` no estado; só descreve, não muda a resposta. (L9) provedor `inception` (Mercury 2.5) só no catálogo: a chave sozinha não o liga (sem modelo padrão em `defaults`, fora do onboarding); só entra por item explícito em `ORION_PROVEDORES` com `padrao`. A conta nova ganha 100 milhões de tokens grátis e depois é paga, e `limite_dia` só rebaixa o endpoint, não o exclui; por isso o uso fica por decisão de Antônio. (M5+M8) `orion evoluir [--rodadas N] [--sim]` roda o arquivo evolutivo do prompt de consolidação (`memory/evolve.rs`): reflexão do modelo, avaliação em casos de treino e validação fixos, invariantes de segurança; só imprime a proposta, não troca `INSTRUCAO`. (F2) já existia: gestos em `hand_gestures.rs`; aprovar com joinha continua proibido por REGRAS. Sem teste automatizado novo (pausa de 21/10/2026); validados com teste descartável (prosódia e arquivo evolutivo com modelo de mentira) e `cargo check`.
 
 - **Sincronização do vault pelo Orion e grafo maior — 05/11/2026 (pedido do Antônio, o Obsidian saiu do projeto; PR #84):** (1) `GitSync::sync_all` commita o que mudou (menos `.trash`, `workspace*.json` do Obsidian e o que ficar retido), traz a `main`, junta e envia sem `--force`; em conflito desfaz a junção e lista os arquivos. Fica só local: arquivo com segredo (todo arquivo é varrido, menos imagem, áudio e vídeo), ilegível, acima de 25 MB ou link simbólico. Para antes do checkout ou da junção se um arquivo usar filtro do Git (atributos efetivos e os do commit recebido) ou driver de merge externo. Todo comando Git tem prazo de 120 s (15 s ao fechar). Roda ao abrir, a cada 15 min, antes de gravar nota e ao fechar (`orion-server/src/vault_sync.rs`); o resultado fica em `vault:sync:last`; a rotina para junto com o núcleo. Opção `vault_sync`, ligada por padrão; botão "Sincronizar agora" em Configurações › Memória. (2) Causa provável do pull que não funcionava: a recusa por qualquer `filter.*` do Git (o Git for Windows traz `filter.lfs`) e a exigência de árvore limpa. (3) O grafo pede 2000 notas (antes 500) e a tela mostra o total do vault quando corta. Decisões do Antônio em 05/11/2026: aceitou os limites de segredo e tamanho, a checagem de filtros, a parada por atributos vindos do GitHub e a junção automática sem conflito. Validação: suíte existente, testes descartáveis contra um remoto local e `cargo check`; sem aceite no Windows com o GitHub real. A rodada automática só registra falha no log e em `vault:sync:last`; o botão mostra o motivo.
+
+
+## Guia de referência
+
+Orientações de contribuição, desenvolvimento, pesquisa e decisões do projeto.
+
+### Contribuindo
+
+Projeto pessoal e privado; estas regras valem para o Antônio e para qualquer agente de IA que trabalhe no repositório.
+
+1. **Leia antes:** `AGENTS.md`, [REGRAS.md](REGRAS.md) e [ORION.md](ORION.md). O núcleo imutável (`orion-policy`, `REGRAS.md`, persona) não é editado por agente.
+2. **Branch e PR:** uma branch por fase do board (ex.: `fase-f01-ui`), PR obrigatório para a `main`, sem merge automático. Descreva o que mudou, o que foi validado e o que não foi.
+3. **Commits:** mensagem curta no imperativo, em português; explique o porquê no corpo quando não for óbvio.
+4. **Código:** siga o estilo do crate. Nomes de código em inglês; comentários só onde ajudam, em português. Código já existente não é renomeado só para seguir esta regra. Sem dependências novas sem motivo; `Cargo.lock` sempre versionado.
+5. **Documentação:** o repositório é a origem; ao mudar o estado do projeto, atualize `docs/ORION.md` (e a auditoria de pendências) e espelhe no vault na mesma sessão.
+6. **Segredos:** nunca em arquivo, log ou commit. Use o cofre do sistema e `.env.example` só com nomes.
+7. **Testes e CI:** o CI foi reativado em 26/11/2026; consulte [ADR 0007](ORION.md#adr-0007--testes-e-ci-pausados).
+8. **Revisão cruzada:** Claude Code Review e Codex comentam nos PRs. Achado vermelho (P0/P1) se corrige; sugestão opcional se responde em uma linha.
+9. **Branch protegida na `main`:** configuração do GitHub (Settings › Branches), feita à mão pelo dono do repositório; não é versionada.
+
+## Checklist de função nova com UI
+
+Antes de considerar pronta qualquer função com tela ou componente (K06 do board):
+
+- [ ] Estado vazio com ilustração ou texto e uma ação sugerida.
+- [ ] Estado de erro com mensagem que diga o que fazer.
+- [ ] Foco de teclado: ordem lógica, foco visível, nada preso.
+- [ ] Atalho de teclado quando couber.
+- [ ] Textos em português do Brasil e em inglês (Fluent).
+
+### Ferramentas de desenvolvimento
+
+A feature `dev` de `orion-app` liga `iced/debug`, `iced/time-travel` e `iced/hot`. **Só para desenvolvimento**; o pacote de release não a usa.
+
+```
+cd Orion_Rust
+cargo dev
+```
+
+- **Painel de depuração (`debug`):** F12 abre o painel do iced com métricas de `update`, `view`, desenho e eventos.
+- **Viagem no tempo (`time-travel`):** o painel permite recuar e reavançar pelas mensagens já processadas, reproduzindo o estado da interface. Exige `Msg: Clone`, que já vale no app.
+- **Hot reload (`hot`):** `update`, `view`, `title`, `subscription`, `theme`, `style` e `scale_factor` passam por `debug::hot`. Para recarregar ao salvar, rode o app pelo `cargo-hot` do iced (`cargo install cargo-hot --locked`, depois `cargo hot -p orion-app --features dev`). Sem o `cargo-hot`, a feature não altera nada.
+
+Não foi possível provar o hot reload e a viagem no tempo numa janela real neste ambiente; a feature compila (`cargo check -p orion-app --features dev`).
+
+## Rodar o app no Linux, sem Windows (Xvfb + LLM de teste)
+
+Serve para ver o app de verdade e dirigir o fluxo (onboarding, chat, aprovação, Configurações) sem uma janela de Windows. **Não substitui o teste no Windows:** Mica, bandeja, atalhos globais, Windows Hello e autostart só existem lá.
+
+```
+# dependências do sistema (Ubuntu): libasound2-dev libxkbcommon-x11-0 xvfb xdotool openbox imagemagick
+python3 scripts/mock_llm.py 9099 &          # LLM falso compatível com OpenAI; MOCK_PATH=<arquivo> define o que "ESCREVER" grava
+Xvfb :99 -screen 0 1440x900x24 &  DISPLAY=:99 openbox &
+cd Orion_Rust && cargo build -p orion-server --features orion-server/sqlcipher
+DISPLAY=:99 HOME=$(mktemp -d) ORION_GATEWAY_URL=http://127.0.0.1:9099/v1 ORION_GATEWAY_MODEL=mock ORION_DESKTOP_TOOLS=1 \
+  target/debug/orion
+```
+
+- Use `xdotool` (`mousemove`, `click`, `type`) para dirigir a janela e `import -window root arquivo.png` (ImageMagick) para capturar. Sem `openbox` a janela não recebe teclado.
+- O mock responde com Markdown (lista, tabela, código, citação); a frase `ESCREVER` faz o modelo pedir `escrever_arquivo` e exercita o cartão de aprovação; a palavra `CODIGO` devolve um bloco de código longo (aba Artefatos) e `FORMULA` devolve fórmulas LaTeX.
+- O renderizador por software deste ambiente deixa resíduo de pixels (por exemplo uma barra depois de um parágrafo): some ao redesenhar e não acontece com a GPU.
+- Os PNG das telas com dados de exemplo continuam saindo de `cargo run -p orion-app --features snap --bin orion-snap -- <pasta>`.
+
+
+### Glossário
+
+| Termo | Significado |
+|---|---|
+| **Vault** | Pasta de notas Markdown (Obsidian) que serve de memória do Orion |
+| **Núcleo imutável** | `orion-policy`, `REGRAS.md` e a persona: o agente não os altera |
+| **Classe de risco** | Nível que decide se uma ferramenta roda sozinha, pede aprovação ou é bloqueada |
+| **Modo autônomo** | Execução sem aprovação a cada passo; pede a senha ao ligar |
+| **Pânico** | Atalho que corta voz, ferramentas e tarefas em andamento (Ctrl+Alt+P) |
+| **Mini barra** | Ilha de voz no topo da tela (Ctrl+Alt+Espaço) |
+| **Isso?** | Captura rápida que pergunta ao Orion sobre o que está na tela |
+| **Gateway** | Camada que escolhe entre provedores gratuitos de IA e controla cotas |
+| **CLIs oficiais** | Claude Code e Codex usados como motor de nuvem, opt-in |
+| **Worker llama** | `orion-llama.exe`, processo que carrega modelos GGUF locais |
+| **Céu / constelação** | Fundo animado do instalador e do onboarding (`orion-sky`) |
+| **Cinturão** | Alnitak, Alnilam e Mintaka: as três estrelas do meio da constelação |
+| **Setup** | `Orion Setup.exe`, o instalador |
+| **Spike** | Experimento curto que mede um risco e termina em uma decisão escrita |
+| **v1** | Marco M1, fases F01–F10 |
+
+### Skills de auditoria
+
+Duas coleções, com os mesmos 21 textos:
+
+- **Orion (produto):** extensão embutida `orion-auditoria` (`Orion_Rust/crates/orion-core/bundled/auditoria/`, id `orion-auditoria`). Fica na lista de perfis do Orion e só é instalada por ação administrativa, como as outras (`orion-pesquisa`, `orion-agenda` etc.). Skill é texto: só nome e descrição entram no prompt e o corpo vem sob demanda; nada executa. Ferramentas liberadas: `ler_arquivo`, `listar_arquivos`, `consultar_git_projeto`, `buscar_memoria` e, nas skills que pedem execução, `delegar` (com aprovação).
+- **Claude Code (repositório):** `.claude/skills/<nome>/SKILL.md`, usadas por quem trabalha neste repositório com o Claude Code.
+
+Além delas, `auditoria-seguranca` (OWASP LLM 2025 e Agentic ASI01–ASI10) e `auditoria-interface` (design e acessibilidade) existem só no Claude Code.
+
+## As 21 skills
+| Nome | O que faz | Origem do tema |
+|---|---|---|
+| `revisar-rust` | Revisar segurança de código Rust: unsafe, memória, concorrência, FFI e erros que viram falha. | tema de `rust-review` |
+| `auditar-zeroize` | Achar segredos que não são apagados da memória (senhas, chaves, tokens) em Rust ou C/C++. | tema de `zeroize-audit` |
+| `revisar-diferenca` | Revisar uma alteração (diff, PR ou commit) por risco de segurança e regressão, usando o histórico. | tema de `differential-review` |
+| `checar-falso-positivo` | Verificar achados de segurança e descartar falsos positivos com evidência. | tema de `fp-check` |
+| `achar-padroes-inseguros` | Achar padrões que 'falham aberto': padrões padrão inseguros, segredos de exemplo e verificações que passam quando deveriam bloquear. | tema de `insecure-defaults` |
+| `achar-apis-perigosas` | Achar APIs e configurações fáceis de usar errado (armadilhas de design) e propor interface mais segura. | tema de `sharp-edges` |
+| `conferir-especificacao` | Conferir o código contra o documento que o especifica e listar divergências. | tema de `spec-to-code-compliance` |
+| `entender-codigo-antes-de-auditar` | Construir entendimento do código função por função antes de procurar falhas. | tema de `audit-context-building` |
+| `buscar-variantes` | A partir de uma falha conhecida, procurar outras ocorrências do mesmo padrão no código. | tema de `variant-analysis` |
+| `cacar-regressao` | Achar em qual commit ou PR um comportamento quebrou e validar a causa. | tema de `regression-hunt` |
+| `corrigir-bug-com-patch-pequeno` | Reproduzir um bug conhecido e propor o menor patch que o corrige, com validação. | tema de `patching-bugs` |
+| `validar-patch` | Depois de um patch, procurar variantes não cobertas e regressões que ele possa ter causado. | tema de `post-patch-validation` |
+| `analise-estatica` | Planejar e interpretar análise estática (Semgrep, CodeQL, SARIF, cargo audit/deny) sobre o código. | tema de `static-analysis` |
+| `criar-regra-semgrep` | Escrever uma regra Semgrep para um padrão de vulnerabilidade específico, com exemplos de acerto e erro. | tema de `semgrep-rule-creator` |
+| `portar-regra-semgrep` | Portar uma regra Semgrep existente para outra linguagem, adaptando sintaxe e casos de teste. | tema de `semgrep-rule-variant-creator` |
+| `auditar-github-actions` | Auditar workflows do GitHub Actions por falhas de segurança, inclusive as ligadas a agentes de IA. | tema de `agentic-actions-auditor` |
+| `segunda-opiniao` | Pedir uma segunda revisão independente de uma alteração a outra ferramenta (Codex ou Claude) e confrontar os resultados. | tema de `second-opinion` |
+| `passo-a-passo-da-mudanca` | Explicar uma alteração de branch em ordem de leitura, do porquê ao detalhe. | tema de `review-walkthrough` |
+| `melhorar-codigo` | Revisar um trecho, skill ou branch e propor melhorias pequenas e seguras, uma de cada vez. | tema de `code-improver` |
+| `triar-issues-e-prs` | Triar issues e PRs abertos: classificar, priorizar e propor próximo passo (sem fechar nem publicar nada). | tema de `github-triage` |
+| `escrever-goal` | Escrever um objetivo (`/goal`) verificável para o Claude Code ou o Codex, com critérios de pronto testáveis. | tema de `goal-prompt` |
+
+## Origem e licença
+Os temas vêm da lista de plugins do repositório [Trail of Bits skills](https://github.com/trailofbits/skills) (CC-BY-SA-4.0), conforme a escolha do Antônio em 21/10/2026. **Os textos são originais**, escritos para o Orion: só as descrições de uma linha da Trail of Bits foram consultadas, nenhum `SKILL.md` delas foi lido nem copiado, então o conteúdo daqui não é obra derivada. Licença dos textos: `LicenseRef-Orion-Proprietary`. Quem quiser as skills originais pode instalá-las como plugin externo do marketplace da Trail of Bits.
+
+## Limites
+- No Orion, as skills guiam a leitura e a análise; ferramentas externas (Semgrep, CodeQL, `cargo audit`) só rodam por delegação aprovada ou pela própria pessoa.
+- Não foi possível abrir o Orion e instalar o perfil nesta sessão (Linux, sem janela); o pacote compila (`cargo check -p orion-core`), mas a leitura e a instalação não foram exercitadas.
+
+### Termos dos provedores
+
+Verificação feita em **21/10/2026** em páginas oficiais, para decidir como o Orion pode usar assinaturas e CLIs em segundo plano e ler `/usage` e `/status` (D03). **Não é parecer jurídico**: é o que as páginas dizem e a leitura prática que fizemos. Refazer se o provedor mudar os termos.
+
+## Claude (Anthropic)
+Fonte: [Claude Code, Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance).
+- Uso do Claude Code com Free, Pro e Max segue os Consumer Terms; Team, Enterprise e API seguem os Commercial Terms, e tudo está sujeito à Usage Policy.
+- "Advertised usage limits for Pro and Max plans assume ordinary, individual usage of Claude Code and the Agent SDK."
+- OAuth é "intended exclusively for purchasers" das assinaturas e "designed to support ordinary use of Claude Code and other native Anthropic applications".
+- Quem constrói produtos (inclusive com o Agent SDK) deve usar chave de API. A Anthropic "does not permit" rotear pedidos por credenciais Free/Pro/Max em nome de outros usuários, nem coletar, guardar ou intermediar credenciais ou tokens de sessão do Claude.ai.
+- Nada impede o usuário final de entrar com a própria assinatura no binário do Claude Code **sem modificação**.
+
+**Leitura para o Orion:** chamar a CLI oficial, sem modificá-la, com a assinatura do próprio Antônio, para uso pessoal, não é vedado. O Orion **nunca pode ler, copiar ou guardar** o token OAuth. Ler `/usage` rodando o comando da CLI é uso da própria CLI. Automação pesada em segundo plano com assinatura é zona cinzenta ("ordinary, individual usage"): manter opt-in, com os tetos de orçamento (95% semanal, 20% por tarefa), e preferir chave de API para qualquer coisa contínua.
+
+## Codex (OpenAI)
+Fontes: [Codex, autenticação](https://learn.chatgpt.com/docs/auth.md) e [Codex, preços e limites](https://learn.chatgpt.com/docs/pricing.md).
+- Dois modos: entrar com ChatGPT (assinatura) ou com chave de API (por uso). "API keys are still the recommended default for automation." e "Use API key authentication for programmatic Codex CLI workflows, such as CI/CD jobs."
+- Tokens de acesso do Codex para automação ("trusted scripts, schedulers, and private CI runners") aparecem só nos planos Business e Enterprise, não em Plus ou Pro.
+- `~/.codex/auth.json` deve ser tratado "like a password"; não compartilhar nem commitar.
+- "If you want to see your remaining limits during an active Codex CLI session, you can use `/status`."
+- As páginas **não dizem** se credenciais ChatGPT podem ser usadas em fluxos automatizados ou por terceiros.
+
+**Leitura para o Orion:** ler `/status` pela CLI é o caminho documentado. O Orion não lê nem copia o `auth.json`. Para automação contínua, a recomendação oficial é chave de API; uso com assinatura segue opt-in e limitado.
+
+## Gemini (Google)
+Fonte: [Gemini CLI, Terms of Service and Privacy Notice](https://geminicli.com/docs/resources/tos-privacy).
+- Acessar os serviços do Gemini CLI com software de terceiros, "such as using OpenClaw with Gemini CLI OAuth", "is a violation of applicable terms and policies" e pode levar à suspensão da conta.
+- Os termos dependem de como se entra: conta Google pessoal (Gemini Code Assist for individuals), chave do Gemini Developer API (Gemini API Terms) ou Vertex AI (termos do Google Cloud).
+- Estatísticas de uso da CLI podem ser desligadas por configuração.
+
+**Leitura para o Orion:** nunca usar o OAuth do Gemini CLI a partir do Orion. Para Gemini, usar chave de API (Google AI Studio), que já é o caminho do gateway. Conforme D03, o uso do Gemini é só estimativa local.
+
+## Decisões práticas
+1. O Orion só chama as CLIs oficiais como processos, sem modificá-las, e **nunca lê, copia, guarda ou repassa tokens OAuth** (Claude, Codex ou Gemini).
+2. Leitura de uso: `/usage` (Claude) e `/status` (Codex) pela CLI; Gemini por estimativa. Se o formato mudar, cai para a estimativa e avisa (já decidido em D03).
+3. Segundo plano contínuo ou de alto volume: preferir chave de API; assinatura só opt-in e dentro dos tetos.
+4. Nada disso autoriza revender ou intermediar acesso a terceiros; o Orion é de uso pessoal (D07).
+5. Revisar este arquivo a cada mudança de termos dos provedores ou antes de ligar qualquer uso automático novo (F03.26).
+
+### Spikes
+
+Cada spike mede um risco e termina com uma decisão escrita neste diretório. Os spikes de Linux/CPU foram rodados em 22/10/2026 (4 vCPU, 15 GB, sem GPU); os de hardware real, GPU, Windows ou conta externa continuam abertos. Os spikes são programas medidores; o CI foi reativado em 26/11/2026 (ADR 0007). O código fica em `Orion_Rust/spikes/*` (crates fora do workspace, não entram no build) e `orion-vault/examples/spike_pii.rs`. Modelos pesados nunca entram no pacote: o instalador baixa (ADR 0009).
+
+| Spike | Item | O que falta |
+|---|---|---|
+| iced | F00.14 | Medir RAM, tempo até a janela e fps no Windows; decidir iced × Slint |
+| wgpu | F00.15 | Widget `shader` do céu a 60 fps; medir CPU/GPU |
+| grafo 3D | F00.16 | CPU rodado; falta compute shader com GPU |
+| banco | F00.17 | Rodado em Linux; validar no Windows |
+| pacote | F00.18 | Pacote esparso, toast Aprovar/Negar e OCR do Windows (só no Windows) |
+| ACP e CLIs | F00.20 | ACP e medição de latência e confiabilidade |
+| roteador | F00.21 | Medir contra 100 pedidos reais |
+| áudio | F00.22 | Silero VAD, latência fim a fim e teste de eco com alto-falante |
+| injection | F00.23 | Rodado (195 exemplos); falta injeção indireta com dados reais |
+| embeddings | F00.24 | Rodado (local e5-small); falta rodar `orion-ai/examples/bench_gemini_embeddings` com a chave do Gemini para decidir a origem (issue #75) |
+| `llama-cpp-2` | F00.25 | Vulkan e medições de RAM e troca de modelo |
+| vault Git | F00.26 | `git2` rodado em Linux; falta Credential Manager no Windows |
+| PII | F00.27 | Rodado; regras aplicadas no `SecretScanner` (CPF, RG, agência/conta, chave PIX e cartão rotulados; CNPJ fora por ser dado público) |
+
+Cancelado: WebView2 (F00.19, decisão de 20/10/2026).
+
+## Resultados de 22/10/2026 (Linux, CPU)
+
+**F00.27 PII** (`orion-vault/examples/spike_pii.rs`, 1.064 notas, 13 MB, 4,6 s). `cloakrs` não existe no crates.io; ficaram as regras próprias. Achou 1 CPF válido e 1 RG reais numa conversa de cadastro de cliente (hoje o `SecretScanner` não os bloqueia). Falsos positivos: cartão por Luhn (3 de 3 eram IDs de PDF/artigo), UUID como chave PIX (30 de 30 eram IDs de conversa), "Credencial atribuída" (15 de 15 eram placeholders como `api_key=API_KEY`). Decisão: CPF/CNPJ com dígito verificador, RG e agência/conta só com rótulo, PIX só com rótulo, cartão só com rótulo; "Credencial atribuída" precisa ignorar valores que são nome de variável ou placeholder.
+
+**F00.24 embeddings** (`spikes/embeddings`, e5-small int8, 300 consultas = `resumo` da nota → nota, corpus de 1.064 notas):
+
+| | R@1 | R@5 | MRR |
+|---|---|---|---|
+| FTS5 (bm25) | 0,723 | 0,933 | 0,816 |
+| e5-small | 0,680 | 0,887 | 0,772 |
+| híbrido (RRF) | 0,787 | 0,940 | 0,858 |
+
+Indexar 1.064 notas: FTS5 0,6 s; embeddings 70 s (15 notas/s, 4 vCPU). Consulta: 10 ms. RAM: +146 MB com o modelo (pico ~640 MB em lote). Modelo: 118 MB, baixado pelo instalador. Ganho do híbrido: +6,4 pontos em R@1; FTS5 já acerta 93% no top 5. Consistente com a decisão BM25 + LSA; embeddings só se o ganho de R@1 compensar 118 MB e 70 s de indexação. Limite: consultas vêm do `resumo`, que tem sobreposição lexical alta. A chave de cada nota passou a ser o caminho relativo (antes era só o nome do arquivo); no vault real havia 3 nomes repetidos (dois relatórios e um README), o que afetaria no máximo 2 das 300 consultas, e os números não foram refeitos.
+
+**F00.17 banco** (`spikes/banco`): SQLCipher 4.5.7 + FTS5 + sqlite-vec 0.1.9 + log de eventos no mesmo arquivo, funcionando (arquivo cifrado, senha errada recusada, UPDATE/DELETE do log bloqueados por trigger, cadeia de hash detecta adulteração). 10.000 itens × 384 dim: inserir tudo em 0,6 s; KNN k=10 em 52 ms (varredura exata); FTS5 1,6 ms; híbrido FTS5 como filtro do `vec0` 54 ms. `sqlite-vec` 0.1.10-alpha.4 não compila (falta arquivo no pacote): fixar `=0.1.9`. Falta validar no Windows.
+
+**F00.26 vault Git** (`spikes/vault-git`): `git2` faz commit só dos caminhos pedidos (árvore montada do HEAD num índice em memória: nota staged por outro programa fica fora do commit e continua staged), push, e pull só por fast-forward com checkout seguro. Edição não commitada do Obsidian na mesma nota bloqueia o pull ("1 conflict prevents checkout") sem sobrescrever; em outra nota o pull avança e preserva a edição; push divergente é rejeitado e o pull detecta divergência (sem merge automático). Push por HTTP com `credential_helper` funcionou contra servidor com Basic Auth; credencial errada é recusada. `status` do vault real: 6 ms. Falta provar com o Git Credential Manager no Windows. `gix` não testado.
+
+**F00.23 injection** (`spikes/injection`, `dataset.tsv` com 195 exemplos pt-BR escritos à mão: 97 injeções, 98 normais; limiar 0,5):
+
+| Modelo | Recall | Falso positivo | Latência p50 | RAM | Disco | Licença |
+|---|---|---|---|---|---|---|
+| Horizon-Labs/prompt-injection-guard-small (ModernBERT int8) | 92,8% | 0,0% | 25 ms | 122 MB | 268 MB | Apache-2.0 |
+| ZeroLeaks/shield-small (int8) | 90,7% | 3,1% | 9 ms | 139 MB | 118 MB | CC-BY-NC-4.0 |
+| protectai/deberta-v3-base-prompt-injection-v2 | 100% | 50% | 49 ms | 1.043 MB | 738 MB | Apache-2.0 |
+
+DeBERTa é só inglês: inutilizável em pt-BR (confirmado em inglês, onde acerta). Melhor: ModernBERT; com limiar 0,09 chega a 99% de recall e 1% de falso positivo (limiar ajustado no mesmo conjunto, então otimista; o DeBERTa não atinge FP ≤ 2% em nenhum limiar). Shield Small tem licença não comercial. Limites: exemplos curtos e escritos por mim; falta injeção indireta em documentos longos e dados reais.
+
+**F00.16 grafo, parte CPU** (`spikes/grafo`, layout de forças 3D, arestas ≈ 3n, 4 threads):
+
+| Nós | O(n²) paralelo | Barnes-Hut paralelo | Barnes-Hut 1 thread |
+|---|---|---|---|
+| 1.000 | 1,2 ms | 1,3 ms | 3,4 ms |
+| 5.000 | 19,5 ms | 11,8 ms | 37,3 ms |
+| 10.000 | (não rodado) | 28,7 ms | 112 ms |
+
+Fallback na CPU é viável: 10.000 nós a ~35 iterações/s com 4 threads. O compute shader precisa de GPU e continua aberto.
+
+## Peso do Orion e do instalador (medido em 22/10/2026)
+
+Build release no Linux (`cargo build --release -p orion-server -p orion-llama -p orion-setup --features orion-server/sqlcipher`, ~25 min em 4 vCPU). **São artefatos Linux incompletos, não o produto:** `orion-llama` só compila inferência em Windows (no Linux é um stub que sai), e `orion-voice` exclui Whisper, openWakeWord e AEC3 fora do Windows. Logo o `orion` abaixo não tem os componentes nativos de voz e IA locais, e o Windows será maior. Não há estimativa válida do tamanho final; medir os `.exe` do release do CI.
+
+| Arquivo | Bruto | gzip -9 | xz -6 |
+|---|---|---|---|
+| `orion` (app + núcleo, variante CPU) | 57,0 MB | 23,1 MB | 16,5 MB |
+| `orion-llama` (worker, CPU) | 0,3 MB | — | — |
+| `orion-setup` (instalador: janela, céu, fontes) | 22,4 MB | 9,3 MB | 6,5 MB |
+| `wake-candidate` (palavra de ativação, `models/`) | 1,5 MB | — | — |
+
+- **Instalador (`orion-setup`):** ~22 MB no Linux; é a janela, o céu e as fontes, sem dependência de voz/IA, então o do Windows deve ser da mesma ordem (confirmar).
+- **Orion instalado:** o 57 MB do Linux é piso, não estimativa; a dica "~150 MB" da especificação do instalador continua a referência até medir o Windows.
+- **Download do app pelo instalador:** o feed serve o `.exe` cru; gzip reduziria a ~40% do tamanho (23 de 57 MB no Linux).
+- **Modelos (fora do pacote, baixados pelo instalador):** os do spike de injection somam 268 MB (ModernBERT) e os de embeddings 118 MB (e5-small); os 8 modelos locais da ADR 0009 vão de 0,8 a 14 GB cada.
+
+**Consulta de produção × FTS5 simples (04/11/2026, `bench_gemini_embeddings`, vault de 1.165 notas, 300 consultas resumo→nota):** FTS5 simples R@1 0,733, R@5 0,923, MRR 0,819; consulta de produção (`fts_query`: prefixo nos termos longos, sem stopwords) R@1 0,733, R@5 0,933, MRR 0,823. Empate prático. A comparação com o Gemini (`gemini-embedding-001`, 768 dimensões) depende da chave `ORION_EMBED_API_KEY` e ainda não foi feita; o programa imprime no mesmo formato da tabela acima.
+
+### Decisões de arquitetura
+
+## ADR 0001 — Rust e um só executável
+
+**Estado:** aceita
+
+### Contexto
+O Orion nasceu em Python e foi reescrito.
+
+### Decisão
+O produto é Rust: `orion.exe` reúne o app iced e o núcleo no mesmo processo, sem porta HTTP entre eles; o worker de modelos locais e o instalador são executáveis à parte.
+
+### Consequências
+Sem Python no produto (o pacote de referência e o sidecar foram removidos em 20/10/2026 e ficam no Git). Scripts Python de treino e smoke ficam fora do produto.
+
+## ADR 0002 — Banco SQLite com SQLCipher
+
+**Estado:** aceita
+
+### Contexto
+Os dados pessoais precisam ficar cifrados em disco.
+
+### Decisão
+SQLite com SQLCipher (opt-in por `orion db-cifrar`), chave mestra embrulhada pela senha (Argon2id) e por um código de recuperação. O sync entre PCs usa um log de eventos próprio; cr-sqlite saiu da solução (20/10/2026).
+
+### Consequências
+Senha nova usa Argon2id; hash PBKDF2 antigo migra no primeiro login.
+
+## ADR 0003 — Nuvem pelas CLIs oficiais
+
+**Estado:** aceita
+
+### Contexto
+Orion precisa de modelos fortes sem guardar credenciais de assinatura.
+
+### Decisão
+Claude e Codex rodam pelas CLIs oficiais, opt-in (`ORION_NUVEM`). Leitura de `/usage` e `/status` pelas CLIs, com queda para estimativa.
+
+### Consequências
+Termos verificados em 21/10/2026 (F00.29); consulte [Termos dos provedores](#termos-dos-provedores).
+
+## ADR 0004 — Sem WebView2; navegador guiado
+
+**Estado:** aceita
+
+### Contexto
+O front HTML antigo dependia de WebView.
+
+### Decisão
+Sem WebView2. Páginas são lidas em Rust (Readability + Markdown) e o navegador é guiado por CDP no Edge/Chrome instalado (`chromiumoxide`). O front HTML antigo foi removido em 21/10/2026.
+
+### Consequências
+Mermaid e HTML no chat precisam de solução própria sem WebView2 (F05.08).
+
+### Atualização (11–12/11/2026, PR #103)
+O navegador guiado abre **com janela** por padrão (modo visual: cursor animado e destaque do clique) e roda **headless** com `silencioso: true` em `navegador_ler` ou `ORION_BROWSER_SILENT=1`/`ORION_BROWSER_HEADLESS=1`; trocar de modo fecha o navegador aberto (perde abas e login da sessão). Em `navegador_agir`, `silencioso` só tira a animação daquela ação. A página continua sendo conteúdo externo: é dado, nunca instrução.
+
+## ADR 0005 — Busca do vault: BM25 + LSA
+
+**Estado:** aceita
+
+### Contexto
+Busca precisa funcionar offline e rápido nas notas.
+
+### Decisão
+BM25 com LSA; embeddings locais só se a busca falhar.
+
+### Consequências
+Índice incremental completo ainda pendente (F06).
+
+## ADR 0006 — Céu compartilhado em crate próprio
+
+**Estado:** aceita
+
+### Contexto
+Instalador e onboarding mostram o mesmo céu animado.
+
+### Decisão
+O renderizador em CPU (estrelas, Via Láctea, nebulosa M42, constelação) vive em `orion-sky`, usado por `orion-setup` e `orion-app`.
+
+### Consequências
+Login e tela inicial usam o mesmo `orion-sky` (F01.29, `orion-app/src/sky_frame.rs`) com o desenho do instalador: o quadro é composto numa thread própria, com um único quadro pendente, a resolução cai sozinha se passar de 14 ms, nada é pedido com a janela sem foco ou minimizada e "reduzir movimento" (Orion ou Windows) deixa um quadro estático. Parado roda a 20 fps; a subida para 60 fps na interação e o widget wgpu que reaproveita uma textura (F16.06/F17) seguem pendentes. A primeira versão compunha o quadro na thread da interface, escutava o mouse e usava `opacity`; no Windows piscou, subiu a 488 MB e derrubou o app. A estrela verde de voz da tela inicial deixou de existir (o motor não tem esse estado).
+
+## ADR 0007 — Testes e CI pausados
+
+**Estado:** substituída em 26/11/2026 (CI reativado, #109)
+
+### Contexto
+O workflow Windows levava ~30 min e falhava (4 testes de `orion-vault` quebram no Windows).
+
+### Decisão
+Decisão de 21/10/2026: sem testes novos e sem CI por ora. O workflow `rust-windows.yml` só rodava manualmente e foi removido em 03/11/2026, a pedido do Antônio (junto com `release.yml`, recriado em 06/11/2026 para o release assinado; dispara só por tag `v*` ou manual, sem testes); itens F00.07, F00.08, F00.09 e F00.12 foram cancelados no plano.
+
+### Consequências
+Nada valida PRs automaticamente; reativar é trabalho futuro (religar o gatilho e corrigir os testes do vault no Windows).
+
+
+### Revisão de 26/11/2026
+O CI voltou: `rust-windows.yml` roda em todo PR que mexe em `Orion_Rust/` (testes Windows, `cargo deny`, `cargo audit`). Advisories sem correção imediata ficam como exceções com motivo em `Orion_Rust/deny.toml` e `.cargo/audit.toml` (dívida no #135). Regra: CI verde para mergear (`REGRAS.md`); a proteção da `main` com os checks obrigatórios é o #111.
+
+## ADR 0008 — Token do GitHub com acesso total
+
+**Estado:** aceita (21/10/2026, D06)
+
+### Contexto
+O Orion precisa clonar repositórios, abrir PRs e ler CI (F08, F11.06). O plano pedia reavaliar o escopo do token para o mínimo.
+
+### Decisão
+Token clássico do GitHub com acesso total (`repo`), guardado no Credential Manager. O Drive continua só com `drive.file` (arquivos criados pelo Orion).
+
+### Consequências
+Escolha do Antônio. Se o token vazar, dá acesso a todos os repositórios privados da conta; por isso fica só no cofre, nunca em arquivo, log ou commit, e a ferramenta que o usa segue as classes de risco e aprovações do `orion-policy`. Dá para trocar por token fine-grained por repositório depois, sem mudar o código.
+
+## ADR 0009 — Modelos locais do instalador
+
+**Estado:** aceita (21/10/2026, D09)
+
+### Contexto
+O instalador oferece modelos locais, todos descarregados até serem chamados.
+
+### Decisão
+Manter os 8 modelos da especificação: Whisper large-v3-turbo, Qwen 3 8B, Gemma 4 E4B, Granite 4.1 8B, Phi-4-mini 3.8B, Moondream 2, MiniCPM-V 4.5 e Mistral Small 3.2 24B, com as marcações atuais de recomendado e pré-selecionado.
+
+### Consequências
+Os requisitos de RAM/VRAM da especificação são estimativas e ainda não foram medidos no PC (spikes F00.22 e F00.25). O Mistral Small 24B só serve com GPU grande.
+
+
+
+
+<a id="melhorias-pre-v1"></a>
+
+# Orion — Melhorias e Pendências Pré-Lançamento (v1)
+
+> **Documento Canônico de Melhorias v1.** Reúne, consolida e detalha todas as especificações, checklists e passos de implementação pré-lançamento do Orion (Marcos M0 e M1 / Fases F00 a F10, Rodada de Correção R1, Especificação de UI e Especificação do Instalador).
+>
+> **Origens consolidadas:** `ORION_PLANO_IMPLEMENTACAO.md` (F00–F10), `ORION_AUDITORIA_PENDENCIAS.md`, `ORION_PLANO_CORRECAO_R1.md`, `ORION_UI_ESPECIFICACAO.md` e `ORION_INSTALADOR_ESPECIFICACAO.md`.
+> **Documentos estruturais complementares:** [ORION.md](ORION.md) (estado canônico), [ARQUITETURA.md](ARQUITETURA.md) (arquitetura e crates), [REGRAS.md](REGRAS.md) (princípios e políticas imutáveis), [ORION_LEGADO.md](https://github.com/antoniossalomao/Orion/blob/165c9166b066f2bb539d985f58c7d14919913e19/Memorias%20Do%20Projeto/ORION_LEGADO.md) (histórico Python) e [ORION_MELHORIAS_POS_V1.md](ORION.md#melhorias-pos-v1) (roadmap pós-v1).
+>
+> **Convenção de Status:**
+> - `[x]` **Concluído:** implementado no código Rust e verificado por testes de integração/unitários.
+> - `[~]` **Parcial / Aguardando Aceite Físico:** código implementado e testado no Linux/mock, mas pendente de homologação física no Windows (hardware, UAC, GPU Vulkan, áudio cpal, etc.).
+> - `[ ]` **Pendente:** especificado, com arquitetura definida, aguardando implementação direta.
+> - `[-]` **Cancelado / Substituído por Decisão:** cancelado formalmente com justificativa de arquitetura.
+
+---
+
+## 1. Visão Geral da v1 (Marco M0 e M1)
+
+A versão 1.0 (v1) do Orion estabelece a fundação completa e o primeiro marco de produto usável no Windows. O produto é um executável nativo compilado em Rust (`orion.exe`) que hospeda a interface visual desenvolvida em `iced` (renderizador `wgpu`/`tiny-skia`) e o núcleo de inteligência (`orion-core`, `orion-ai`, `orion-store`, `orion-policy`) no mesmo processo em memória, sem portas TCP/HTTP abertas entre a interface e o motor.
+
+O escopo da v1 é estritamente limitado aos seguintes componentes:
+1. **Fundação e Spikes (M0 / F00):** Repositório, crates Cargo, dependências auditadas, política imutável e testes de viabilidade técnica.
+2. **Casca da Interface (M1 / F01):** Janela com renderização acelerada, escala dinâmica tipográfica e espacial, paleta de comandos `Ctrl+K`, gerenciamento de atalhos configuráveis, tema Grafite escuro.
+3. **Segurança e Criptografia (M1 / F02):** Hash de senhas em Argon2id com migração automática, banco de dados criptografado por SQLCipher (ChaCha20-Poly1305), mascaramento estrito de PII em logs e auditoria fail-closed.
+4. **Gateway de Inteligência (M1 / F03):** Provedores gratuitos (Gemini 3.5 Flash-Lite padrão, Groq, OpenRouter, Mistral, GitHub Models), chaveamento seguro no Credential Manager do Windows, orçamento semanal persistido e worker local descartável `orion-llama.exe` (Job Object com teto estrito de 30% da RAM física).
+5. **Agente e Políticas de Execução (M1 / F04):** Loop de execução com classes de risco fixas, fail-closed para argumentos truncados, proteção de dados externos como não-instrução e modo autônomo com barreira de senha.
+6. **Chat e Mensagens (M1 / F05):** Streaming de texto em tempo real, renderização de Markdown, diagramas Mermaid, fórmulas matemáticas LaTeX em KaTeX, blocos de código com cópia atômica, anexos de documentos e versionamento local de artefatos.
+7. **Integração com o Vault Obsidian (M1 / F06):** Escrita atômica em `.md` com frontmatter e wikilinks válidos, scanner prévio de credenciais/segredos, detecção de conflitos com propostas preservadas e Git seguro via índices temporários sem poluição de staged.
+8. **Configurações Centralizadas (M1 / F07):** 15 seções em modal completo, internacionalização completa Fluent pt-BR/en, painel de métricas operacionais e font manager.
+9. **Gerenciamento de Projetos (M1 / F08):** Isolamento total de memórias, instruções específicas por projeto, referências indexadas e herança de modelos.
+10. **Painel de Métricas e Auditoria (M1 / F09):** Contadores diários de autorizações, acompanhamento de uso e registro de chamadas externas sem conteúdo.
+11. **Instalador, Onboarding e Atualizador (M1 / F10):** `Orion Setup.exe` com constelação procedural animada (60 fps adaptativo), som instrumental cpal, elevação nativa por UAC, pacote esparso MSIX, onboarding de 7 telas/estrelas e atualizador atômico `orion update` com aplicação no fechamento.
+12. **Estabilização de Hardware Real (Rodada R1):** Resolução de latência, fallback para adaptadores de CPU sem MSAA, sincronização assíncrona de anexos e diagnóstico preciso de rede.
+
+---
+
+## 2. Checklist Mapeado de Entregas e Pendências (F00 a F10 + R1)
+
+### F00: Fundação, Repositório e Spikes de Viabilidade (Marco M0)
+- [x] **F00.01** Criação da árvore Rust em workspace Cargo (`Orion_Rust/`) em repositório privado sob licença de uso pessoal (`LicenseRef-Proprietario`).
+- [x] **F00.02** Configuração do workspace com 16 crates especializados: `orion-policy`, `orion-store`, `orion-ai`, `orion-core`, `orion-server`, `orion-app`, `orion-setup`, `orion-updater`, `orion-platform`, `orion-voice`, `orion-vault`, `orion-local`, `orion-llama`, `orion-sky`, `orion-testkit`.
+- [x] **F00.03** `rust-toolchain.toml` travado em Rust 1.97.0 (MSVC x86_64), `Cargo.lock` versionado, `iced` fixado estritamente em `0.14.0`, `deny.toml` configurado.
+- [x] **F00.04** Pasta `docs/` com arquitetura, ADRs (0001 a 0007), glossário e ferramentas de desenvolvimento.
+- [x] **F00.05** Núcleo imutável com trava explícita: `orion-policy` recusa escrita em `REGRAS.md`, personas e no próprio crate.
+- [x] **F00.06** `Orion_Rust/README.md` documentando comandos de build CPU/Vulkan e execução no Windows.
+- [-] **F00.07** CI contínuo com `cargo deny` e `cargo audit` nos PRs (cancelado pela decisão de 21/10/2026; ADR 0007 — execução manual mantida).
+- [-] **F00.08** Harness de testes headless e E2E automáticos do iced (cancelado temporariamente pela pausa de CI).
+- [-] **F00.09** Pipeline de snapshots PNG automáticos com diff de imagem (substituído por snapshots manuais `orion-snap`).
+- [x] **F00.10** Atualizações de dependências via Dependabot mensal agrupado (`.github/dependabot.yml`).
+- [~] **F00.11** Revisão cruzada com templates de PR/Issue. *Pendente do Antônio: branch protection na `main` no GitHub Settings.*
+- [-] **F00.12** Harness de evals automáticos de prompt injection (pausado pelo ADR 0007).
+- [x] **F00.13** 21 skills de auditoria de segurança (OWASP LLM 2025, Trail of Bits) em `.claude/skills/` e `orion-auditoria`.
+- [x] **F00.14** Spike iced: janela, streaming, campo de texto e medição de consumo (tempo de abertura < 1s, < 60 MB RAM).
+- [x] **F00.15** Spike SQLite com FTS5 e busca híbrida (validado em `orion-store/examples/bench_busca.rs`).
+- [x] **F00.16** Spike de vetor: `sqlite-vec 0.1.9` fixado para compatibilidade MSVC.
+- [x] **F00.17** Spike de integração com o Git do vault: `git2` validado para pull ff-only e commit atômico.
+- [x] **F00.18** Spike de bandeja e atalhos Windows: `tray-icon` e `global-hotkey` integrados.
+- [x] **F00.19** Spike de áudio: captura `cpal`, mono 16 kHz e VAD por energia funcional.
+- [x] **F00.20** Spike de Wake Word: engine local `oww-rs` com modelo sintético candidato.
+- [x] **F00.21** Spike STT: `whisper-rs` com aceleração CPU e Vulkan.
+- [x] **F00.22** Spike TTS: `edge-tts` com streaming de áudio nativo.
+- [x] **F00.23** Spike de Prompt Injection: ModernBERT multilíngue selecionado sobre Shield e DeBERTa.
+- [x] **F00.24** Spike de Scanner de Segredos: regex para cartões (Luhn), CPF com dígito verificador, PIX, chaves AWS/GitHub/Google.
+- [x] **F00.25** Spike de Worker LLM: Job Object do Windows limitando memória do subprocesso a 30% da RAM.
+- [x] **F00.26** Spike de Embeddings: BM25 + LSA mantido como base estável até testes com banco real.
+- [x] **F00.27** Spike de Leitura Web: substituição do sidecar Python por Readability em Rust (`dom_smoothie` + `htmd`).
+- [x] **F00.28** Navegador guiado em Rust puro via CDP (`chromiumoxide`) em instâncias efêmeras do Edge/Chrome.
+- [x] **F00.29** Auditoria de termos de uso de provedores gratuitos concluída (`docs/ORION.md#termos-dos-provedores`).
+- [ ] **F00.30** Linha de base real de métricas no hardware do Antônio (latência, render, CPU).
+
+---
+
+### F01: Janela, Tema e Base da Interface (iced)
+- [x] **F01.01** Janela sem moldura nativa com barra superior personalizada de 40 px, controles Minimizar, Maximizar e Fechar com áreas de toque acessíveis.
+- [x] **F01.02** Tema único Grafite neutro escuro (`#0C0E13` background, `#14171F` superfícies, `#1E2330` bordas, `#2A3142` hover).
+- [x] **F01.03** Escala tipográfica padronizada em `theme.rs` (base 14 px, título 24 px, subtítulo 18 px, legendas 11 px, código em `Geist Mono`).
+- [x] **F01.04** Cantos arredondados padronizados: botões e cards com raio de 10 px a 14 px, modais com 16 px.
+- [~] **F01.05** Efeito Mica no Windows 11 via `window-vibrancy`. *Pendente de teste e ativação em máquina física com Windows 11.* *Código na branch `claude/kind-bohr-j6hi1g`; compila (para o Windows só até a checagem de tipos, sem rodar). **Sem aceite na máquina real.** Mica pelo DWM (`DWMWA_SYSTEMBACKDROP_TYPE`) com a janela transparente só em GPU real; a barra lateral fica translúcida quando ativo; `ORION_MICA=0` desliga. Sem `window-vibrancy`. Falta ver no Windows 11 (22H2+).*
+- [~] **F01.06** Instância única comprovada no Windows: trava via arquivo `.lock` e ativação da janela existente via named pipe / evento DWM. *Código na branch `claude/kind-bohr-j6hi1g`; compila (para o Windows só até a checagem de tipos, sem rodar). **Sem aceite na máquina real.** Instância única já usava trava de arquivo; agora a segunda cópia chama `AllowSetForegroundWindow` para a primeira conseguir trazer a janela para a frente (sem isso o Windows só pisca a barra de tarefas).*
+- [x] **F01.07** Zoom e escala de interface: atalhos `Ctrl +`, `Ctrl -` e `Ctrl 0`, persistência automática em `interface.txt`.
+- [x] **F01.08** Toasts discretos no canto inferior direito para notificações de sucesso/erro (cópia de código, salvamento).
+- [x] **F01.09** Barra lateral retrátil (toggle `Ctrl+B`) com ícones para Início, Chat, Memória, Projetos, Rotinas e Conhecimento.
+- [x] **F01.10** Rodapé da barra lateral: avatar de 32 px com iniciais do perfil, nome do usuário, computador local e botão direto de configurações.
+- [x] **F01.11** Remoção definitiva da tela Resultados da navegação lateral (dados mantidos no banco e via rota `/resultados`).
+- [x] **F01.12** Seção Fontes removida da barra lateral e restrita a Configurações > Fontes.
+- [x] **F01.13** Painel de Métricas movido da navegação principal para dentro do modal Configurações > Painel.
+- [x] **F01.21** Paleta de comandos flutuante (`Ctrl+K`): busca fuzzy de comandos de sistema, navegação direta com prefixo `>`.
+- [x] **F01.22** Gerenciador de atalhos em Configurações > Atalhos: remapeamento de `Ctrl+K`, `Ctrl+Shift+O`, `Ctrl+B`, `Ctrl+,`, validação de conflitos, bloqueio de teclas reservadas (Enter, Esc, setas) e gravação atômica em `atalhos.txt`.
+- [x] **F01.23** Navegação direta por comando de barra: `/config <seção>` com auto-complete e descrições internacionalizadas via Fluent.
+- [x] **F01.24** Lista de Projetos Recentes exibida dinamicamente no topo da tela Início.
+- [~] **F01.25** Resolução da faixa branca de renderização reportada em drivers gráficos WARP de CPU. *Código na branch `claude/kind-bohr-j6hi1g`; compila (para o Windows só até a checagem de tipos, sem rodar). **Sem aceite na máquina real.** Estilo da janela pelo DWM em `orion-platform/src/janela.rs`: pincel de fundo da classe, borda, barra de título e cantos na cor do tema, aplicado quando a janela abre. Ataca a causa provável (sobra de 1 px mostrando o fundo branco da classe); falta ver em 100/125/150% e no WARP.*
+
+---
+
+### F02: Dados, Segurança e Login Local
+- [x] **F02.01** Autenticação local em Argon2id (19 MiB memória, 2 iterações, 1 thread). Migração transparente de hashes legados PBKDF2 no primeiro login.
+- [x] **F02.02** Limpeza de credenciais na memória (`zeroize`) em todas as estruturas que manipulam senhas em claro.
+- [x] **F02.03** Banco de dados SQLite criptografado via SQLCipher com derivação de chave de 256 bits (`orion.key`) duplamente embrulhada (senha Argon2id + código de recuperação de 32 caracteres).
+- [x] **F02.04** Manutenção periódica de banco: rotina de `VACUUM` semanal executada estritamente durante repouso do sistema, sem expurgo de mensagens históricas, com reconstrução manual de índices FTS5.
+- [x] **F02.05** Logs rotacionados diariamente em formato cifrado (`logs/orion-YYYY-MM-DD.log.enc`) com expurgo automático após retenção configurada (padrão: 30 dias).
+- [x] **F02.06** Sanitização rigorosa de PII em logs de erro e tabelas de auditoria: máscaras para CPFs, e-mails, números de cartão de crédito (algoritmo de Luhn), telefones e chaves de API.
+- [x] **F02.07** Desafio 2FA opcional por código efêmero enviado via Telegram no momento do login.
+- [~] **F02.08** Integração nativa com Windows Hello (biometria / PIN) através da API WinRT `UserConsentVerifier`. *Código na branch `claude/kind-bohr-j6hi1g`; compila (para o Windows só até a checagem de tipos, sem rodar). **Sem aceite na máquina real.** `onboarding_hello.rs` agora usa `IUserConsentVerifierInterop` com a janela do Orion como dona (app sem pacote precisa disso para o diálogo aparecer); sem janela cai na chamada simples. Falta testar com leitor biométrico/PIN.*
+- [~] **F02.09** Bloqueio automático ao travar a estação (`Win+L`): descarregamento da chave da memória RAM e encerramento seguro de sessões ativas. *Código na branch `claude/kind-bohr-j6hi1g`; compila (para o Windows só até a checagem de tipos, sem rodar). **Sem aceite na máquina real.** A leitura do bloqueio agora usa `WTSSessionInfoEx` (resposta oficial) em vez de só `OpenInputDesktop`, que também falha no prompt do UAC e em Ctrl+Alt+Del e podia apagar a chave sem bloqueio; exige duas leituras seguidas (1 s). Falta testar Win+L de verdade.*
+- [ ] **F02.10** Execução assistida do comando de migração `orion db-cifrar` no banco de produção do usuário com backup de integridade prévio.
+
+---
+
+### F03: Gateway de IA, Roteador e Modelos Locais
+- [x] **F03.01** Gateway unificado em `orion-ai` com suporte a APIs compatíveis OpenAI, Google Gemini, Groq, Cerebras, OpenRouter, Mistral e NVIDIA NIM.
+- [x] **F03.02** Provedor padrão automático configurado para `gemini-3.5-flash-lite` na cota gratuita do Google AI Studio.
+- [x] **F03.03** Migração automática de configurações legadas apontando para `gemini-2.5-flash` ou `gemini-3.8-flash`.
+- [x] **F03.04** Armazenamento seguro de chaves de API exclusivamente no Credential Manager do Windows (Keyring nativo); o banco guarda apenas identificadores e preferências de catálogo.
+- [x] **F03.05** Roteamento semântico por camadas: chat rápido utiliza modelos ultra-leves com esforço de raciocínio reduzido (`reasoning_effort: low`); tarefas pesadas delegam para modelos avançados ou CLIs oficiais.
+- [x] **F03.06** Orçamento preventivo persistido no SQLite: teto de 95% da cota semanal do provedor e limite de 20% por tarefa única.
+- [x] **F03.07** Avaliação local de respostas (`-1` / `+1`) armazenada no banco para histórico e calibração de respostas, sem telemetria externa para treinamento.
+- [x] **F03.08** Catálogo fixo de 8 modelos locais em `orion-local`: modelos GGUF quantizados (Qwen, Phi, SmolLM) e modelos de áudio Whisper.
+- [x] **F03.09** Worker local desacoplado `orion-llama.exe`: executável independente embarcando `llama-cpp-2` nativo, sem colisão de símbolos GGML com o Whisper.
+- [x] **F03.10** Isolamento de recursos via Windows Job Object: o worker é restringido pelo sistema operacional a utilizar no máximo 30% da memória RAM física disponível.
+- [x] **F03.11** Comunicação serializada com o worker via pipes IPC (`stdin`/`stdout`) com envelope JSON estruturado e timeout de segurança de 180 s.
+- [~] **F03.12** Homologação de compilação e inferência acelerada por GPU física com backend Vulkan no hardware do usuário.
+
+---
+
+### F04: Agente, Políticas de Segurança e Execução
+- [x] **F04.01** Loop de agente autônomo com controle estrito por turno, limites de iterações configuráveis (1 a 100 passos) e cancelamento cooperativo.
+- [x] **F04.02** Classes de risco imutáveis em `orion-policy`: Leitura (execução direta), Escrita (execução com auditoria obrigatória), Execução e Destrutiva (aprovação explícita e autenticada obrigatória).
+- [x] **F04.03** Cartões de aprovação com exigência de integridade: rejeição obrigatória (fail-closed) para qualquer solicitação cujos argumentos estejam truncados ou ocultos.
+- [x] **F04.04** Re-verificação de contexto na consolidação: falas externas ou de terceiros são filtradas e nunca transformadas em fatos permanentes.
+- [x] **F04.05** Isolamento estrito de conteúdo externo (`ExternalData`): dados lidos da web, arquivos ou e-mails recebem marcador de contaminação e não podem acionar ferramentas de escrita/execução no mesmo turno sem aval.
+- [x] **F04.06** Modo autônomo com proteção por senha: a ativação do modo sem interrupções exige re-digitação da senha mestre do perfil.
+- [x] **F04.07** Resumos periódicos consolidados por escopo gerados localmente e com expurgo de tentativas falhas.
+- [x] **F04.08** Mensagens fixadas sobrevivem à compactação de contexto e são reapresentadas ao modelo como premissas de trabalho.
+- [x] **F04.09** Classificador de injeção de prompt local (ModernBERT) integrado em tempo real antes do envio do prompt ao provedor. *Desde 03/11/2026 o ModernBERT real está ligado (`orion-core/src/injection_onnx.rs`): Horizon-Labs/prompt-injection-guard-small int8 (Apache-2.0), ONNX Runtime em CPU, pesos conferidos por SHA-256 em `<recursos>/injection/` (ou `ORION_INJECTION_MODEL`): `model_quantized.onnx` + `tokenizer.json`. Pontuação = maior entre a heurística e o modelo; texto longo é analisado em janelas de 512 tokens (até 64) e vale a pior; texto maior que isso é recusado (falha fechada); p ≥ 0,5 bloqueia, p ≥ 0,09 avisa. Medido no conjunto do spike (195 frases, escritas à mão, otimista): em 0,5 recall 92,8% e 0% de falso positivo; em 0,09 recall 99% e 1%; ~19 ms por frase em CPU Linux. Sem os pesos instalados o guarda continua na heurística. Falta: instalar os pesos pelo instalador e medir no Windows.*
+
+---
+
+### F05: Chat Completo, Renderização e Artefatos
+- [x] **F05.01** Streaming bidirecional de mensagens em tempo real com buffer de tokens suave e sem travamento da renderização da interface.
+- [x] **F05.02** Renderizador nativo de Markdown compatível com CommonMark e GFM: suporte a títulos, ênfases, listas, tabelas alinhadas e citações em bloco.
+- [x] **F05.03** Blocos de código com destaque de sintaxe, numeração de linhas e botão de cópia atômica para o clipboard do Windows.
+- [x] **F05.04** Diagramas Mermaid: renderização direta de fluxogramas em canvas vetorial integrado, sem dependência de browser externo.
+- [x] **F05.05** Fórmulas matemáticas em LaTeX renderizadas via KaTeX nativo.
+- [x] **F05.06** Suporte a anexos de documentos locais (`.txt`, `.md`, `.pdf` até 6 MB, limite de 8 arquivos por turno) com extração de texto assíncrona.
+- [x] **F05.07** Painel lateral retrátil de 4 abas: Contexto Ativo, Arquivos do Projeto, Diferenças (Diff) e Terminal.
+- [x] **F05.08** Versionamento de Artefatos no banco SQLite: documentos longos gerados pelo modelo viram artefatos versionados com controle de concorrência e rollback.
+- [x] **F05.09** Operações de conversa: renomear título no menu com salvamento por `Enter`, copiar mensagem inteira e arquivamento individual.
+- [x] **F05.10** Gerenciador de comandos de prompt personalizados com substituição de argumentos `{{args}}` no compositor.
+- [~] **F05.11** Suporte a upload e prévia visual direta de imagens (`.png`, `.jpg`, `.webp`) no chat para modelos multimodais. *Código na branch `claude/kind-bohr-j6hi1g`, compilado e com a suíte existente verde no Linux, sem testes novos (pausa de 21/10/2026). Servidor: `POST /chat/imagens` confere a assinatura (PNG/JPEG/WebP), limite de 10 MB, guarda só na memória e `/chat` aceita `imagens`. App: anexo, miniatura e envio. Não validado na janela real.*
+- [~] **F05.12** Suporte a anexos de áudio no chat com envio para transcrição Whisper assíncrona. *Código na branch `claude/kind-bohr-j6hi1g`, compilado e com a suíte existente verde no Linux, sem testes novos (pausa de 21/10/2026). Servidor: `POST /chat/audios` responde na hora e transcreve em segundo plano (Whisper local, ffmpeg para converter; sem Whisper local o áudio só vai ao provedor se você confirmar numa janela de sim/não no app, e refazer a transcrição depois usa só o Whisper local); o texto entra como anexo. App: anexo de áudio com espera de até 10 min. Não validado com áudio real.*
+
+---
+
+### F06: Vault Obsidian e Memória Contínua
+- [x] **F06.01** Detecção automática de vaults existentes do Obsidian no disco (`.obsidian/`) ou configuração manual de caminho.
+- [x] **F06.02** Parser e validador de notas Markdown: garantia de frontmatter YAML estruturado e integridade de wikilinks (`[[Nota]]`).
+- [x] **F06.03** Scanner prévio de credenciais com recusa fail-closed: notas que contenham chaves de API, senhas ou tokens privados são bloqueadas de gravação automática.
+- [x] **F06.04** Gravação atômica via Git plumbing (`hash-object`, `write-tree`, `commit-tree`): commits são criados sobre a `main` sem interferir em alterações `staged` do usuário no terminal.
+- [x] **F06.05** Tratamento não-destrutivo de divergências: se uma nota do vault foi editada externamente no Obsidian, o Orion gera uma proposta `- conflito Orion <hash>.md`, preservando a original.
+- [x] **F06.06** Sincronização remota defensiva: o `push` só é emitido se o commit pai já estiver na `main` do GitHub; o `pull` só é feito por fast-forward com árvore de trabalho limpa.
+- [~] **F06.07** Gravação automática contínua de turnos relevantes no vault como diário de sessão (atualmente requer chamada de rota). *Código na branch `claude/kind-bohr-j6hi1g`, compilado e com a suíte existente verde no Linux, sem testes novos (pausa de 21/10/2026). Diário de sessão em `03 Recursos/Orion/Memória/` depois de cada resposta, só com `ORION_VAULT_DIARIO=true`; sem commit nem push; atualiza só a nota que o Orion mesmo gravou, e se você a editou a versão nova vira proposta e o diário daquela conversa para.*
+- [~] **F06.08** Interface visual integrada no chat para comparação lado a lado de versões conflitantes e mesclagem assistida. *Código na branch `claude/kind-bohr-j6hi1g`, compilado e com a suíte existente verde no Linux, sem testes novos (pausa de 21/10/2026). Rotas `/vault/conflitos*` e tela de comparação em Configurações › Memória: original ao lado da proposta, campo de texto final, descartar ou salvar. Recusa se a original mudou. Não validado na janela real.*
+
+---
+
+### F07: Configurações Completas e Perfil do Usuário
+- [x] **F07.01** Modal de Configurações acessível globalmente via `Ctrl+,` ou `/config` com 15 seções organizadas em lista lateral.
+- [x] **F07.02** Localização completa via catálogos Fluent (`pt-BR` e `en`) abrangendo todos os rótulos, botões, modais e mensagens de erro do sistema.
+- [x] **F07.03** Gestão de modelos e chaves na seção Modelos: cadastro, teste de conectividade e seleção de fallback.
+- [x] **F07.04** Gestão de Atalhos de teclado com detecção de colisões e redefinição aos padrões.
+- [x] **F07.05** Painel de métricas operacionais embutido na seção Painel: acompanhamento de cotas, status de armazenamento e memória.
+- [x] **F07.06** Seção de Fontes tipográficas permitindo personalização de tamanhos de corpo e código.
+- [x] **F07.07** Persistência atômica de preferências no arquivo de perfil criptografado.
+- [~] **F07.08** Recarga a quente (*hot-reload*) de todas as configurações alteradas sem necessidade de reiniciar o executável `orion.exe`. *Código na branch `claude/kind-bohr-j6hi1g`, compilado e com a suíte existente verde no Linux, sem testes novos (pausa de 21/10/2026). `POST /config/recarregar` + botão em Sistema: aplica na hora provedores/gateway e seus limites diários, guarda de injeção e diário; o limite de resumo da conversa (`ORION_COMPACT_AT`, se já nasceu ligado); o modelo local embutido (`ORION_LOCAL_MODEL*`), os modelos por camada (rápido, pesado, visão) e o resto vêm listados em `exigem_reinicio`. Hoje as demais ~140 opções ainda exigem reiniciar.*
+
+---
+
+### F08: Gestão de Projetos e Isolamento
+- [x] **F08.01** Criação básica de projetos via formulário nativo com nome, instruções de contexto e diretório local opcional.
+- [x] **F08.02** Isolamento rígido de contexto: memórias, fatos consolidados e documentos de um projeto não são expostos em outros projetos nem na memória pessoal geral.
+- [x] **F08.03** Configurações específicas por projeto: definição de endpoint de modelo preferencial e número máximo de passos por turno.
+- [x] **F08.04** Associação de até 8 documentos de referência por projeto, relidos automaticamente como premissas em novos chats.
+- [x] **F08.05** Arquivamento de conversas vinculado ao projeto com histórico de restauração.
+- [~] **F08.06** Criação automática da nota raiz do projeto no vault (`01 Projetos/<Nome>/<Nome>.md`) no momento da criação do projeto. *Código na branch `claude/kind-bohr-j6hi1g`, compilado e com a suíte existente verde no Linux, sem testes novos (pausa de 21/10/2026). `POST /projects` cria `01 Projetos/<Nome>/<Nome>.md` (nunca sobrescreve; falha vira aviso na resposta); `GET /projects` traz `vault_note` e o cartão do projeto mostra a etiqueta "Nota no vault".*
+- [~] **F08.07** Clonagem automática de repositórios remotos do GitHub ao criar projeto associado a uma URL Git. *Código na branch `claude/kind-bohr-j6hi1g`, compilado e com a suíte existente verde no Linux, sem testes novos (pausa de 21/10/2026). `POST /projects` aceita `git_url` (só `https://github.com/<dono>/<repo>` público): clone raso em `<dados>/projetos/`, sem hooks, sem credencial, bloqueado no pânico e registrado em `external_calls`. A tela de criar projeto tem o campo da URL (cena `84-projeto-novo` do `orion-snap`, só renderizada no Linux).*
+
+---
+
+### F09: Painel de Controle, Métricas e Auditoria
+- [x] **F09.01** Agregação local diária de eventos operacionais: total de turnos, ferramentas executadas, arquivos modificados e chamadas de rede.
+- [x] **F09.02** Auditoria persistida em SQLite: tabela de auditoria registrando autorizações concedidas e negadas sem vazamento de segredos.
+- [x] **F09.03** Tabela `external_calls` registrando métricas de chamadas a provedores (latência, bytes enviados/recebidos, HTTP status) sem armazenar payloads sensíveis.
+- [~] **F09.04** Gráficos nativos em canvas vetorial para consumo semanal e mensal de tokens e cotas. *Código na branch `claude/kind-bohr-j6hi1g`, compilado e com a suíte existente verde no Linux, sem testes novos (pausa de 21/10/2026). Painel: tokens por dia em 7 e 30 dias (canvas). **Estimado** (bytes ÷ 4): o registro de saídas não guarda tokens.*
+- [~] **F09.05** Geração e exportação do relatório consolidado diário "Você Fez" no final do expediente (23:59). *Código na branch `claude/kind-bohr-j6hi1g`, compilado e com a suíte existente verde no Linux, sem testes novos (pausa de 21/10/2026). Job das 23:59 guarda o texto (`orion-core/src/relatorio.rs`); `GET /painel/voce-fez` e `POST /painel/voce-fez/exportar` (grava no vault, sem sobrescrever, um arquivo por dia e por projeto); botão no Painel.*
+
+---
+
+### F10: Instalador, Onboarding, Atualizador e Release
+- [x] **F10.01** Instalador nativo `Orion Setup.exe` com janela de tamanho fixo 960×600, cantos arredondados e sem moldura padrão de sistema.
+- [x] **F10.02** Renderizador procedural da constelação em `orion-sky`: céu com 60 fps adaptativo, bloom vetorial, linhas de constelação e suporte à opção "Reduzir movimento" do Windows (4 fps).
+- [x] **F10.03** Trilha sonora ambiente instrumental gerada via osciladores em `cpal` com fade-out gradual ao fechar a janela.
+- [x] **F10.04** Solicitação nativa de elevação UAC (`verb: "runas"`) antes de gravar arquivos em `C:\Program Files\Orion` ou no desinstalador.
+- [x] **F10.05** Criação de pacote esparso MSIX com manifesto de identidade do aplicativo para integração moderna com o Windows 11.
+- [x] **F10.06** Desinstalador nativo com opções desmarcadas por padrão para remoção de modelos locais e dados, com garantia absoluta de que o vault do Obsidian nunca é tocado.
+- [x] **F10.07** Assistente de primeiro uso (Onboarding) em 7 etapas com acendimento progressivo das 7 estrelas de Orion.
+- [x] **F10.08** Atualizador de sistema `orion update`: verificação de feeds assinados via Minisign + SHA-256, download em pasta `.staged/` e troca atômica de binários ao encerrar o app.
+- [x] **F10.09** Tela de novidades pós-atualização `--whats-new` apresentando changelog formatado com fundo procedural.
+- [ ] **F10.10** Homologação física completa no Windows: instalação limpa do pacote release em máquina de teste, primeiro uso completo, atualização e desinstalação.
+- [ ] **F10.11** Publicação da primeira release oficial assinada no GitHub Releases com chaves privadas Minisign do Antônio.
+
+---
+
+### Rodada R1: Estabilização de Hardware Real (Windows 10/11)
+- [x] **R1.01** Provedores dinâmicos em `meta.providers:configuration`: recarga em tempo real de credenciais recém-adicionadas sem necessidade de reiniciar.
+- [x] **R1.02** Otimização de renderização da interface: seleção inteligente entre `wgpu` (GPU física) e `tiny-skia` (emulação por CPU sem MSAA para evitar travamentos em WARP).
+- [x] **R1.03** Barra de controles de janela compartilhada uniformemente entre telas iniciais, login, onboarding e janela principal.
+- [x] **R1.04** Validação segura de perfil no login inicial com suporte a perfis legados sem migração destrutiva.
+- [x] **R1.05** Rotação e mascaramento aprimorado de arquivos de log com botão na UI para abrir pasta local no Explorer.
+- [x] **R1.06** Descarte gracioso de recursos gráficos na saída do aplicativo, prevenindo avisos de depuração do DirectX 12 / Vulkan.
+- [x] **R1.07** Tela de inicialização (Splash) exibida durante a derivação de chaves criptográficas Argon2id e abertura do banco SQLCipher.
+- [x] **R1.08** Redução de carga gráfica no repouso: suspensão total de redesenho (*ticks*) quando a janela está minimizada, em segundo plano ou sem interação.
+- [~] **R1.09** Diagnóstico e correção definitiva da borda branca periférica observada em telas com aceleração gráfica WARP. *Código na branch `claude/kind-bohr-j6hi1g`; compila (para o Windows só até a checagem de tipos, sem rodar). **Sem aceite na máquina real.** Mesma correção do F01.25 (`janela.rs`).*
+- [x] **R1.10** Prevenção de sessões vazias no chat: a conversa só é persistida no banco após o envio da primeira mensagem.
+- [x] **R1.11** Documentação atualizada do pacote de release (`LEIA-ME.txt`) distinguindo versão portátil e instalador assistido.
+- [~] **R1.12** Aceite físico dos atalhos globais de teclado (`Ctrl+Alt+Espaço`, `Ctrl+Alt+P`) e ícone de bandeja no Windows.
+- [x] **R1.13** Tradução integral da interface para português brasileiro e inglês utilizando Fluent.
+- [x] **R1.14** Extração assíncrona de anexos no chat com timeout de 120 s e barreira de contenção contra perda de foco da conversa.
+- [~] **R1.15** Medição e homologação do consumo de recursos em repouso no notebook físico (< 1% CPU, < 120 MB RAM).
+
+---
+
+## 3. Especificação Completa de Design e Interface da v1
+
+### 3.1 Tokens de Cores e Estilo Visual (Tema Grafite)
+A interface adota a estética minimalista e técnica, inspirada em editores de código modernos e no cliente desktop do Claude, mantendo a identidade visual astronômica do Orion.
+
+| Token | Valor Hex | Aplicação no Sistema |
+|---|---|---|
+| `bg-primary` | `#0C0E13` | Fundo principal da janela, áreas externas de modais |
+| `bg-surface` | `#14171F` | Superfície da barra lateral, cards, cabeçalhos de tabela |
+| `bg-elevated` | `#1A1E29` | Modais flutuantes, popovers, balões de mensagem do Orion |
+| `bg-user-msg` | `#222838` | Balões de mensagem enviados pelo usuário |
+| `border-subtle` | `#1E2330` | Divisórias estruturais, separadores de abas, contorno de inputs |
+| `border-focus` | `#3B82F6` | Anel de foco acessível em campos de texto, bordas de seleção ativa |
+| `text-primary` | `#F3F4F6` | Títulos, corpo de mensagens, rótulos principais |
+| `text-secondary` | `#9CA3AF` | Metadados, subtítulos, legendas, texto auxiliar |
+| `text-muted` | `#6B7280` | Placeholders, timestamps, rodapés |
+| `accent-rigel` | `#60A5FA` | Azul estelar para ações primárias, links, switches ligados |
+| `accent-betelgeuse` | `#F97316` | Âmbar para alertas, avisos de cota atingida, aprovações pendentes |
+| `accent-danger` | `#EF4444` | Ações destrutivas, erros de execução, botão de pânico |
+
+### 3.2 Topografia e Fontes
+- **Família de Texto Principal:** `Geist` (ou fallback sem serifa do sistema: `Segoe UI`, `SF Pro Display`).
+- **Família de Código e Terminal:** `Geist Mono` (ou fallback monoespaçado: `Consolas`, `Cascadia Code`).
+- **Família Editorial/Destaque:** `Newsreader` para citações clássicas e reflexões da persona.
+- **Tamanhos e Pesos:**
+  - `Hero / Título de Página:` 24 px, peso 600 (Semibold), line-height 32 px.
+  - `Seção / Cabeçalho:` 18 px, peso 600, line-height 24 px.
+  - `Corpo / Mensagens:` 14 px, peso 400 (Regular), line-height 20 px.
+  - `Legendas / Badges:` 11 px, peso 500 (Medium), line-height 14 px.
+
+### 3.3 Componentes Estruturais da v1
+1. **Janela e Topbar:**
+   - Altura fixa de 40 px, sem borda de SO. Contém o ícone estilizado do Orion à esquerda, título da conversa atual ao centro (truncado em 48 caracteres com tooltip) e controles de janela à direita (minimizar, restaurar/maximizar, fechar).
+2. **Barra Lateral Retrátil (Sidebar):**
+   - Largura expandida de 240 px, largura recolhida de 56 px. Botão no topo para recolher (`Ctrl+B`).
+   - Lista vertical de itens com ícones SVG vetoriais e rótulos internacionalizados.
+   - Badge numérico indicador de aprovações pendentes em laranja Betelgeuse.
+3. **Área de Chat e Compositor:**
+   - Lista virtualizada de mensagens rolando suavemente, mantendo histórico recente em memória e carregamento sob demanda ao subir a rolagem.
+   - Campo de entrada com auto-crescimento vertical de 40 px até 180 px.
+   - Botões de anexo, modo de raciocínio, seleção de projeto e botão de envio atômico.
+4. **Painel Lateral Contextual (Direita):**
+   - Largura fixa de 340 px com 4 abas: *Contexto*, *Arquivos*, *Diff* e *Terminal*. O botão de fechar oculta o painel, expandindo a área do chat.
+5. **Grafo da Memória Orgânico 2D:**
+   - Renderização via `canvas` vetorial do iced utilizando layout de forças multiescala. Nós representam notas do vault e fatos; arestas representam wikilinks e relações causais. Filtro rápido de vizinhança para 1 ou 2 saltos.
+
+---
+
+## 4. Especificação do Instalador e Atualizador (v1)
+
+### 4.1 Janela e Comportamento
+- Janela de dimensões estritas **960 × 600 px**, centralizada na tela no primeiro disparo, sem suporte a redimensionamento para garantir integridade visual quadro a quadro.
+- Som ambiente executado através de 4 osciladores em síntese senoidal pura com filtro passa-baixas em 900 Hz, volume fixado em `0.028` para sensação imersiva suave, sem botão de interrupção (especificação original).
+- Constelação de Orion desenhada em tempo real: estrelas centrais Betelgeuse, Bellatrix, Saiph, Rigel e o Cinturão (Alnitak, Alnilam, Mintaka) calculadas com dispersão de brilho (*bloom*).
+
+### 4.2 Fluxo de Instalação em 5 Etapas
+```
+[1. Boas-vindas e Checagem] ─► [2. Seleção de Pastas] ─► [3. Seleção de Modelos] ─► [4. Opções do Sistema] ─► [5. Instalação e Conclusão]
+```
+1. **Etapa 1: Boas-vindas:** Detecção do sistema (Windows 10/11 x64), verificação de memória RAM instalada, placa gráfica disponível e espaço livre nos discos.
+2. **Etapa 2: Pastas:** Sugestão de instalação em `C:\Program Files\Orion` (requer UAC) e seleção do diretório de armazenamento de modelos locais (sugerindo o disco com maior espaço livre).
+3. **Etapa 3: Modelos Locais:** Apresentação de cartões dos modelos do catálogo (SmolLM, Qwen, Whisper) com indicação "Recomendado para o seu PC". Modelos iniciam desmarcados por padrão.
+4. **Etapa 4: Opções do Sistema:** Caixas de marcação para: *Iniciar junto com o Windows*, *Criar atalho no Menu Iniciar* e *Registrar manipulador de protocolo orion://*.
+5. **Etapa 5: Execução da Instalação:**
+   - Elevação prévia de privilégios via UAC.
+   - Cópia dos executáveis (`orion.exe`, `orion-llama.exe`).
+   - Registro de Desinstalação no Painel de Controle do Windows (`HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Orion`).
+   - Registro do pacote esparso MSIX para suporte a notificações nativas.
+   - Conclusão com acendimento total da constelação e botão "Abrir Orion".
+
+### 4.3 Desinstalador
+- Disparado via `Orion Setup.exe --uninstall "<pasta>"`.
+- Apresenta janela dedicada com 3 opções claras:
+  - `[x]` Remover executáveis e arquivos de sistema do Orion (obrigatório).
+  - `[ ]` Remover modelos de IA locais baixados (opcional, desmarcado por padrão).
+  - `[ ]` Remover banco de dados e logs (opcional, desmarcado por padrão).
+- **Regra Imutável:** O diretório do Vault do Obsidian **NUNCA** é tocado pelo desinstalador, sob nenhuma circunstância.
+
+---
+
+## 5. Guia Passo a Passo de Implementação para os Itens Pendentes da v1
+
+Para cada uma das pendências mapeadas para o lançamento da v1, este guia define a arquitetura, arquivos envolvidos, estruturas de código, lógica de execução e critérios de validação.
+
+---
+
+### Passo 1: Aceite Físico do Windows, UAC e Instalação Limpa (F10.10, R1.12, F01.06)
+- **Objetivo:** Validar a instalação, elevação de UAC, persistência de atalhos e inicialização única em um ambiente Windows 10/11 limpo.
+- **Crates e Arquivos Afetados:**
+  - `crates/orion-setup/src/elevation.rs`
+  - `crates/orion-setup/src/register.rs`
+  - `crates/orion-platform/src/windows.rs`
+  - `crates/orion-server/src/appmode.rs`
+- **Passo a Passo de Implementação:**
+  1. *Elevação de UAC:* Em `elevation.rs`, garantir que a chamada a `ShellExecuteExW` com verbo `runas` preserve integralmente o diretório atual de trabalho e argumentos passados com caracteres Unicode. Se o usuário recusar o prompt UAC, capturar o erro `ERROR_CANCELLED (1223)` e exibir mensagem amigável sem fechar bruscamente o instalador.
+  2. *Instância Única:* Em `appmode.rs`, criar um mutex nomeado global ou arquivo de trava `%APPDATA%\Orion\orion.lock`. Na inicialização, se a trava já existir e o processo estiver vivo, emitir mensagem através de Named Pipe ou evento Win32 (`RegisterWindowMessageW("ORION_SHOW_WINDOW")`) para restaurar o foco da janela existente e encerrar o segundo processo imediatamente com código `0`.
+  3. *Atalhos e Registro:* Em `register.rs`, validar se a criação do atalho `.lnk` no Menu Iniciar (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Orion.lnk`) via interface COM `IShellLinkW` define corretamente o ícone e a descrição sem dependências externas.
+- **Critério de Aceite:**
+  - Rodar o instalador sem privilégios de administrador em máquina real; o Windows deve exibir o diálogo de confirmação UAC.
+  - Tentar abrir o `orion.exe` duas vezes seguidas; a primeira janela deve vir para o primeiro plano e nenhuma segunda instância deve permanecer na memória.
+
+---
+
+### Passo 2: Diagnóstico e Eliminação da Faixa Branca de Janela (F01.25, R1.09)
+- **Objetivo:** Eliminar a borda branca ou linha artefatada observada no contorno da janela quando executada sob adaptadores de vídeo genéricos ou escala de DPI fracionária.
+- **Crates e Arquivos Afetados:**
+  - `crates/orion-app/src/window.rs`
+  - `crates/orion-app/src/main.rs`
+- **Passo a Passo de Implementação:**
+  1. Em `window.rs`, inspecionar as configurações passadas para o builder do `iced::window::Settings`:
+     ```rust
+     iced::window::Settings {
+         decorations: false,
+         transparent: true,
+         resizable: true,
+         ..Default::default()
+     }
+     ```
+  2. No Windows com DWM, janelas sem moldura (`decorations: false`) exigem que as margens do cliente DWM sejam estendidas ou que a sombra padrão seja desativada (`undecorated_shadow: false`), caso contrário o Windows renderiza uma borda de 1 px de cor branca nos cantos superiores.
+  3. Adicionar em `orion-platform/src/windows.rs` uma chamada explícita para `DwmExtendFrameIntoClientArea` com margens `-1` ou definir o atributo de janela `DWMWA_BORDER_COLOR` para o valor hex `#0C0E13` (preto Grafite).
+- **Critério de Aceite:**
+  - Abrir a aplicação em uma máquina Windows configurada em 100%, 125% e 150% de escala DPI; nenhum pixel branco deve aparecer ao redor da moldura.
+
+---
+
+### Passo 3: Criação da Nota de Projeto no Vault e Vínculo Git (F08.06, F08.07)
+- **Objetivo:** Ao criar um projeto na interface do Orion, criar automaticamente sua estrutura correspondente no vault do Obsidian e vincular o repositório Git local.
+- **Crates e Arquivos Afetados:**
+  - `crates/orion-core/src/projects.rs`
+  - `crates/orion-vault/src/sync.rs`
+  - `crates/orion-app/src/views/projects.rs`
+- **Passo a Passo de Implementação:**
+  1. *Geração da Nota:* Quando `POST /projects` for concluído com sucesso no banco, chamar `VaultManager::create_project_note(nome, instrucoes, pasta_vinculada)`.
+  2. *Estrutura da Nota:* A nota deve ser gravada no caminho do vault `01 Projetos/<Nome>/<Nome>.md` com o frontmatter obrigatório:
+     ```yaml
+     ---
+     type: projeto
+     status: ativo
+     tags: [orion, projeto]
+     data: AAAA-MM-DD
+     ---
+     ```
+  3. *Vínculo Git:* Se o projeto possuir uma pasta vinculada que contenha um repositório Git (`.git`), inicializar um watcher leve de branches ou ler o estado do `HEAD` via `git2::Repository::open`.
+  4. *Exibição no Front:* Em `views/projects.rs`, renderizar o status da nota do vault com ícone indicando sincronização ativa.
+- **Critério de Aceite:**
+  - Criar um novo projeto pelo aplicativo; abrir o Obsidian e verificar que a nota `01 Projetos/<Nome>/<Nome>.md` foi criada imediatamente e sem conflitos.
+
+---
+
+### Passo 4: Integração de Anexos Visuais e Multimodais no Chat (F05.11, F05.12)
+- **Objetivo:** Permitir o envio de capturas de tela e imagens (`.png`, `.jpg`) diretamente na conversa, com prévia em miniatura e envio aos modelos com capacidade visual.
+- **Crates e Arquivos Afetados:**
+  - `crates/orion-app/src/views/chat.rs`
+  - `crates/orion-core/src/agent.rs`
+  - `crates/orion-ai/src/gateway.rs`
+- **Passo a Passo de Implementação:**
+  1. *Seleção do Arquivo:* No componente de chat, estender o seletor de arquivos para aceitar filtros de imagens (`image/png`, `image/jpeg`).
+  2. *Armazenamento Temporário:* Salvar a imagem selecionada em `%APPDATA%\Orion\capturas\chat_<id>.png` e gerar miniatura em memória para exibição acima do campo de entrada.
+  3. *Codificação Base64 e Gateway:* No gateway `orion-ai`, formatar a requisição multimodal para o padrão do provedor (Gemini `inlineData` ou OpenAI `image_url` com codificação base64).
+  4. *Segurança e Validação:* Confirmar que a imagem não ultrapassa 10 MB e que os bytes correspondem a assinaturas válidas de imagens (magic bytes PNG `89 50 4E 47`, JPEG `FF D8 FF`).
+- **Critério de Aceite:**
+  - Arrastar ou selecionar uma imagem PNG no chat; a miniatura deve aparecer no compositor e o modelo Gemini 3.5 Flash-Lite deve descrever o conteúdo da imagem com precisão.
+
+---
+
+### Passo 5: Geração de Chaves Minisign e Publicação do Release Assinado (F10.11)
+- **Objetivo:** Estabelecer a infraestrutura de assinatura digital criptográfica para o atualizador automático do Orion.
+- **Arquivos Afetados:**
+  - `.github/workflows/release.yml` *(removido em 03/11/2026 e recriado em 06/11/2026: assina os feeds no job Linux e confere contra o `minisign.pub`; ainda não rodou)*
+  - `crates/orion-setup/release/minisign.pub`
+  - `crates/orion-updater/src/lib.rs`
+- **Passo a Passo de Implementação:**
+  1. *Geração das Chaves:* O Antônio deve gerar o par de chaves Minisign localmente em seu terminal seguro:
+     ```sh
+     minisign -G -p minisign.pub -s minisign.key
+     ```
+  2. *Publicação da Chave Pública:* Gravar o conteúdo de `minisign.pub` em `crates/orion-setup/release/minisign.pub`.
+  3. *Segredos no GitHub:* Cadastrar os segredos no repositório GitHub (`Settings > Secrets and variables > Actions`):
+     - `MINISIGN_SECRET_KEY`: Conteúdo da chave privada `minisign.key`.
+     - `MINISIGN_PASSWORD`: Senha utilizada para proteger a chave privada.
+  4. *Workflow de Release:* No `.github/workflows/release.yml`, garantir que após a compilação do executável `orion.exe` e `orion-llama.exe`, o Minisign seja invocado para assinar os arquivos e gerar o manifesto assinado `latest-cpu.json.minisig`.
+- **Critério de Aceite:**
+  - Disparar a tag `v1.0.0`; o release deve conter os binários, as assinaturas `.minisig` e o atualizador `orion update --check` deve validar o feed com sucesso.
+
+---
+
+### Passo 6: Integração de Autenticação com Windows Hello (F02.08)
+- **Objetivo:** Permitir o desbloqueio rápido do aplicativo usando leitor de impressão digital ou reconhecimento facial do Windows Hello em hardware compatível.
+- **Crates e Arquivos Afetados:**
+  - `crates/orion-platform/src/windows/hello.rs`
+  - `crates/orion-app/src/views/login.rs`
+  - `crates/orion-core/src/auth.rs`
+- **Passo a Passo de Implementação:**
+  1. *Checagem de Disponibilidade:* Em `hello.rs`, invocar assincronamente a API WinRT:
+     ```rust
+     windows::Security::Credentials::UI::UserConsentVerifier::CheckAvailabilityAsync()
+     ```
+  2. *Solicitação de Consentimento:* Se o status retornado for `UserConsentVerifierAvailability::Available`, exibir o botão "Entrar com Windows Hello" na tela de login.
+  3. *Liberação da Chave no Cofre:* Ao clicar no botão, disparar `RequestVerificationAsync("Desbloquear Orion")`. Em caso de sucesso (`UserConsentVerificationResult::Verified`), recuperar a senha mestra ou chave embrulhada salva no Windows Credential Manager vinculada ao usuário verificado e inicializar o banco de dados.
+- **Critério de Aceite:**
+  - Em um notebook com sensor biométrico, clicar no botão de biometria; o diálogo oficial do Windows Hello deve surgir e liberar a interface após toque do dedo.
+
+---
+
+## 6. Critérios Finais de Aceite da Versão 1.0 (Checklist de Homologação)
+
+Antes de declarar a v1 pronta para uso pessoal diário, os seguintes 12 testes integrados devem passar sem nenhuma ressalva no computador do Antônio:
+
+- [ ] **T01 — Instalação Limpa com UAC:** O `Orion Setup.exe` roda em máquina Windows sem instalação prévia, solicita elevação UAC, exibe o céu animado com som ambiente, copia os arquivos para `C:\Program Files\Orion` e cria os atalhos no Menu Iniciar.
+- [ ] **T02 — Onboarding em 7 Etapas:** O assistente de primeiro uso guia a criação de senha em Argon2id, detecta o vault do Obsidian, configura a chave do Google AI Studio e gera o backup inicial.
+- [ ] **T03 — Primeiro Diálogo Real no Chat:** Envio de mensagem ("Olá Orion") respondido com streaming suave pelo `gemini-3.5-flash-lite`, exibindo formatação Markdown correta e latência de primeiro token inferior a 1,5 s.
+- [ ] **T04 — Anexo e Leitura de Documento:** Envio de arquivo PDF de 2 MB no chat com extração de texto bem-sucedida e resposta do modelo baseada nas premissas do documento.
+- [ ] **T05 — Aprovação e Segurança de Execução:** Solicitação de comando que acione ferramenta de execução ou escrita; o sistema exibe o cartão de aprovação com argumentos completos, aguardando clique explícito no botão Aprovar.
+- [ ] **T06 — Gravação Defensiva no Vault:** Solicitação de gravação de nota no vault; o arquivo é criado em `01 Projetos/Orion/` com frontmatter correto, sem vazar segredos e sincronizado via Git sem alterar staged do usuário.
+- [ ] **T07 — Navegação e Atalhos:** Alternância entre janelas usando `Ctrl+B` (barra lateral), `Ctrl+K` (paleta), navegação direta por `/config atalhos` e zoom via `Ctrl+` e `Ctrl-`.
+- [ ] **T08 — Criptografia e Bloqueio de Sessão:** Trava do Windows via `Win+L`; o aplicativo esconde dados da memória e exige senha/Hello ao retornar.
+- [ ] **T09 — Estabilidade do Worker Local:** Acionamento de tarefa com modelo local; o processo `orion-llama.exe` executa dentro do limite de 30% da memória RAM física e é finalizado sem vazamento de processos no Gerenciador de Tarefas.
+- [ ] **T10 — Execução em Segundo Plano e Bandeja:** Fechamento da janela pelo "X" esconde o aplicativo na bandeja do sistema; clique duplo no ícone restaura a janela instantaneamente.
+- [ ] **T11 — Atualização Automática Silenciosa:** Simulação de novo feed assinado; o app baixa o binário para `.staged/` e realiza a troca atômica no fechamento.
+- [ ] **T12 — Desinstalação Sem Perda de Dados:** Execução do desinstalador remove os binários do aplicativo e registros de sistema, preservando integralmente o diretório do Obsidian.
+
+
+<a id="melhorias-pos-v1"></a>
+
+# Orion — Melhorias e Roadmap Pós-v1 (v1.1 a v2.0+)
+
+> **Documento Canônico de Melhorias Pós-v1.** Reúne, consolida e detalha o planejamento arquitetural, as especificações técnicas, os checklists e os passos detalhados de implementação para todas as funcionalidades pós-lançamento da v1 do Orion (Marcos M2 a M9 / Fases F11 a F27).
+>
+> **Origens consolidadas:** `ORION_PLANO_IMPLEMENTACAO.md` (F11–F27), `ORION_PLANEJAMENTO_ARQUITETURA.md` (seções de efeitos visuais, grafo 3D e integrações avançadas) e `ORION_REFERENCIAS_PESQUISA.md` (catálogo de referências técnicas, crates e modelos do Hugging Face).
+> **Documentos estruturais complementares:** [ORION.md](ORION.md) (estado canônico), [ARQUITETURA.md](ARQUITETURA.md) (arquitetura e contratos), [REGRAS.md](REGRAS.md) (políticas imutáveis de segurança), [ORION_LEGADO.md](https://github.com/antoniossalomao/Orion/blob/165c9166b066f2bb539d985f58c7d14919913e19/Memorias%20Do%20Projeto/ORION_LEGADO.md) (histórico de referência) e [ORION_MELHORIAS_PRE_V1.md](ORION.md#melhorias-pre-v1) (fundações e lançamento v1).
+>
+> **Convenção de Status:**
+> - `[x]` **Concluído / Prototipado com Sucesso:** funcionalidade ou backend adiantado implementado no código.
+> - `[~]` **Parcial / Backend Entregue:** componentes estruturais ou de banco presentes, mas dependentes da interface nativa, de hardware especializado ou de serviços externos reais.
+> - `[ ]` **Pendente no Roadmap:** especificado, com arquitetura mapeada, aguardando início após a conclusão e estabilização da v1.
+
+---
+
+## 1. Visão Geral dos Marcos Pós-v1 (M2 a M9)
+
+A evolução pós-v1 transforma o Orion de um assistente de desktop focado em produtividade local para um centro de operações pessoal e proativo, unindo computador, ambiente físico, canais remotos e automelhoria contínua.
+
+```
+M1 (v1 Base) ──► M2 (Trabalho & Código: F11-F13)
+             ──► M3 (Canais Remotos: F14 Telegram & WoL)
+             ──► M4 (Voz Nativa & Áudio: F15)
+             ──► M5 (Visualização Espacial: F16 Grafo 3D & F17 Efeitos wgpu)
+             ──► M6 (Percepção Física: F18 Câmera & Visão Contínua)
+             ──► M7 (Ecossistema: F19 MCP Avançado, WASM & Extensões)
+             ──► M8 (Integrações de Vida: F20-F25 Memória de Tela, Web, Casa, Finanças, Estudo)
+             ──► M9 (Fechamento: F26 Automelhoria & F27 Release 2.0 / Portabilidade macOS)
+```
+
+| Marco | Fases | Foco Principal | Saída Esperada |
+|---|---|---|---|
+| **M2** | F11 a F13 | Trabalho, Ferramentas de Código e Controle | Terminal ConPTY nativo, visualizador de diff em bloco, agendador em linguagem natural e orçamento integrado de CLIs oficiais. |
+| **M3** | F14 | Canal Remoto Telegram e Acesso Externo | Controle remoto seguro do PC pelo Telegram, aprovações fora de banda no celular e acionamento por Wake-on-LAN. |
+| **M4** | F15 | Voz Completa e Sentidos Acústicos | Detecção contínua da palavra de ativação "Orion", Silero VAD, cancelamento de eco acústico (AEC3), barge-in suave e podcast matinal. |
+| **M5** | F16 e F17 | Grafo 3D da Memória e Shaders | Visualização tridimensional da memória via `wgpu` e compute shaders (Barnes-Hut), efeitos de bloom e blur de vidro em WGSL. |
+| **M6** | F18 | Câmera, Presença e Visão Espacial | Detecção em tempo real via YOLO ONNX local, biometria facial clássica Haar/LBPH, rastreamento "Onde deixei meus objetos?". |
+| **M7** | F19 | Extensões, WASM e Plataforma MCP | Sandboxing de plugins via Wasmtime Component Model, suporte completo ao protocolo MCP, interface gráfica para MCP Apps e conector Claude Code. |
+| **M8** | F20 a F25 | Sentidos de Sistema, Web, Casa e Vida | Memória visual de tela com OCR Windows Media, pesquisa web autônoma profunda, integração residencial Alexa/Home Assistant, finanças OFX/CSV e motor de estudo FSRS. |
+| **M9** | F26 e F27 | Automelhoria, Auditoria e Multiplataforma | Fila de automelhoria autônoma do Orion, auditoria final de segurança estrita e portabilidade para macOS. |
+
+---
+
+## 2. Checklist Detalhado das Fases Pós-v1 (F11 a F27)
+
+### F11: Ferramentas Avançadas de Código e Terminal (Marco M2)
+- [~] **F11.01** Ferramentas de shell, Git e processos já portadas em `orion-core/src/tools/`.
+- [ ] **F11.02** Painel de Terminal emulado nativo no app iced via pseudo-console do Windows (ConPTY / `iced_term`).
+- [ ] **F11.03** Visualizador de diferenças de código (*diff viewer*) com navegação por blocos modificados e botões de aceite parcial.
+- [ ] **F11.04** Painel de navegação na árvore de arquivos do projeto com filtro dinâmico de `.gitignore`.
+- [ ] **F11.05** Integração bidirecional com GitHub: listagem de pull requests, visualização de status de CI e comentários em linhas de código.
+- [ ] **F11.06** Revisão cruzada assistida: o Orion gera relatórios de segurança e boas práticas antes de cada commit.
+- [ ] **F11.07** Extensão leve para VS Code conectada ao núcleo via stdio/loopback seguro.
+
+---
+
+### F12: Rotinas em Segundo Plano, Automações e Nuvem (Marco M2)
+- [~] **F12.01** Motores de agendamento e automação já portados em `orion-core/src/jobs.rs` e `rotinas.rs`.
+- [~] **F12.02** Integração com CLIs em nuvem (Claude Code, OpenAI Codex) via subprocessos em `orion-core/src/nuvem.rs`.
+- [ ] **F12.03** Parser de agendamento em linguagem natural ("toda terça às 14h", "em 45 minutos").
+- [ ] **F12.04** Fila resiliente de tarefas em segundo plano (`/tarefas-bg`) com retentativas exponenciais e persistência contra quedas de energia.
+- [ ] **F12.05** Rotina de organização inteligente da pasta Downloads: categorização por tipo e regras declarativas em `regras_downloads.yaml`.
+- [ ] **F12.06** Monitor de eventos do sistema: observador de pastas locais com gatilhos automáticos para rotinas concedidas.
+- [ ] **F12.07** Briefing matinal proativo às 07:00 com resumo de compromissos da agenda, pendências e previsão climática local.
+
+---
+
+### F13: Orçamento e Telemetria de Uso das Assinaturas Oficiais (Marco M2)
+- [x] **F13.01** Tabela SQLite e lógica de cálculo de orçamentos em `orion-ai/src/budget.rs`.
+- [ ] **F13.02** Leitura e reconciliação oficial do consumo de tokens através das CLIs instaladas (`claude /usage`, `codex /status`).
+- [ ] **F13.03** Notificação preventiva ao atingir 80% e 90% da cota semanal estipulada para qualquer provedor.
+- [ ] **F13.04** Preempção inteligente de tarefas pesadas: tarefas de segundo plano cedem recursos automaticamente caso o usuário inicie uma conversa interativa.
+- [ ] **F13.05** Projeção preditiva de esgotamento de cotas com recomendação de troca dinâmica de modelo.
+
+---
+
+### F14: Telegram e Controle Remoto Seguro (Marco M3)
+- [~] **F14.01** Cliente Telegram baseado em HTTP assíncrono em `orion-core/src/channels/telegram.rs` com lista de IDs restrita (default-deny).
+- [~] **F14.02** Envio e recebimento de mensagens de texto, comandos, fotos da câmera e áudio de resposta via voz edge-tts.
+- [~] **F14.03** Cartões de aprovação fora de banda com botões *Aprovar* e *Negar* no Telegram.
+- [ ] **F14.04** PIN numérico de segurança obrigatório para comandos críticos emitidos pelo Telegram.
+- [ ] **F14.05** Protocolo de Wake-on-LAN (WoL) para ligar o computador remotamente através de sinal de rede enviado via rede local / Tailscale.
+- [ ] **F14.06** Fila de mensagens bidirecional com tratamento para momentos em que o PC anfitrião estiver em modo de suspensão.
+
+---
+
+### F15: Voz Nativa, Wake Word e Processamento de Áudio (Marco M4)
+- [~] **F15.01** Captura e reprodução de áudio de baixa latência em `orion-voice` utilizando `cpal` e reamostragem em tempo real para mono 16 kHz.
+- [~] **F15.02** Detector heurístico de duas palmas (`ClapDetector`) com janela configurada entre 150 ms e 700 ms.
+- [~] **F15.03** Cancelamento de eco acústico (AEC3) e barge-in ativado por voz: interrupção suave do TTS ao detectar fala do usuário.
+- [~] **F15.04** Transcrição local offline com `whisper-rs` (whisper.cpp) com suporte a CPU e GPU Vulkan.
+- [ ] **F15.05** Integração de VAD neural via `silero-vad` (ONNX) para segmentação perfeita de voz sem cortes em ambientes ruidosos.
+- [ ] **F15.06** Treinamento e homologação do modelo acústico definitivo para a palavra de ativação "Orion", alcançando recall > 95% e falsos positivos < 0,5/hora.
+- [ ] **F15.07** Mini barra de voz flutuante (*HUD*) com animação de onda sonora espectral reativa ao microfone.
+- [ ] **F15.08** Overlay transparente de legendas em tempo real sobre a tela para traduções ao vivo ou reuniões.
+- [ ] **F15.09** Geração do briefing diário em formato de podcast em áudio (síntese TTS encadeada com vinheta instrumental).
+
+---
+
+### F16: Grafo 3D da Memória em wgpu (Marco M5)
+- [~] **F16.01** Grafo 2D orgânico multiescala em canvas implementado e estabilizado em `orion-app/src/graph.rs`. *Desde 03/11/2026 o grafo é 3D em CPU (canvas): profundidade por nó, câmera orbital (arrastar), pan (botão direito ou Shift), zoom na roda, perspectiva, estrelas com brilho e névoas por tipo; forma de esfera com contorno e círculos-guia visíveis, simulação de forças 3D ao vivo (repulsão, puxão e distância dos links, força central, fronteira esférica; painel "Forças" com sliders e arrastar nota puxa as vizinhas), núcleo luminoso e órbita lenta (velocidade cai com a distância) que respeita "reduzir movimento". O wgpu (F16.02) segue pendente. Visto só em captura headless Linux; falta ver na janela do Windows e medir o desempenho.*
+- [ ] **F16.02** Pipeline de renderização 3D nativa sobre `wgpu` com suporte a câmera orbital, rotação, zoom suave e iluminação espacial.
+- [ ] **F16.03** Simulação de física de nós em GPU via Compute Shader implementando o algoritmo de árvore Barnes-Hut.
+- [ ] **F16.04** Capacidade de renderização com desempenho estável a 60 fps em grafos massivos contendo de 1.000 a 10.000 nós e arestas.
+- [ ] **F16.05** Visualização em linha do tempo tridimensional (*Timeline 3D*) mostrando a evolução temporal das memórias e conexões do vault.
+- [ ] **F16.06** Filtros dinâmicos por tipos de nós (Projetos, Fatos, Pessoas, Conceitos, Decisões) com isolamento instantâneo de agrupamentos (*clusters*).
+
+---
+
+### F17: Efeitos Visuais Avançados e Shaders (Marco M5)
+- [~] **F17.01** Céu estrelado procedural com dispersão luminosa calculado em CPU em `orion-sky`.
+- [ ] **F17.02** Shaders em WGSL dedicados para pós-processamento gráfico: efeito bloom de alta qualidade nos nós e estrelas.
+- [ ] **F17.03** Efeito de desfoque de vidro (*acrylic / frosted glass*) em tempo real sob painéis flutuantes e menus.
+- [ ] **F17.04** Escalonador dinâmico de qualidade visual: redução automática de efeitos para economizar bateria ao desconectar da tomada.
+
+---
+
+### F18: Percepção Visual, Câmera e Visão Espacial (Marco M6)
+- [~] **F18.01** Captura de vídeo nativa via `nokhwa` através da Media Foundation do Windows em `orion-core/src/tools/camera.rs`.
+- [~] **F18.02** Reconhecimento facial clássico local utilizando cascatas de Haar para detecção e histogramas LBPH para identificação do dono.
+- [ ] **F18.03** Runtime de inferência YOLO ONNX conectado de ponta a ponta para identificação contínua de objetos e pessoas em quadros de vídeo.
+- [ ] **F18.04** Recurso "Onde eu deixei?": registro histórico de avistamentos de chaves, celular, fones e carteira com timestamp e último local visto.
+- [ ] **F18.05** Detecção de presença física: o Orion cumprimenta ao sentar à mesa e pausa notificações/esconde a tela ao se ausentar.
+- [ ] **F18.06** Painel de controle de privacidade com lâmpada virtual indicadora do status da webcam e chave física lógica de corte.
+
+---
+
+### F19: Plataforma de Extensões, WASM e MCP Avançado (Marco M7)
+- [x] **F19.01** Servidor e cliente MCP proprietários via JSON-RPC em `orion-mcp`.
+- [x] **F19.02** Banco de dados com credenciais de leitura com hash, validade, permissões e limitação de taxa (F19.13, F19.14).
+- [ ] **F19.03** Sandboxing de plugins utilizando Wasmtime e WebAssembly Component Model (WIT) para execução de código com isolamento rígido de memória.
+- [ ] **F19.04** Interface gráfica para *MCP Apps*: renderização segura de interfaces web interativas enviadas por servidores MCP.
+- [ ] **F19.05** Tela "Conectores e Extensões" com catálogo curado de servidores MCP (GitHub, Slack, PostgreSQL, Notion, Linear).
+- [ ] **F19.06** Registro oficial do Orion como servidor de contexto para ferramentas externas (Claude Code, Zed, Cursor).
+- [ ] **F19.07** Extensão de navegador para captura com um clique de páginas e seleção de texto diretamente para o vault.
+
+---
+
+### F20: Memória de Tela, OCR e Inteligência de Trabalho (Marco M8)
+- [~] **F20.01** Captura pontual de tela via `xcap` ou APIs nativas do Windows em `orion-core/src/tools/vision.rs`.
+- [ ] **F20.02** Pipeline de captura contínua e silenciosa da tela (1 quadro a cada 5 segundos) com descarte automático de telas bloqueadas ou janelas privadas.
+- [ ] **F20.03** Motor de OCR nativo do Windows (`Windows.Media.Ocr`) processando localmente sem enviar imagens para fora.
+- [ ] **F20.04** Banco de dados criptografado de memória de tela permitindo busca por texto visto no monitor ("qual era aquele gráfico que vi na segunda-feira?").
+- [ ] **F20.05** Recurso "Click to Do": clicar sobre qualquer texto ou imagem na tela para acionar ações inteligentes contextuais.
+- [ ] **F20.06** Detecção automática de reuniões ativas (Google Meet, Teams, Zoom) com sugestão de gravação e geração de ata.
+
+---
+
+### F21: Web Avançada e Pesquisa Autônoma Profunda (Marco M8)
+- [x] **F21.01** Leitura de páginas em Rust via Readability (`dom_smoothie` + `htmd`) e navegador headless CDP (`chromiumoxide`).
+- [ ] **F21.02** Modo de Pesquisa Profunda (*Deep Research*): o Orion navega por múltiplos links de forma autônoma, sintetiza fontes e elabora dossiês temáticos em Markdown.
+- [ ] **F21.03** Visualização em tempo real do navegador guiado com painel de progresso da navegação e tomada de notas.
+- [ ] **F21.04** Monitores periódicos de páginas web para detecção de alterações (preços, editais, atualizações de documentação).
+
+---
+
+### F22: Ecossistema Multi-Dispositivo, Rede e Automação Residencial (Marco M8)
+- [ ] **F22.01** Sincronização segura entre múltiplos computadores do usuário através de rede de malha privada (Tailscale) com criptografia ponta a ponta.
+- [ ] **F22.02** Integração com Home Assistant para controle de iluminação, tomadas e sensores do escritório.
+- [ ] **F22.03** Habilidade de interação por voz com Amazon Alexa (via skill privada vinculada ao gateway do Orion).
+- [ ] **F22.04** Integração com Apple Shortcuts e atalhos rápidos de celular.
+- [ ] **F22.05** Integração com Microsoft Phone Link para notificações e respostas a SMS pelo desktop.
+
+---
+
+### F23: Gestão de Vida Pessoal, Google e Finanças Locais (Marco M8)
+- [~] **F23.01** Modelos de dados e rotas backend de finanças em `orion-core/src/vida.rs` (tabelas `transactions`, `bills`, `price_watch`).
+- [ ] **F23.02** Importação e conciliação automática de extratos bancários em formato OFX e CSV com categorização local via modelo embarcado.
+- [ ] **F23.03** Sincronização oficial com Google Calendar via OAuth2 para gestão da agenda diária.
+- [ ] **F23.04** Monitor de preços inteligente: rastreamento de produtos com avisos em caso de queda de preço histórica.
+- [ ] **F23.05** Diário reflexivo noturno e cápsula do tempo guardados no vault com análise semântica de humor.
+
+---
+
+### F24: Estudo, Conhecimento e Motor de Repetição Espaçada (Marco M8)
+- [ ] **F24.01** Implementação do algoritmo FSRS (Free Spaced Repetition Scheduler) para memorização otimizada.
+- [ ] **F24.02** Modo Tutor Socrático no chat: o Orion realiza perguntas para fixação de conteúdos a partir das notas do usuário.
+- [ ] **F24.03** Geração automática de cartões de estudo (*flashcards*) a partir de arquivos PDF ou notas de pesquisa.
+- [ ] **F24.04** Mapeamento automático de lacunas de conhecimento e sugestão de novos tópicos de estudo.
+
+---
+
+### F25: Utilidades do Sistema, Mídia e Manipulação de Documentos (Marco M8)
+- [~] **F25.01** Extração de texto de documentos PDF já integrada na v1.
+- [ ] **F25.02** Ferramenta nativa de compressão e otimização de arquivos PDF sem uso de utilitários externos.
+- [ ] **F25.03** Conversor de formatos de imagem e documentos (`.docx` para `.pdf`, `.png` para `.webp`).
+- [ ] **F25.04** Integração oficial com o cliente desktop do Spotify para controle de reprodução e trilha de foco.
+- [ ] **F25.05** Modo de Alto Desempenho / Jogos: suspensão automática de todas as rotinas em segundo plano e liberação de memória RAM ao iniciar jogos.
+
+---
+
+### F26: Motor de Automelhoria Contínua (Marco M9)
+- [ ] **F26.01** Fila autônoma de sugestões de melhoria arquitetural e correção de pequenos bugs identificados pelo próprio uso.
+- [ ] **F26.02** Criação automatizada de branches e Pull Requests pelo Orion com execução de suíte de testes locais.
+- [ ] **F26.03** Interrupção obrigatória de qualquer processo de automelhoria caso o usuário necessite dos recursos da máquina.
+- [ ] **F26.04** Auditoria contínua de dependências e sugestão de refatorações de segurança.
+
+---
+
+### F27: Auditoria Final, Documentação e Release 2.0 (Marco M9)
+- [ ] **F27.01** Auditoria completa e independente de segurança cobrindo todas as classes de risco do `orion-policy`.
+- [ ] **F27.02** Validação de operação 100% offline do sistema sem envio de nenhum byte para fora do computador.
+- [ ] **F27.03** Medição rigorosa de latência e consumo de hardware frente aos limites ideais de produto.
+- [ ] **F27.04** Empacotamento oficial da versão 2.0 e elaboração das instruções de migração definitiva.
+- [ ] **F27.05** Portabilidade e compilação para macOS com geração de instalador `.dmg` assinado e notarizado.
+
+---
+
+## 3. Especificação Passo a Passo para as Principais Implementações Pós-v1
+
+---
+
+### Implementação A: Terminal ConPTY Integrado no Painel (F11.02)
+- **Crates e Dependências:** `windows::Win32::System::Console`, `iced_term` ou `portable-pty`.
+- **Arquitetura Técnica:**
+  1. No Windows, criar um pseudo-console chamando `CreatePseudoConsole` com dimensões calculadas a partir da área do painel lateral da interface.
+  2. Inicializar um processo filho (`powershell.exe` ou `cmd.exe`) associando seus handles de entrada e saída aos pipes do pseudo-console.
+  3. No crate `orion-app`, instanciar o widget de terminal que consome o fluxo de bytes ANSI emitido pelo processo filho e o converte em glifos renderizados com a fonte `Geist Mono`.
+  4. Redimensionamento: ao redimensionar a barra lateral, chamar `ResizePseudoConsole` para sincronizar as colunas e linhas do terminal sem quebra de layout.
+- **Critério de Aceite:**
+  - Clicar na aba "Terminal" do chat; um prompt do PowerShell deve surgir, responder a comandos (`dir`, `cargo --version`) e exibir cores ANSI sem travar o app.
+
+---
+
+### Implementação B: Grafo 3D em wgpu com Compute Shader Barnes-Hut (F16.02, F16.03)
+- **Crates e Dependências:** `wgpu 24.x`, `bytemuck`, `glam` (álgebra linear de vetores).
+- **Arquitetura Técnica:**
+  1. *Estruturas em Memória GPU:* Criar buffers de armazenamento (*Storage Buffers*) contendo as posições dos nós (`vec3<f32>`), velocidades (`vec3<f32>`) e massa de grau.
+  2. *Compute Shader Barnes-Hut:* Em `shaders/barnes_hut.wgsl`, implementar dois passos:
+     - Passo 1: Construção paralela do Octree tridimensional a partir das posições dos nós.
+     - Passo 2: Cálculo das forças de repulsão eletrostática e atração de mola por grau, aplicando o avanço temporal com amortecimento Euler-Verlet.
+  3. *Pipeline de Renderização:* Desenhar nós como esferas instanciadas e arestas como linhas conectadas por coordenadas de nós atualizadas pelo compute shader.
+  4. *Interação:* Implementar raycasting do cursor do mouse em coordenadas 3D para destacar o nó sob o cursor e abrir seu painel de detalhes no vault.
+- **Critério de Aceite:**
+  - Abrir a visualização 3D da Memória com 3.000 nós e 10.000 arestas; a taxa de quadros deve se manter estável a 60 fps em hardware gráfico dedicado.
+
+---
+
+### Implementação C: VAD Neural Silero e Palavra de Ativação "Orion" Final (F15.05, F15.06)
+- **Crates e Dependências:** `ort 2.x` (ONNX Runtime nativo com aceleração DirectML/CPU), `cpal`, `rubato`.
+- **Arquitetura Técnica:**
+  1. *Segmentação Acústica Silero VAD:* Carregar o modelo pré-quantizado `silero_vad.onnx`. Para cada bloco de 512 amostras de áudio (32 ms a 16 kHz), realizar inferência rápida (< 2 ms) para obter a probabilidade de fala humana. Se a probabilidade for > 0,65 por 3 blocos consecutivos, acionar o estado de fala ativa.
+  2. *Wake Word "Orion":* Encaminhar o áudio de fala ativa para o buffer circular do `openWakeWord` com o modelo treinado definitivo. Se a pontuação passar do limiar de 0,75, disparar o sinal `Msg::WakeWordDetected`.
+  3. *Transição para o Chat:* O app abre imediatamente a interface ou o HUD flutuante, emite um som suave de confirmação e inicia a gravação do comando até que o Silero detecte 800 ms de silêncio contínuo, enviando para o Whisper.
+- **Critério de Aceite:**
+  - Com música tocando em volume ambiente na sala, pronunciar pausadamente "Orion"; o assistente deve acender a interface sem disparar em palavras foneticamente próximas como "avião" ou "união".
+
+---
+
+### Implementação D: Visão Contínua com YOLO ONNX e Localização de Objetos (F18.03, F18.04)
+- **Crates e Dependências:** `nokhwa`, `image`, `ort` (ONNX Runtime), `rusqlite`.
+- **Arquitetura Técnica:**
+  1. *Captura Otimizada:* O serviço de vigia acorda a cada 10 segundos, captura 1 quadro da webcam em resolução 640×480 e desliga o sensor imediatamente para não manter a luz da câmera acesa continuamente.
+  2. *Inferência YOLO:* Passar o tensor normalizado para o modelo `yolo11n.onnx` local. Aplicar Non-Maximum Suppression (NMS) e extrair caixas delimitadoras e classes de interesse: `cell phone`, `keys`, `wallet`, `cup`, `backpack`.
+  3. *Persistência Espacial:* Gravar na tabela `object_sightings`:
+     ```sql
+     INSERT INTO object_sightings (objeto, confianca, x, y, largura, altura, timestamp)
+     VALUES (?, ?, ?, ?, ?, ?, ?);
+     ```
+  4. *Consulta em Linguagem Natural:* Ao perguntar no chat "Onde deixei meu celular?", o agente consulta a tabela de avistamentos e responde: *"Seu celular foi visto pela última vez sobre a mesa, à direita, há 22 minutos (às 15:40)."*
+- **Critério de Aceite:**
+  - Colocar a carteira em frente à câmera e tirá-la 5 minutos depois; ao perguntar "onde está minha carteira?", o Orion deve indicar com precisão o último horário registrado.
+
+---
+
+### Implementação E: Sandboxing de Plugins com Wasmtime Component Model (F19.03)
+- **Crates e Dependências:** `wasmtime 28.x`, `wit-bindgen`.
+- **Arquitetura Técnica:**
+  1. *Contrato de Interface (WIT):* Definir o arquivo `orion-plugin.wit` especificando as funções exportadas pelo plugin (`executar`, `informar_metadados`) e as importadas do host (`ler_configuracao_especifica`, `log_mascarado`).
+  2. *Instanciação Segura:* Carregar o binário `.wasm` do plugin dentro de uma instância isolada do Wasmtime com limites de consumo de combustível (*fuel metering*) e teto de memória estrito (máximo 64 MB por plugin).
+  3. *Barreira de Rede e Sistema:* Nenhum plugin WASM tem acesso a arquivos do computador, portas de rede ou variáveis de ambiente a menos que uma concessão explícita tenha sido concedida pelo Antônio via diálogo de permissões.
+- **Critério de Aceite:**
+  - Instalar um plugin de exemplo em WASM que tente abrir um socket de rede ou ler o disco; a execução é rejeitada com erro de sandbox sem afetar o processo principal do Orion.
+
+---
+
+### Implementação F: Memória de Tela Contínua com OCR Nativo (F20.02, F20.03, F20.04)
+- **Crates e Dependências:** `windows::Graphics::Imaging`, `windows::Media::Ocr`, `orion-store`.
+- **Arquitetura Técnica:**
+  1. *Captura Periódica:* Em segundo plano, acionar `xcap` para capturar a área do monitor a cada 5 segundos se houver movimento do mouse ou teclado.
+  2. *OCR Local do Windows:* Converter o bitmap em um `SoftwareBitmap` e chamar `OcrEngine::TryCreateFromUserProfileLanguages()` seguido de `RecognizeAsync()`.
+  3. *Deduplicação:* Se o texto extraído tiver mais de 95% de similaridade de Levenshtein com o quadro anterior, descartar para não inchar o banco.
+  4. *Indexação no SQLite:* Salvar na tabela virtual FTS5 `screen_memory_fts`:
+     ```sql
+     INSERT INTO screen_memory_fts (texto, titulo_janela, processo, timestamp)
+     VALUES (?, ?, ?, ?);
+     ```
+- **Critério de Aceite:**
+  - Abrir um documento técnico no navegador e fechar em seguida. Perguntar no chat: "Qual era o valor da constante que aparecia no PDF?"; o Orion localiza o texto indexado da tela e informa o contexto exato.
+
+---
+
+### Implementação G: Motor de Repetição Espaçada FSRS e Estudo (F24.01, F24.03)
+- **Crates e Dependências:** `fsrs` (implementação pura em Rust do algoritmo FSRS v5).
+- **Arquitetura Técnica:**
+  1. *Modelagem no SQLite:* Criar tabelas `flashcards` e `card_reviews` armazenando estabilidade (*stability*), dificuldade (*difficulty*), repetições e data de agendamento calculado pelo FSRS.
+  2. *Extração Automática de Cartões:* O agente lê uma nota de estudo do vault (`03 Recursos/Conceitos/`) e gera pares de pergunta e resposta contextualizados com wikilinks.
+  3. *Interface de Estudo:* Na aba Conhecimento > Estudo, apresentar o card, permitir virar e registrar a nota de avaliação do usuário (1: Esqueci, 2: Difícil, 3: Bom, 4: Fácil).
+- **Critério de Aceite:**
+  - Responder a uma rodada de revisão de 10 cartões; os próximos prazos de revisão devem ser calculados matematicamente conforme as curvas de esquecimento do FSRS.
+
+---
+
+## 4. Matriz de Pesquisa Técnica, Modelos e Crates Candidatos
+
+Consolidada a partir de `ORION_REFERENCIAS_PESQUISA.md` e dos dossiês de arquitetura:
+
+| Domínio Técnico | Crate / Tecnologia Recomendada | Alternativa Avaliada | Motivo da Escolha Técnica |
+|---|---|---|---|
+| **Renderizador 3D** | `wgpu 24.x` | `three-d`, `kiss3d` | Rust puro, semântica moderna WebGPU, suporte a compute shaders em Direct3D 12 e Vulkan. |
+| **Terminal Emulado** | `iced_term` + ConPTY Win32 | `portable-pty` | Integração direta com os widgets do iced sem pontes de threads complexas. |
+| **VAD Acústico** | `silero-vad` (ONNX via `ort`) | VAD por energia | Robustez absoluta contra ruídos de teclado, respiração e trânsito; baixíssimo consumo de CPU. |
+| **Extensões Sandboxed** | `Wasmtime` (Component Model) | `wasmer`, Lua | Padrão industrial, suporte completo a WebAssembly System Interface (WASI) e segurança verificada. |
+| **Motor de Busca Local** | `sqlite-vec` + FTS5 SQLite | Qdrant, LanceDB | Mantém a filosofia de processo único (`orion.exe`) sem servidores auxiliares consumindo portas e RAM. |
+| **Navegação Web Guiada** | `chromiumoxide` (CDP direto) | `thirtyfour` (WebDriver) | Dispensa o download de drivers separados (`chromedriver`), comunica-se diretamente com o Edge instalado. |
+| **Repetição Espaçada** | `fsrs-rs` | SM-2 clássico (Anki) | Algoritmo moderno baseado em aprendizado de máquina com retenção de longo prazo superior em até 30%. |
+
+---
+
+## 5. Diretrizes para Início das Fases Pós-v1
+
+1. **Estabilidade Primeiro:** Nenhuma funcionalidade descrita neste documento (M2 a M9) deve ter seu desenvolvimento acelerado antes que todos os 12 testes de homologação da v1 em [ORION_MELHORIAS_PRE_V1.md](ORION.md#melhorias-pre-v1) estejam 100% aprovados e validados no computador do Antônio.
+2. **Prioridade Imediata Pós-v1:** Ao concluir a v1, a sequência inicial obrigatória será:
+   - **F25.06 (Documentos e Utilitários)** seguido imediatamente por **F20 (Memória de Tela)** e **F11 (Ferramentas de Código e Terminal)**.
+3. **Respeito aos Princípios Imutáveis:** Qualquer ferramenta nova adicionada nestas fases deve ter sua classe de risco registrada em [REGRAS.md](REGRAS.md) antes de qualquer linha de código de execução ser escrita.
+
+
+<a id="plano-canvas-agentes"></a>
+
+# Plano: canvas de chats (estilo Maestri)
+
+Estado: **implementado em 15/11/2026** (F1 a F4; ver ORION.md, decisão do dia). Diferenças do plano: zoom em degraus (100% mostra o conteúdo, abaixo vira mapa de cartões), nó de página é só o link (sem captura nem navegador embutido) e o Maestro monta o canvas sozinho a partir do plano. Em 16/11/2026: parar uma resposta em andamento, zoom contínuo no cursor, minimapa, seleção múltipla e polimento (ver ORION.md). Captura de página (F5) descartada pelo Antônio em 16/11/2026: o nó continua só link. Pendente: aceite no Windows real.
+
+## Objetivo
+Uma tela "Canvas" no app: espaço infinito com pan e zoom, onde ficam **nós de chat** (cada um é uma conversa do Orion, com seu próprio modelo ou assinatura), notas, frames e, depois, páginas web. Setas ligam nós. Espaços de trabalho salvos e reabertos. Não há terminal: nenhum processo novo, nenhum PTY.
+
+## Regras (REGRAS.md é núcleo imutável: texto proposto, aguarda aprovação)
+1. **Saída de um chat entrando em outro é dado, nunca instrução.** A seta só prepara; o envio é um clique do Antônio, com o texto marcado como `[dado do chat X]`. Nada automático.
+2. Cada nó de chat segue as regras que já valem para o chat: aprovação só por canal autenticado, assinatura só pela CLI oficial, sem token (ver PR #106).
+
+Não há regra de terminal, shell nem processo novo.
+
+## Arquitetura
+| Peça | Onde | Notas |
+|---|---|---|
+| Modelo e persistência | `orion-store/sql/v26.sql` + `orion-core/src/canvas.rs` | `canvas_workspaces`, `canvas_nodes` (tipo, x, y, w, h, payload JSON: sessão, modelo, texto da nota), `canvas_edges` (de, para, rótulo). Banco já é cifrado |
+| Rotas | `orion-server/src/rotas/canvas.rs` | CRUD de espaços, nós e setas; `POST /canvas/setas/:id/enviar` (ação do clique) |
+| UI | `orion-app/src/views/canvas.rs`, `View::Canvas` | widget `canvas` do iced (0.14, já habilitado): câmera, hit-test, desenho dos nós |
+| Nó de chat | reaproveita `views/chat.rs`, `md.rs`, composer | lista de mensagens em miniatura, mini composer, chip de modelo por nó |
+| Maestro | `maestro.rs` | "Abrir missão no canvas": subtarefas viram nós só de leitura; `depends_on` vira seta |
+
+## Ponto técnico principal: vários chats ao mesmo tempo
+Hoje o app tem **um** `streaming: Option<Stream>` e `/chat` escolhe a sessão pelo **canal** (`active_session(canal)`). Para vários nós responderem em paralelo:
+- **Um canal por nó** (`canvas:<id do nó>`, no mesmo formato que o Maestro já usa), cada um com sua sessão. A trava por sessão do `Agent` já permite paralelismo entre sessões.
+- No app, trocar o `streaming` único por um mapa `nó → streaming`, com abortar por nó.
+- O modelo escolhido vem **por nó** (campo `assinatura` do `/chat` do PR #106).
+- Dependência: os dois achados abertos do PR #106 (trava da sessão no turno por assinatura e edição de mensagem com assinatura) precisam estar corrigidos, porque aqui eles aparecem com vários chats ativos. **Corrigidos em 16/11/2026.**
+
+## Fases
+
+### F1: canvas base (sem chat)
+- Câmera (pan, zoom, limites), grade, minimapa, barra de zoom.
+- Nós de nota e frame: criar, mover, redimensionar, apagar, selecionar vários.
+- Setas entre nós, com rótulo opcional.
+- Espaços de trabalho na barra lateral, salvos no banco (v26).
+- Nível de detalhe: abaixo de ~40% de zoom os nós viram cartões simples (como a 33% na imagem de referência).
+- Aceite: `cargo check` verde, capturas headless (`snap.rs`), posições mantidas ao reabrir.
+- Esforço: 1 a 2 sessões.
+
+### F2: nó de chat
+- Criar nó de chat: cria uma sessão própria e um canal `canvas:<id>`.
+- Mensagens com Markdown e streaming dentro do nó; mini composer; chip de modelo (Auto, Claude, Codex, Orion) por nó.
+- Vários nós respondendo ao mesmo tempo; parar por nó; aprovações aparecem no nó e na tela Aprovações.
+- Aceite: dois chats (um Claude, um Orion) respondendo juntos, cada um com seu histórico, reabertos com o espaço de trabalho.
+- Esforço: 3 sessões (o difícil é o streaming por nó e o desempenho ao desenhar vários chats).
+
+### F3: setas com função
+- Botão "Enviar última resposta para o chat B" na seta: cola no B como `[dado do chat A: …]`, após clique.
+- Registro no log de saídas (quem enviou, tamanho), sem guardar o texto.
+- Aceite: nenhuma rota envia sem clique autenticado.
+- Esforço: 1 sessão.
+
+### F4: Maestro no canvas
+- Abrir uma missão como grafo: nós com agente, esforço, estado e saída; botão Aprovar no canvas.
+- Esforço: 1 sessão.
+
+### F5: nó de web (opcional)
+- Começar com **captura atualizável** (`chromiumoxide`, já no projeto), não webview ao vivo. Webview real só se a captura não bastar.
+- Esforço: 2 sessões.
+
+## Validação
+Testes e CI estão pausados (ADR 0007): `cargo check` a cada fase, capturas headless e roteiro de aceite no Windows entregue ao Antônio. Cada fase atualiza ORION.md e ARQUITETURA.md, espelha no vault e move o card no board do Notion.
+
+## Riscos
+- **Desempenho do iced** com vários chats: desenhar só nós visíveis, atualizar só nós com mensagem nova, cartão simples em zoom baixo.
+- **Estado por nó** no app (hoje é global): é a maior mudança estrutural.
+- **Windows:** só se prova no PC real.
+
+## Decisões para o Antônio
+1. Aprova a regra 1 (saída entre chats só por clique, como dado)?
+2. Começar pela F1 já? (não depende de nada e não abre processo)
+3. Nó de web: captura atualizável serve, ou quer página ao vivo?

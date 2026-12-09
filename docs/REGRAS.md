@@ -1,10 +1,10 @@
 # Orion — Regras
 
-> Princípios que valem para o Orion inteiro. Cada um diz **onde o código o impõe** e **qual teste o prova**: princípio sem teste é desejo. O texto antigo, numerado, está em [ORION_LEGADO.md](ORION_LEGADO.md) (mapa no início do arquivo).
+> Princípios que valem para o Orion inteiro. Cada um diz **onde o código o impõe** e **qual teste o prova**: princípio sem teste é desejo. O texto antigo, numerado, está em [ORION_LEGADO.md](https://github.com/antoniossalomao/Orion/blob/9d5deb9f0132e5e4b6538d340d0b9eb061d6de43/Memorias%20Do%20Projeto/ORION_LEGADO.md) (mapa no início do arquivo).
 >
 > **Núcleo imutável:** este arquivo, `crates/orion-policy/` e `crates/orion-core/src/persona.rs` não são editados por ferramenta alguma. Mudança aqui exige sua aprovação explícita, por canal autenticado.
 >
-> **Atualização arquitetural (produto nativo em Rust):** As colunas "Imposto em" e "Prova" apontam diretamente para o código Rust no workspace `Orion_Rust/crates/`. O produto é um executável único (`orion.exe`) que hospeda a interface e o núcleo no mesmo processo, sem porta de rede permanente. O login usa **Argon2id** (com migração de PBKDF2), o banco é cifrado por **SQLCipher** (ChaCha20-Poly1305), as chamadas web passam por `netguard` em Rust, e a documentação operacional e técnica é consolidada em [ORION.md](ORION.md), [ARQUITETURA.md](ARQUITETURA.md), [ORION_MELHORIAS_PRE_V1.md](ORION_MELHORIAS_PRE_V1.md) e [ORION_MELHORIAS_POS_V1.md](ORION_MELHORIAS_POS_V1.md).
+> **Atualização arquitetural (produto nativo em Rust):** As colunas "Imposto em" e "Prova" apontam diretamente para o código Rust no workspace `Orion_Rust/crates/`. O produto é um executável único (`orion.exe`) que hospeda a interface e o núcleo no mesmo processo, sem porta de rede permanente. O login usa **Argon2id** (com migração de PBKDF2), o banco é cifrado por **SQLCipher** (ChaCha20-Poly1305), as chamadas web passam por `netguard` em Rust, e a documentação operacional e técnica é consolidada em [ORION.md](ORION.md), [ARQUITETURA.md](ARQUITETURA.md), [ORION_MELHORIAS_PRE_V1.md](ORION.md#melhorias-pre-v1) e [ORION_MELHORIAS_POS_V1.md](ORION.md#melhorias-pos-v1).
 
 ## Princípios de base
 
