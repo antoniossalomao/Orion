@@ -21,6 +21,7 @@ pub const SURDO_S: f64 = 2.0;
 pub const SILENCIO_ANTES: usize = 2;
 pub const SILENCIO_DEPOIS: usize = 2;
 pub const LONGO: usize = 6;
+pub const LIMIAR_MAXIMO: i32 = 12000;
 
 /// Maior `|amostra|` do quadro int16 little-endian.
 pub fn pico(quadro: &[u8]) -> i32 {
@@ -32,6 +33,8 @@ pub fn pico(quadro: &[u8]) -> i32 {
 
 pub struct ClapDetector {
     pub limiar: i32,
+    /// Pico de ruído (p95) da última calibração; 0 sem calibração.
+    pub ruido: i32,
     chao: i32,
     quietos: usize,
     altos: usize,
@@ -43,7 +46,7 @@ pub struct ClapDetector {
 impl ClapDetector {
     pub fn new(limiar: i32) -> Self {
         let lim = limiar.max(1500);
-        Self { limiar: lim, chao: (lim as f64 * QUEDA) as i32, quietos: 0, altos: 0, pos_quietos: 0, primeira_em: None, surdo_ate: f64::NEG_INFINITY }
+        Self { limiar: lim, ruido: 0, chao: (lim as f64 * QUEDA) as i32, quietos: 0, altos: 0, pos_quietos: 0, primeira_em: None, surdo_ate: f64::NEG_INFINITY }
     }
 
     /// REGRAS.md: palmas só abrem; nunca aprovam nem executam. Calibra no percentil 95 do ruído.
@@ -53,7 +56,10 @@ impl ClapDetector {
         }
         noise_peaks.sort_unstable();
         let noise = noise_peaks[(noise_peaks.len() - 1) * 95 / 100];
-        self.limiar = ((noise as f64 * ratio).round() as i32).clamp(1500, 30000);
+        self.ruido = noise;
+        // Teto de 12000: se alguém falou ou bateu palma durante a calibração, o p95 sobe e, com
+        // ratio 6, o limiar passava de 30000 (acima do pico possível de uma palma) e nada disparava.
+        self.limiar = ((noise as f64 * ratio).round() as i32).clamp(1500, LIMIAR_MAXIMO);
         self.chao = (self.limiar as f64 * QUEDA) as i32;
         self.reset();
     }
@@ -198,6 +204,18 @@ mod tests {
         let mut d = ClapDetector::new(5000);
         let (disparos, _) = alimentar(&mut d, &[(0, 4), (9000, 10), (0, 5), (9000, 10), (0, 4)], 0.0);
         assert!(disparos.is_empty());
+    }
+
+    #[test]
+    fn calibracao_contaminada_nao_torna_palma_impossivel() {
+        let mut d = ClapDetector::new(5000);
+        // alguém falou durante a calibração: p95 de pico em 9000 → antes o limiar virava 30000
+        let mut picos = vec![9000; 64];
+        d.calibrate(&mut picos, 6.0);
+        assert_eq!(d.limiar, LIMIAR_MAXIMO);
+        assert_eq!(d.ruido, 9000);
+        let (disparos, _) = alimentar(&mut d, &[(0, 4), (16000, 2), (0, 6), (16000, 2), (0, 4)], 0.0);
+        assert_eq!(disparos.len(), 1);
     }
 
     #[test]

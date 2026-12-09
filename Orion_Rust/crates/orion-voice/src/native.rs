@@ -4,7 +4,11 @@ use anyhow::{anyhow, Context};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::{
     path::Path,
-    sync::mpsc::{sync_channel, Receiver},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::{sync_channel, Receiver},
+        Arc,
+    },
     time::Duration,
 };
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
@@ -12,6 +16,15 @@ use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextPar
 pub struct Microphone {
     _stream: cpal::Stream,
     frames: Receiver<Vec<u8>>,
+    /// Ligado pelo callback de erro do cpal (dispositivo removido/trocado): `read_frame` passa a falhar
+    /// e quem escuta reabre o microfone, em vez de esperar para sempre por áudio que não vem.
+    failed: Arc<AtomicBool>,
+}
+
+/// Nomes dos microfones de entrada (para `ORION_WAKE_DEVICE`).
+pub fn list_input_devices() -> Vec<String> {
+    let host = cpal::default_host();
+    host.input_devices().map(|it| it.filter_map(|d| d.description().ok().map(|desc| desc.name().to_string())).collect()).unwrap_or_default()
 }
 impl Microphone {
     pub fn open(device_name: &str) -> anyhow::Result<Self> {
@@ -24,7 +37,9 @@ impl Microphone {
         .ok_or_else(|| anyhow!("microfone não encontrado"))?;
         let supported = device.default_input_config()?;
         let config: cpal::StreamConfig = supported.clone().into();
-        let (tx, frames) = sync_channel(4); // teto de 128 ms: nunca acumula áudio ambiente
+        // Teto de ~1 s (32 quadros): absorve a inferência do detector sem cortar o áudio. Com 4 quadros
+        // (128 ms) qualquer inferência mais lenta que o tempo real descartava quadros no meio da fala.
+        let (tx, frames) = sync_channel(32);
         let channels = config.channels as usize;
         let mut resample = Resampler::new(config.sample_rate)?;
         let mut frame = Vec::with_capacity(FRAME * 2);
@@ -37,7 +52,9 @@ impl Microphone {
                 }
             }
         };
-        let error = |_: cpal::Error| {};
+        let failed = Arc::new(AtomicBool::new(false));
+        let failed_cb = failed.clone();
+        let error = move |_: cpal::Error| failed_cb.store(true, Ordering::SeqCst);
         let stream = match supported.sample_format() {
             cpal::SampleFormat::F32 => device.build_input_stream(
                 config,
@@ -72,9 +89,12 @@ impl Microphone {
             _ => return Err(anyhow!("formato do microfone não suportado")),
         };
         stream.play()?;
-        Ok(Self { _stream: stream, frames })
+        Ok(Self { _stream: stream, frames, failed })
     }
     pub fn read_frame(&self) -> Option<Vec<u8>> {
+        if self.failed.load(Ordering::SeqCst) {
+            return None;
+        }
         self.frames.recv_timeout(Duration::from_millis(250)).ok()
     }
     pub fn discard(&self) {

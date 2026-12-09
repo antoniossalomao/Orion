@@ -217,6 +217,14 @@ pub struct WakeStats {
     pub ignorados: u64,
     pub erros: u64,
     pub ultimo_erro: String,
+    /// Vezes que o microfone foi reaberto depois de falhar ou travar.
+    pub reaberturas: u64,
+    /// Limiar de pico (0..32768) com que as palmas estão calibradas agora.
+    pub limiar_palma: i32,
+    /// Pico de ruído (percentil 95) medido na calibração.
+    pub ruido_pico: i32,
+    /// Maior pico de áudio visto desde a última leitura do estado.
+    pub pico_recente: i32,
 }
 
 pub type OnVoiceTurn = Arc<dyn Fn(&[u8]) + Send + Sync>;
@@ -479,6 +487,10 @@ impl WakeListener {
             "ignorados": s.ignorados,
             "erros": s.erros,
             "ultimo_erro": s.ultimo_erro,
+            "reaberturas": s.reaberturas,
+            "limiar_palma": s.limiar_palma,
+            "ruido_pico": s.ruido_pico,
+            "pico_recente": s.pico_recente,
         })
     }
 
@@ -506,6 +518,11 @@ impl WakeListener {
                 *ts += FRAME_S;
                 *ts
             };
+            {
+                let p = crate::palmas::pico(&quadro);
+                let mut st = self.stats.lock();
+                st.pico_recente = p.max(st.pico_recente - st.pico_recente / 32);
+            }
             if let Some(claps) = &self.claps {
                 if claps.lock().feed(&quadro, t) && self.clap_limit.lock().allow(std::time::Instant::now()) {
                     self.stats.lock().palmas += 1;
@@ -579,6 +596,16 @@ impl WakeListener {
         Some(pcm_para_wav(&pcm, SAMPLE_RATE))
     }
 
+    /// Dorme em fatias de 100 ms para reagir a `stop()`.
+    fn esperar(&self, total: Duration) {
+        let mut restante = total;
+        while !restante.is_zero() && !self.parar.load(Ordering::SeqCst) {
+            let fatia = restante.min(Duration::from_millis(100));
+            std::thread::sleep(fatia);
+            restante -= fatia;
+        }
+    }
+
     pub fn start(self: &Arc<Self>) {
         if self.rodando.load(Ordering::SeqCst) {
             return;
@@ -626,7 +653,11 @@ impl WakeListener {
                             }
                         }
                         if let Some(c) = &self.claps {
-                            c.lock().calibrate(&mut peaks, self.config.clap_ratio);
+                            let mut c = c.lock();
+                            c.calibrate(&mut peaks, self.config.clap_ratio);
+                            let mut st = self.stats.lock();
+                            st.limiar_palma = c.limiar;
+                            st.ruido_pico = c.ruido;
                         }
                         energies.sort_by(f64::total_cmp);
                         if !energies.is_empty() {
@@ -635,16 +666,25 @@ impl WakeListener {
                         source = Some(src);
                     }
                     Err(e) => {
-                        let mut stats = self.stats.lock();
-                        stats.erros += 1;
-                        stats.ultimo_erro = e;
-                        break;
+                        {
+                            let mut stats = self.stats.lock();
+                            stats.erros += 1;
+                            stats.ultimo_erro = e;
+                        }
+                        // Microfone ocupado, desconectado ou ainda sem permissão: tenta de novo em vez de
+                        // encerrar a escuta para sempre (o usuário só perceberia que "nunca dispara").
+                        self.esperar(Duration::from_secs(5));
+                        continue;
                     }
                 }
             }
             if let Some(src) = source.as_mut() {
-                if !self.step(&mut **src) && !self.pausada() && !self.suspensa.load(Ordering::SeqCst) {
-                    break;
+                if !self.step(&mut **src) && !self.pausada() && !self.suspensa.load(Ordering::SeqCst) && !self.parar.load(Ordering::SeqCst) {
+                    // Sem quadros (timeout de 250 ms, dispositivo removido ou trocado): fecha e reabre o
+                    // microfone, recalibrando. Antes isto encerrava a thread de escuta definitivamente.
+                    let mut st = self.stats.lock();
+                    st.reaberturas += 1;
+                    st.ultimo_erro = "microfone parou de entregar áudio; reabrindo".into();
                 }
             }
             if let Some(mut src) = source.take() {
@@ -666,7 +706,14 @@ impl WakeListener {
 }
 
 pub fn listar_microfones() -> Vec<(usize, String)> {
-    vec![]
+    #[cfg(windows)]
+    {
+        orion_voice::list_input_devices().into_iter().enumerate().collect()
+    }
+    #[cfg(not(windows))]
+    {
+        vec![]
+    }
 }
 
 #[cfg(test)]
@@ -806,5 +853,46 @@ mod tests {
         assert_eq!(w.stats.lock().palmas, 1);
         assert_eq!(w.stats.lock().ativacoes, 0);
         assert!(recebidos.lock().is_empty());
+    }
+
+    struct EsgotaDepois {
+        quadros: VecDeque<Vec<u8>>,
+    }
+    impl AudioSource for EsgotaDepois {
+        fn read_frame(&mut self) -> Option<Vec<u8>> {
+            self.quadros.pop_front()
+        }
+        fn close(&mut self) {}
+    }
+
+    #[test]
+    fn laco_reabre_o_microfone_em_vez_de_morrer() {
+        let abertas = Arc::new(Mutex::new(0usize));
+        let a2 = abertas.clone();
+        // 1ª abertura: falha; 2ª e 3ª: abre, entrega poucos quadros e trava (None); depois para.
+        let fabrica: SourceFactory = Arc::new(move || {
+            let mut n = a2.lock();
+            *n += 1;
+            if *n == 1 {
+                return Err("ocupado".into());
+            }
+            Ok(Box::new(EsgotaDepois { quadros: (0..3).map(|_| quadro(0)).collect() }) as Box<dyn AudioSource>)
+        });
+        let w = Arc::new(WakeListener::new(
+            Box::new(FakeDetector { disparar_em: 9999, quadros: 0, resets: 0 }),
+            fabrica,
+            Arc::new(|_| {}),
+            None,
+            WakeConfig::default(),
+            None,
+        ));
+        w.start();
+        let t0 = std::time::Instant::now();
+        while *abertas.lock() < 3 && t0.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        w.stop();
+        assert!(*abertas.lock() >= 3, "a escuta parou após falha/travamento do microfone");
+        assert!(w.stats.lock().reaberturas >= 1);
     }
 }
