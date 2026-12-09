@@ -33,9 +33,9 @@ impl canvas::Program<Msg> for Brilho {
         let geometry = state.0.draw(renderer, b.size(), |f| {
         let (w, h) = (b.width, b.height);
         let blobs: [(f32, f32, f32, iced::Color, f32); 3] = if self.lado == 0 {
-            [(0.28, 0.24, 0.50, t::SIGNAL, 0.055), (0.55, 0.88, 0.58, t::ACCENT, 0.07), (0.45, 0.52, 0.48, t::ACCENT, 0.05)]
+            [(0.28, 0.24, 0.50, t::OBELYX, 0.055), (0.55, 0.88, 0.58, t::ACCENT, 0.07), (0.45, 0.52, 0.48, t::ACCENT, 0.05)]
         } else {
-            [(0.92, 0.08, 0.70, t::ACCENT, 0.08), (0.10, 0.95, 0.55, t::SIGNAL, 0.04), (0.55, 0.45, 0.50, t::ACCENT, 0.03)]
+            [(0.92, 0.08, 0.70, t::ACCENT, 0.08), (0.10, 0.95, 0.55, t::OBELYX, 0.04), (0.55, 0.45, 0.50, t::ACCENT, 0.03)]
         };
         for (n, (x, y, r, c, a)) in blobs.into_iter().enumerate() {
             let k = n as f32 * 1.7;

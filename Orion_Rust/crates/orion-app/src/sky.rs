@@ -154,7 +154,7 @@ impl canvas::Program<Msg> for Swarm {
         let t = if self.reduced { 0.0 } else { self.t };
         for (p, state) in pts.iter().zip(&self.nodes) {
             let col = match state {
-                SwarmState::Running => t::SIGNAL,
+                SwarmState::Running => t::OBELYX,
                 SwarmState::Done => t::OK,
                 SwarmState::Failed => t::DANGER,
             };

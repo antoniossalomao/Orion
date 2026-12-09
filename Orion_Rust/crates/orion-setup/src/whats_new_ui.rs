@@ -83,7 +83,7 @@ impl State {
         let sky = iced_image(self.handle.clone()).width(Length::Fixed(SKY_W as f32)).height(Length::Fixed(SKY_H as f32));
         let right = column![
             text(t.heading).size(22).color(theme::FG),
-            text(subtitle).size(13).color(theme::BETEL),
+            text(subtitle).size(13).color(theme::PETROLEO),
             Space::new().height(Length::Fixed(6.0)),
             scrollable(text(notes).size(14).color(theme::FG2)).height(Length::Fill),
             button(t.cont).on_press(Message::Close),

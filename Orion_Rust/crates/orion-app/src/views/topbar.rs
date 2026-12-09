@@ -46,7 +46,7 @@ pub fn view(app: &App) -> El<'_> {
     }
     if app.streaming.is_some() {
         let a = 0.3 + 0.7 * (0.5 + 0.5 * (app.spin * 1.5).cos());
-        r = r.push(pill(t::alpha(t::SIGNAL, a), crate::i18n::text("Pensando"), t::LINE2, false, None));
+        r = r.push(pill(t::alpha(t::OBELYX, a), crate::i18n::text("Pensando"), t::LINE2, false, None));
     } else if app.voice {
         r = r.push(pill(t::OK, crate::i18n::text("Ouvindo"), t::LINE2, false, None));
     }

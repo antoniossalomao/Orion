@@ -394,7 +394,7 @@ pub fn view(app: &App) -> El<'_> {
 
     let mut bar = row![].spacing(t::SP_15);
     for i in 0..STEPS {
-        let color = if i < f.step { t::ACCENT } else if i == f.step { t::SIGNAL } else { t::LINE };
+        let color = if i < f.step { t::ACCENT } else if i == f.step { t::OBELYX } else { t::LINE };
         bar = bar.push(
             container(sp_h(t::SP_1))
                 .width(Length::Fill)
@@ -476,7 +476,7 @@ pub fn view(app: &App) -> El<'_> {
             row![
                 txf("Orion", 28.0, t::FG, t::UI_MED),
                 grow(),
-                column![txf(counter, 12.0, t::FG3, t::MONO), txf(star.to_uppercase(), 12.0, t::SIGNAL, t::MONO)]
+                column![txf(counter, 12.0, t::FG3, t::MONO), txf(star.to_uppercase(), 12.0, t::OBELYX, t::MONO)]
                     .spacing(t::SP_1)
                     .align_x(iced::alignment::Horizontal::Right)
             ]
@@ -487,7 +487,13 @@ pub fn view(app: &App) -> El<'_> {
     .padding(pad(t::SP_7, t::SP_8, t::SP_6, t::SP_8))
     .width(Length::Fill)
     .height(Length::Fill);
-    let side = container(stack![sky_side, side_text])
+    let selo = container(selo_obelyx())
+        .padding(pad(t::SP_7, t::SP_8, t::SP_6, t::SP_8))
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .align_x(iced::alignment::Horizontal::Left)
+        .align_y(Vertical::Bottom);
+    let side = container(stack![sky_side, side_text, selo])
         .width(Length::Fill)
         .height(Length::Fill)
         .style(surface(Some(t::alpha(t::BG, 0.9)), None, 0.0));
@@ -502,4 +508,12 @@ pub fn view(app: &App) -> El<'_> {
 
 fn vline_fill<'a>() -> El<'a> {
     container(sp_w(t::SP_PX)).width(Length::Fixed(1.0)).height(Length::Fill).style(|_| container::Style { background: Some(t::LINE.into()), ..Default::default() }).into()
+}
+
+/// Selo "by Obelyx" (logo + nome) no canto inferior esquerdo do painel do céu.
+fn selo_obelyx<'a>() -> El<'a> {
+    let marca = iced::widget::svg(iced::widget::svg::Handle::from_memory(&include_bytes!("../../../../../assets/obelyx/favicon.svg")[..]))
+        .width(Length::Fixed(30.0))
+        .height(Length::Fixed(30.0));
+    row![txf("by", 13.0, t::FG3, t::MONO), marca, txf("OBELYX", 16.0, t::FG2, t::MONO)].spacing(t::SP_2).align_y(Vertical::Center).into()
 }

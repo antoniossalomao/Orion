@@ -756,7 +756,7 @@ impl SetupApp {
 
         let step_caption = step_counter(self.step as u8, self.choices.language);
         let star_lbl = star_name(self.step as u8, self.choices.language);
-        let betel_faded = with_alpha(theme::BETEL, self.star_label_alpha);
+        let betel_faded = with_alpha(theme::PETROLEO, self.star_label_alpha);
 
         let overlay = column![
             fill_vspace(),
@@ -783,7 +783,21 @@ impl SetupApp {
                 .align_y(Alignment::End),
             )
             .width(Length::Fill)
-            .padding([theme::SP_5, theme::SP_6])
+            .padding([theme::SP_5, theme::SP_6]),
+            // Selo da empresa (logo + nome) no canto inferior esquerdo.
+            container(
+                row![
+                    text("by").size(13).font(FONT_MONO).color(theme::FG3),
+                    iced::widget::svg(iced::widget::svg::Handle::from_memory(&include_bytes!("../../../../assets/obelyx/favicon.svg")[..]))
+                        .width(Length::Fixed(30.0))
+                        .height(Length::Fixed(30.0)),
+                    text("OBELYX").size(16).font(FONT_MONO).color(theme::FG2),
+                ]
+                .spacing(theme::SP_2)
+                .align_y(Alignment::Center),
+            )
+            .width(Length::Fill)
+            .padding(iced::Padding { top: 0.0, right: theme::SP_6, bottom: theme::SP_5, left: theme::SP_6 })
         ]
         .width(Length::Fixed(theme::SKY_W))
         .height(Length::Fixed(theme::BODY_H));
@@ -807,7 +821,7 @@ impl SetupApp {
             {
                 theme::RIGEL
             } else if idx == self.step {
-                theme::BETEL
+                theme::PETROLEO
             } else {
                 theme::LINE
             };
@@ -1530,15 +1544,15 @@ fn tag_pill<'a>(label: &'a str) -> Element<'a, Message> {
             .size(9)
             .font(FONT_SANS_SEMIBOLD)
             .wrapping(text::Wrapping::None)
-            .color(theme::BETEL),
+            .color(theme::PETROLEO),
     )
     .height(16)
     .center_y(16)
     .padding([0.0, theme::SP_15])
     .style(|_theme: &Theme| container::Style {
-        background: Some(Background::Color(theme::BETEL_SOFT)),
+        background: Some(Background::Color(theme::PETROLEO_SOFT)),
         border: Border {
-            color: theme::BETEL_LINE,
+            color: theme::PETROLEO_LINE,
             width: 1.0,
             radius: theme::R_PILL.into(),
         },
