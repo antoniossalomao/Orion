@@ -522,13 +522,13 @@ fn section<'a>(app: &'a App) -> El<'a> {
             c = c.push(sh(crate::i18n::text("Memória RAM")));
                 c = c.push(container(row![txf("296 MB", 36.0, t::FG, t::SERIF), container(tx(crate::i18n::text("em uso agora"), 12.5, t::FG3)).padding(pad(t::SP_3, 0.0, 0.0, t::SP_2))].align_y(Vertical::Bottom)).padding(pad(t::SP_25, 0.0, 0.0, 0.0)));
                 let leg = |col: iced::Color, s: &str| -> El<'a> { row![container(sp_w(0.0)).width(Length::Fixed(10.0)).height(Length::Fixed(2.0)).style(surface(Some(col), None, 1.0)), tx(s.to_string(), 12.0, t::FG3)].spacing(t::SP_15).align_y(Vertical::Center).into() };
-                c = c.push(container(row![leg(t::FG2, crate::i18n::text("Uso nas últimas 18 h")), leg(t::SIGNAL, crate::i18n::text("Otimização aplicada"))].spacing(t::SP_3)).padding(pad(t::SP_4, 0.0, t::SP_1, 0.0)));
+                c = c.push(container(row![leg(t::FG2, crate::i18n::text("Uso nas últimas 18 h")), leg(t::OBELYX, crate::i18n::text("Otimização aplicada"))].spacing(t::SP_3)).padding(pad(t::SP_4, 0.0, t::SP_1, 0.0)));
                 let ch = Line { vals: data::RAMS.to_vec(), min: 0.0, max: 1400.0, ticks: vec![0.0, 400.0, 800.0, 1200.0], fmt: |v| if v == 0.0 { "0".into() } else if v >= 1000.0 { format!("{:.1} GB", v / 1000.0).replace('.', ",") } else { format!("{v} MB") }, start: crate::i18n::text("ontem, 16:00"), end: crate::i18n::text("agora"), color: t::FG2, mark: Some((10, "mmap e voz sob demanda")) };
                 c = c.push(canvas(ch).width(Length::Fill).height(Length::Fixed(150.0)));
                 let seg_bar = row![
                     container(sp_w(0.0)).width(Length::FillPortion(28)).height(Length::Fill).style(surface(Some(t::FG2), None, 0.0)),
                     container(sp_w(0.0)).width(Length::FillPortion(63)).height(Length::Fill).style(surface(Some(t::mix(t::FG2, 0.45)), None, 0.0)),
-                    container(sp_w(0.0)).width(Length::FillPortion(8)).height(Length::Fill).style(surface(Some(t::SIGNAL), None, 0.0)),
+                    container(sp_w(0.0)).width(Length::FillPortion(8)).height(Length::Fill).style(surface(Some(t::OBELYX), None, 0.0)),
                     sp_w(0.0).into_filler(1)
                 ]
                 .spacing(t::SP_05)
@@ -540,7 +540,7 @@ fn section<'a>(app: &'a App) -> El<'a> {
                 };
                 c = c.push(column![
                     row![container(lg(t::FG2, crate::i18n::text("Núcleo e interface"), "84 MB", false)).width(Length::FillPortion(1)), container(lg(t::mix(t::FG2, 0.45), crate::i18n::text("Índice vetorial"), "188 MB", false)).width(Length::FillPortion(1))].spacing(t::SP_6),
-                    row![container(lg(t::SIGNAL, crate::i18n::text("Cache de embeddings"), "24 MB", false)).width(Length::FillPortion(1)), container(lg(t::LINE3, crate::i18n::text("Voz e grafo (descarregados)"), "0 MB", true)).width(Length::FillPortion(1))].spacing(t::SP_6)
+                    row![container(lg(t::OBELYX, crate::i18n::text("Cache de embeddings"), "24 MB", false)).width(Length::FillPortion(1)), container(lg(t::LINE3, crate::i18n::text("Voz e grafo (descarregados)"), "0 MB", true)).width(Length::FillPortion(1))].spacing(t::SP_6)
                 ].spacing(t::SP_2));
             }
             c = c.push(sh(crate::i18n::text("Janela")));

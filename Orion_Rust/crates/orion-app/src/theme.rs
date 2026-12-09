@@ -81,11 +81,11 @@ pub const FG: Color =rgb(0xec, 0xec, 0xee);
 pub const FG2: Color = rgb(0xa9, 0xaa, 0xb0);
 pub const FG3: Color = rgb(0x8e, 0x8f, 0x96);
 pub const FG4: Color = rgb(0x4e, 0x4f, 0x55);
-pub const PRIMARY: Color = rgb(0xb9, 0xc6, 0xea);
-pub const PRIMARY_INK: Color = rgb(0x0f, 0x13, 0x20);
-pub const ACCENT: Color = rgb(0xa4, 0xb3, 0xde);
-pub const ACCENT_SOFT: Color = rgba(164, 179, 222, 0.12);
-/// Destaque da marca Obelyx (petróleo vivo): etapa atual e nome da estrela no onboarding.
+pub const PRIMARY: Color = rgb(0x4c, 0xc0, 0xd6);
+pub const PRIMARY_INK: Color = rgb(0x06, 0x1a, 0x20);
+pub const ACCENT: Color = rgb(0x2b, 0x9a, 0xb0);
+pub const ACCENT_SOFT: Color = rgba(43, 154, 176, 0.14);
+/// Destaque da marca Obelyx (petróleo vivo): acento da marca (mesmo tom de `ACCENT`) para destaques no lugar do âmbar.
 pub const OBELYX: Color = rgb(0x2b, 0x9a, 0xb0);
 pub const SIGNAL: Color = rgb(0xe9, 0xb4, 0x67);
 pub const SIGNAL_SOFT: Color = rgba(233, 180, 103, 0.11);

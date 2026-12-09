@@ -39,10 +39,10 @@ impl canvas::Program<Msg> for Line {
             let mx = x(mi);
             let mut d = 0.0;
             while d < ih {
-                f.stroke(&Path::line(Point::new(mx, pt + d), Point::new(mx, (pt + d + 3.0).min(pt + ih))), Stroke::default().with_width(1.0).with_color(t::SIGNAL));
+                f.stroke(&Path::line(Point::new(mx, pt + d), Point::new(mx, (pt + d + 3.0).min(pt + ih))), Stroke::default().with_width(1.0).with_color(t::OBELYX));
                 d += 6.0;
             }
-            label(&mut f, ml.to_string(), Point::new(mx + 6.0, pt + 8.0), iced::alignment::Horizontal::Left, t::SIGNAL);
+            label(&mut f, ml.to_string(), Point::new(mx + 6.0, pt + 8.0), iced::alignment::Horizontal::Left, t::OBELYX);
         }
         let pts: Vec<Point> = self.vals.iter().enumerate().map(|(i, v)| Point::new(x(i), y(*v))).collect();
         let area = Path::new(|b| {
