@@ -15,13 +15,18 @@ use iced::widget::{button, canvas, column, container, mouse_area, opaque, row, s
 use iced::{Background, Border, Length};
 
 type Entry = (Sec, &'static str, &'static str, &'static str);
-const GROUPS: [(&str, &[Entry]); 2] = [
+const GROUPS: [(&str, &[Entry]); 3] = [
     (
-        "Configurações",
+        "Você",
         &[
             (Sec::Geral, "gear", "Geral", "idioma fonte texto largura escala densidade movimento tom respostas notificações sons não perturbe"),
             (Sec::Conta, "user", "Conta", "nome apelido senha sair foto perfil"),
             (Sec::Privacidade, "shield", "Privacidade", "modo autônomo permissões nunca sai pausar apagar histórico ferramentas computador web abrir apps confirmação autorização"),
+        ],
+    ),
+    (
+        "Orion",
+        &[
             (Sec::Modelos, "cpu", "Modelos", "auto claude codex gemini orion provedores ordem chaves llama.cpp qwen fallback baixar locais"),
             (Sec::Uso, "gauge", "Uso", "limite tokens cotas painel semana"),
             (Sec::Memoria, "graph", "Memória e fontes", "vault fatos grafo pasta commit diário calendário email web repositório"),
@@ -792,10 +797,11 @@ pub fn modal(app: &App) -> El<'_> {
             continue;
         }
         any = true;
-        let _ = g;
+        // Grupos separados por fio fino e rótulo discreto.
         if gi > 0 {
-            nav = nav.push(container(container(sp_w(0.0)).width(Length::Fill).height(Length::Fixed(1.0)).style(|_| container::Style { background: Some(t::LINE.into()), ..Default::default() })).padding(pad(t::SP_3, t::SP_25, t::SP_3, t::SP_25)));
+            nav = nav.push(container(container(sp_w(0.0)).width(Length::Fill).height(Length::Fixed(1.0)).style(|_| container::Style { background: Some(t::LINE.into()), ..Default::default() })).padding(pad(t::SP_3, t::SP_25, t::SP_1, t::SP_25)));
         }
+        nav = nav.push(container(tx(crate::i18n::text(g), 11.5, t::FG3)).padding(pad(if gi == 0 { t::SP_15 } else { t::SP_1 }, t::SP_25, t::SP_1, t::SP_25)));
         for (s, ic, l, _) in vis {
             let cur = page_of(app.sec) == *s;
             nav = nav.push(

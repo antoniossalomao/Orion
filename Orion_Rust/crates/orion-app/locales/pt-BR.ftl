@@ -1544,3 +1544,4 @@ ui-1459 = { "Foto de perfil" }
 ui-1460 = { "PNG, JPEG ou WebP, até 10 MB" }
 ui-1461 = { "Foto atualizada" }
 ui-1462 = { "Privacidade" }
+ui-1463 = { "Você" }
