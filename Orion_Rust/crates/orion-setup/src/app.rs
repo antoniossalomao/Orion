@@ -697,14 +697,6 @@ impl SetupApp {
                         .color(theme::FG2),
                     hspace(5.0),
                     text("· v0.1.0").size(12).font(FONT_SANS).color(theme::FG3),
-                    hspace(10.0),
-                    text("por").size(10).font(FONT_SANS).color(theme::FG3),
-                    hspace(4.0),
-                    iced::widget::svg(iced::widget::svg::Handle::from_memory(&include_bytes!("../../../../assets/obelyx/favicon.svg")[..]))
-                        .width(Length::Fixed(13.0))
-                        .height(Length::Fixed(13.0)),
-                    hspace(4.0),
-                    text("OBELYX").size(10).font(FONT_SANS_SEMIBOLD).color(theme::FG3),
                     fill_hspace(),
                 ]
                 .align_y(Alignment::Center),
@@ -791,7 +783,21 @@ impl SetupApp {
                 .align_y(Alignment::End),
             )
             .width(Length::Fill)
-            .padding([theme::SP_5, theme::SP_6])
+            .padding([theme::SP_5, theme::SP_6]),
+            // Selo da empresa (logo + nome) no canto inferior esquerdo.
+            container(
+                row![
+                    text("por").size(11).font(FONT_MONO).color(theme::FG3),
+                    iced::widget::svg(iced::widget::svg::Handle::from_memory(&include_bytes!("../../../../assets/obelyx/favicon.svg")[..]))
+                        .width(Length::Fixed(24.0))
+                        .height(Length::Fixed(24.0)),
+                    text("OBELYX").size(13).font(FONT_MONO).color(theme::FG2),
+                ]
+                .spacing(theme::SP_2)
+                .align_y(Alignment::Center),
+            )
+            .width(Length::Fill)
+            .padding(iced::Padding { top: 0.0, right: theme::SP_6, bottom: theme::SP_5, left: theme::SP_6 })
         ]
         .width(Length::Fixed(theme::SKY_W))
         .height(Length::Fixed(theme::BODY_H));

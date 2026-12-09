@@ -441,8 +441,6 @@ pub fn view(app: &App) -> El<'_> {
         row![
             txf(caption, 11.0, t::FG3, t::MONO),
             grow(),
-            selo_obelyx(),
-            sp_w(t::SP_3),
             if f.step > 0 && !done { btn(tr(f, crate::i18n::text("Voltar"), "Back"), Kind::Ghost, false, None, idle(f).then_some(event(Event::Back))) } else { sp_w(0.0) },
             next
         ]
@@ -489,7 +487,13 @@ pub fn view(app: &App) -> El<'_> {
     .padding(pad(t::SP_7, t::SP_8, t::SP_6, t::SP_8))
     .width(Length::Fill)
     .height(Length::Fill);
-    let side = container(stack![sky_side, side_text])
+    let selo = container(selo_obelyx())
+        .padding(pad(t::SP_7, t::SP_8, t::SP_6, t::SP_8))
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .align_x(iced::alignment::Horizontal::Left)
+        .align_y(Vertical::Bottom);
+    let side = container(stack![sky_side, side_text, selo])
         .width(Length::Fill)
         .height(Length::Fill)
         .style(surface(Some(t::alpha(t::BG, 0.9)), None, 0.0));
@@ -506,10 +510,10 @@ fn vline_fill<'a>() -> El<'a> {
     container(sp_w(t::SP_PX)).width(Length::Fixed(1.0)).height(Length::Fill).style(|_| container::Style { background: Some(t::LINE.into()), ..Default::default() }).into()
 }
 
-/// Selo discreto "por Obelyx" no rodapé do onboarding (marca da empresa dona do produto).
+/// Selo "por Obelyx" (logo + nome) no canto inferior esquerdo do painel do céu.
 fn selo_obelyx<'a>() -> El<'a> {
     let marca = iced::widget::svg(iced::widget::svg::Handle::from_memory(&include_bytes!("../../../../../assets/obelyx/favicon.svg")[..]))
-        .width(Length::Fixed(14.0))
-        .height(Length::Fixed(14.0));
-    row![txf("por", 10.0, t::FG3, t::MONO), marca, txf("OBELYX", 10.0, t::FG3, t::MONO)].spacing(t::SP_1).align_y(Vertical::Center).into()
+        .width(Length::Fixed(24.0))
+        .height(Length::Fixed(24.0));
+    row![txf("por", 11.0, t::FG3, t::MONO), marca, txf("OBELYX", 13.0, t::FG2, t::MONO)].spacing(t::SP_2).align_y(Vertical::Center).into()
 }
