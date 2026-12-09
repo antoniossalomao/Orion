@@ -419,6 +419,29 @@ impl InstallPlan {
         Ok(())
     }
 
+    /// Grava de forma atômica (arquivo temporário + rename), substituindo um arquivo existente
+    /// (reinstalação ou "Tentar de novo"). Retorna se o arquivo já existia.
+    fn write_replace(&self, path: &Path, bytes: &[u8]) -> std::io::Result<bool> {
+        use std::io::Write;
+        let existed = path.exists();
+        let mut tmp = path.as_os_str().to_owned();
+        tmp.push(".tmp");
+        let tmp = PathBuf::from(tmp);
+        let _ = std::fs::remove_file(&tmp);
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        if let Err(error) = file.write_all(bytes).and_then(|_| file.sync_all()) {
+            drop(file);
+            let _ = std::fs::remove_file(&tmp);
+            return Err(error);
+        }
+        drop(file);
+        if let Err(error) = std::fs::rename(&tmp, path) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(error);
+        }
+        Ok(existed)
+    }
+
     pub fn install_models(&mut self, choices: &SetupChoices, cancel: &std::sync::atomic::AtomicBool, progress: &dyn Fn(u64, u64)) -> Result<String, String> {
         let models_dir = self.map_path(&choices.models_dir);
         let data_dir = self.map_path(&choices.data_dir);
@@ -497,8 +520,8 @@ impl InstallPlan {
             config["ORION_OBJECT_MODEL"] = serde_json::json!(runtime.join("object_detection_yolox_2022nov.onnx"));
         }
         let target = data_dir.join("orion-local.json");
-        self.write_new(&target, &serde_json::to_vec_pretty(&config).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-        self.created_paths.push(target);
+        let existia = self.write_replace(&target, &serde_json::to_vec_pretty(&config).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        if !existia { self.created_paths.push(target); }
         Ok(if self.root_override.is_some() { "Prévia concluída; nenhum modelo foi baixado" } else { "Modelos verificados e modo local configurado" }.into())
     }
 
@@ -592,8 +615,8 @@ impl InstallPlan {
                 let m = InstallManifest::load(&app_dir)?;
                 let lista: String = m.files.iter().map(|f| format!("{}  {}\n", f.sha256, f.name)).collect();
                 let sums = app_dir.join("orion-files.sha256");
-                self.write_new(&sums, lista.as_bytes()).map_err(|e| format!("falha ao gravar a lista de integridade: {e}"))?;
-                self.created_paths.push(sums);
+                let existia = self.write_replace(&sums, lista.as_bytes()).map_err(|e| format!("falha ao gravar a lista de integridade: {e}"))?;
+                if !existia { self.created_paths.push(sums); }
                 Ok(format!("{identidade}; integridade registrada para {} arquivos", m.files.len()))
             }
             3 => {
@@ -629,9 +652,9 @@ impl InstallPlan {
                     "public_key": if CHAVE_PUBLICA.trim().is_empty() { serde_json::Value::Null } else { serde_json::json!(CHAVE_PUBLICA.trim()) },
                 });
                 std::fs::create_dir_all(&data_dir).map_err(|e| format!("falha ao criar {}: {e}", data_dir.display()))?;
-                self.write_new(&updater, &serde_json::to_vec_pretty(&payload).unwrap_or_default())
+                let existia = self.write_replace(&updater, &serde_json::to_vec_pretty(&payload).unwrap_or_default())
                     .map_err(|e| format!("falha ao gravar preferências de atualização: {e}"))?;
-                self.created_paths.push(updater);
+                if !existia { self.created_paths.push(updater); }
                 let tarefa = match self.registrar.install_update_task(&choices.app_dir.join("orion.exe")) {
                     Ok(()) => {
                         self.undo.push(Undo::UpdateTask);
@@ -670,6 +693,19 @@ impl InstallPlan {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn write_replace_sobrescreve_arquivo_existente() {
+        let dir = std::env::temp_dir().join(format!("orion-wr-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let alvo = dir.join("update.json");
+        let plan = InstallPlan::new(None);
+        assert!(!plan.write_replace(&alvo, b"um").unwrap());
+        assert!(plan.write_replace(&alvo, b"dois").unwrap());
+        assert_eq!(std::fs::read(&alvo).unwrap(), b"dois");
+        assert!(!dir.join("update.json.tmp").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     struct Falso(std::collections::HashMap<String, Vec<u8>>);
     impl orion_updater::Fetch for Falso {
