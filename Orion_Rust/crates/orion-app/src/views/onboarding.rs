@@ -510,10 +510,10 @@ fn vline_fill<'a>() -> El<'a> {
     container(sp_w(t::SP_PX)).width(Length::Fixed(1.0)).height(Length::Fill).style(|_| container::Style { background: Some(t::LINE.into()), ..Default::default() }).into()
 }
 
-/// Selo "por Obelyx" (logo + nome) no canto inferior esquerdo do painel do céu.
+/// Selo "by Obelyx" (logo + nome) no canto inferior esquerdo do painel do céu.
 fn selo_obelyx<'a>() -> El<'a> {
     let marca = iced::widget::svg(iced::widget::svg::Handle::from_memory(&include_bytes!("../../../../../assets/obelyx/favicon.svg")[..]))
-        .width(Length::Fixed(24.0))
-        .height(Length::Fixed(24.0));
-    row![txf("por", 11.0, t::FG3, t::MONO), marca, txf("OBELYX", 13.0, t::FG2, t::MONO)].spacing(t::SP_2).align_y(Vertical::Center).into()
+        .width(Length::Fixed(30.0))
+        .height(Length::Fixed(30.0));
+    row![txf("by", 13.0, t::FG3, t::MONO), marca, txf("OBELYX", 16.0, t::FG2, t::MONO)].spacing(t::SP_2).align_y(Vertical::Center).into()
 }

@@ -787,11 +787,11 @@ impl SetupApp {
             // Selo da empresa (logo + nome) no canto inferior esquerdo.
             container(
                 row![
-                    text("por").size(11).font(FONT_MONO).color(theme::FG3),
+                    text("by").size(13).font(FONT_MONO).color(theme::FG3),
                     iced::widget::svg(iced::widget::svg::Handle::from_memory(&include_bytes!("../../../../assets/obelyx/favicon.svg")[..]))
-                        .width(Length::Fixed(24.0))
-                        .height(Length::Fixed(24.0)),
-                    text("OBELYX").size(13).font(FONT_MONO).color(theme::FG2),
+                        .width(Length::Fixed(30.0))
+                        .height(Length::Fixed(30.0)),
+                    text("OBELYX").size(16).font(FONT_MONO).color(theme::FG2),
                 ]
                 .spacing(theme::SP_2)
                 .align_y(Alignment::Center),
