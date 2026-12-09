@@ -469,7 +469,7 @@ impl InstallPlan {
                 // Prévia não baixa pesos nem finge que o modo local foi instalado.
                 continue;
             } else {
-                let (path, created) = orion_local::download::install(&model.id, &models_dir, cancel, progress).map_err(|e| e.to_string())?;
+                let (path, created) = orion_local::download::install(&model.id, &models_dir, cancel, progress).map_err(|e| format!("modelo {}: {e:#}", model.id))?;
                 if created { self.created_paths.push(path.clone()); }
                 path
             };
