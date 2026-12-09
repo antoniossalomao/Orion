@@ -429,11 +429,19 @@ fn section_one<'a>(app: &'a App, sec: Sec) -> El<'a> {
                         if let Some((_, policy)) = crate::onboarding::TRAINING_POLICY.iter().find(|(tid, _)| tid == id) {
                             desc = format!("{desc} {}: {}", crate::i18n::text("Treino"), crate::i18n::text(policy));
                         }
-                        c = c.push(setting_el(
-                            tx(label.to_string(), 13.5, t::FG).into(),
-                            &desc,
-                            btn(if tem { crate::i18n::text("Trocar") } else { crate::i18n::text("Chave") }, Kind::Normal, true, None, Some(Msg::KeyOpen(nome.to_string()))),
-                        ));
+                        // Prioridade do fallback: setas só para provedores em uso (a ordem do `.env` é fixa).
+                        let cat = nome.strip_prefix("ORION_KEY_").map(str::to_lowercase).unwrap_or_default();
+                        let pos = app.prov_order.iter().position(|x| *x == cat);
+                        let mut acoes = row![].spacing(t::SP_2).align_y(Vertical::Center);
+                        if let (Some(i), false) = (pos, app.prov_fixa) {
+                            acoes = acoes.push(tip(ib("up", (i > 0).then(|| Msg::MoveProvider(cat.clone(), -1)), false), crate::i18n::text("Subir na ordem")));
+                            acoes = acoes.push(tip(ib("chevD", (i + 1 < app.prov_order.len()).then(|| Msg::MoveProvider(cat.clone(), 1)), false), crate::i18n::text("Descer na ordem")));
+                        }
+                        if let Some(i) = pos {
+                            desc = format!("{} {desc}", crate::i18n::formatted("Prioridade {}.", format!("Prioridade {}.", i + 1)));
+                        }
+                        acoes = acoes.push(btn(if tem { crate::i18n::text("Trocar") } else { crate::i18n::text("Chave") }, Kind::Normal, true, None, Some(Msg::KeyOpen(nome.to_string()))));
+                        c = c.push(setting_el(tx(label.to_string(), 13.5, t::FG).into(), &desc, acoes.into()));
                     }
                 }
                 let quotas: Vec<serde_json::Value> = app.budget.as_ref().and_then(|b| b.get("quotas")).and_then(|q| q.as_array()).cloned().unwrap_or_default();

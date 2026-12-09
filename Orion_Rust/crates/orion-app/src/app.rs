@@ -420,6 +420,9 @@ pub struct App {
     pub imgs_pedidas: std::collections::HashSet<String>,
     /// Quais chaves de provedor já estão no cofre (só sim/não).
     pub keys: std::collections::BTreeMap<String, bool>,
+    /// Ordem de prioridade dos provedores (ids do catálogo) e se ela vem fixa do `.env`.
+    pub prov_order: Vec<String>,
+    pub prov_fixa: bool,
     /// `/voz/estado`: chave, gasto do mês e aviso de voz indisponível.
     pub voice_status: Option<serde_json::Value>,
     pub request_id: u64,
@@ -681,6 +684,8 @@ pub enum Msg {
     ShowAll(usize),
     ChatJump(f32),
     KeyOpen(String),
+    /// Sobe (-1) ou desce (+1) um provedor na ordem de prioridade.
+    MoveProvider(String, i32),
     KeyInput(Secret),
     KeyCancel,
     KeySave,
@@ -929,6 +934,8 @@ impl App {
             artifact_busy: false,
             imgs_pedidas: std::collections::HashSet::new(),
             keys: std::collections::BTreeMap::new(),
+            prov_order: vec![],
+            prov_fixa: false,
             voice_status: None,
             request_id: 0,
             facts: data::facts(),

@@ -1545,3 +1545,5 @@ ui-1460 = { "PNG, JPEG or WebP, up to 10 MB" }
 ui-1461 = { "Photo updated" }
 ui-1462 = { "Privacy" }
 ui-1463 = { "You" }
+ui-1464 = { "Move down" }
+ui-1465 = { "Priority " }{ $v0 }{ "." }
