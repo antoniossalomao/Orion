@@ -175,7 +175,7 @@ fn section<'a>(app: &'a App) -> El<'a> {
     let mut col = column![].spacing(t::SP_8);
     for (i, m) in ms.iter().enumerate() {
         if i > 0 {
-            col = col.push(container(txf(crate::i18n::text(sub_title(*m)), 18.0, t::FG, t::SERIF)).padding(pad(t::SP_4, 0.0, 0.0, 0.0)));
+            col = col.push(container(txf(crate::i18n::text(sub_title(*m)), 16.0, t::FG, t::UI_SEMI)).padding(pad(t::SP_4, 0.0, 0.0, 0.0)));
         }
         col = col.push(section_one(app, *m));
     }
@@ -778,7 +778,10 @@ pub fn modal(app: &App) -> El<'_> {
             continue;
         }
         any = true;
-        nav = nav.push(container(tx(crate::i18n::text(g), 11.5, t::FG3)).padding(pad(if gi == 0 { 6.0 } else { 16.0 }, t::SP_25, t::SP_1, t::SP_25)));
+        let _ = g;
+        if gi > 0 {
+            nav = nav.push(container(container(sp_w(0.0)).width(Length::Fill).height(Length::Fixed(1.0)).style(|_| container::Style { background: Some(t::LINE.into()), ..Default::default() })).padding(pad(t::SP_3, t::SP_25, t::SP_3, t::SP_25)));
+        }
         for (s, ic, l, _) in vis {
             let cur = page_of(app.sec) == *s;
             nav = nav.push(
@@ -803,7 +806,8 @@ pub fn modal(app: &App) -> El<'_> {
     if mobile {
         main = main.push(container(btn(crate::i18n::text("Configurações"), Kind::Ghost, false, Some("back"), Some(Msg::SetBack))).padding(pad(t::SP_25, 0.0, 0.0, 0.0)));
     }
-    main = main.push(container(txf(crate::i18n::text(label), 26.0, t::FG, t::SERIF).line_height(iced::widget::text::LineHeight::Relative(1.15))).padding(pad(if mobile { 10.0 } else { 30.0 }, 0.0, t::SP_05, 0.0)));
+    // Estilo lista: o título da página vira cabeçalho discreto; as seções trazem os próprios títulos.
+    main = main.push(container(txf(crate::i18n::text(label), 16.0, t::FG, t::UI_SEMI)).padding(pad(if mobile { 10.0 } else { t::SP_6 }, 0.0, 0.0, 0.0)));
     main = main.push(section(app));
     let main_panel = scrollable(container(main).padding(pad(0.0, t::SP_11, t::SP_12, t::SP_11)).width(Length::Fill)).direction(scrollable::Direction::Vertical(thin_bar())).style(thin_scroll).width(Length::Fill).height(Length::Fill);
     let body: El = if mobile {
@@ -813,7 +817,16 @@ pub fn modal(app: &App) -> El<'_> {
     };
     let close = container(tip(ib("close", Some(Msg::CloseSettings), false), crate::i18n::text("Fechar configurações"))).padding(pad(t::SP_25, t::SP_3, 0.0, 0.0)).width(Length::Fill).align_x(iced::alignment::Horizontal::Right);
     let (w, h) = (1060.0f32.min(app.win.width - 48.0), 740.0f32.min(app.win.height - 48.0));
-    let dialog = container(stack![body, close])
+    // Cabeçalho fixo com título e fechar (estilo lista de configurações); no celular o fechar fica sobreposto.
+    let content: El = if mobile {
+        stack![body, close].into()
+    } else {
+        let head = container(row![txf(crate::i18n::text("Configurações"), 15.0, t::FG, t::UI_SEMI).width(Length::Fill), tip(ib("close", Some(Msg::CloseSettings), false), crate::i18n::text("Fechar configurações"))].align_y(Vertical::Center))
+            .padding(pad(t::SP_25, t::SP_3, t::SP_25, t::SP_6))
+            .width(Length::Fill);
+        column![head, container(sp_w(0.0)).width(Length::Fill).height(Length::Fixed(1.0)).style(|_| container::Style { background: Some(t::LINE.into()), ..Default::default() }), body].into()
+    };
+    let dialog = container(content)
         .width(if mobile { Length::Fill } else { Length::Fixed(w) })
         .height(if mobile { Length::Fill } else { Length::Fixed(h) })
         .clip(true)
