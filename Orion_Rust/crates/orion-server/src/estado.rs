@@ -1266,6 +1266,7 @@ fn listen_from_settings(
         // (REGRAS.md: palmas só abrem; nunca aprovam nem executam) As palmas não dependem da palavra de
         // ativação: se faltar o modelo da palavra, o motor ou o agente, a escuta segue só com as palmas.
         let mut wake_on = settings.wake_enabled;
+        let mut wake_aviso: Option<String> = None;
         let mut detector: Box<dyn Detector> = Box::new(DetectorInerte);
         if wake_on {
             if settings.wake_engine != "openwakeword" {
@@ -1274,13 +1275,17 @@ fn listen_from_settings(
             } else if let Some(model) = &settings.wake_model {
                 match orion_core::native_audio::OpenWakeWord::load(model, settings.wake_threshold as f32) {
                     Ok(d) => detector = Box::new(d),
-                    Err(_) => {
-                        tracing::warn!("palavra de ativação desligada: modelo openWakeWord inválido");
+                    Err(e) => {
+                        // Motivo real (ex.: bundle "candidate" não validado com áudio real) vai ao estado da
+                        // escuta; antes a palavra ficava desligada sem nenhum sinal para o usuário.
+                        tracing::warn!("palavra de ativação desligada: {e}");
+                        wake_aviso = Some(format!("palavra de ativação desligada: {e}"));
                         wake_on = false;
                     }
                 }
             } else {
                 tracing::warn!("palavra de ativação desligada: falta modelo ONNX treinado para Orion");
+                wake_aviso = Some("palavra de ativação desligada: defina ORION_WAKE_MODEL (orion.onnx + orion.json validado)".into());
                 wake_on = false;
             }
         }
@@ -1323,6 +1328,9 @@ fn listen_from_settings(
             *listener.interruptible_player.lock() = Some(Arc::new(move |mp3, noise_threshold, abort| {
                 orion_voice::play_interruptible(mp3, &device, delay, noise_threshold, abort).map_err(|_| "reprodução com AEC3 indisponível".into())
             }));
+        }
+        if let Some(aviso) = wake_aviso {
+            listener.stats.lock().ultimo_erro = aviso;
         }
         *listener.modos.lock() = Some(modos);
         *listener.on_activate.lock() = Some(Arc::new(move || {
