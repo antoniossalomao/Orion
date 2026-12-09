@@ -20,8 +20,10 @@ const GROUPS: [(&str, &[Entry]); 2] = [
         "Configurações",
         &[
             (Sec::Geral, "gear", "Geral", "idioma fonte texto largura escala densidade movimento tom respostas notificações sons não perturbe"),
-            (Sec::Conta, "user", "Conta e privacidade", "nome apelido senha sair modo autônomo permissões nunca sai pausar apagar histórico ferramentas computador web abrir apps confirmação autorização"),
-            (Sec::Modelos, "cpu", "Modelos e uso", "auto claude codex gemini orion provedores ordem cotas chaves limite tokens painel llama.cpp qwen fallback baixar"),
+            (Sec::Conta, "user", "Conta", "nome apelido senha sair foto perfil"),
+            (Sec::Privacidade, "shield", "Privacidade", "modo autônomo permissões nunca sai pausar apagar histórico ferramentas computador web abrir apps confirmação autorização"),
+            (Sec::Modelos, "cpu", "Modelos", "auto claude codex gemini orion provedores ordem chaves llama.cpp qwen fallback baixar locais"),
+            (Sec::Uso, "gauge", "Uso", "limite tokens cotas painel semana"),
             (Sec::Memoria, "graph", "Memória e fontes", "vault fatos grafo pasta commit diário calendário email web repositório"),
             (Sec::Conectores, "puzzle", "Conectores e automações", "mcp skills plugins wasm importar claude codex telegram rotinas downloads briefing pesquisa agenda revisão"),
         ],
@@ -39,8 +41,10 @@ const GROUPS: [(&str, &[Entry]); 2] = [
 pub fn members(page: Sec) -> &'static [Sec] {
     match page {
         Sec::Geral => &[Sec::Geral, Sec::Notificacoes],
-        Sec::Conta => &[Sec::Conta, Sec::Privacidade, Sec::Tools],
-        Sec::Modelos => &[Sec::Modelos, Sec::Uso, Sec::Painel, Sec::Locais],
+        Sec::Conta => &[Sec::Conta],
+        Sec::Privacidade => &[Sec::Privacidade, Sec::Tools],
+        Sec::Modelos => &[Sec::Modelos, Sec::Locais],
+        Sec::Uso => &[Sec::Uso, Sec::Painel],
         Sec::Memoria => &[Sec::Memoria, Sec::Fontes],
         Sec::Conectores => &[Sec::Conectores, Sec::Automation],
         Sec::Voz => &[Sec::Voz, Sec::Camera],
@@ -56,7 +60,6 @@ pub fn page_of(sec: Sec) -> Sec {
 fn sub_title(sec: Sec) -> &'static str {
     match sec {
         Sec::Notificacoes => "Notificações e sons",
-        Sec::Privacidade => "Privacidade e autonomia",
         Sec::Tools => "Ferramentas",
         Sec::Uso => "Uso",
         Sec::Painel => "Painel",
