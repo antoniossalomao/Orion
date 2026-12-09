@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="227.7" height="60.0" viewBox="24 24 227.7 60.0"><g transform="translate(24,24) scale(0.5)"><path d="M16.70,35.00 L60.00,10.00 L103.30,35.00" fill="none" stroke="#0E5A6D" stroke-width="4.2" stroke-linejoin="miter" stroke-miterlimit="4"></path><path d="M103.30,35.00 L103.30,85.00 L60.00,110.00 L16.70,85.00 L16.70,35.00" fill="none" stroke="#14110a" stroke-width="4.2" stroke-linejoin="miter" stroke-miterlimit="4"></path><path d="M47.01,52.50 L17.56,35.50 M60.00,75.00 L60.00,109.00 M72.99,52.50 L102.44,35.50 " fill="none" stroke="#14110a" stroke-width="4.2"></path><path d="M60,51 L69,60 L60,69 L51,60 Z" fill="#0E5A6D"></path></g><g transform="translate(104.00,43.00) scale(1.5714)" fill="none" stroke="#14110a" stroke-width="1.9" stroke-linejoin="miter" stroke-miterlimit="2" stroke-linecap="butt">
+<circle cx="7" cy="7" r="7"></circle>
+<path transform="translate(20.0,0)" d="M1,0 V14 M1,0 H5.5 A3.5,3.5 0 0 1 5.5,7 H1 M5.5,7 H6.5 A3.5,3.5 0 0 1 6.5,14 H1"></path>
+<path transform="translate(36.0,0)" d="M9,0 H1 V14 H9 M1,7 H7.5"></path>
+<path transform="translate(51.0,0)" d="M1,0 V14 H9"></path>
+<path transform="translate(66.0,0)" d="M0.5,0 L5.5,7 L10.5,0 M5.5,7 V14"></path>
+<path transform="translate(83.0,0)" d="M0.5,0 L10.5,14 M10.5,0 L0.5,14"></path>
+</g></svg>

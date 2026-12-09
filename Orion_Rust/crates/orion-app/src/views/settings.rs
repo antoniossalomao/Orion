@@ -565,6 +565,9 @@ fn section<'a>(app: &'a App) -> El<'a> {
             }
             c = c.push(sh(crate::i18n::text("Sobre")));
             c = c.push(setting("Orion", "", badge(env!("CARGO_PKG_VERSION"), Tone::Plain)));
+            let marca: El = iced::widget::svg(iced::widget::svg::Handle::from_memory(&include_bytes!("../../../../../assets/obelyx/favicon.svg")[..])).width(Length::Fixed(28.0)).height(Length::Fixed(28.0)).into();
+            let obx_titulo: El = row![marca, tx("Obelyx", 13.5, t::FG)].spacing(t::SP_2).align_y(Vertical::Center).into();
+            c = c.push(setting_el(obx_titulo, crate::i18n::text("O Orion é um produto da Obelyx, empresa de software, automação e sites sob medida."), badge(crate::i18n::text("empresa"), Tone::Plain)));
             let lic = crate::i18n::text("Todos os direitos reservados. Código-fonte privado; veja o arquivo LICENSE do repositório.");
             c = c.push(setting(crate::i18n::text("Licença"), lic, badge(crate::i18n::text("proprietária"), Tone::Plain)));
             if app.api.is_some(){c=c.push(crate::resources::settings(app,"storage"));}

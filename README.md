@@ -11,6 +11,14 @@ Assistente pessoal com identidade masculina: técnico, direto, não-servil. Não
 
 > **Licença:** proprietário, todos os direitos reservados — ver [LICENSE](LICENSE). Público como portfólio, não como software livre.
 
+## Sobre a Obelyx
+
+<p align="center">
+  <img src="assets/obelyx/obelyx-horizontal.svg" height="48" alt="Obelyx">
+</p>
+
+O Orion é um produto da [Obelyx](https://github.com/antoniossalomao/obelyx), empresa de software, automação e sites sob medida. Quem desenvolve é quem atende: prazo, escopo e valor combinados, e suporte depois da entrega. Outros produtos da casa: Dispatch, Stackyard e Taliva. A marca e os assets ficam em [assets/obelyx](assets/obelyx). O app mostra essa atribuição em Configurações › Sistema › Sobre.
+
 ## Estado
 
 App nativo para Windows em Rust: `orion.exe` reúne interface iced e núcleo no mesmo processo, sem porta de API e sem Python obrigatório. O worker opcional `orion-llama.exe` atende modelos locais. O código inclui diário no vault, Windows Hello, anexos e configurações reais de recursos; o aceite de dispositivos, a distribuição assinada e o release publicado continuam pendentes. O estado detalhado fica em [ORION.md](Memorias%20Do%20Projeto/ORION.md).

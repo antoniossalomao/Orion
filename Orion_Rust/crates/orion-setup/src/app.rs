@@ -697,6 +697,14 @@ impl SetupApp {
                         .color(theme::FG2),
                     hspace(5.0),
                     text("· v0.1.0").size(12).font(FONT_SANS).color(theme::FG3),
+                    hspace(10.0),
+                    text("por").size(10).font(FONT_SANS).color(theme::FG3),
+                    hspace(4.0),
+                    iced::widget::svg(iced::widget::svg::Handle::from_memory(&include_bytes!("../../../../assets/obelyx/favicon.svg")[..]))
+                        .width(Length::Fixed(13.0))
+                        .height(Length::Fixed(13.0)),
+                    hspace(4.0),
+                    text("OBELYX").size(10).font(FONT_SANS_SEMIBOLD).color(theme::FG3),
                     fill_hspace(),
                 ]
                 .align_y(Alignment::Center),

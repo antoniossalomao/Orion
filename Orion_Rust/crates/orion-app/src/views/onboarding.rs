@@ -441,6 +441,8 @@ pub fn view(app: &App) -> El<'_> {
         row![
             txf(caption, 11.0, t::FG3, t::MONO),
             grow(),
+            selo_obelyx(),
+            sp_w(t::SP_3),
             if f.step > 0 && !done { btn(tr(f, crate::i18n::text("Voltar"), "Back"), Kind::Ghost, false, None, idle(f).then_some(event(Event::Back))) } else { sp_w(0.0) },
             next
         ]
@@ -502,4 +504,12 @@ pub fn view(app: &App) -> El<'_> {
 
 fn vline_fill<'a>() -> El<'a> {
     container(sp_w(t::SP_PX)).width(Length::Fixed(1.0)).height(Length::Fill).style(|_| container::Style { background: Some(t::LINE.into()), ..Default::default() }).into()
+}
+
+/// Selo discreto "por Obelyx" no rodapé do onboarding (marca da empresa dona do produto).
+fn selo_obelyx<'a>() -> El<'a> {
+    let marca = iced::widget::svg(iced::widget::svg::Handle::from_memory(&include_bytes!("../../../../../assets/obelyx/favicon.svg")[..]))
+        .width(Length::Fixed(14.0))
+        .height(Length::Fixed(14.0));
+    row![txf("por", 10.0, t::FG3, t::MONO), marca, txf("OBELYX", 10.0, t::FG3, t::MONO)].spacing(t::SP_1).align_y(Vertical::Center).into()
 }
