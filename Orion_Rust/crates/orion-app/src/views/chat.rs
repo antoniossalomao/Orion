@@ -302,11 +302,12 @@ fn approval<'a>(a: &'a crate::data::Approval, ci: usize, mi: usize) -> El<'a> {
             if a.diff_button {
                 btns = btns.push(btn(crate::i18n::text("Ver o diff"), Kind::Ghost, true, None, Some(Msg::ShowDiff)));
             }
-            container(column![row![dot_halo(t::SIGNAL, t::SIGNAL_SOFT), txf(crate::i18n::text("Aguardando sua aprovação"), 13.0, t::SIGNAL, t::UI_MED)].spacing(t::SP_2).align_y(Vertical::Center), container(txt).padding(pad(0.0, 0.0, 0.0, 0.0)), approval_detail(a), crate::ui::approval_confirm(a, move |s| Msg::ApprType(ci, mi, s)).unwrap_or_else(|| column![].into()), container(btns).padding(pad(t::SP_05, 0.0, 0.0, 0.0))].spacing(t::SP_2))
+            // Cartão minimalista: sem fundo nem moldura, só um fio âmbar à esquerda.
+            let corpo = column![txf(crate::i18n::text("Aguardando sua aprovação"), 12.5, t::SIGNAL, t::UI_MED), container(txt).padding(pad(0.0, 0.0, 0.0, 0.0)), approval_detail(a), crate::ui::approval_confirm(a, move |s| Msg::ApprType(ci, mi, s)).unwrap_or_else(|| column![].into()), container(btns).padding(pad(t::SP_1, 0.0, 0.0, 0.0))].spacing(t::SP_2).width(Length::Fill);
+            let fio = container(sp_w(0.0)).width(Length::Fixed(2.0)).height(Length::Fill).style(|_| container::Style { background: Some(t::mix(t::SIGNAL, 0.7).into()), border: Border { radius: 1.0.into(), ..Default::default() }, ..Default::default() });
+            container(row![fio, corpo].spacing(t::SP_3))
                 .width(Length::Fill)
                 .max_width(640.0)
-                .padding(pad(t::SP_3, t::SP_4, t::SP_3, t::SP_4))
-                .style(|_| container::Style { background: Some(t::SIGNAL_SOFT.into()), border: Border { color: t::mix(t::SIGNAL, 0.34), width: 1.0, radius: t::R_PANEL.into() }, ..Default::default() })
                 .into()
         }
         ApprState::Approved(m) | ApprState::Denied(m) => {

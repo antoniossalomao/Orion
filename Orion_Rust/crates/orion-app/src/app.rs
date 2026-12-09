@@ -147,6 +147,8 @@ pub struct Prefs {
     pub mica: bool,
     pub name: String,
     pub call: String,
+    /// Foto de perfil (arquivo já reduzido em `avatar.rs`).
+    pub avatar: Option<std::path::PathBuf>,
     pub prov: usize, // 0 Auto 1 Claude 2 Codex 3 Gemini 4 Orion
     pub model: usize,
     pub effort: usize,
@@ -190,6 +192,7 @@ impl Default for Prefs {
             mica: true,
             name: "Antônio Salomão".into(),
             call: "Antônio".into(),
+            avatar: None,
             prov: 0,
             model: 1,
             effort: 1,
@@ -596,6 +599,9 @@ pub enum Msg {
     Recov(crate::recovery::Event),
     Onboarding(crate::onboarding::Event),
     Logout,
+    PickAvatar,
+    AvatarPicked(Result<Option<String>, String>),
+    RemoveAvatar,
     // navegação
     Go(View),
     NewChat,
@@ -1438,6 +1444,24 @@ impl App {
                     self.hist.clear();
                     self.toast("git pull do vault: 3 notas novas");
                 }
+            }
+            Msg::PickAvatar => {
+                return Task::perform(async { tokio::task::spawn_blocking(crate::avatar::choose).await.unwrap_or_else(|_| Err("Não foi possível abrir o seletor de imagens".into())) }, Msg::AvatarPicked);
+            }
+            Msg::AvatarPicked(r) => match r {
+                Ok(Some(path)) => match crate::avatar::save_from(std::path::Path::new(&path)) {
+                    Ok(p) => {
+                        self.p.avatar = Some(p);
+                        self.toast(crate::i18n::text("Foto atualizada").to_string());
+                    }
+                    Err(e) => self.toast(e),
+                },
+                Ok(None) => {}
+                Err(e) => self.toast(e),
+            },
+            Msg::RemoveAvatar => {
+                crate::avatar::remove();
+                self.p.avatar = None;
             }
             Msg::Logout => {
                 self.logged = false;

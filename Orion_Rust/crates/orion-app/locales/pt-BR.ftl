@@ -1540,3 +1540,6 @@ ui-1455 = { "Modelos e uso" }
 ui-1456 = { "Memória e fontes" }
 ui-1457 = { "Conectores e automações" }
 ui-1458 = { "Voz e câmera" }
+ui-1459 = { "Foto de perfil" }
+ui-1460 = { "PNG, JPEG ou WebP, até 10 MB" }
+ui-1461 = { "Foto atualizada" }

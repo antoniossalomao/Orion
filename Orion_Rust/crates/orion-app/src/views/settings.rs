@@ -261,6 +261,17 @@ fn section_one<'a>(app: &'a App, sec: Sec) -> El<'a> {
         }
         Sec::Conta => {
             c = c.push(sh(crate::i18n::text("Perfil")));
+            // Foto de perfil: círculo de 48 px (ou a inicial do nome) e ações à direita.
+            let inicial = p.call.trim().chars().next().map(|ch| ch.to_uppercase().to_string()).unwrap_or_else(|| "?".into());
+            let foto: El = match &p.avatar {
+                Some(path) => iced::widget::image(iced::widget::image::Handle::from_path(path)).width(Length::Fixed(48.0)).height(Length::Fixed(48.0)).border_radius(24.0).into(),
+                None => container(tx(inicial, 18.0, t::FG2)).width(Length::Fixed(48.0)).height(Length::Fixed(48.0)).center_x(Length::Fixed(48.0)).center_y(Length::Fixed(48.0)).style(surface(Some(t::RAISE2), Some(t::LINE2), 24.0)).into(),
+            };
+            let mut acoes = row![btn(crate::i18n::text("Alterar"), Kind::Normal, true, None, Some(Msg::PickAvatar))].spacing(t::SP_2).align_y(Vertical::Center);
+            if p.avatar.is_some() {
+                acoes = acoes.push(btn(crate::i18n::text("Remover"), Kind::Ghost, true, None, Some(Msg::RemoveAvatar)));
+            }
+            c = c.push(setting(crate::i18n::text("Foto de perfil"), crate::i18n::text("PNG, JPEG ou WebP, até 10 MB"), row![acoes, foto].spacing(t::SP_4).align_y(Vertical::Center).into()));
             c = c.push(setting(crate::i18n::text("Nome completo"), "", input(&p.name, Msg::NameChanged)));
             c = c.push(setting(crate::i18n::text("Como o Orion deve te chamar"), crate::i18n::text("Aparece na saudação e na barra lateral"), input(&p.call, Msg::CallChanged)));
             c = c.push(sh(crate::i18n::text("Sessão")));

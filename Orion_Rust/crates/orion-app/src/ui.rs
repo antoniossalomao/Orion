@@ -373,40 +373,43 @@ pub fn belt_fg<'a>(large: bool) -> El<'a> {
     belt(large, [t::FG, t::FG, t::FG])
 }
 
-/// Selo da classe de risco da ação aprovada; `None` se o servidor não informou.
-fn risk_badge<'a>(risk: &str) -> Option<El<'a>> {
-    Some(match risk {
-        "destructive" => badge(crate::i18n::text("Ação destrutiva"), Tone::Err),
-        "exec" => badge(crate::i18n::text("Executa no computador"), Tone::Warn),
-        "write" => badge(crate::i18n::text("Escreve"), Tone::Warn),
-        "read" => badge(crate::i18n::text("Leitura"), Tone::Plain),
-        _ => return None,
-    })
-}
-
 /// Corpo do cartão de aprovação: classe de risco, ferramenta e TODOS os argumentos
 /// (REGRAS.md: só se aprova o que se vê inteiro).
 pub fn approval_detail<'a>(a: &crate::data::Approval) -> El<'a> {
     let mut col = column![].spacing(t::SP_2);
+    // Minimalismo: classe de risco e ferramenta em uma linha discreta; o selo só aparece em ação destrutiva.
     let mut head = row![].spacing(t::SP_2).align_y(Vertical::Center);
     let mut tem_cabeca = false;
-    if let Some(b) = risk_badge(&a.risk) {
-        head = head.push(b);
+    let rotulo = match a.risk.as_str() {
+        "exec" => Some(crate::i18n::text("Executa no computador")),
+        "write" => Some(crate::i18n::text("Escreve")),
+        "read" => Some(crate::i18n::text("Leitura")),
+        _ => None,
+    };
+    if a.risk == "destructive" {
+        head = head.push(badge(crate::i18n::text("Ação destrutiva"), Tone::Err));
+        tem_cabeca = true;
+    } else if let Some(r) = rotulo {
+        head = head.push(tx(r, 12.0, t::FG3));
         tem_cabeca = true;
     }
     if !a.tool.is_empty() {
-        head = head.push(txf(a.tool.clone(), 12.0, t::FG2, t::MONO));
+        if tem_cabeca {
+            head = head.push(tx("·", 12.0, t::FG3));
+        }
+        head = head.push(txf(a.tool.clone(), 12.0, t::FG3, t::MONO));
         tem_cabeca = true;
     }
     if tem_cabeca {
         col = col.push(head);
     }
     if !a.args.is_empty() {
+        // Todos os argumentos, sem caixa: só mono e um recuo.
         let mut linhas = column![].spacing(t::SP_1);
         for (k, v) in &a.args {
             linhas = linhas.push(row![txf(format!("{k}:"), 12.0, t::FG3, t::MONO), txf(v.clone(), 12.0, t::FG, t::MONO)].spacing(t::SP_15));
         }
-        col = col.push(container(linhas).width(Length::Fill).padding(pad(t::SP_2, t::SP_25, t::SP_2, t::SP_25)).style(surface(Some(t::RAISE), Some(t::LINE2), 8.0)));
+        col = col.push(container(linhas).width(Length::Fill).padding(pad(t::SP_05, 0.0, t::SP_05, 0.0)));
     }
     if a.truncated {
         col = col.push(tx(crate::i18n::text("Argumentos grandes demais para mostrar inteiros: só dá para negar."), 12.5, t::DANGER));

@@ -488,6 +488,7 @@ impl App {
         if let Some(c) = compact {
             a.p.compact = c;
         }
+        a.p.avatar = crate::avatar::load();
         a.convs.clear();
         a.projects.clear();
         a.cloud.clear();
