@@ -26,7 +26,7 @@ pub fn view(app: &App, v: View) -> El<'_> {
 
 /// `.page`: largura 800, título Newsreader 32 + descrição, botão à direita.
 pub fn page<'a>(title: &str, desc: &str, action: Option<El<'a>>, body: El<'a>) -> El<'a> {
-    let mut head = row![column![txf(title.to_string(), t::TEXT_H1, t::FG, t::SERIF).line_height(text::LineHeight::Relative(1.1)), tx(desc.to_string(), t::TEXT_BASE, t::FG3)].spacing(t::SP_1).width(Length::Fill)].spacing(t::SP_3).align_y(Vertical::Bottom);
+    let mut head = row![column![txf(title.to_string(), t::TEXT_H1, t::FG, t::UI_MED).line_height(text::LineHeight::Relative(1.1)), tx(desc.to_string(), t::TEXT_BASE, t::FG3)].spacing(t::SP_1).width(Length::Fill)].spacing(t::SP_3).align_y(Vertical::Bottom);
     if let Some(a) = action {
         head = head.push(a);
     }
@@ -77,7 +77,7 @@ fn projetos(app: &App) -> El<'_> {
         if !p.pastas.is_empty() {
             tags = tags.push(badge_ic(&ell(&p.pastas, 150.0, 11.0), Tone::Plain, "folder"));
         }
-        let body = column![txf(p.n.clone(), 20.0, t::FG, t::SERIF), tx(p.d.clone(), 13.0, t::FG2), container(tags.wrap().vertical_spacing(4)).padding(pad(t::SP_05, 0.0, 0.0, 0.0)), container(sp_h(0.0)).height(Length::Fill), row![tx(p.pend.clone(), 12.0, t::FG3), grow(), tx(crate::i18n::formatted("Atualizado {}", format!("Atualizado {}", crate::i18n::status(&p.up))), 12.0, t::FG3)]].spacing(t::SP_15);
+        let body = column![txf(p.n.clone(), 20.0, t::FG, t::UI_MED), tx(p.d.clone(), 13.0, t::FG2), container(tags.wrap().vertical_spacing(4)).padding(pad(t::SP_05, 0.0, 0.0, 0.0)), container(sp_h(0.0)).height(Length::Fill), row![tx(p.pend.clone(), 12.0, t::FG3), grow(), tx(crate::i18n::formatted("Atualizado {}", format!("Atualizado {}", crate::i18n::status(&p.up))), 12.0, t::FG3)]].spacing(t::SP_15);
         button(container(body).height(Length::Fill))
             .width(Length::Fill)
             .height(Length::Fixed(164.0))
@@ -489,7 +489,7 @@ pub fn hbar_sz<'a>(label: &str, pct: f32, value: &str, color: iced::Color, vsize
 pub fn stats<'a>(items: [(&str, &str); 4]) -> El<'a> {
     let mut r = row![].width(Length::Fill);
     for (i, (n, l)) in items.iter().enumerate() {
-        let cell = container(column![txf(n.to_string(), 30.0, t::FG, t::SERIF).line_height(text::LineHeight::Relative(1.1)), tx(l.to_string(), 12.0, t::FG3)]).width(Length::FillPortion(1)).padding(pad(t::SP_4, t::SP_1, t::SP_4, if i == 0 { 4.0 } else { 16.0 }));
+        let cell = container(column![txf(n.to_string(), 30.0, t::FG, t::UI_MED).line_height(text::LineHeight::Relative(1.1)), tx(l.to_string(), 12.0, t::FG3)]).width(Length::FillPortion(1)).padding(pad(t::SP_4, t::SP_1, t::SP_4, if i == 0 { 4.0 } else { 16.0 }));
         if i > 0 {
             r = r.push(vline(80.0));
         }

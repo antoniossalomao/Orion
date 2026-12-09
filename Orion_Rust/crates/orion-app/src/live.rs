@@ -40,6 +40,7 @@ pub enum Lm {
     ProjectCreated(u64, Result<Value, String>),
     Renamed(u64, String, Result<Value, String>),
     Keys(Result<Value, String>),
+    Ordem(Result<Value, String>),
     KeySaved(Result<Value, String>),
     /// Imagem gerada baixada do núcleo: (URL `/imagens/…`, bytes).
     Imagem(String, Result<Vec<u8>, String>),
@@ -386,7 +387,7 @@ pub fn pull_sec(api: &Api, sec: Sec) -> Task<Msg> {
         Sec::Locais => get("/modelos-locais", Lm::Modelos),
         Sec::Terminais => crate::canvas_ui::fetch_config(api),
         Sec::Painel => Task::batch([get("/painel", Lm::Painel), get("/budget", Lm::Budget)]),
-        Sec::Modelos => Task::batch([get("/painel", Lm::Painel), get("/budget", Lm::Budget), get("/config/chaves", Lm::Keys)]),
+        Sec::Modelos => Task::batch([get("/painel", Lm::Painel), get("/budget", Lm::Budget), get("/config/chaves", Lm::Keys), get("/config/provedores/ordem", Lm::Ordem)]),
         _ => Task::none(),
     }
 }
@@ -488,6 +489,7 @@ impl App {
         if let Some(c) = compact {
             a.p.compact = c;
         }
+        a.p.avatar = crate::avatar::load();
         a.convs.clear();
         a.projects.clear();
         a.cloud.clear();
@@ -841,7 +843,13 @@ impl App {
                 let voice_status = Task::perform(async move { a2.get("/voz/estado").await }, |r| Msg::L(Lm::VoiceStatus(r)));
                 Some((Task::batch([pull_basic(&api), extra, voice_status]), false))
             }
-            Msg::OpenSettings(Some(sec)) | Msg::SetSec(sec) => Some((pull_sec(&api, *sec), true)),
+            Msg::OpenSettings(Some(sec)) | Msg::SetSec(sec) => {
+                // a página reúne várias seções: busca o que cada uma precisa
+                let page = crate::views::settings::page_of(*sec);
+                let ms = crate::views::settings::members(page);
+                let tasks: Vec<Task<Msg>> = if ms.is_empty() { vec![pull_sec(&api, *sec)] } else { ms.iter().map(|m| pull_sec(&api, *m)).collect() };
+                Some((Task::batch(tasks), true))
+            }
             Msg::NuvemTrazer(i) => {
                 let id = self.nuvem.get(*i)?.id.clone();
                 let a2 = api.clone();
@@ -892,6 +900,17 @@ impl App {
                 Some((Task::perform(async move { a2.post(&format!("/mcp/servidores/{nome}/testar"), json!({})).await }, move |r| {
                     Msg::L(Lm::Acao(r.and_then(|v| if v.get("ok").and_then(Value::as_bool).unwrap_or(false) { Ok(format!("{rotulo}: respondeu ({} ferramentas)", v.get("ferramentas").and_then(Value::as_u64).unwrap_or(0))) } else { Err(format!("{rotulo}: {}", v.get("erro").and_then(Value::as_str).unwrap_or("não respondeu"))) }), true))
                 }), false))
+            }
+            Msg::MoveProvider(id, dir) => {
+                let mut ordem = self.prov_order.clone();
+                let i = ordem.iter().position(|x| x == id)?;
+                let j = i as i32 + *dir;
+                if self.prov_fixa || j < 0 || j as usize >= ordem.len() {
+                    return None;
+                }
+                ordem.swap(i, j as usize);
+                let a2 = api.clone();
+                Some((Task::perform(async move { a2.post("/config/provedores/ordem", json!({"ordem": ordem})).await }, |r| Msg::L(Lm::Ordem(r))), false))
             }
             Msg::SkillToggle(i) => {
                 let k = self.skills.get(*i)?;
@@ -1433,6 +1452,13 @@ impl App {
                     self.voice_status = Some(v);
                 }
             }
+            Lm::Ordem(r) => match r {
+                Ok(v) => {
+                    self.prov_order = v["ordem"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
+                    self.prov_fixa = v["fixa"].as_bool().unwrap_or(false);
+                }
+                Err(e) => self.toast(e),
+            },
             Lm::Keys(r) => {
                 if let Ok(v) = r {
                     if let Some(o) = v.as_object() {

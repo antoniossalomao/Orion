@@ -25,13 +25,13 @@ pub fn mix(c: Color, p: f32) -> Color {
     alpha(c, p)
 }
 
-// Grafite escuro levemente azulado (tokens da especificação v1), no lugar do cinza neutro (13/11/2026).
-pub const BG: Color = rgb(0x0c, 0x0e, 0x13);
-pub const SIDE: Color = rgb(0x0a, 0x0c, 0x10);
-pub const RAISE: Color = rgb(0x14, 0x17, 0x1f);
-pub const RAISE2: Color = rgb(0x1a, 0x1e, 0x29);
-pub const SEL: Color = rgb(0x22, 0x28, 0x38);
-pub const HOVER: Color = rgb(0x18, 0x1c, 0x26);
+// Grafite escuro neutro: o fundo azul-acinzentado foi trocado por grafite quase preto (pedido do Antônio, 09/12/2026).
+pub const BG: Color = rgb(0x0e, 0x0e, 0x10);
+pub const SIDE: Color = rgb(0x0b, 0x0b, 0x0d);
+pub const RAISE: Color = rgb(0x16, 0x16, 0x19);
+pub const RAISE2: Color = rgb(0x1d, 0x1d, 0x21);
+pub const SEL: Color = rgb(0x26, 0x26, 0x2b);
+pub const HOVER: Color = rgb(0x1a, 0x1a, 0x1e);
 pub const LINE: Color = rgba(255, 255, 255, 0.065);
 pub const LINE2: Color = rgba(255, 255, 255, 0.11);
 pub const LINE3: Color = rgba(255, 255, 255, 0.20);
@@ -104,7 +104,7 @@ pub const ISLAND_BG: Color = rgb(0x0b, 0x0c, 0x10);
 pub const GRAPH_ARESTA: Color = rgb(0x9a, 0xa3, 0xc0);
 /// Céu do grafo: centro do degradê (a borda é `ISLAND_BG`), fundo do rótulo e a névoa azul da distância.
 pub const GRAPH_SKY_CORE: Color = rgb(0x15, 0x19, 0x2a);
-pub const GRAPH_PILL: Color = rgb(0x0c, 0x0e, 0x13);
+pub const GRAPH_PILL: Color = rgb(0x0e, 0x0e, 0x10);
 pub const ATMOS: Color = rgb(140, 168, 250);
 /// Estrelas de fundo: fria e quente (a neutra é `ON_VEIL`).
 pub const STAR_COOL: Color = rgb(184, 204, 255);

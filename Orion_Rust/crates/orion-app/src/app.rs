@@ -121,7 +121,7 @@ pub struct Prefs {
     pub tools: Option<[bool; 3]>,
     pub tools_busy: bool,
     pub tools_changed_at: Option<Instant>,
-    pub font: usize, // 0 Newsreader, 1 Geist, 2 sistema
+    pub font: usize, // 1 Geist, 2 sistema (0 legado vale Geist)
     pub size: usize, // 0 P, 1 M, 2 G
     pub width: usize,
     pub reduced: bool,
@@ -147,6 +147,8 @@ pub struct Prefs {
     pub mica: bool,
     pub name: String,
     pub call: String,
+    /// Foto de perfil (arquivo já reduzido em `avatar.rs`).
+    pub avatar: Option<std::path::PathBuf>,
     pub prov: usize, // 0 Auto 1 Claude 2 Codex 3 Gemini 4 Orion
     pub model: usize,
     pub effort: usize,
@@ -164,7 +166,7 @@ impl Default for Prefs {
             tools: None,
             tools_busy: false,
             tools_changed_at: None,
-            font: 0,
+            font: 1,
             size: 1,
             width: 1,
             reduced: false,
@@ -190,6 +192,7 @@ impl Default for Prefs {
             mica: true,
             name: "Antônio Salomão".into(),
             call: "Antônio".into(),
+            avatar: None,
             prov: 0,
             model: 1,
             effort: 1,
@@ -417,6 +420,9 @@ pub struct App {
     pub imgs_pedidas: std::collections::HashSet<String>,
     /// Quais chaves de provedor já estão no cofre (só sim/não).
     pub keys: std::collections::BTreeMap<String, bool>,
+    /// Ordem de prioridade dos provedores (ids do catálogo) e se ela vem fixa do `.env`.
+    pub prov_order: Vec<String>,
+    pub prov_fixa: bool,
     /// `/voz/estado`: chave, gasto do mês e aviso de voz indisponível.
     pub voice_status: Option<serde_json::Value>,
     pub request_id: u64,
@@ -596,6 +602,9 @@ pub enum Msg {
     Recov(crate::recovery::Event),
     Onboarding(crate::onboarding::Event),
     Logout,
+    PickAvatar,
+    AvatarPicked(Result<Option<String>, String>),
+    RemoveAvatar,
     // navegação
     Go(View),
     NewChat,
@@ -675,6 +684,8 @@ pub enum Msg {
     ShowAll(usize),
     ChatJump(f32),
     KeyOpen(String),
+    /// Sobe (-1) ou desce (+1) um provedor na ordem de prioridade.
+    MoveProvider(String, i32),
     KeyInput(Secret),
     KeyCancel,
     KeySave,
@@ -923,6 +934,8 @@ impl App {
             artifact_busy: false,
             imgs_pedidas: std::collections::HashSet::new(),
             keys: std::collections::BTreeMap::new(),
+            prov_order: vec![],
+            prov_fixa: false,
             voice_status: None,
             request_id: 0,
             facts: data::facts(),
@@ -1438,6 +1451,24 @@ impl App {
                     self.hist.clear();
                     self.toast("git pull do vault: 3 notas novas");
                 }
+            }
+            Msg::PickAvatar => {
+                return Task::perform(async { tokio::task::spawn_blocking(crate::avatar::choose).await.unwrap_or_else(|_| Err("Não foi possível abrir o seletor de imagens".into())) }, Msg::AvatarPicked);
+            }
+            Msg::AvatarPicked(r) => match r {
+                Ok(Some(path)) => match crate::avatar::save_from(std::path::Path::new(&path)) {
+                    Ok(p) => {
+                        self.p.avatar = Some(p);
+                        self.toast(crate::i18n::text("Foto atualizada").to_string());
+                    }
+                    Err(e) => self.toast(e),
+                },
+                Ok(None) => {}
+                Err(e) => self.toast(e),
+            },
+            Msg::RemoveAvatar => {
+                crate::avatar::remove();
+                self.p.avatar = None;
             }
             Msg::Logout => {
                 self.logged = false;

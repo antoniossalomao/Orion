@@ -20,8 +20,7 @@ pub fn via_label(p: &Prefs) -> String {
 
 pub fn chat_fonts(p: &Prefs) -> (Font, Font) {
     match p.font {
-        0 => (t::SERIF, t::SERIF_SEMI),
-        1 => (t::UI, t::UI_SEMI),
+        0 | 1 => (t::UI, t::UI_SEMI),
         _ => (Font::with_name("Segoe UI"), Font::with_name("Segoe UI")),
     }
 }
@@ -65,7 +64,7 @@ pub fn view(app: &App) -> El<'_> {
 
     let thread: El = if c.msgs.is_empty() {
         container(
-            column![belt_fg(true), txf(crate::i18n::text("Conversa antiga"), 28.0, t::FG, t::SERIF), tx(crate::i18n::text("Conversa antiga. O resumo está no vault; escreva para continuar."), 14.0, t::FG3)].spacing(t::SP_3).align_x(Horizontal::Center),
+            column![belt_fg(true), txf(crate::i18n::text("Conversa antiga"), 28.0, t::FG, t::UI_MED), tx(crate::i18n::text("Conversa antiga. O resumo está no vault; escreva para continuar."), 14.0, t::FG3)].spacing(t::SP_3).align_x(Horizontal::Center),
         )
         .width(Length::Fill)
         .height(Length::Fill)
@@ -164,7 +163,11 @@ fn user_msg<'a>(app: &'a App, mi: usize, s: String, content_w: f32) -> El<'a> {
         container(sp_w(0.0)).height(Length::Fixed(26.0)).into()
     };
     let col = column![bubble, acts].spacing(t::SP_1).align_x(Horizontal::Right);
-    let r = row![grow(), mouse_area(col).on_enter(Msg::Hover(Some((2, mi)))).on_exit(Msg::Hover(None))];
+    let mut r = row![grow(), mouse_area(col).on_enter(Msg::Hover(Some((2, mi)))).on_exit(Msg::Hover(None))].spacing(t::SP_25);
+    // A foto aparece ao lado das mensagens da pessoa só quando ela escolheu uma.
+    if app.p.avatar.is_some() {
+        r = r.push(avatar_view(app.p.avatar.as_deref(), "", 28.0));
+    }
     r.into()
 }
 
@@ -174,8 +177,10 @@ fn orion_msg<'a>(app: &'a App, ci: usize, mi: usize, o: &'a OrionMsg, is_last: b
     if !o.tools.is_empty() && streaming.is_none() {
         // Cartões inline, um por chamada (como no Claude Code): estado, ferramenta e o que ela fez.
         // Com mais de 6 chamadas, o resumo recolhe a lista; o resto aparece direto.
-        let many = o.tools.len() > 6;
-        let open = !many || app.tools_open.contains(&(ci, mi));
+        // Minimalismo: tudo certo e mais de 3 chamadas fica recolhido; falha ou negação abre sozinha.
+        let many = o.tools.len() > 3 && !o.tools_label.is_empty();
+        let todas_ok = o.tools.iter().all(|tl| tl.time == "ok");
+        let open = !many || !todas_ok || app.tools_open.contains(&(ci, mi));
         if many {
             col = col.push(
                 button(row![tx(o.tools_label.clone(), 13.0, t::FG3), crate::icons::icon_rot("chevR", 16.0, t::FG3, { let p = if app.at.tools.is_some() { crate::anim::TOOLS.get() } else { 1.0 }; 90.0 * if open { p } else { 1.0 - p } })].spacing(t::SP_15).align_y(Vertical::Center))
@@ -185,7 +190,7 @@ fn orion_msg<'a>(app: &'a App, ci: usize, mi: usize, o: &'a OrionMsg, is_last: b
             );
         }
         if open {
-            let mut list = column![].spacing(t::SP_15);
+            let mut list = column![].spacing(t::SP_1);
             for tl in &o.tools {
                 let (glyph, cor): (&str, iced::Color) = match tl.time.as_str() {
                     "ok" => ("check", t::OK),
@@ -198,21 +203,20 @@ fn orion_msg<'a>(app: &'a App, ci: usize, mi: usize, o: &'a OrionMsg, is_last: b
                     "negada" => crate::i18n::text("negada").to_string(),
                     outro => crate::i18n::status(outro),
                 };
-                let line = if matches!(tl.time.as_str(), "falhou" | "negada") { t::LINE3 } else { t::LINE2 };
+                let cor_txt = if matches!(tl.time.as_str(), "falhou" | "negada") { t::DANGER } else { t::FG2 };
                 list = list.push(
                     container(
                         row![
-                            icon(glyph, 14.0, cor),
-                            tx(tl.kind.clone(), 12.5, t::FG2),
+                            container(icon(glyph, 12.0, cor)).width(Length::Fixed(18.0)),
+                            tx(tl.kind.clone(), 12.5, cor_txt),
                             container(txf(ell(&tl.value, content_w - 260.0, 12.0), 12.0, t::FG3, t::MONO)).width(Length::Fill),
                             tx(estado, 11.5, t::FG3)
                         ]
                         .spacing(t::SP_2)
                         .align_y(Vertical::Center),
                     )
-                    .padding(pad(t::SP_15, t::SP_25, t::SP_15, t::SP_25))
-                    .width(Length::Fill)
-                    .style(surface(Some(t::RAISE), Some(line), 8.0)),
+                    .padding(pad(0.0, 0.0, 0.0, t::SP_3))
+                    .width(Length::Fill),
                 );
             }
             col = col.push(list);
@@ -231,15 +235,6 @@ fn orion_msg<'a>(app: &'a App, ci: usize, mi: usize, o: &'a OrionMsg, is_last: b
     if streaming.is_some() {
         let fase = (app.now.saturating_duration_since(app.t0).as_millis() / 400 % 4) as usize;
         let mut passos = column![].spacing(t::SP_1);
-        // Enxame: uma estrela por ferramenta do turno (as mais recentes), pulsando enquanto roda.
-        let estrelas: Vec<crate::sky::SwarmState> = o.tools.iter().rev().take(crate::sky::SWARM_MAX).rev().map(|tl| match tl.time.as_str() {
-            "falhou" | "negada" => crate::sky::SwarmState::Failed,
-            "ok" => crate::sky::SwarmState::Done,
-            _ => crate::sky::SwarmState::Running,
-        }).collect();
-        if let Some(sw) = crate::sky::swarm(estrelas, app.now.saturating_duration_since(app.t0).as_secs_f32(), app.p.reduced) {
-            passos = passos.push(sw);
-        }
         for tl in &o.tools {
             let andando = matches!(tl.time.as_str(), "rodando" | "aguardando aprovação");
             let cor = if andando { t::FG2 } else { t::FG3 };
@@ -310,11 +305,12 @@ fn approval<'a>(a: &'a crate::data::Approval, ci: usize, mi: usize) -> El<'a> {
             if a.diff_button {
                 btns = btns.push(btn(crate::i18n::text("Ver o diff"), Kind::Ghost, true, None, Some(Msg::ShowDiff)));
             }
-            container(column![row![dot_halo(t::SIGNAL, t::SIGNAL_SOFT), txf(crate::i18n::text("Aguardando sua aprovação"), 13.0, t::SIGNAL, t::UI_MED)].spacing(t::SP_2).align_y(Vertical::Center), container(txt).padding(pad(0.0, 0.0, 0.0, 0.0)), approval_detail(a), crate::ui::approval_confirm(a, move |s| Msg::ApprType(ci, mi, s)).unwrap_or_else(|| column![].into()), container(btns).padding(pad(t::SP_05, 0.0, 0.0, 0.0))].spacing(t::SP_2))
+            // Cartão minimalista: sem fundo nem moldura, só um fio âmbar à esquerda.
+            let corpo = column![txf(crate::i18n::text("Aguardando sua aprovação"), 12.5, t::SIGNAL, t::UI_MED), container(txt).padding(pad(0.0, 0.0, 0.0, 0.0)), approval_detail(a), crate::ui::approval_confirm(a, move |s| Msg::ApprType(ci, mi, s)).unwrap_or_else(|| column![].into()), container(btns).padding(pad(t::SP_1, 0.0, 0.0, 0.0))].spacing(t::SP_2).width(Length::Fill);
+            let fio = container(sp_w(0.0)).width(Length::Fixed(2.0)).height(Length::Fill).style(|_| container::Style { background: Some(t::mix(t::SIGNAL, 0.7).into()), border: Border { radius: 1.0.into(), ..Default::default() }, ..Default::default() });
+            container(row![fio, corpo].spacing(t::SP_3))
                 .width(Length::Fill)
                 .max_width(640.0)
-                .padding(pad(t::SP_3, t::SP_4, t::SP_3, t::SP_4))
-                .style(|_| container::Style { background: Some(t::SIGNAL_SOFT.into()), border: Border { color: t::mix(t::SIGNAL, 0.34), width: 1.0, radius: t::R_PANEL.into() }, ..Default::default() })
                 .into()
         }
         ApprState::Approved(m) | ApprState::Denied(m) => {

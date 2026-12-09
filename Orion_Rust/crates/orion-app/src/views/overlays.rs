@@ -191,7 +191,7 @@ pub fn isso(app: &App) -> El<'_> {
     let input = text_input(crate::i18n::text("O que é isso? (Enter pergunta)"), &i.q).on_input(Msg::IssoQ).on_submit(Msg::IssoAsk).size(t::snap_size(13.5 as f32)).font(t::UI).padding(pad(t::SP_2, t::SP_25, t::SP_2, t::SP_25)).style(field_style(t::BG, t::FIELD_LINE, t::ACCENT, 9.0));
     let mut ask = column![input].spacing(t::SP_2);
     if i.answered {
-        ask = ask.push(txf(crate::i18n::text("É o painel de RAM do Orion: 296 MB em uso, com o índice vetorial em mmap ocupando a maior parte. Nada fora do normal."), 15.0, t::FG, t::SERIF).line_height(iced::widget::text::LineHeight::Relative(1.55)));
+        ask = ask.push(txf(crate::i18n::text("É o painel de RAM do Orion: 296 MB em uso, com o índice vetorial em mmap ocupando a maior parte. Nada fora do normal."), 15.0, t::FG, t::UI_MED).line_height(iced::widget::text::LineHeight::Relative(1.55)));
     }
     ask = ask.push(row![grow(), btn(crate::i18n::text("Fechar"), Kind::Ghost, true, None, Some(Msg::IssoClose)), btn(crate::i18n::text("Levar para o chat"), Kind::Normal, true, None, Some(Msg::Toast(crate::i18n::text("Captura anexada a uma conversa nova (simulado)").into())))].spacing(t::SP_15));
     let ask_box = container(ask).width(Length::Fixed(420.0f32.min(w - 32.0))).padding(t::SP_25).style(|_| container::Style { background: Some(t::RAISE.into()), border: Border { color: t::LINE2, width: 1.0, radius: t::R_PANEL.into() }, shadow: shadow(), ..Default::default() });

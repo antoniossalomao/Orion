@@ -684,6 +684,46 @@ pub async fn language_save(_: Admin, State(st): State<Estado>, Json(choice): Jso
     Ok(Json(json!({"ok":true})))
 }
 
+/// A ordem de prioridade dos provedores em uso (a mesma do fallback quando uma cota acaba).
+pub async fn provedores_ordem(_: Admin, State(st): State<Estado>) -> ApiResult<Json<Value>> {
+    ordem_atual(&st)
+}
+
+/// Lê a lista como o gateway a monta: com a ordem guardada e só os provedores que têm chave.
+fn ordem_atual(st: &Estado) -> ApiResult<Json<Value>> {
+    let mut s = st.live.current.lock().clone().unwrap_or_else(|| st.settings.clone());
+    if !s.providers_explicit { s.provedores.clear(); }
+    crate::estado::load_providers(&mut s, &st.memory)?;
+    let ids: Vec<String> = s.provedores.iter().map(|p| p.id.clone()).collect();
+    Ok(Json(json!({"ordem": ids, "fixa": s.providers_explicit})))
+}
+
+#[derive(Deserialize)]
+pub struct OrdemEntrada {
+    ordem: Vec<String>,
+}
+
+/// Guarda a nova ordem e refaz o gateway entre turnos. Só ids do catálogo, sem repetir.
+/// Com `ORION_PROVEDORES` explícito no `.env`, a ordem é a do arquivo e não muda por aqui.
+pub async fn provedores_ordem_salvar(_: Admin, State(st): State<Estado>, Json(b): Json<OrdemEntrada>) -> ApiResult<Json<Value>> {
+    if st.settings.providers_explicit {
+        return Err(ApiError::new(409, "a ordem vem de ORION_PROVEDORES no .env"));
+    }
+    if b.ordem.is_empty() || b.ordem.len() > 32 {
+        return Err(ApiError::new(422, "lista de provedores inválida"));
+    }
+    let mut vistos = std::collections::HashSet::new();
+    for id in &b.ordem {
+        if orion_ai::provedores::CATALOGO.iter().all(|(c, _)| c != id) || !vistos.insert(id.clone()) {
+            return Err(ApiError::new(422, "provedor desconhecido ou repetido"));
+        }
+    }
+    st.memory.meta_set("providers:order", Some(&serde_json::to_string(&b.ordem).map_err(anyhow::Error::from)?)).map_err(anyhow::Error::from)?;
+    let atual = st.live.current.lock().clone().unwrap_or_else(|| st.settings.clone());
+    recarregar_gateway(&st, atual).await?;
+    ordem_atual(&st)
+}
+
 /// Refaz os provedores e os endpoints do gateway entre turnos, com as chaves do cofre e o catálogo do banco.
 async fn recarregar_gateway(st: &Estado, mut settings: orion_core::config::Settings) -> ApiResult<()> {
     if !settings.providers_explicit { settings.provedores.clear(); }

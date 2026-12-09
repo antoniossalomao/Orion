@@ -1367,6 +1367,10 @@ pub fn load_providers(settings: &mut Settings, memory: &Store) -> anyhow::Result
         }
     }
     providers.sort_by_key(|p| orion_ai::provedores::CATALOGO.iter().position(|(id, _)| *id == p.id).unwrap_or(usize::MAX));
+    // Ordem escolhida em Configurações (prioridade do fallback). Quem não está na lista segue a ordem do catálogo, depois.
+    if let Some(ordem) = memory.meta_get("providers:order").and_then(|v| serde_json::from_str::<Vec<String>>(&v).ok()) {
+        providers.sort_by_key(|p| ordem.iter().position(|id| *id == p.id).unwrap_or(usize::MAX));
+    }
     memory.meta_set("providers:configuration", Some(&serde_json::to_string(&providers)?))?;
     settings.provedores = providers;
     Ok(())

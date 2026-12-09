@@ -12,6 +12,7 @@ pub mod desktop_island;
 pub mod graph;
 pub mod run;
 pub mod html;
+pub mod avatar;
 pub mod imgcache;
 pub mod island;
 pub mod icons;

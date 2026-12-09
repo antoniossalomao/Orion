@@ -115,7 +115,7 @@ pub fn view(app: &App) -> El<'_> {
     let neutro = app.gate_err.is_empty() || app.gate_err.starts_with("Conectando") || app.gate_err.starts_with("Entrando") || app.gate_err.starts_with("Abrindo") || app.gate_err.starts_with("Digite a senha");
     let aviso = container(tx(if app.gate_err.starts_with("Digite a senha") { String::new() } else { crate::i18n::status(&app.gate_err) }, 12.0, if neutro { t::FG3 } else { t::DANGER })).height(Length::Fixed(16.0));
 
-    let mut cab = column![belt_fg(false), txf(if code { crate::i18n::text("Confirme sua identidade") } else { crate::i18n::text("Bem-vindo de volta") }, 26.0, t::FG, t::SERIF)].spacing(t::SP_25).align_x(Horizontal::Center);
+    let mut cab = column![belt_fg(false), txf(if code { crate::i18n::text("Confirme sua identidade") } else { crate::i18n::text("Bem-vindo de volta") }, 26.0, t::FG, t::UI_MED)].spacing(t::SP_25).align_x(Horizontal::Center);
     // M8: diz por que a senha voltou a ser pedida. A chave do banco cifrado só vive na memória: abrir o
     // Orion de novo (inclusive depois de encerrado à força) ou bloquear o Windows apaga e pede de novo.
     if !code && app.db_locked {
@@ -178,7 +178,7 @@ pub fn view(app: &App) -> El<'_> {
 
     let sky: El<'_> = app.sky_frame.frame.view(crate::sky_frame::Slot::App);
     let glow_esq = canvas(Brilho { t: tempo, lado: 0, p: p_ceu }).width(Length::Fill).height(Length::Fill);
-    let marca = container(row![column![belt_fg(false), txf("Orion", 24.0, t::FG, t::SERIF)].spacing(t::SP_1), grow(), txf(concat!("v", env!("CARGO_PKG_VERSION")), 12.0, t::FG2, t::UI)].align_y(iced::alignment::Vertical::Bottom)).width(Length::Fill).height(Length::Fill).align_bottom(Length::Fill).padding(pad(0.0, t::SP_6, t::SP_6, t::SP_7));
+    let marca = container(row![column![belt_fg(false), txf("Orion", 24.0, t::FG, t::UI_MED)].spacing(t::SP_1), grow(), txf(concat!("v", env!("CARGO_PKG_VERSION")), 12.0, t::FG2, t::UI)].align_y(iced::alignment::Vertical::Bottom)).width(Length::Fill).height(Length::Fill).align_bottom(Length::Fill).padding(pad(0.0, t::SP_6, t::SP_6, t::SP_7));
     let esq = container(fade(stack![sky, glow_esq, marca], p_ceu, t::BG)).width(Length::FillPortion(100)).height(Length::Fill).clip(true).style(|_| container::Style { background: Some(t::BG.into()), ..Default::default() });
     let divisor = container(sp_w(t::SP_PX)).width(Length::Fixed(1.0)).height(Length::Fill).style(|_| container::Style { background: Some(degrade(t::alpha(iced::Color::WHITE, 0.0), t::alpha(iced::Color::WHITE, 0.10), 0.0)), ..Default::default() });
 
