@@ -549,7 +549,7 @@ impl canvas::Program<Msg> for Board {
                     let lines = (((r.height - top - pad) / (ss * 1.35)).floor() as usize).max(1);
                     let per_line = ((tw / (ss * 0.52)) as usize).max(8);
                     let sum: String = g.summary.chars().take(per_line * lines).collect();
-                    f.fill_text(Text { content: sum, position: Point::new(r.x + pad, r.y + top), color: t::FG2, size: ss.into(), font: t::SERIF, max_width: tw, ..Text::default() });
+                    f.fill_text(Text { content: sum, position: Point::new(r.x + pad, r.y + top), color: t::FG2, size: ss.into(), font: t::UI_MED, max_width: tw, ..Text::default() });
                 }
             }
             // porta de saída e canto de redimensionar: só no nó ativo (ou em todos enquanto se liga)
@@ -703,7 +703,7 @@ fn msg_view<'a>(m: &'a CMsg) -> El<'a> {
         "user" => container(container(tx(m.text.clone(), 13.5, t::FG)).padding(pad(t::SP_2, t::SP_3, t::SP_2, t::SP_3)).max_width(300.0).style(surface(Some(t::RAISE2), None, 16.0))).width(Length::Fill).align_x(Horizontal::Right).into(),
         "ai" => {
             let blocks = md::cached_parse(&m.text);
-            let body = md::render_with(&blocks, md::Style::chat(t::SERIF, t::SERIF_SEMI, 14.5), Some(Msg::OpenUrl), Some(Msg::CopyText));
+            let body = md::render_with(&blocks, md::Style::chat(t::UI, t::UI_SEMI, 14.5), Some(Msg::OpenUrl), Some(Msg::CopyText));
             let foot = row![tx(m.model.clone(), 11.0, t::FG4), tip(ib_sz("copy", 22.0, 12.0, Some(Msg::CopyText(m.text.clone())), false), crate::i18n::text("Copiar resposta"))].spacing(t::SP_1).align_y(Vertical::Center);
             column![body, foot].spacing(t::SP_05).into()
         }
@@ -771,7 +771,7 @@ fn note_body<'a>(app: &'a App, n: &'a CNode) -> El<'a> {
         Some(c) => text_editor(c)
             .placeholder(crate::i18n::text("Escreva aqui"))
             .on_action(move |a| cv(Cv::Note(id.clone(), a)))
-            .font(t::SERIF)
+            .font(t::UI)
             .size(15.0)
             .padding(pad(t::SP_1, t::SP_3, t::SP_3, t::SP_3))
             .height(Length::Fill)
@@ -804,12 +804,12 @@ fn task_body<'a>(n: &'a CNode) -> El<'a> {
         } else {
             crate::i18n::text("Aguardando as dependências.")
         };
-        txf(hint, 13.5, t::FG3, t::SERIF).into()
+        txf(hint, 13.5, t::FG3, t::UI).into()
     } else if n.state == "falhou" {
         txf(n.out.clone(), 13.0, t::DANGER, t::UI).into()
     } else {
         // a saída do agente é Markdown, como no chat
-        md::render_with(&md::cached_parse(&n.out), md::Style::chat(t::SERIF, t::SERIF_SEMI, 13.5), Some(Msg::OpenUrl), Some(Msg::CopyText))
+        md::render_with(&md::cached_parse(&n.out), md::Style::chat(t::UI, t::UI_SEMI, 13.5), Some(Msg::OpenUrl), Some(Msg::CopyText))
     };
     let mut meta = row![badge(&n.agent, Tone::Info), tx(format!("{} {}", crate::i18n::text("esforço"), n.effort), 11.5, t::FG3), grow(), txf(crate::i18n::text(state_label(&n.state)), 11.5, state_color(&n.state), t::UI_MED)].spacing(t::SP_2).align_y(Vertical::Center);
     if !n.out.is_empty() {
@@ -876,7 +876,7 @@ fn empty_state(app: &App) -> El<'_> {
         column![
             sphere,
             txf(crate::i18n::text("SEU CANVAS COM ORION"), t::TEXT_EYEBROW, t::FG3, t::UI_MED),
-            txf(crate::i18n::text("Peça uma missão ao Maestro ou crie um chat."), 26.0, t::FG, t::SERIF),
+            txf(crate::i18n::text("Peça uma missão ao Maestro ou crie um chat."), 26.0, t::FG, t::UI_MED),
             tx(crate::i18n::text("O Maestro divide o pedido, escolhe quem faz cada parte e monta os nós aqui."), t::TEXT_BASE, t::FG3),
             tx(crate::i18n::text("Duplo clique no vazio cria uma nota."), t::TEXT_LABEL, t::FG4),
         ]

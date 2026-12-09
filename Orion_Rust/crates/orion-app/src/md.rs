@@ -438,10 +438,10 @@ pub struct Style {
 
 impl Style {
     pub fn chat(font: Font, bold: Font, size: f32) -> Self {
-        Style { font, bold, size, line: 1.65, h_font: t::SERIF_MED, h1: 28.0, h2: 21.0, h3: size, gap: size * 0.8 }
+        Style { font, bold, size, line: 1.65, h_font: t::UI_MED, h1: 28.0, h2: 21.0, h3: size, gap: size * 0.8 }
     }
     pub fn preview() -> Self {
-        Style { font: t::SERIF, bold: t::SERIF_SEMI, size: 16.0, line: 1.65, h_font: t::SERIF_MED, h1: 28.0, h2: 21.0, h3: 18.0, gap: 12.8 }
+        Style { font: t::UI, bold: t::UI_SEMI, size: 16.0, line: 1.65, h_font: t::UI_MED, h1: 28.0, h2: 21.0, h3: 18.0, gap: 12.8 }
     }
 }
 

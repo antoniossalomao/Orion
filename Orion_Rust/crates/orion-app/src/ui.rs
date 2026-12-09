@@ -438,3 +438,11 @@ pub fn approval_actions<'a>(a: &crate::data::Approval, approve: Msg, deny: Msg) 
     v.push(btn(crate::i18n::text("Negar"), k_no, true, None, Some(deny)));
     v
 }
+
+/// Foto de perfil redonda; sem foto, as iniciais num círculo. `lado` em px.
+pub fn avatar_view<'a>(foto: Option<&std::path::Path>, iniciais: &str, lado: f32) -> El<'a> {
+    match foto {
+        Some(path) => iced::widget::image(iced::widget::image::Handle::from_path(path)).width(Length::Fixed(lado)).height(Length::Fixed(lado)).border_radius(lado / 2.0).into(),
+        None => container(txf(iniciais.to_string(), (lado * 0.36).max(11.0), t::FG, t::UI_SEMI)).width(Length::Fixed(lado)).height(Length::Fixed(lado)).center_x(Length::Fixed(lado)).center_y(Length::Fixed(lado)).style(surface(Some(t::RAISE2), Some(t::LINE2), lado / 2.0)).into(),
+    }
+}

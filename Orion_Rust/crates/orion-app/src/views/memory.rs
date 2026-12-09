@@ -811,7 +811,7 @@ fn detail(app: &App, i: usize) -> El<'_> {
         head = head.push(badge(&n.status, Tone::Plain));
     }
     head = head.push(grow()).push(tip(ib("close", Some(Msg::MemSelect(None)), false), crate::i18n::text("Fechar detalhes")));
-    let mut body = column![txf(n.label.clone(), 20.0, t::FG, t::SERIF), tx(g.meta(i), 12.0, t::FG3), txf(file, 11.5, t::FG3, t::MONO)].spacing(t::SP_25);
+    let mut body = column![txf(n.label.clone(), 20.0, t::FG, t::UI_MED), tx(g.meta(i), 12.0, t::FG3), txf(file, 11.5, t::FG3, t::MONO)].spacing(t::SP_25);
     if !n.tags.is_empty() {
         let mut tg = row![].spacing(t::SP_1);
         for tag in n.tags.split(' ').take(6) {

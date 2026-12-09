@@ -121,7 +121,7 @@ pub struct Prefs {
     pub tools: Option<[bool; 3]>,
     pub tools_busy: bool,
     pub tools_changed_at: Option<Instant>,
-    pub font: usize, // 0 Newsreader, 1 Geist, 2 sistema
+    pub font: usize, // 1 Geist, 2 sistema (0 legado vale Geist)
     pub size: usize, // 0 P, 1 M, 2 G
     pub width: usize,
     pub reduced: bool,
@@ -166,7 +166,7 @@ impl Default for Prefs {
             tools: None,
             tools_busy: false,
             tools_changed_at: None,
-            font: 0,
+            font: 1,
             size: 1,
             width: 1,
             reduced: false,

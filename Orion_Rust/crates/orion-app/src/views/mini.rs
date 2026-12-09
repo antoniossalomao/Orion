@@ -49,13 +49,13 @@ pub fn view(app: &App) -> El<'_> {
         ).padding([4, 16]).width(Length::Fill).height(Length::Fill).on_press(action(Event::Wake))
             .style(|_, _| button::Style { background: Some(t::ISLAND_BG.into()), text_color: t::FG, border: Border { radius: 30.0.into(), ..Default::default() }, ..Default::default() }).into(),
         Mode::Desktop => button(
-            row![signal(false), column![txf("Orion", 16.0, t::FG, t::SERIF), tx(crate::i18n::text(status), 11.0, t::FG3)].spacing(0), grow(),
+            row![signal(false), column![txf("Orion", 16.0, t::FG, t::UI_MED), tx(crate::i18n::text(status), 11.0, t::FG3)].spacing(0), grow(),
                 container(tx(shortcut.clone(), 10.0, t::FG2)).padding([4, 8]).style(surface(Some(t::RAISE), Some(t::LINE2), 7.0)), signal(true)]
                 .spacing(10).align_y(Vertical::Center)
         ).padding([9, 18]).width(Length::Fill).height(Length::Fill).on_press(action(Event::Wake))
             .style(|_, _| button::Style { background: Some(t::ISLAND_BG.into()), text_color: t::FG, border: Border { radius: 30.0.into(), ..Default::default() }, ..Default::default() }).into(),
         Mode::Expanded => {
-            let header = row![signal(false), txf("Orion", 18.0, t::FG, t::SERIF),
+            let header = row![signal(false), txf("Orion", 18.0, t::FG, t::UI_MED),
                 tx(crate::i18n::text(status), 11.0, if active { t::OK } else { t::FG3 }), grow(),
                 tip(ib("out", Some(Msg::Mini(false)), false), crate::i18n::text("Abrir o Orion")),
                 tip(ib("minus", Some(action(Event::Collapse)), false), crate::i18n::text("Recolher ilha"))]

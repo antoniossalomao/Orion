@@ -15,7 +15,7 @@ pub fn modal(app: &App) -> El<'_> {
     let head = container(
         row![
             icon("file", 16.0, t::FG2),
-            txf(e.name.clone(), 18.0, t::FG, t::SERIF),
+            txf(e.name.clone(), 18.0, t::FG, t::UI_MED),
             container(txf(ell(&e.path, 420.0, 12.0), 12.0, t::FG3, t::MONO)).width(Length::Fill),
             btn(crate::i18n::text("Salvar e commit"), Kind::Primary, true, None, Some(Msg::EditorSave)),
             tip(ib("close", Some(Msg::EditorClose), false), crate::i18n::text("Fechar"))

@@ -69,7 +69,7 @@ fn chip<'a>(label: &str, on: bool, msg: Option<Msg>) -> El<'a> {
     btn(label, if on { Kind::Primary } else { Kind::Normal }, true, None, msg)
 }
 fn head<'a>(title: &'a str, sub: &'a str) -> El<'a> {
-    column![txf(title, 32.0, t::FG, t::SERIF), tx(sub, 15.0, t::FG2)].spacing(t::SP_15).into()
+    column![txf(title, 32.0, t::FG, t::UI_MED), tx(sub, 15.0, t::FG2)].spacing(t::SP_15).into()
 }
 
 fn step_account<'a>(f: &'a Form) -> El<'a> {

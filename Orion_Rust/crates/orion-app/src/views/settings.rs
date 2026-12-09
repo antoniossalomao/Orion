@@ -215,7 +215,7 @@ fn section_one<'a>(app: &'a App, sec: Sec) -> El<'a> {
             c = c.push(setting(crate::i18n::text("Movimento"), crate::i18n::text("Animações discretas. Reduzido desliga o texto em tempo real e a rotação do grafo."), pick_seg(&[crate::i18n::text("Sistema"), crate::i18n::text("Reduzido")], p.reduced as usize, "motion")));
             c = c.push(sh(crate::i18n::text("Conversa")));
             let fonts = ["Newsreader", "Geist", crate::i18n::text("Fonte do sistema")];
-            let menu = menus::menu_box(vec![menus::item(None, "Newsreader", Some(crate::i18n::text("Serifada, como uma página")), p.font == 0, false, Msg::Pick("font", 0)), menus::item(None, "Geist", Some(crate::i18n::text("Sem serifa, igual à interface")), p.font == 1, false, Msg::Pick("font", 1)), menus::item(None, crate::i18n::text("Fonte do sistema"), Some(crate::i18n::text("Segoe UI no Windows")), p.font == 2, false, Msg::Pick("font", 2))], 260.0);
+            let menu = menus::menu_box(vec![menus::item(None, "Geist", Some(crate::i18n::text("Sem serifa, igual à interface")), p.font == 1, false, Msg::Pick("font", 1)), menus::item(None, crate::i18n::text("Fonte do sistema"), Some(crate::i18n::text("Segoe UI no Windows")), p.font == 2, false, Msg::Pick("font", 2))], 260.0);
             c = c.push(setting(crate::i18n::text("Fonte do chat"), crate::i18n::text("Usada nas respostas do Orion"), sel_pop(fonts[p.font].to_string(), Pop::ChatFont, app, menu)));
             c = c.push(setting(crate::i18n::text("Tamanho do texto"), "", pick_seg(&[crate::i18n::text("Pequeno"), crate::i18n::text("Médio"), crate::i18n::text("Grande")], p.size, "size")));
             c = c.push(setting(crate::i18n::text("Largura da transcrição"), "", pick_seg(&[crate::i18n::text("Estreito"), crate::i18n::text("Médio"), crate::i18n::text("Largo")], p.width, "width")));
@@ -271,10 +271,7 @@ fn section_one<'a>(app: &'a App, sec: Sec) -> El<'a> {
             c = c.push(sh(crate::i18n::text("Perfil")));
             // Foto de perfil: círculo de 48 px (ou a inicial do nome) e ações à direita.
             let inicial = p.call.trim().chars().next().map(|ch| ch.to_uppercase().to_string()).unwrap_or_else(|| "?".into());
-            let foto: El = match &p.avatar {
-                Some(path) => iced::widget::image(iced::widget::image::Handle::from_path(path)).width(Length::Fixed(48.0)).height(Length::Fixed(48.0)).border_radius(24.0).into(),
-                None => container(tx(inicial, 18.0, t::FG2)).width(Length::Fixed(48.0)).height(Length::Fixed(48.0)).center_x(Length::Fixed(48.0)).center_y(Length::Fixed(48.0)).style(surface(Some(t::RAISE2), Some(t::LINE2), 24.0)).into(),
-            };
+            let foto: El = avatar_view(p.avatar.as_deref(), &inicial, 48.0);
             let mut acoes = row![btn(crate::i18n::text("Alterar"), Kind::Normal, true, None, Some(Msg::PickAvatar))].spacing(t::SP_2).align_y(Vertical::Center);
             if p.avatar.is_some() {
                 acoes = acoes.push(btn(crate::i18n::text("Remover"), Kind::Ghost, true, None, Some(Msg::RemoveAvatar)));
@@ -576,10 +573,10 @@ fn section_one<'a>(app: &'a App, sec: Sec) -> El<'a> {
                 c = c.push(setting(crate::i18n::text("Recarregar configurações"), crate::i18n::text("Relê o .env e aplica o que dá sem reiniciar: modelos, chaves, guarda de injeção e diário. O resto avisa que precisa reiniciar."), btn(crate::i18n::text("Recarregar"), Kind::Normal, true, None, Some(Msg::RecarregarConfig))));
                 // uso real: só o que dá para medir agora (sem gráfico de exemplo)
                 c = c.push(sh(crate::i18n::text("Memória RAM")));
-                c = c.push(container(row![txf(format!("{} MB", proc_mem_mb()), 36.0, t::FG, t::SERIF), container(tx(crate::i18n::text("deste processo agora"), 12.5, t::FG3)).padding(pad(t::SP_3, 0.0, 0.0, t::SP_2))].align_y(Vertical::Bottom)).padding(pad(t::SP_15, 0.0, 0.0, 0.0)));
+                c = c.push(container(row![txf(format!("{} MB", proc_mem_mb()), 36.0, t::FG, t::UI_MED), container(tx(crate::i18n::text("deste processo agora"), 12.5, t::FG3)).padding(pad(t::SP_3, 0.0, 0.0, t::SP_2))].align_y(Vertical::Bottom)).padding(pad(t::SP_15, 0.0, 0.0, 0.0)));
             } else {
             c = c.push(sh(crate::i18n::text("Memória RAM")));
-                c = c.push(container(row![txf("296 MB", 36.0, t::FG, t::SERIF), container(tx(crate::i18n::text("em uso agora"), 12.5, t::FG3)).padding(pad(t::SP_3, 0.0, 0.0, t::SP_2))].align_y(Vertical::Bottom)).padding(pad(t::SP_25, 0.0, 0.0, 0.0)));
+                c = c.push(container(row![txf("296 MB", 36.0, t::FG, t::UI_MED), container(tx(crate::i18n::text("em uso agora"), 12.5, t::FG3)).padding(pad(t::SP_3, 0.0, 0.0, t::SP_2))].align_y(Vertical::Bottom)).padding(pad(t::SP_25, 0.0, 0.0, 0.0)));
                 let leg = |col: iced::Color, s: &str| -> El<'a> { row![container(sp_w(0.0)).width(Length::Fixed(10.0)).height(Length::Fixed(2.0)).style(surface(Some(col), None, 1.0)), tx(s.to_string(), 12.0, t::FG3)].spacing(t::SP_15).align_y(Vertical::Center).into() };
                 c = c.push(container(row![leg(t::FG2, crate::i18n::text("Uso nas últimas 18 h")), leg(t::OBELYX, crate::i18n::text("Otimização aplicada"))].spacing(t::SP_3)).padding(pad(t::SP_4, 0.0, t::SP_1, 0.0)));
                 let ch = Line { vals: data::RAMS.to_vec(), min: 0.0, max: 1400.0, ticks: vec![0.0, 400.0, 800.0, 1200.0], fmt: |v| if v == 0.0 { "0".into() } else if v >= 1000.0 { format!("{:.1} GB", v / 1000.0).replace('.', ",") } else { format!("{v} MB") }, start: crate::i18n::text("ontem, 16:00"), end: crate::i18n::text("agora"), color: t::FG2, mark: Some((10, "mmap e voz sob demanda")) };

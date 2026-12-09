@@ -20,8 +20,7 @@ pub fn via_label(p: &Prefs) -> String {
 
 pub fn chat_fonts(p: &Prefs) -> (Font, Font) {
     match p.font {
-        0 => (t::SERIF, t::SERIF_SEMI),
-        1 => (t::UI, t::UI_SEMI),
+        0 | 1 => (t::UI, t::UI_SEMI),
         _ => (Font::with_name("Segoe UI"), Font::with_name("Segoe UI")),
     }
 }
@@ -65,7 +64,7 @@ pub fn view(app: &App) -> El<'_> {
 
     let thread: El = if c.msgs.is_empty() {
         container(
-            column![belt_fg(true), txf(crate::i18n::text("Conversa antiga"), 28.0, t::FG, t::SERIF), tx(crate::i18n::text("Conversa antiga. O resumo está no vault; escreva para continuar."), 14.0, t::FG3)].spacing(t::SP_3).align_x(Horizontal::Center),
+            column![belt_fg(true), txf(crate::i18n::text("Conversa antiga"), 28.0, t::FG, t::UI_MED), tx(crate::i18n::text("Conversa antiga. O resumo está no vault; escreva para continuar."), 14.0, t::FG3)].spacing(t::SP_3).align_x(Horizontal::Center),
         )
         .width(Length::Fill)
         .height(Length::Fill)
@@ -164,7 +163,11 @@ fn user_msg<'a>(app: &'a App, mi: usize, s: String, content_w: f32) -> El<'a> {
         container(sp_w(0.0)).height(Length::Fixed(26.0)).into()
     };
     let col = column![bubble, acts].spacing(t::SP_1).align_x(Horizontal::Right);
-    let r = row![grow(), mouse_area(col).on_enter(Msg::Hover(Some((2, mi)))).on_exit(Msg::Hover(None))];
+    let mut r = row![grow(), mouse_area(col).on_enter(Msg::Hover(Some((2, mi)))).on_exit(Msg::Hover(None))].spacing(t::SP_25);
+    // A foto aparece ao lado das mensagens da pessoa só quando ela escolheu uma.
+    if app.p.avatar.is_some() {
+        r = r.push(avatar_view(app.p.avatar.as_deref(), "", 28.0));
+    }
     r.into()
 }
 

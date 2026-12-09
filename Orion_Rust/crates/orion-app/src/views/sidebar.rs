@@ -159,7 +159,7 @@ pub fn view(app: &App) -> El<'_> {
     ].spacing(t::SP_05)).width(Length::Fill).clip(true);
     let me_btn = button(container(
         row![
-            container(txf(initials, 11.5, t::FG, t::UI_SEMI)).width(Length::Fixed(32.0)).height(Length::Fixed(32.0)).center_x(Length::Fixed(32.0)).center_y(Length::Fixed(32.0)).style(surface(Some(t::RAISE2), Some(t::LINE2), 16.0)),
+            avatar_view(app.p.avatar.as_deref(), &initials, 32.0),
             identity,
             crate::icons::icon_rot("chevD", 14.0, t::FG3, if account_open { 180.0 } else { 0.0 })
         ]
