@@ -14,7 +14,10 @@ Assistente pessoal com identidade masculina: técnico, direto, não-servil. Não
 ## Sobre a Obelyx
 
 <p align="center">
-  <img src="assets/obelyx/obelyx-horizontal.svg" height="48" alt="Obelyx">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/obelyx/obelyx-horizontal-escuro.svg">
+    <img src="assets/obelyx/obelyx-horizontal.svg" height="48" alt="Obelyx">
+  </picture>
 </p>
 
 O Orion é um produto da [Obelyx](https://github.com/antoniossalomao/obelyx), empresa de software, automação e sites sob medida. Quem desenvolve é quem atende: prazo, escopo e valor combinados, e suporte depois da entrega. Outros produtos da casa: Dispatch, Stackyard e Taliva. A marca e os assets ficam em [assets/obelyx](assets/obelyx). O app mostra essa atribuição em Configurações › Sistema › Sobre.
