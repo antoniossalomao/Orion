@@ -1,0 +1,405 @@
+//! Estado e regras da janela principal, sem interface.
+
+use serde_json::Value;
+
+// ---------- Face ID (ilha) ----------
+
+/// Fase da ilha (REGRAS.md: o Face ID é opt-in, só vale na janela nativa e a senha continua como alternativa).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    /// Pílula discreta: Face ID disponível.
+    Standby,
+    /// Câmera ligada, lendo o rosto.
+    Reading,
+    Success,
+    Error,
+}
+
+impl Phase {
+    /// Classe CSS da fase; o tamanho de cada uma fica em `main.css`.
+    pub fn class(self) -> &'static str {
+        match self {
+            Phase::Standby => "standby",
+            Phase::Reading => "reading",
+            Phase::Success => "success",
+            Phase::Error => "error",
+        }
+    }
+}
+
+/// O que a câmera está vendo enquanto lê.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hint {
+    Starting,
+    NoFace,
+    LowLight,
+    Reading,
+}
+
+/// Por que o Face ID não deu certo; em todos os casos a senha continua valendo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Failure {
+    Inactive,
+    Locked,
+    NoCamera,
+    LowLight,
+    NotRecognized,
+    Other(String),
+}
+
+impl Failure {
+    pub fn from_key(key: &str, detail: &str) -> Self {
+        match key {
+            "inactive" => Failure::Inactive,
+            "locked" => Failure::Locked,
+            "no_camera" => Failure::NoCamera,
+            "low_light" => Failure::LowLight,
+            "not_recognized" => Failure::NotRecognized,
+            _ => Failure::Other(detail.to_string()),
+        }
+    }
+
+    /// Texto da ilha (pt-BR ou en).
+    pub fn message(&self, en: bool) -> String {
+        let (pt, e) = match self {
+            Failure::Inactive => ("Face ID desligado. Use a senha.", "Face ID is off. Use your password."),
+            Failure::Locked => ("Face ID travado. Entre com a senha.", "Face ID is locked. Sign in with your password."),
+            Failure::NoCamera => ("Sem câmera. Use a senha.", "No camera. Use your password."),
+            Failure::LowLight => ("Pouca luz. Use a senha.", "Too dark. Use your password."),
+            Failure::NotRecognized => ("Não reconheci. Use a senha.", "Not recognized. Use your password."),
+            Failure::Other(d) => return d.clone(),
+        };
+        (if en { e } else { pt }).to_string()
+    }
+}
+
+/// Resultado de um passo da leitura.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FaceEvent {
+    Searching(Hint),
+    LoggedIn,
+    Failed(Failure),
+}
+
+/// Lê a resposta do núcleo a `face_passo`: `{"event":"searching","hint":"no_face"}`, `{"event":"logged_in"}`
+/// ou `{"event":"failed","failure":"not_recognized","detail":"…"}`. Resposta desconhecida conta como falha.
+pub fn parse_face_event(v: &Value) -> FaceEvent {
+    match v["event"].as_str() {
+        Some("searching") => FaceEvent::Searching(match v["hint"].as_str() {
+            Some("no_face") => Hint::NoFace,
+            Some("low_light") => Hint::LowLight,
+            Some("reading") => Hint::Reading,
+            _ => Hint::Starting,
+        }),
+        Some("logged_in") => FaceEvent::LoggedIn,
+        _ => FaceEvent::Failed(Failure::from_key(v["failure"].as_str().unwrap_or(""), v["detail"].as_str().unwrap_or("Face ID indisponível."))),
+    }
+}
+
+impl Hint {
+    pub fn text(self, en: bool) -> &'static str {
+        match (self, en) {
+            (Hint::Starting, false) => "Ligando a câmera…",
+            (Hint::Starting, true) => "Starting the camera…",
+            (Hint::NoFace, false) => "Olhe para a câmera",
+            (Hint::NoFace, true) => "Look at the camera",
+            (Hint::LowLight, false) => "Pouca luz",
+            (Hint::LowLight, true) => "Low light",
+            (Hint::Reading, false) => "Lendo o rosto…",
+            (Hint::Reading, true) => "Reading your face…",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FaceState {
+    pub phase: Phase,
+    pub hint: Hint,
+    pub failure: Option<Failure>,
+    /// Geração da leitura: passos de leituras canceladas ou antigas são ignorados.
+    pub generation: u64,
+}
+
+impl Default for FaceState {
+    fn default() -> Self {
+        Self { phase: Phase::Standby, hint: Hint::Starting, failure: None, generation: 0 }
+    }
+}
+
+impl FaceState {
+    pub fn busy(&self) -> bool {
+        self.phase == Phase::Reading
+    }
+
+    /// Começa uma leitura nova e devolve a geração dela. Já lendo, não começa outra.
+    pub fn begin(&mut self) -> Option<u64> {
+        if self.busy() || self.phase == Phase::Success {
+            return None;
+        }
+        self.generation += 1;
+        self.phase = Phase::Reading;
+        self.hint = Hint::Starting;
+        self.failure = None;
+        Some(self.generation)
+    }
+
+    /// Cancela a leitura (toque na ilha lendo): volta à pílula e invalida os passos em voo.
+    pub fn cancel(&mut self) {
+        if self.busy() {
+            self.generation += 1;
+            self.phase = Phase::Standby;
+        }
+    }
+
+    /// Aplica o resultado de um passo da leitura `generation`; devolve `true` se mudou algo.
+    pub fn apply(&mut self, generation: u64, ev: FaceEvent) -> bool {
+        if generation != self.generation || !self.busy() {
+            return false;
+        }
+        match ev {
+            FaceEvent::Searching(h) => self.hint = h,
+            FaceEvent::LoggedIn => self.phase = Phase::Success,
+            FaceEvent::Failed(f) => {
+                self.failure = Some(f);
+                self.phase = Phase::Error;
+            }
+        }
+        true
+    }
+
+    /// Fim do brilho de sucesso: a ilha volta à pílula (e some fora da entrada) quando a janela segue para a Home.
+    pub fn finish(&mut self) {
+        if self.phase == Phase::Success {
+            self.phase = Phase::Standby;
+        }
+    }
+
+    /// Fim do aviso de erro: volta à pílula (só se a leitura ainda for a mesma).
+    pub fn collapse(&mut self, generation: u64) {
+        if generation == self.generation && self.phase == Phase::Error {
+            self.phase = Phase::Standby;
+        }
+    }
+}
+
+// ---------- conversas ----------
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Conv {
+    pub id: String,
+    pub title: String,
+    /// `"Hoje"`, `"Ontem"`, `"7 dias"` ou `"Mais antigos"`.
+    pub day: String,
+    pub pinned: bool,
+}
+
+pub const DAYS: [&str; 4] = ["Hoje", "Ontem", "7 dias", "Mais antigos"];
+
+/// Recentes em grupos: fixadas primeiro, depois por dia. Grupos vazios não aparecem.
+pub fn group_recents(convs: &[Conv]) -> Vec<(&'static str, Vec<&Conv>)> {
+    let mut out = vec![("Fixadas", convs.iter().filter(|c| c.pinned).collect::<Vec<_>>())];
+    for d in DAYS {
+        out.push((d, convs.iter().filter(|c| !c.pinned && c.day == d).collect()));
+    }
+    out.retain(|(_, v)| !v.is_empty());
+    out
+}
+
+pub fn greeting(hour: u32, en: bool) -> &'static str {
+    match (hour, en) {
+        (5..=11, false) => "Bom dia",
+        (12..=17, false) => "Boa tarde",
+        (_, false) => "Boa noite",
+        (5..=11, true) => "Good morning",
+        (12..=17, true) => "Good afternoon",
+        (_, true) => "Good evening",
+    }
+}
+
+// ---------- mensagens ----------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    User,
+    Assistant,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tool {
+    pub name: String,
+    pub detail: String,
+    pub done: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Approval {
+    pub id: String,
+    pub title: String,
+    pub detail: String,
+    /// `None` = aguardando; `Some(true)` = aprovada; `Some(false)` = negada.
+    pub decision: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Message {
+    pub role: Role,
+    pub text: String,
+    pub tools: Vec<Tool>,
+    pub approval: Option<Approval>,
+}
+
+impl Message {
+    pub fn user(text: &str) -> Self {
+        Self { role: Role::User, text: text.to_string(), tools: vec![], approval: None }
+    }
+
+    /// Resposta do núcleo a `enviar`: `{"text":"…","tools":[{"name","detail"}],"approval":{"id","title","detail"}}`.
+    pub fn from_reply(v: &Value) -> Self {
+        Self { role: Role::Assistant, ..Self::from_json(v) }
+    }
+
+    /// Mensagem do histórico: como a resposta, com `"role":"user"` para as do usuário.
+    pub fn from_json(v: &Value) -> Self {
+        let tools = v["tools"]
+            .as_array()
+            .map(|a| a.iter().map(|t| Tool { name: t["name"].as_str().unwrap_or("").into(), detail: t["detail"].as_str().unwrap_or("").into(), done: true }).collect())
+            .unwrap_or_default();
+        let approval = v.get("approval").filter(|a| a.is_object()).map(|a| Approval {
+            id: a["id"].as_str().unwrap_or("").into(),
+            title: a["title"].as_str().unwrap_or("").into(),
+            detail: a["detail"].as_str().unwrap_or("").into(),
+            decision: None,
+        });
+        let role = if v["role"].as_str() == Some("user") { Role::User } else { Role::Assistant };
+        Self { role, text: v["text"].as_str().unwrap_or("").into(), tools, approval }
+    }
+}
+
+/// Texto do compositor pronto para enviar: sem espaços nas pontas e nunca vazio.
+pub fn sendable(draft: &str) -> Option<String> {
+    let t = draft.trim();
+    (!t.is_empty()).then(|| t.to_string())
+}
+
+/// Divide o texto em trechos `(negrito, texto)` pelos pares de `**`. Marca sem par fica como texto.
+pub fn bold_spans(text: &str) -> Vec<(bool, String)> {
+    let parts: Vec<&str> = text.split("**").collect();
+    let paired = parts.len() % 2 == 1;
+    let mut out = Vec::new();
+    for (i, p) in parts.iter().enumerate() {
+        if p.is_empty() {
+            continue;
+        }
+        let bold = i % 2 == 1 && (paired || i + 1 < parts.len());
+        out.push((bold, p.to_string()));
+    }
+    if !paired {
+        // número par de partes: o último `**` não fechou, então o final volta a ser texto simples
+        if let Some(last) = out.last_mut() {
+            last.0 = false;
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn conv(id: &str, day: &str, pinned: bool) -> Conv {
+        Conv { id: id.into(), title: id.into(), day: day.into(), pinned }
+    }
+
+    #[test]
+    fn recentes_agrupam_fixadas_primeiro_e_omitem_grupos_vazios() {
+        let c = [conv("a", "Ontem", false), conv("b", "Hoje", true), conv("c", "Hoje", false)];
+        let g = group_recents(&c);
+        let nomes: Vec<_> = g.iter().map(|(n, _)| *n).collect();
+        assert_eq!(nomes, ["Fixadas", "Hoje", "Ontem"]);
+        assert_eq!(g[0].1[0].id, "b");
+        assert_eq!(g[1].1[0].id, "c");
+    }
+
+    #[test]
+    fn saudacao_por_hora() {
+        assert_eq!(greeting(8, false), "Bom dia");
+        assert_eq!(greeting(15, false), "Boa tarde");
+        assert_eq!(greeting(23, false), "Boa noite");
+        assert_eq!(greeting(3, true), "Good evening");
+    }
+
+    #[test]
+    fn evento_do_face_id() {
+        assert_eq!(parse_face_event(&json!({"event":"searching","hint":"no_face"})), FaceEvent::Searching(Hint::NoFace));
+        assert_eq!(parse_face_event(&json!({"event":"logged_in"})), FaceEvent::LoggedIn);
+        assert_eq!(parse_face_event(&json!({"event":"failed","failure":"locked"})), FaceEvent::Failed(Failure::Locked));
+        // resposta desconhecida nunca entra: vira falha
+        assert!(matches!(parse_face_event(&json!({"event":"talvez"})), FaceEvent::Failed(_)));
+        assert!(matches!(parse_face_event(&Value::Null), FaceEvent::Failed(_)));
+    }
+
+    #[test]
+    fn leitura_segue_o_fluxo_e_ignora_passos_antigos() {
+        let mut f = FaceState::default();
+        let g1 = f.begin().unwrap();
+        assert!(f.begin().is_none(), "já lendo: não abre outra leitura");
+        assert!(f.apply(g1, FaceEvent::Searching(Hint::Reading)));
+        assert_eq!(f.hint, Hint::Reading);
+        f.cancel();
+        assert_eq!(f.phase, Phase::Standby);
+        // passo em voo da leitura cancelada chega tarde: não muda nada
+        assert!(!f.apply(g1, FaceEvent::LoggedIn));
+        assert_eq!(f.phase, Phase::Standby);
+        let g2 = f.begin().unwrap();
+        assert_ne!(g1, g2);
+        assert!(f.apply(g2, FaceEvent::LoggedIn));
+        assert_eq!(f.phase, Phase::Success);
+        assert!(f.begin().is_none(), "sucesso não reabre a leitura");
+        f.finish();
+        assert_eq!(f.phase, Phase::Standby, "ao entrar a ilha volta à pílula");
+    }
+
+    #[test]
+    fn erro_mostra_a_causa_e_volta_para_a_pilula() {
+        let mut f = FaceState::default();
+        let g = f.begin().unwrap();
+        f.apply(g, FaceEvent::Failed(Failure::NotRecognized));
+        assert_eq!(f.phase, Phase::Error);
+        assert!(f.failure.as_ref().unwrap().message(false).contains("senha"));
+        f.collapse(g + 1);
+        assert_eq!(f.phase, Phase::Error, "geração diferente não fecha o aviso");
+        f.collapse(g);
+        assert_eq!(f.phase, Phase::Standby);
+        assert!(f.begin().is_some(), "depois do erro dá para tentar de novo");
+    }
+
+    #[test]
+    fn resposta_do_chat_com_ferramenta_e_aprovacao() {
+        let m = Message::from_reply(&json!({"text":"Feito.","tools":[{"name":"vault.ler","detail":"Memória/Orion.md"}],"approval":{"id":"a1","title":"Gravar nota","detail":"Memória/Orion.md"}}));
+        assert_eq!(m.role, Role::Assistant);
+        assert_eq!(m.tools.len(), 1);
+        assert_eq!(m.approval.as_ref().unwrap().decision, None);
+        let vazio = Message::from_reply(&json!({"text":"Oi"}));
+        assert!(vazio.tools.is_empty() && vazio.approval.is_none());
+    }
+
+    #[test]
+    fn compositor_nao_envia_vazio() {
+        assert_eq!(sendable("   \n"), None);
+        assert_eq!(sendable("  oi  ").as_deref(), Some("oi"));
+    }
+
+    #[test]
+    fn negrito_so_com_par_fechado() {
+        assert_eq!(bold_spans("a **b** c"), vec![(false, "a ".into()), (true, "b".into()), (false, " c".into())]);
+        assert_eq!(bold_spans("sem marca"), vec![(false, "sem marca".into())]);
+        assert_eq!(bold_spans("aberto **fim"), vec![(false, "aberto ".into()), (false, "fim".into())]);
+    }
+
+    #[test]
+    fn historico_distingue_quem_falou() {
+        assert_eq!(Message::from_json(&json!({"role":"user","text":"oi"})).role, Role::User);
+        assert_eq!(Message::from_json(&json!({"text":"oi"})).role, Role::Assistant);
+    }
+}

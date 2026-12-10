@@ -7135,6 +7135,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "orion-main"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "dioxus",
+ "orion-sky",
+ "orion-ui",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "orion-mcp"
 version = "0.1.0"
 dependencies = [

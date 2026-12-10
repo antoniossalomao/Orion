@@ -1,0 +1,707 @@
+//! Telas da janela principal em Dioxus, no desenho do instalador: ilha com Face ID no topo, entrada,
+//! início com o orbe, barra lateral (Projetos, depois Recentes) e chat com ferramentas em linhas planas.
+//! O estado e as regras ficam em [`crate::model`]; o que precisa do núcleo vai por [`crate::link::Link`].
+use crate::link::Link;
+use crate::model::{bold_spans, greeting, group_recents, parse_face_event, sendable, Conv, FaceEvent, FaceState, Failure, Message, Phase, Role};
+use dioxus::desktop::tao::window::Icon;
+use dioxus::desktop::{use_window, Config, LogicalSize, WindowBuilder};
+use dioxus::prelude::*;
+use orion_ui::{round_corners, TitleBar};
+use serde_json::{json, Value};
+use std::time::Duration;
+
+const CSS: &str = include_str!("../assets/main.css");
+const ORB_JS: &str = include_str!("../assets/orb.js");
+pub const WINDOW_W: f64 = 1180.0;
+pub const WINDOW_H: f64 = 760.0;
+
+/// Intervalo entre os passos da leitura do Face ID, o mesmo do app anterior.
+const FACE_STEP: Duration = Duration::from_millis(250);
+/// Brilho de confirmação antes de entrar, e quanto o aviso de erro fica aberto.
+const SUCCESS_MS: u64 = 760;
+const ERROR_MS: u64 = 3200;
+
+/// Opções de abertura.
+#[derive(Clone)]
+pub struct Launch {
+    /// Dados do núcleo: `user`, `face_id` (bool), `projects`, `convs`.
+    pub init: Value,
+    pub link: Link,
+    /// Cena da prévia (`--screen=`): `login`, `face-reading`, `face-success`, `face-error`, `home`, `chat`.
+    pub scene: String,
+    pub english: bool,
+}
+
+/// Abre a janela principal e só volta quando ela fecha.
+pub fn run(launch: Launch) {
+    let dir = std::env::temp_dir().join("orion-main-webview");
+    let icon = Icon::from_rgba(orion_sky::generate_belt_icon_rgba(64), 64, 64).ok();
+    let window = WindowBuilder::new()
+        .with_title("Orion")
+        .with_decorations(false)
+        .with_resizable(true)
+        .with_inner_size(LogicalSize::new(WINDOW_W, WINDOW_H))
+        .with_min_inner_size(LogicalSize::new(880.0, 600.0))
+        .with_window_icon(icon);
+    let head = orion_ui::head_html(CSS) + &format!("<script>{ORB_JS}</script>");
+    let cfg = Config::new()
+        .with_window(window)
+        .with_menu(None)
+        .with_disable_context_menu(true)
+        .with_background_color((10, 11, 13, 255))
+        .with_data_directory(dir)
+        .with_custom_head(head);
+    dioxus::LaunchBuilder::desktop().with_cfg(cfg).with_context(launch).launch(App);
+}
+
+fn tr<'a>(en: bool, pt: &'a str, english: &'a str) -> &'a str {
+    if en {
+        english
+    } else {
+        pt
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Screen {
+    Login,
+    Main,
+}
+
+#[derive(Clone, PartialEq)]
+enum Page {
+    Home,
+    Chat,
+    /// Página ainda não migrada: o principal abre a versão anterior.
+    Soon(&'static str),
+}
+
+/// Tudo o que as telas compartilham. Os sinais são `Copy`: cada tela pega o que precisa.
+#[derive(Clone, Copy, PartialEq)]
+struct Ctx {
+    link: Signal<Link>,
+    en: bool,
+    user: Signal<String>,
+    face_available: bool,
+    screen: Signal<Screen>,
+    page: Signal<Page>,
+    face: Signal<FaceState>,
+    password: Signal<String>,
+    login_err: Signal<String>,
+    login_busy: Signal<bool>,
+    projects: Signal<Vec<String>>,
+    convs: Signal<Vec<Conv>>,
+    active: Signal<Option<String>>,
+    title: Signal<String>,
+    msgs: Signal<Vec<Message>>,
+    busy: Signal<bool>,
+    draft: Signal<String>,
+    collapsed: Signal<bool>,
+}
+
+impl Ctx {
+    fn link(&self) -> Link {
+        self.link.peek().clone()
+    }
+}
+
+fn convs_from(v: &Value) -> Vec<Conv> {
+    v.as_array()
+        .map(|a| {
+            a.iter()
+                .map(|c| Conv {
+                    id: c["id"].as_str().unwrap_or("").into(),
+                    title: c["title"].as_str().unwrap_or("Sem título").into(),
+                    day: c["day"].as_str().unwrap_or("Mais antigos").into(),
+                    pinned: c["pinned"].as_bool().unwrap_or(false),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn strings_from(v: &Value) -> Vec<String> {
+    v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default()
+}
+
+// ---------- ações ----------
+
+fn face_start(ctx: Ctx) {
+    let mut face = ctx.face;
+    let Some(generation) = face.write().begin() else { return };
+    let link = ctx.link();
+    let mut screen = ctx.screen;
+    dioxus::core::spawn_forever(async move {
+        let session = match link.call("face_iniciar", json!({"purpose":"login"})).await {
+            Ok(v) => v.as_str().unwrap_or_default().to_string(),
+            Err(e) => {
+                face.write().apply(generation, FaceEvent::Failed(Failure::Other(e)));
+                tokio::time::sleep(Duration::from_millis(ERROR_MS)).await;
+                face.write().collapse(generation);
+                return;
+            }
+        };
+        loop {
+            tokio::time::sleep(FACE_STEP).await;
+            {
+                let f = face.peek();
+                if f.generation != generation || !f.busy() {
+                    return; // cancelada ou trocada por outra leitura
+                }
+            }
+            let ev = link.call("face_passo", json!({"session":session})).await.map(|v| parse_face_event(&v)).unwrap_or_else(|e| FaceEvent::Failed(Failure::Other(e)));
+            if !face.write().apply(generation, ev) {
+                return;
+            }
+            let phase = face.peek().phase;
+            match phase {
+                Phase::Success => {
+                    tokio::time::sleep(Duration::from_millis(SUCCESS_MS)).await;
+                    face.write().finish();
+                    screen.set(Screen::Main);
+                    return;
+                }
+                Phase::Error => {
+                    link.notify("face_cancelar", json!({"session":session}));
+                    tokio::time::sleep(Duration::from_millis(ERROR_MS)).await;
+                    face.write().collapse(generation);
+                    return;
+                }
+                _ => {}
+            }
+        }
+    });
+}
+
+fn face_cancel(ctx: Ctx) {
+    let mut face = ctx.face;
+    if face.peek().busy() {
+        face.write().cancel();
+        ctx.link().notify("face_cancelar", Value::Null);
+    }
+}
+
+fn sign_in(ctx: Ctx) {
+    let (mut busy, mut err, mut password, mut screen) = (ctx.login_busy, ctx.login_err, ctx.password, ctx.screen);
+    if *busy.peek() {
+        return;
+    }
+    let pw = password.peek().clone();
+    if pw.is_empty() {
+        err.set(tr(ctx.en, "Digite a senha.", "Enter your password.").into());
+        return;
+    }
+    busy.set(true);
+    err.set(String::new());
+    let (link, user) = (ctx.link(), ctx.user.peek().clone());
+    dioxus::core::spawn_forever(async move {
+        let r = link.call("entrar", json!({"user":user,"password":pw})).await;
+        busy.set(false);
+        match r {
+            Ok(_) => {
+                password.set(String::new());
+                screen.set(Screen::Main);
+            }
+            Err(e) => err.set(e),
+        }
+    });
+}
+
+fn new_chat(ctx: Ctx) {
+    let (mut page, mut active, mut msgs, mut title) = (ctx.page, ctx.active, ctx.msgs, ctx.title);
+    page.set(Page::Home);
+    active.set(None);
+    msgs.set(vec![]);
+    title.set(String::new());
+}
+
+fn open_conv(ctx: Ctx, id: String, name: String) {
+    let (mut page, mut active, mut msgs, mut title) = (ctx.page, ctx.active, ctx.msgs, ctx.title);
+    active.set(Some(id.clone()));
+    title.set(name);
+    page.set(Page::Chat);
+    let link = ctx.link();
+    dioxus::core::spawn_forever(async move {
+        if let Ok(v) = link.call("conversa", json!({"id":id})).await {
+            if let Some(a) = v["messages"].as_array() {
+                msgs.set(a.iter().map(Message::from_json).collect());
+                scroll_end();
+            }
+        }
+    });
+}
+
+/// Página ainda não migrada: avisa o principal (que abre a anterior) e mostra o aviso na janela.
+fn go_soon(ctx: Ctx, which: &'static str) {
+    let mut page = ctx.page;
+    ctx.link().notify("abrir", json!({"page":which}));
+    page.set(Page::Soon(which));
+}
+
+fn scroll_end() {
+    let _ = document::eval("setTimeout(()=>{var e=document.getElementById('msgs');if(e)e.scrollTo({top:e.scrollHeight,behavior:'smooth'})},40)");
+}
+
+fn send(ctx: Ctx) {
+    let (mut draft, mut msgs, mut busy, mut page, mut active, mut title, mut convs) = (ctx.draft, ctx.msgs, ctx.busy, ctx.page, ctx.active, ctx.title, ctx.convs);
+    let Some(text) = sendable(&draft.peek()) else { return };
+    if *busy.peek() {
+        return;
+    }
+    draft.set(String::new());
+    if active.peek().is_none() {
+        let id = format!("novo-{}", convs.peek().len() + 1);
+        let name: String = text.chars().take(40).collect();
+        convs.write().insert(0, Conv { id: id.clone(), title: name.clone(), day: "Hoje".into(), pinned: false });
+        active.set(Some(id));
+        title.set(name);
+    }
+    msgs.write().push(Message::user(&text));
+    page.set(Page::Chat);
+    busy.set(true);
+    scroll_end();
+    let (link, conv, en) = (ctx.link(), active.peek().clone().unwrap_or_default(), ctx.en);
+    dioxus::core::spawn_forever(async move {
+        let reply = match link.call("enviar", json!({"conv":conv,"text":text})).await {
+            Ok(v) => Message::from_reply(&v),
+            Err(e) => Message { role: Role::Assistant, text: format!("{} {e}", tr(en, "Não consegui responder:", "I couldn't answer:")), tools: vec![], approval: None },
+        };
+        msgs.write().push(reply);
+        busy.set(false);
+        scroll_end();
+    });
+}
+
+fn decide(ctx: Ctx, index: usize, allow: bool) {
+    let mut msgs = ctx.msgs;
+    let id = {
+        let mut m = msgs.write();
+        let Some(a) = m.get_mut(index).and_then(|m| m.approval.as_mut()) else { return };
+        if a.decision.is_some() {
+            return;
+        }
+        a.decision = Some(allow);
+        a.id.clone()
+    };
+    ctx.link().notify("aprovar", json!({"id":id,"allow":allow}));
+}
+
+// ---------- ícones ----------
+
+fn icon(name: &str) -> Element {
+    let inner = match name {
+        "plus" => "<path d='M12 5v14M5 12h14'/>",
+        "graph" => "<circle cx='6' cy='7' r='2'/><circle cx='18' cy='9' r='2'/><circle cx='12' cy='18' r='2'/><path d='M7.8 8l8.4 1M7 8.8l4 7.4M17 10.8l-4 5.6'/>",
+        "shield" => "<path d='M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z'/>",
+        "folder" => "<path d='M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z'/>",
+        "tune" => "<path d='M4 7h9M19 7h1M4 17h1M11 17h9'/><circle cx='16' cy='7' r='2'/><circle cx='8' cy='17' r='2'/>",
+        "panel" => "<rect x='3' y='4' width='18' height='16' rx='3'/><path d='M9 4v16'/>",
+        "send" => "<path d='M12 19V5M6 11l6-6 6 6'/>",
+        "stop" => "<rect x='7' y='7' width='10' height='10' rx='2'/>",
+        "check" => "<path d='M5 12.5l4.5 4.5L19 7.5'/>",
+        "x" => "<path d='M6 6l12 12M18 6L6 18'/>",
+        "chevR" => "<path d='M9 6l6 6-6 6'/>",
+        "chevD" => "<path d='M6 9l6 6 6-6'/>",
+        "face" => "<path d='M4 8V6a2 2 0 012-2h2M16 4h2a2 2 0 012 2v2M20 16v2a2 2 0 01-2 2h-2M8 20H6a2 2 0 01-2-2v-2M9 9.5v1.5M15 9.5v1.5M12 9.5v3.5h-.8M9 16c1.7 1.2 4.3 1.2 6 0'/>",
+        _ => "",
+    };
+    let svg = format!("<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'>{inner}</svg>");
+    rsx! { span { class: "ic", dangerous_inner_html: svg } }
+}
+
+// ---------- componentes ----------
+
+#[component]
+fn App() -> Element {
+    let launch = use_context::<Launch>();
+    let window = use_window();
+    use_hook({
+        let w = window.clone();
+        move || round_corners(&w)
+    });
+    let init = &launch.init;
+    let user = init["user"].as_str().unwrap_or("").to_string();
+    let scene = launch.scene.clone();
+    let main_scene = matches!(scene.as_str(), "home" | "chat" | "collapsed" | "soon");
+    let ctx = Ctx {
+        link: use_signal(|| launch.link.clone()),
+        en: launch.english,
+        user: use_signal(|| user),
+        face_available: init["face_id"].as_bool().unwrap_or(true),
+        screen: use_signal(|| if main_scene { Screen::Main } else { Screen::Login }),
+        page: use_signal(|| match scene.as_str() {
+            "chat" | "collapsed" => Page::Chat,
+            "soon" => Page::Soon("memoria"),
+            _ => Page::Home,
+        }),
+        face: use_signal(|| match scene.as_str() {
+            "face-reading" => FaceState { phase: Phase::Reading, hint: crate::model::Hint::Reading, ..Default::default() },
+            "face-success" => FaceState { phase: Phase::Success, ..Default::default() },
+            "face-error" => FaceState { phase: Phase::Error, failure: Some(Failure::NotRecognized), ..Default::default() },
+            _ => FaceState::default(),
+        }),
+        password: use_signal(String::new),
+        login_err: use_signal(String::new),
+        login_busy: use_signal(|| false),
+        projects: use_signal(|| strings_from(&init["projects"])),
+        convs: use_signal(|| convs_from(&init["convs"])),
+        active: use_signal(|| matches!(scene.as_str(), "chat" | "collapsed").then(|| "c1".to_string())),
+        title: use_signal(|| if matches!(scene.as_str(), "chat" | "collapsed") { "Janela principal em Dioxus".to_string() } else { String::new() }),
+        msgs: use_signal(|| if matches!(scene.as_str(), "chat" | "collapsed") { sample_chat() } else { vec![] }),
+        busy: use_signal(|| false),
+        draft: use_signal(String::new),
+        collapsed: use_signal(|| scene == "collapsed"),
+    };
+    let close_link = ctx.link();
+    let w = window.clone();
+    let screen = *ctx.screen.read();
+    let version = env!("CARGO_PKG_VERSION").to_string();
+    rsx! {
+        div { class: "app", tabindex: "0",
+            onkeydown: move |e| {
+                if e.modifiers().ctrl() && e.key() == Key::Character("b".into()) {
+                    let c = *ctx.collapsed.peek();
+                    let mut s = ctx.collapsed;
+                    s.set(!c);
+                }
+            },
+            TitleBar { title: "Orion".to_string(), version, on_close: move |_| { close_link.notify("fechar", Value::Null); w.close(); } }
+            div { class: "root",
+                Island { ctx }
+                match screen {
+                    Screen::Login => rsx! { Login { ctx } },
+                    Screen::Main => rsx! { MainView { ctx } },
+                }
+            }
+        }
+    }
+}
+
+/// Conversa de exemplo da prévia (`--screen=chat`).
+fn sample_chat() -> Vec<Message> {
+    vec![
+        Message::user("Migra a janela principal para Dioxus e coloca o Face ID na ilha."),
+        Message {
+            role: Role::Assistant,
+            text: "Li o estado do app. A **janela principal** ainda é iced; só o instalador, o primeiro uso e as Configurações estão em Dioxus. Vou começar pela ilha e pela entrada.".into(),
+            tools: vec![
+                crate::model::Tool { name: "Ler arquivo".into(), detail: "crates/orion-app/src/island.rs".into(), done: true },
+                crate::model::Tool { name: "Buscar no vault".into(), detail: "“decisões da interface”".into(), done: true },
+            ],
+            approval: Some(crate::model::Approval { id: "ap-1".into(), title: "Criar o crate orion-main".into(), detail: "Orion_Rust/crates/orion-main/".into(), decision: None }),
+        },
+    ]
+}
+
+#[component]
+fn Island(ctx: Ctx) -> Element {
+    let en = ctx.en;
+    let st = ctx.face.read().clone();
+    // No login a ilha mostra o Face ID (se cadastrado); no resto só aparece durante uma leitura.
+    let visible = *ctx.screen.read() == Screen::Login && ctx.face_available || st.phase != Phase::Standby;
+    if !visible {
+        return rsx! {};
+    }
+    let class = format!("island {}", st.phase.class());
+    let who = ctx.user.read().clone();
+    let (label, sub) = match st.phase {
+        Phase::Standby => (tr(en, "Face ID", "Face ID").to_string(), String::new()),
+        Phase::Reading => (tr(en, "Face ID", "Face ID").to_string(), st.hint.text(en).to_string()),
+        Phase::Success => (if who.is_empty() { tr(en, "Pronto", "Done").to_string() } else { format!("{} {who}", tr(en, "Olá,", "Hi,")) }, tr(en, "Rosto reconhecido", "Face recognized").to_string()),
+        Phase::Error => (tr(en, "Não deu certo", "Didn't work").to_string(), st.failure.as_ref().map(|f| f.message(en)).unwrap_or_default()),
+    };
+    let glyph = match st.phase {
+        Phase::Success => "check",
+        Phase::Error => "x",
+        _ => "face",
+    };
+    let phase = st.phase;
+    rsx! {
+        div { class: "{class}", role: "button", aria_label: "Face ID",
+            onclick: move |_| match phase {
+                Phase::Standby => face_start(ctx),
+                Phase::Reading => face_cancel(ctx),
+                _ => {}
+            },
+            div { class: "glyph",
+                if phase == Phase::Reading {
+                    svg { class: "ring", view_box: "0 0 40 40", circle { cx: "20", cy: "20", r: "17" } }
+                }
+                {icon(glyph)}
+            }
+            div { class: "txt", key: "{label}{sub}",
+                b { "{label}" }
+                if !sub.is_empty() { small { "{sub}" } }
+            }
+        }
+    }
+}
+
+#[component]
+fn Login(ctx: Ctx) -> Element {
+    let en = ctx.en;
+    let (mut password, mut user) = (ctx.password, ctx.user);
+    let err = ctx.login_err.read().clone();
+    let busy = *ctx.login_busy.read();
+    let face_on = ctx.face_available;
+    rsx! {
+        div { class: "login",
+            div { class: "haze" }
+            div { class: "card",
+                div { class: "eyebrow", {tr(en, "Entrar", "Sign in")} }
+                h1 { {tr(en, "Bem-vindo de volta", "Welcome back")} }
+                p { class: "lead", {tr(en, "Tudo fica neste computador. Sua senha protege o Orion e suas cópias de segurança.", "Everything stays on this computer. Your password protects Orion and its backups.")} }
+                div { class: "fld",
+                    label { class: "label", {tr(en, "Usuário", "User")} }
+                    input { class: "inp", value: "{user}", oninput: move |e| user.set(e.value()), autocomplete: "off" }
+                }
+                div { class: "fld",
+                    label { class: "label", {tr(en, "Senha", "Password")} }
+                    input { class: "inp", r#type: "password", value: "{password}", autofocus: true,
+                        oninput: move |e| password.set(e.value()),
+                        onkeydown: move |e| if e.key() == Key::Enter { sign_in(ctx) } }
+                }
+                div { class: if err.is_empty() { "msg" } else { "msg bad" }, "{err}" }
+                div { class: "acts",
+                    button { class: "btn primary", disabled: busy, onclick: move |_| sign_in(ctx),
+                        if busy { {tr(en, "Entrando…", "Signing in…")} } else { {tr(en, "Entrar", "Sign in")} }
+                        {icon("chevR")}
+                    }
+                    if face_on {
+                        button { class: "btn ghost", onclick: move |_| face_start(ctx), {icon("face")} {tr(en, "Entrar com Face ID", "Sign in with Face ID")} }
+                    }
+                }
+            }
+            div { class: "foot2", {tr(en, "por", "by")} " " b { "OBELYX" } }
+        }
+    }
+}
+
+#[component]
+fn MainView(ctx: Ctx) -> Element {
+    let collapsed = *ctx.collapsed.read();
+    let class = if collapsed { "main collapsed" } else { "main" };
+    let page = ctx.page.read().clone();
+    rsx! {
+        div { class: "{class}",
+            Sidebar { ctx }
+            div { class: "content",
+                match page {
+                    Page::Home => rsx! { Home { ctx } },
+                    Page::Chat => rsx! { Chat { ctx } },
+                    Page::Soon(which) => rsx! { Soon { ctx, which } },
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn Sidebar(ctx: Ctx) -> Element {
+    let en = ctx.en;
+    let mut collapsed = ctx.collapsed;
+    let page_now = ctx.page.read().clone();
+    let active = ctx.active.read().clone();
+    let projects = ctx.projects.read().clone();
+    let convs = ctx.convs.read().clone();
+    let groups = group_recents(&convs);
+    let user = ctx.user.read().clone();
+    let initial = user.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "O".into());
+    let name = if user.is_empty() { tr(en, "Conta", "Account").to_string() } else { user };
+    let soon = move |which: &'static str| go_soon(ctx, which);
+    rsx! {
+        aside { class: "side",
+            div { class: "side-top",
+                button { class: "icon-btn", aria_label: tr(en, "Recolher (Ctrl B)", "Collapse (Ctrl B)"), title: tr(en, "Recolher (Ctrl B)", "Collapse (Ctrl B)"),
+                    onclick: move |_| { let c = *collapsed.peek(); collapsed.set(!c); }, {icon("panel")} }
+            }
+            nav { class: "nav",
+                button { class: if page_now == Page::Home && active.is_none() { "item on" } else { "item" }, onclick: move |_| new_chat(ctx), {icon("plus")} span { {tr(en, "Nova conversa", "New chat")} } }
+                button { class: if page_now == Page::Soon("memoria") { "item on" } else { "item" }, onclick: move |_| soon("memoria"), {icon("graph")} span { {tr(en, "Memória", "Memory")} } }
+                button { class: if page_now == Page::Soon("aprovacoes") { "item on" } else { "item" }, onclick: move |_| soon("aprovacoes"), {icon("shield")} span { {tr(en, "Aprovações", "Approvals")} } }
+            }
+            div { class: "lists",
+                if !projects.is_empty() {
+                    div { class: "head", {tr(en, "Projetos", "Projects")} }
+                    for p in projects.iter() {
+                        button { class: "item", key: "{p}", {icon("folder")} span { "{p}" } }
+                    }
+                }
+                div { class: "head", {tr(en, "Recentes", "Recent")} }
+                if convs.is_empty() {
+                    p { class: "none", {tr(en, "Nenhuma conversa ainda. Comece uma nova.", "No chats yet. Start a new one.")} }
+                }
+                for (day, list) in groups {
+                    div { class: "day", key: "{day}", {day_label(en, day)} }
+                    for c in list {
+                        {
+                            let (id, title) = (c.id.clone(), c.title.clone());
+                            let on = active.as_deref() == Some(c.id.as_str());
+                            rsx! { button { class: if on { "item conv on" } else { "item conv" }, key: "{c.id}", onclick: move |_| open_conv(ctx, id.clone(), title.clone()), span { "{c.title}" } } }
+                        }
+                    }
+                }
+            }
+            div { class: "side-foot",
+                div { class: "me", span { class: "av", "{initial}" } span { class: "nm", "{name}" } }
+                button { class: "icon-btn", aria_label: tr(en, "Configurações", "Settings"), title: tr(en, "Configurações (Ctrl ,)", "Settings (Ctrl ,)"),
+                    onclick: move |_| soon("configuracoes"), {icon("tune")} }
+            }
+        }
+    }
+}
+
+fn day_label(en: bool, day: &str) -> String {
+    match (day, en) {
+        ("Fixadas", true) => "Pinned",
+        ("Hoje", true) => "Today",
+        ("Ontem", true) => "Yesterday",
+        ("7 dias", true) => "7 days",
+        ("Mais antigos", true) => "Older",
+        _ => day,
+    }
+    .to_string()
+}
+
+#[component]
+fn Home(ctx: Ctx) -> Element {
+    let en = ctx.en;
+    let hour = {
+        use chrono::Timelike;
+        chrono::Local::now().hour()
+    };
+    let hi = greeting(hour, en);
+    let who = ctx.user.read().clone();
+    let mut draft = ctx.draft;
+    let projects = ctx.projects.read().clone();
+    let quick = [
+        (tr(en, "Ler o briefing da manhã", "Read the morning briefing"), tr(en, "Leia o briefing da manhã", "Read the morning briefing")),
+        (tr(en, "Resumir o vault da semana", "Summarize this week's vault"), tr(en, "Resuma o que mudou no vault esta semana", "Summarize what changed in the vault this week")),
+    ];
+    rsx! {
+        div { class: "home",
+            canvas { id: "orb", class: "orb" }
+            h1 { class: "hi", "{hi}" if !who.is_empty() { ", {who}" } "." }
+            p { class: "sub", {tr(en, "Seu espaço com Orion", "Your space with Orion")} }
+            Composer { ctx }
+            div { class: "quick",
+                for (label, text) in quick {
+                    button { class: "chip", key: "{label}", onclick: move |_| draft.set(text.to_string()), "{label}" }
+                }
+                button { class: "chip", onclick: move |_| go_soon(ctx, "memoria"), {tr(en, "Explorar a memória", "Explore memory")} }
+            }
+            if !projects.is_empty() {
+                div { class: "recent",
+                    span { {tr(en, "Projetos recentes", "Recent projects")} }
+                    for p in projects.iter().take(3) { button { class: "chip dashed", key: "{p}", {icon("folder")} "{p}" } }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn Composer(ctx: Ctx) -> Element {
+    let en = ctx.en;
+    let mut draft = ctx.draft;
+    let busy = *ctx.busy.read();
+    let empty = sendable(&draft.read()).is_none();
+    let value = draft.read().clone();
+    rsx! {
+        div { class: "composer",
+            textarea { class: "ta", rows: "1", value: "{value}", placeholder: tr(en, "Pergunte ou peça algo ao Orion", "Ask Orion anything"),
+                oninput: move |e| draft.set(e.value()),
+                onkeydown: move |e| if e.key() == Key::Enter && !e.modifiers().shift() { e.prevent_default(); send(ctx); } }
+            button { class: if busy { "go stop" } else { "go" }, disabled: empty && !busy, aria_label: tr(en, "Enviar", "Send"),
+                onclick: move |_| if !busy { send(ctx) }, {icon(if busy { "stop" } else { "send" })} }
+        }
+    }
+}
+
+#[component]
+fn Chat(ctx: Ctx) -> Element {
+    let en = ctx.en;
+    let title = ctx.title.read().clone();
+    let busy = *ctx.busy.read();
+    let msgs = ctx.msgs.read().clone();
+    rsx! {
+        div { class: "chat",
+            div { class: "chat-head", b { "{title}" } }
+            div { class: "msgs", id: "msgs",
+                div { class: "col",
+                    for (i, m) in msgs.iter().enumerate() {
+                        Bubble { key: "{i}", ctx, index: i, m: m.clone() }
+                    }
+                    if busy { div { class: "typing", i {} i {} i {} } }
+                }
+            }
+            div { class: "dock",
+                Composer { ctx }
+                div { class: "fine", {tr(en, "O Orion pode errar. Confira o que for importante.", "Orion can be wrong. Check anything important.")} }
+            }
+        }
+    }
+}
+
+#[component]
+fn Bubble(ctx: Ctx, index: usize, m: Message) -> Element {
+    let en = ctx.en;
+    if m.role == Role::User {
+        return rsx! { div { class: "mrow user", div { class: "bub", "{m.text}" } } };
+    }
+    let spans = bold_spans(&m.text);
+    rsx! {
+        div { class: "mrow bot",
+            div { class: "txt",
+                for (bold, t) in spans { if bold { b { "{t}" } } else { "{t}" } }
+            }
+            if !m.tools.is_empty() {
+                div { class: "tl",
+                    for t in m.tools.iter() {
+                        div { class: "tool", key: "{t.name}{t.detail}",
+                            i { class: if t.done { "dot" } else { "dot run" } }
+                            span { class: "tn", "{t.name}" }
+                            span { class: "td", "{t.detail}" }
+                        }
+                    }
+                }
+            }
+            if let Some(a) = m.approval.clone() {
+                div { class: "appr",
+                    div { class: "at", b { "{a.title}" } small { "{a.detail}" } }
+                    match a.decision {
+                        None => rsx! {
+                            div { class: "ab",
+                                button { class: "btn quiet", onclick: move |_| decide(ctx, index, false), {tr(en, "Negar", "Deny")} }
+                                button { class: "btn primary sm", onclick: move |_| decide(ctx, index, true), {tr(en, "Aprovar", "Approve")} }
+                            }
+                        },
+                        Some(true) => rsx! { span { class: "res ok", {icon("check")} {tr(en, "Aprovado", "Approved")} } },
+                        Some(false) => rsx! { span { class: "res no", {icon("x")} {tr(en, "Negado", "Denied")} } },
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn Soon(ctx: Ctx, which: &'static str) -> Element {
+    let en = ctx.en;
+    let name = match (which, en) {
+        ("memoria", false) => "Memória",
+        ("memoria", true) => "Memory",
+        ("aprovacoes", false) => "Aprovações",
+        ("aprovacoes", true) => "Approvals",
+        (_, false) => "Configurações",
+        (_, true) => "Settings",
+    };
+    rsx! {
+        div { class: "soon",
+            div { class: "eyebrow", {tr(en, "Em migração", "Migrating")} }
+            h1 { "{name}" }
+            p { class: "lead", {tr(en, "Esta tela ainda é a versão anterior do Orion. Ela abre numa janela à parte até chegar aqui.", "This screen is still the previous Orion version. It opens in a separate window until it moves here.")} }
+            button { class: "btn ghost", onclick: move |_| ctx.link().notify("abrir", json!({"page":which})), {tr(en, "Abrir", "Open")} " " {icon("chevR")} }
+        }
+    }
+}

@@ -10,6 +10,15 @@ Assistente pessoal com identidade masculina, técnico, direto, não-servil. Não
 
 Antônio é o administrador: decide, aprova e pode desligar qualquer coisa. Nada que o modelo diga anula isso.
 
+## Janela principal em Dioxus — 10/12/2026
+
+Pedido do Antônio: a janela principal passa para Dioxus, no mesmo visual do instalador e do primeiro uso, e o Face ID entra na ilha. Hoje só o instalador, o primeiro uso e as Configurações (`orion-settings`, PR #157) são Dioxus; a janela principal ainda é iced.
+
+- **Fase 1 (este PR): crate `orion-main`.** Janela redimensionável sobre `orion-ui`: ilha no topo (pílula → lendo → sucesso/erro; a senha continua como alternativa e o Face ID segue opt-in), entrada, início com o orbe, barra lateral (Projetos, depois Recentes) e chat com ferramentas em linhas planas, aprovação e compositor. Processo filho do `orion.exe`, com o mesmo protocolo JSON em stdin/stdout do primeiro uso (`link.rs`); sem principal, responde com dados de exemplo (`orion-main --preview --screen=login|face-reading|face-success|face-error|home|chat|collapsed|soon`).
+- **Ainda não ligado ao núcleo:** nenhuma rota do `orion-server` atende `entrar`, `face_*`, `enviar`, `aprovar`, `abrir`; o `orion.exe` ainda abre a janela em iced.
+- **Fase 2:** handler no núcleo (Face ID e login pelo `Local`, chat por SSE), `orion.exe` abre o filho e o iced dessas telas sai. **Fase 3:** Memória, páginas, editor, Configurações dentro da janela e ilha de desktop.
+- **Validação:** `cargo test -p orion-main` (11 testes: fases do Face ID, grupos de recentes, protocolo, mensagens). Prints e fluxo completo (Face ID → início → chat) em Xvfb/WebKitGTK; sem aceite no WebView2 do Windows.
+
 ## Dynamic Island no desktop — 18/11/2026
 
 Pedido do Antônio: transformar a mini barra em uma ilha persistente no topo do Windows, seguindo as referências visuais enviadas.
@@ -655,6 +664,7 @@ Validação da limpeza (histórica; Python e Node saíram do CI): `uv sync --pyt
 
 | Data | Consolidação | Efeito |
 |---|---|---|
+| 10/12/2026 | Janela principal migra de iced para Dioxus em fases; começa pelo crate `orion-main` (ilha com Face ID, entrada, início, barra lateral e chat), ainda sem ligação ao núcleo | Pedido do Antônio; segue o padrão do primeiro uso (processo filho + JSON em stdin/stdout) para o núcleo continuar no processo principal |
 | 10/12/2026 | Remover a variante CPU do Orion: o produto só existe em GPU (Vulkan). Release e pacote completo viram build único; instalador sem a opção "GPU (Vulkan)" e sem pasta `cpu/` (offline em `app/`); feed `latest.json` (cópias `latest-cpu/vulkan.json` só para instalações antigas atualizarem); `windows-app-cpu.yml` removido | Pedido do Antônio. O fallback `tiny-skia` da interface (adaptador de CPU sem GPU real) e o ONNX em CPU como alternativa seguem como estão |
 | 10/12/2026 | Provedores de API ajustados às chaves que o Antônio tem: catálogo de chat vira Gemini, Groq, OpenRouter, NVIDIA, Z.ai, Bedrock, Cohere, Cloudflare Workers AI, Hugging Face, Ollama nuvem, Vercel AI Gateway, Pollinations, SiliconFlow, LLM7, OVHcloud, Kilo, AionLabs, Gonka e OpenCode Zen (saem Cerebras, Mistral, GitHub Models e Inception; entradas antigas no banco ou no `.env` são ignoradas com aviso). Papéis novos em `orion-ai/src/servicos.rs`: transcrição (Deepgram, AssemblyAI, Gladia, ElevenLabs), voz (ElevenLabs), embeddings e rerank (Jina, Voyage, Cohere) e imagem (Stability, Pollinations). Chave de todos em `ORION_KEY_<ID>`; escolha do serviço por `ORION_TRANSCRIBE_PROVIDER`, `ORION_VOICE_TTS_ENGINE`, `ORION_EMBED_PROVIDER`, `ORION_RERANK_PROVIDER` e `ORION_IMAGE_PROVIDER` (padrões iguais aos de antes). Endereços com conta ou região (Cloudflare, Bedrock, Gonka) vêm de variáveis; sem elas o provedor fica de fora. Assinaturas (Antigravity, Codex, Claude) não mudam. Opt-ins mantidos: áudio só sai com `ORION_TRANSCRIBE_GROQ_FALLBACK=true`; rerank remoto só com o provedor escolhido | Pedido do Antônio. Testes novos contra servidor local de mentira (`orion-ai/tests/servicos.rs`); sem chave real e sem chamada real aos serviços. URLs conferidas na documentação de cada um; Kilo, AionLabs e Gonka vieram de fontes de terceiros e os modelos padrão devem ser confirmados na lista da sua conta |
 | 06/11/2026 | Recriar o `release.yml` (F10.11): tag `v*` igual à versão do Cargo.toml e apontando para o commit compilado; build cpu/vulkan no Windows; feeds assinados com minisign só no job Linux e conferidos contra o `minisign.pub` antes de publicar | Pronto para a primeira tag; não executado. Falta cadastrar `MINISIGN_SECRET_KEY` |
