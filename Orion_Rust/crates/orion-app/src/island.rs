@@ -180,7 +180,7 @@ impl App {
 
     /// A pílula aparece na tela de entrada com Face ID ativo e, já dentro, só durante uma leitura.
     pub fn island_visible(&self) -> bool {
-        if self.onboarding.is_some() || self.loading.is_some() {
+        if self.loading.is_some() {
             return false;
         }
         if !self.logged {

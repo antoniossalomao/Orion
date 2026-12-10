@@ -520,7 +520,6 @@ pub struct App {
     pub desktop_island: crate::desktop_island::DesktopIsland,
     /// Banco cifrado trancado: a tela de entrada pede a senha do banco antes de abrir o núcleo.
     pub db_locked: bool,
-    pub onboarding: Option<crate::onboarding::Form>,
     pub fundo: bool,
     /// O Mica está ativo na janela (a barra lateral fica translúcida).
     pub mica_ativo: bool,
@@ -612,7 +611,6 @@ pub enum Msg {
     Canvas(crate::canvas_ui::Cv),
     LoginCancel,
     Recov(crate::recovery::Event),
-    Onboarding(crate::onboarding::Event),
     Logout,
     PickAvatar,
     AvatarPicked(Result<Option<String>, String>),
@@ -1014,7 +1012,6 @@ impl App {
             delete_armed: false,
             desktop_island: crate::desktop_island::DesktopIsland::default(),
             db_locked: false,
-            onboarding: None,
             mica_ativo: false,
             fundo: false,
             bandeja: None,
@@ -1083,15 +1080,11 @@ impl App {
     pub fn sync_sky(&mut self) {
         let (area, density) = (self.sky_area(), self.sky_density());
         self.sky_frame.adjust(area, density);
-        let win = self.win;
-        if let Some(f) = self.onboarding.as_mut() {
-            f.set_sky_density(density, win);
-        }
     }
 
     pub fn subscription(&self) -> Subscription<Msg> {
         let a = &self.at;
-        let entrada = (!self.logged && crate::anim::active(Some(self.login_at), self.now, 1500)) || self.onboarding.as_ref().is_some_and(|f| crate::anim::active(Some(f.step_at), self.now, 450));
+        let entrada = !self.logged && crate::anim::active(Some(self.login_at), self.now, 1500);
         let busy = entrada || [a.page, a.pop, a.modal, a.scrim, a.over, a.drawer, a.toast, a.more, a.tools].iter().any(|m| crate::anim::active(*m, self.now, 450)) || a.switch.as_ref().map(|s| crate::anim::active(Some(s.1), self.now, 300)).unwrap_or(false) || self.mem_tween.is_some();
         // A órbita do grafo da Memória só avança dentro do Tick: com a tela aberta, ela mesma mantém os ticks vivos.
         let orbiting = self.view == View::Memoria && ((self.mem.spinning && !self.p.reduced) || self.mem.simulating()) && !self.mem.nodes.is_empty();
@@ -1099,7 +1092,7 @@ impl App {
         // a ilha anima a ~60 quadros/s só enquanto lê ou muda de forma; parada, não acorda a janela
         let island = if self.window_active && !self.fundo && self.island_visible() && self.island.animating(self.now) { iced::time::every(Duration::from_millis(16)).map(Msg::Tick) } else { Subscription::none() };
         // F01.29: céu do login (a tela inicial usa nebulosas estáticas); parado (reduzir movimento) só recolhe o quadro pendente
-        let sky_visible = self.window_active && !self.fundo && !self.mini && self.onboarding.is_none() && !self.logged;
+        let sky_visible = self.window_active && !self.fundo && !self.mini && !self.logged;
         let sky_animates = !self.p.reduced && !self.system_reduces_motion;
         let sky_tick = if sky_visible { iced::time::every(Duration::from_millis(if sky_animates { 50 } else { 250 })).map(Msg::SkyTick) } else { Subscription::none() };
         let tick = if ((self.window_active && !self.fundo) || self.desktop_island.focused) && moving { iced::time::every(Duration::from_millis(42)).map(Msg::Tick) } else { Subscription::none() };
@@ -1138,7 +1131,7 @@ impl App {
 
     /// A esfera aparece na tela inicial e na ilha de voz.
     pub fn presence_visible(&self) -> bool {
-        self.logged && self.onboarding.is_none() && (self.view == View::Home || self.voice)
+        self.logged && (self.view == View::Home || self.voice)
     }
 
     /// Estado da esfera a partir do que o Orion está fazendo agora.
@@ -1275,7 +1268,6 @@ impl App {
         if let Msg::Resources(event)=msg { return self.update_resources(event); }
         let _timing = Timing::new("update", self.view);
         if !matches!(&msg, Msg::Tick(_) | Msg::SkyTick(_) | Msg::Presence(_) | Msg::Bandeja | Msg::BootProgress) { self.now = Instant::now(); }
-        if let Msg::Onboarding(event) = msg { return self.update_onboarding(event); }
         if let Msg::Face(m) = msg { return self.update_face(m); }
         if let Msg::Camera(m) = msg { return self.update_camera(m); }
         if let Msg::Canvas(m) = msg { return self.update_canvas(m); }
@@ -1446,14 +1438,13 @@ impl App {
                 }
                 self.win = s;
                 self.sync_sky();
-                if let Some(f) = self.onboarding.as_mut() { f.settle_sky(f.step, s); }
                 // mudar de monitor também redimensiona: relê a densidade
                 if let Some(id) = self.win_id { return window::scale_factor(id).map(Msg::Dpi); }
             },
             Msg::Hover(h) => self.hover = h,
             Msg::PwChanged(s) => { zeroize::Zeroize::zeroize(&mut self.pw); self.pw = s.take(); }
             Msg::UserChanged(s) => self.user = s,
-            Msg::Onboarding(_) | Msg::Face(_) | Msg::Camera(_) | Msg::Hello | Msg::LoginCancel | Msg::Recov(_) => {},
+            Msg::Face(_) | Msg::Camera(_) | Msg::Hello | Msg::LoginCancel | Msg::Recov(_) => {},
             Msg::Login => {
                 if self.pw.trim().is_empty() {
                     self.gate_err = "Digite a senha para entrar".into();
@@ -1838,7 +1829,7 @@ impl App {
                     return Task::none();
                 }
                 // com Configurações, paleta, menu ou outro campo por cima, o Ctrl+V é desse campo, não do chat
-                if self.set_open || self.pal.open || self.isso.is_some() || self.pop.is_some() || self.short_edit.is_some() || self.onboarding.is_some() {
+                if self.set_open || self.pal.open || self.isso.is_some() || self.pop.is_some() || self.short_edit.is_some() {
                     return Task::none();
                 }
                 // só grava o PNG temporário se o anexo puder ser aceito agora (fila de anexos fica de fora)
@@ -2284,7 +2275,7 @@ impl App {
                 if self.api.is_some() {
                     let _ = crate::uiprefs::save_geometry(self.win, self.win_pos);
                 }
-                if self.bandeja.is_none() || self.onboarding.is_some() {
+                if self.bandeja.is_none() {
                     let sync = self.api.as_ref().map(|a| a.vault_sync_on_close()).unwrap_or_else(|| Box::pin(async {}));
                     return Task::perform(sync, |_| Msg::Noop).chain(iced::exit());
                 }
@@ -2597,7 +2588,7 @@ impl App {
 
     pub fn view(&self) -> Element<'_, Msg> {
         let _timing = Timing::new("view", self.view);
-        crate::i18n::set_english(self.onboarding.as_ref().map(|f| f.language == "en").unwrap_or(self.p.english));
+        crate::i18n::set_english(self.p.english);
         crate::views::sync_anim(self);
         views::root(self)
     }

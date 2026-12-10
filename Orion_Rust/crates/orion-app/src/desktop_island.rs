@@ -149,7 +149,7 @@ impl App {
     pub fn layout_desktop_island(&mut self) -> Task<Msg> {
         if !self.desktop_island.ready { return Task::none(); }
         let Some(id) = self.desktop_island.id else { return Task::none() };
-        let show = self.logged && self.onboarding.is_none() && !self.desktop_island.locked;
+        let show = self.logged && !self.desktop_island.locked;
         let changed = show != self.desktop_island.shown;
         self.desktop_island.shown = show;
         let visibility = if changed { window::set_mode(id, if show { window::Mode::Windowed } else { window::Mode::Hidden }) } else { Task::none() };

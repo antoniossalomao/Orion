@@ -774,6 +774,14 @@ fn caixa_de_erro(texto: &str) {
 }
 
 fn main() {
+    // Processo filho do primeiro uso: só a interface (Dioxus), sem núcleo; o principal atende os pedidos.
+    if std::env::var_os(orion_onboarding::CHILD_ENV).is_some() {
+        let code = match orion_onboarding::run_child() {
+            Ok(()) => 0,
+            Err(_) => 1,
+        };
+        std::process::exit(code);
+    }
     #[cfg(windows)]
     anexar_console();
     let codigo = match rodar(Cli::parse()) {

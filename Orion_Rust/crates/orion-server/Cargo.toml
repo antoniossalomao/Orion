@@ -20,6 +20,7 @@ orion-vault.workspace = true
 orion-local.workspace = true
 orion-voice.workspace = true
 orion-app.workspace = true
+orion-onboarding = { path = "../orion-onboarding" }
 orion-updater.workspace = true
 sysinfo.workspace = true
 anyhow.workspace = true

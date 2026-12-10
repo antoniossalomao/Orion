@@ -6,35 +6,12 @@
 use crate::i18n::{format_gb, install_step_texts, star_name, step_counter, texts};
 use crate::state::{Effect, SetupState};
 use crate::system::{ModelCategory, PcInfo, StepItemStatus};
-use dioxus::desktop::tao::window::Icon;
-use dioxus::desktop::{use_window, Config, LogicalSize, WindowBuilder};
+use dioxus::desktop::use_window;
 use dioxus::prelude::*;
 use std::time::{Duration, Instant};
 
-const CSS: &str = include_str!("../../assets/setup.css");
-const SKY_JS: &str = include_str!("../../assets/sky.js");
-/// Símbolo Obelyx (assets/obelyx/favicon.svg): selo "por OBELYX".
-const OBELYX_SVG: &str = include_str!("../../../../../assets/obelyx/favicon.svg");
-
-const GEIST: &[u8] = include_bytes!("../../assets/fonts/geist-latin-wght-normal.woff2");
-const GEIST_MONO: &[u8] = include_bytes!("../../assets/fonts/geist-mono-latin-wght-normal.woff2");
-
-/// Base64 padrão para embutir as fontes no HTML (o instalador não depende de rede nem de fontes instaladas).
-fn base64(data: &[u8]) -> String {
-    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
-    for c in data.chunks(3) {
-        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
-        out.push(T[(n >> 18) as usize & 63] as char);
-        out.push(T[(n >> 12) as usize & 63] as char);
-        out.push(if c.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
-        out.push(if c.len() > 2 { T[n as usize & 63] as char } else { '=' });
-    }
-    out
-}
-
-pub const WINDOW_W: f64 = 960.0;
-pub const WINDOW_H: f64 = 600.0;
+pub use orion_ui::{WINDOW_H, WINDOW_W};
+use orion_ui::{center, round_corners, SkyPane, Steps, TitleBar};
 
 /// Opções de abertura (linha de comando).
 #[derive(Clone)]
@@ -49,63 +26,13 @@ pub struct Launch {
 
 /// Abre a janela do instalador e só volta quando ela fecha.
 pub fn run(launch: Launch) {
-    let fonts = format!(
-        "@font-face{{font-family:Geist;font-weight:100 900;src:url(data:font/woff2;base64,{}) format('woff2')}}@font-face{{font-family:'Geist Mono';font-weight:100 900;src:url(data:font/woff2;base64,{}) format('woff2')}}",
-        base64(GEIST),
-        base64(GEIST_MONO)
-    );
-    let head = format!("<meta charset=\"utf-8\"><style>{fonts}{CSS}</style><script>{SKY_JS}</script>");
-    let icon = {
-        let rgba = crate::sky::generate_belt_icon_rgba(64);
-        Icon::from_rgba(rgba, 64, 64).ok()
-    };
-    let window = WindowBuilder::new()
-        .with_title("Orion Setup")
-        .with_decorations(false)
-        .with_resizable(false)
-        .with_inner_size(LogicalSize::new(WINDOW_W, WINDOW_H))
-        .with_window_icon(icon);
-    let cfg = Config::new()
-        .with_window(window)
-        .with_menu(None)
-        .with_disable_context_menu(true)
-        .with_background_color((10, 11, 13, 255))
-        .with_data_directory(std::env::temp_dir().join("orion-setup-webview"))
-        .with_custom_head(head);
+    let cfg = orion_ui::window_config("Orion Setup", std::env::temp_dir().join("orion-setup-webview"), "");
     dioxus::LaunchBuilder::desktop().with_cfg(cfg).with_context(launch).launch(App);
 }
 
 fn apply(effect: Effect, window: &dioxus::desktop::DesktopContext) {
     if effect == Effect::CloseWindow {
         window.close();
-    }
-}
-
-#[cfg(windows)]
-fn round_corners(window: &dioxus::desktop::DesktopContext) {
-    use dioxus::desktop::tao::platform::windows::WindowExtWindows;
-    #[link(name = "dwmapi")]
-    extern "system" {
-        fn DwmSetWindowAttribute(hwnd: isize, attr: u32, value: *const std::ffi::c_void, size: u32) -> i32;
-    }
-    // DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_ROUND = 2: cantos arredondados do Windows 11 com sombra.
-    let round: u32 = 2;
-    unsafe {
-        let _ = DwmSetWindowAttribute(window.hwnd(), 33, &round as *const u32 as *const _, 4);
-    }
-}
-
-#[cfg(not(windows))]
-fn round_corners(_window: &dioxus::desktop::DesktopContext) {}
-
-fn center(window: &dioxus::desktop::DesktopContext) {
-    if let Some(m) = window.current_monitor() {
-        let scale = m.scale_factor();
-        let size = m.size().to_logical::<f64>(scale);
-        let pos = m.position().to_logical::<f64>(scale);
-        let x = pos.x + (size.width - WINDOW_W) / 2.0;
-        let y = pos.y + (size.height - WINDOW_H) / 2.0;
-        window.set_outer_position(dioxus::desktop::LogicalPosition::new(x.max(0.0), y.max(0.0)));
     }
 }
 
@@ -176,57 +103,23 @@ fn App() -> Element {
         _ => {}
     };
 
-    let w_min = window.clone();
-    let w_drag = window.clone();
     let w_close = window.clone();
+    let lang = s.choices.language;
+    let by = match lang {
+        crate::i18n::Language::PtBr => "por",
+        crate::i18n::Language::En => "by",
+    };
 
     rsx! {
         div { class: "shell", tabindex: "0", autofocus: true, onkeydown: onkey,
-            div { class: "bar", onmousedown: move |_| w_drag.drag(),
-                div { class: "brand",
-                    span { dangerous_inner_html: BELT_SVG }
-                    b { "Orion Setup" }
-                    span { "v{env!(\"CARGO_PKG_VERSION\")}" }
-                }
-                div { class: "ctl", onmousedown: move |e| e.stop_propagation(),
-                    button { aria_label: "Minimizar", onclick: move |_| w_min.set_minimized(true),
-                        svg { view_box: "0 0 10 10", path { d: "M0 5h10" } }
-                    }
-                    button { class: "x", aria_label: "Fechar", onclick: move |_| {
-                            let effect = st.write().request_close();
-                            apply(effect, &w_close);
-                        },
-                        svg { view_box: "0 0 10 10", path { d: "M0 0l10 10M10 0L0 10" } }
-                    }
-                }
-            }
+            TitleBar { title: "Orion Setup", version: env!("CARGO_PKG_VERSION"), on_close: move |_| {
+                let effect = st.write().request_close();
+                apply(effect, &w_close);
+            } }
             div { class: "body",
-                div { class: "sky",
-                    canvas { id: "sky" }
-                    div { class: "cap" }
-                    div { class: "meta",
-                        div {
-                            div { class: "word", "Orion" }
-                            div { class: "by",
-                                span { dangerous_inner_html: OBELYX_SVG }
-                                match s.choices.language {
-                                    crate::i18n::Language::PtBr => rsx! { "por " b { "Obelyx" } },
-                                    crate::i18n::Language::En => rsx! { "by " b { "Obelyx" } },
-                                }
-                            }
-                        }
-                        div { class: "caption",
-                            "{step_counter(step as u8, s.choices.language)}"
-                            i { key: "{step}", "{star_name(step as u8, s.choices.language)}" }
-                        }
-                    }
-                }
+                SkyPane { by, counter: step_counter(step as u8, lang), star: star_name(step as u8, lang) }
                 div { class: "pane",
-                    div { class: "steps",
-                        for i in 1..=5usize {
-                            i { class: if i < step || (i == 5 && s.is_install_completed()) { "done" } else if i == step { "now" } else { "" } }
-                        }
-                    }
+                    Steps { step, total: 5, all_done: s.is_install_completed() }
                     div { class: "stage", key: "{step}",
                         match step {
                             1 => rsx! { Step1 { st } },
@@ -543,6 +436,3 @@ fn Cancel(st: Signal<SetupState>) -> Element {
         }
     }
 }
-
-/// As 3 estrelas do Cinturão: marca do Orion na barra de título.
-const BELT_SVG: &str = r##"<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><rect width="24" height="24" rx="6" fill="#05080f"/><path d="M6 15.5L12 12l6 -3.5" stroke="#8fabff" stroke-opacity=".5" stroke-width=".8" fill="none"/><circle cx="6" cy="15.5" r="1.5" fill="#eef2ff"/><circle cx="12" cy="12" r="1.8" fill="#eef2ff"/><circle cx="18" cy="8.5" r="1.5" fill="#eef2ff"/></svg>"##;

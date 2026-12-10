@@ -920,7 +920,19 @@ pub fn run(mut s: Settings, fundo: bool) -> anyhow::Result<i32> {
     instalar_atualizacao_guardada("na abertura");
     // a esfera de presença reage ao som que o Orion fala (mesmo processo, sem rede)
     orion_voice::level::on_level(orion_app::presence::publish);
-    let r = orion_app::run::run_ui(Some(api), None, fundo);
+    // Primeiro uso: a interface (Dioxus) roda num processo filho; o núcleo daqui atende os pedidos dela.
+    let primeiro = api.primeiro_uso().filter(|_| primeiro_uso);
+    let r = match primeiro {
+        Some(defaults) => match orion_onboarding::host::run(defaults, runtime.handle().clone(), primeiro_uso_handler(api.clone())) {
+            Ok(orion_onboarding::host::Outcome::Configured) => orion_app::run::run_ui(Some(api), None, fundo),
+            Ok(orion_onboarding::host::Outcome::Closed) => Ok(()),
+            Err(e) => {
+                eprintln!("erro: {e}");
+                Ok(())
+            }
+        },
+        None => orion_app::run::run_ui(Some(api), None, fundo),
+    };
     if let Some(n) = slot.lock().take() {
         if let Some(backup) = n.backup.lock().take() {
             backup.abort();
@@ -942,6 +954,45 @@ pub fn run(mut s: Settings, fundo: bool) -> anyhow::Result<i32> {
     instalar_atualizacao_guardada("ao fechar");
     r?;
     Ok(0)
+}
+
+/// Pedidos da interface do primeiro uso (processo filho) atendidos com o núcleo deste processo.
+fn primeiro_uso_handler(api: orion_app::net::Api) -> orion_onboarding::host::Handler {
+    use orion_app::onboarding::{choose, open_link, set_autostart, Field};
+    std::sync::Arc::new(move |op: String, arg: serde_json::Value| {
+        let api = api.clone();
+        Box::pin(async move {
+            let text = |v: &serde_json::Value| v.as_str().unwrap_or("").to_string();
+            match op.as_str() {
+                "testar" => api.testar_config(arg).await,
+                "configurar" => api.configurar(arg).await,
+                "escolher" => {
+                    let field = match arg.as_str().unwrap_or("") {
+                        "recovery" => Field::Recovery,
+                        "import_path" => Field::ImportPath,
+                        _ => Field::Vault,
+                    };
+                    let r = tokio::task::spawn_blocking(move || choose(field)).await.map_err(|_| "Não foi possível abrir o seletor".to_string())??;
+                    Ok(r.map(serde_json::Value::String).unwrap_or(serde_json::Value::Null))
+                }
+                "link" => {
+                    let url = text(&arg);
+                    // só endereços https: a interface nunca manda abrir outra coisa
+                    if url.starts_with("https://") {
+                        tokio::task::spawn_blocking(move || open_link(&url)).await.ok();
+                    }
+                    Ok(serde_json::Value::Null)
+                }
+                "imprimir" => {
+                    let code = zeroize::Zeroizing::new(text(&arg["code"]));
+                    let english = arg["english"].as_bool();
+                    orion_app::recovery::print(&code, english).map(|()| serde_json::Value::Null)
+                }
+                "autostart" => set_autostart(arg.as_bool().unwrap_or(false)).map(|()| serde_json::Value::Null),
+                _ => Ok(serde_json::Value::Null),
+            }
+        }) as futures::future::BoxFuture<'static, Result<serde_json::Value, String>>
+    })
 }
 
 /// Conta esta abertura da versão recém-instalada (a confirmação vem depois, em `agendar_confirmacao`). `Err(exe)` quando a
@@ -1013,6 +1064,12 @@ fn instalar_atualizacao_guardada(quando: &str) {
 
 #[cfg(test)]
 mod tests {
+    /// A interface do primeiro uso (Dioxus) tem a própria lista de provedores: tem de ser a mesma do app.
+    #[test]
+    fn provedores_do_primeiro_uso_batem_com_os_do_app() {
+        assert_eq!(orion_onboarding::form::PROVIDERS, orion_app::onboarding::PROVIDERS);
+    }
+
     use super::*;
     use futures::StreamExt;
     use orion_app::net::{Api, Chat};

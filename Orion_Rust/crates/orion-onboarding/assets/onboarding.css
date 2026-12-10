@@ -1,0 +1,59 @@
+/* Primeiro uso: complementa o CSS base do instalador (orion-ui) com campos, chaves e importação. */
+.stage { padding-bottom: 14px; }
+.fld { margin-top: 14px; }
+.fld .label { margin-bottom: 6px; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.inp { width: 100%; padding: 8px 12px; border: 1px solid rgba(255,255,255,.07); border-radius: 10px; font: 400 12px var(--font);
+  background: linear-gradient(180deg, rgba(255,255,255,.028), rgba(255,255,255,.012)); box-shadow: var(--hi); user-select: text;
+  transition: border-color .2s, background .2s; }
+.inp:focus { outline: none; border-color: var(--acc-line); background: rgba(255,255,255,.04); }
+.inp::placeholder { color: var(--mute); }
+.inp:disabled { opacity: .5; }
+.inp.mono { font: 400 11px var(--mono); }
+.pf { display: flex; gap: 8px; }
+.pf .inp { flex: 1; min-width: 0; }
+.note { margin-top: 6px; font-size: 11px; line-height: 1.5; color: var(--mute); }
+.opts { margin-top: 10px; }
+.opt:disabled { opacity: .45; cursor: default; }
+.opt span { max-width: 340px; }
+.eyebrow.sub + .lead { margin-top: 6px; }
+.stage .opts + .fld, .stage .opts + .eyebrow { margin-top: 14px; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { padding: 5px 12px; border: 1px solid rgba(255,255,255,.08); border-radius: 99px; font-size: 11.5px; color: var(--ink2); transition: all .2s; }
+.chip:hover:not(:disabled) { color: var(--ink); border-color: rgba(255,255,255,.2); }
+.chip.on { color: var(--ink); background: var(--acc-soft); border-color: var(--acc-line); }
+.chip:disabled { opacity: .5; cursor: default; }
+.chips.found { margin-top: 10px; }
+.chips.found .chip { border-style: dashed; }
+
+.btn.sm { padding: 5px 11px; font-size: 11.5px; }
+.btn:disabled { opacity: .4; cursor: default; }
+.inline { display: flex; align-items: center; gap: 12px; margin-top: 10px; min-height: 28px; }
+.msg { display: inline-flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--ink2); }
+.msg.bad { color: var(--danger); }
+.dot.off { background: rgba(255,255,255,.12); box-shadow: none; }
+.errline { margin: 8px 0 0; }
+
+.keys { margin-top: 14px; display: flex; flex-direction: column; gap: 6px; }
+.kr { display: grid; grid-template-columns: 108px 1fr auto auto 10px; align-items: center; gap: 8px; }
+.kr .kn { font-size: 12px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kr .kmsg { grid-column: 2 / -1; margin: -2px 0 2px; font-size: 11px; color: var(--danger); }
+.kr .dot { margin: 0; }
+
+.drive { margin-top: 18px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.06); }
+.drive .dh { display: flex; align-items: center; gap: 12px; }
+.drive .dh b { font-weight: 500; font-size: 12.5px; margin-right: auto; }
+.drive .btn + .note, .drive .two + .btn { margin-top: 8px; }
+
+.imp { display: flex; align-items: center; gap: 12px; margin-top: 8px; padding: 9px 12px; border: 1px solid rgba(255,255,255,.07); border-radius: 10px; background: rgba(255,255,255,.02); }
+.imp div { flex: 1; min-width: 0; }
+.imp b { display: block; font-weight: 450; font-size: 12px; }
+.imp small { display: block; margin-top: 2px; font-size: 10.5px; color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.code { margin-top: 18px; padding: 18px 16px; text-align: center; border: 1px solid rgba(74,140,153,.28); border-radius: 12px;
+  background: linear-gradient(180deg, rgba(74,140,153,.10), rgba(74,140,153,.03)); font: 400 17px var(--mono); letter-spacing: .08em; color: #dfeff2; user-select: text; }
+.stage .hint { margin-top: 10px; }
+
+/* painel direito menor: tudo a ~86% para sobrar ar entre os elementos */
+.pane .stage, .pane .foot, .pane .errline { zoom: .86; }

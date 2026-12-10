@@ -505,17 +505,6 @@ impl App {
         a.p.proj = 99;
         a.mem = crate::graph::Graph::empty();
         if let Some(profile) = api.perfil() { a.user = s(&profile, "user").to_string(); a.p.english = s(&profile, "language") == "en"; }
-        if let Some(defaults) = api.primeiro_uso() {
-            let mut form = crate::onboarding::Form::new(defaults);
-            // M14: quem fechou o app no meio do primeiro uso volta para a etapa onde estava
-            if form.restore_draft() {
-                let w = a.win;
-                form.settle_sky(form.step, w);
-            }
-            a.onboarding = Some(form);
-            a.api = Some(api);
-            return (a, Task::none());
-        }
         a.loading = Some("Preparando o Orion…".into());
         let t = { let api2 = api.clone(); Task::perform(async move { api2.initialize().await }, |r| Msg::L(Lm::Initialized(r))) };
         if api.bloqueado() {

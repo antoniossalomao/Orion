@@ -1,0 +1,153 @@
+//! Base visual compartilhada das janelas em Dioxus Desktop (WebView2): instalador e primeiro uso.
+//!
+//! Reúne o CSS (`assets/ui.css`), as fontes Geist embutidas, a constelação em canvas (`assets/sky.js`),
+//! a janela sem moldura de 960×600 e os componentes comuns: barra de título, painel do céu com o
+//! selo "por OBELYX", barra de etapas e rodapé.
+
+use dioxus::desktop::tao::window::Icon;
+use dioxus::desktop::{use_window, Config, LogicalSize, WindowBuilder};
+use dioxus::prelude::*;
+
+pub const CSS: &str = include_str!("../assets/ui.css");
+pub const SKY_JS: &str = include_str!("../assets/sky.js");
+/// Símbolo Obelyx (assets/obelyx/favicon.svg): selo "por OBELYX".
+pub const OBELYX_SVG: &str = include_str!("../../../../assets/obelyx/favicon.svg");
+const GEIST: &[u8] = include_bytes!("../assets/fonts/geist-latin-wght-normal.woff2");
+const GEIST_MONO: &[u8] = include_bytes!("../assets/fonts/geist-mono-latin-wght-normal.woff2");
+
+pub const WINDOW_W: f64 = 960.0;
+pub const WINDOW_H: f64 = 600.0;
+
+/// As 3 estrelas do Cinturão: marca do Orion na barra de título.
+pub const BELT_SVG: &str = r##"<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><rect width="24" height="24" rx="6" fill="#05080f"/><path d="M6 15.5L12 12l6 -3.5" stroke="#8fabff" stroke-opacity=".5" stroke-width=".8" fill="none"/><circle cx="6" cy="15.5" r="1.5" fill="#eef2ff"/><circle cx="12" cy="12" r="1.8" fill="#eef2ff"/><circle cx="18" cy="8.5" r="1.5" fill="#eef2ff"/></svg>"##;
+
+/// Base64 padrão para embutir as fontes no HTML (a janela não depende de rede nem de fontes instaladas).
+pub fn base64(data: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for c in data.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        out.push(T[(n >> 18) as usize & 63] as char);
+        out.push(T[(n >> 12) as usize & 63] as char);
+        out.push(if c.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
+        out.push(if c.len() > 2 { T[n as usize & 63] as char } else { '=' });
+    }
+    out
+}
+
+/// `<head>` da janela: fontes embutidas, CSS base, CSS da tela (`extra_css`) e a constelação.
+pub fn head_html(extra_css: &str) -> String {
+    let fonts = format!(
+        "@font-face{{font-family:Geist;font-weight:100 900;src:url(data:font/woff2;base64,{}) format('woff2')}}@font-face{{font-family:'Geist Mono';font-weight:100 900;src:url(data:font/woff2;base64,{}) format('woff2')}}",
+        base64(GEIST),
+        base64(GEIST_MONO)
+    );
+    format!("<meta charset=\"utf-8\"><style>{fonts}{CSS}{extra_css}</style><script>{SKY_JS}</script>")
+}
+
+/// Janela sem borda de 960×600, com o ícone do Orion, fundo escuro e dados do WebView em `data_dir`.
+pub fn window_config(title: &str, data_dir: std::path::PathBuf, extra_css: &str) -> Config {
+    let icon = Icon::from_rgba(orion_sky::generate_belt_icon_rgba(64), 64, 64).ok();
+    let window = WindowBuilder::new()
+        .with_title(title)
+        .with_decorations(false)
+        .with_resizable(false)
+        .with_inner_size(LogicalSize::new(WINDOW_W, WINDOW_H))
+        .with_window_icon(icon);
+    Config::new()
+        .with_window(window)
+        .with_menu(None)
+        .with_disable_context_menu(true)
+        .with_background_color((10, 11, 13, 255))
+        .with_data_directory(data_dir)
+        .with_custom_head(head_html(extra_css))
+}
+
+#[cfg(windows)]
+pub fn round_corners(window: &dioxus::desktop::DesktopContext) {
+    use dioxus::desktop::tao::platform::windows::WindowExtWindows;
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmSetWindowAttribute(hwnd: isize, attr: u32, value: *const std::ffi::c_void, size: u32) -> i32;
+    }
+    // DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_ROUND = 2: cantos arredondados do Windows 11 com sombra.
+    let round: u32 = 2;
+    unsafe {
+        let _ = DwmSetWindowAttribute(window.hwnd(), 33, &round as *const u32 as *const _, 4);
+    }
+}
+
+#[cfg(not(windows))]
+pub fn round_corners(_window: &dioxus::desktop::DesktopContext) {}
+
+/// Centraliza a janela no monitor onde ela abriu.
+pub fn center(window: &dioxus::desktop::DesktopContext) {
+    if let Some(m) = window.current_monitor() {
+        let scale = m.scale_factor();
+        let size = m.size().to_logical::<f64>(scale);
+        let pos = m.position().to_logical::<f64>(scale);
+        let x = pos.x + (size.width - WINDOW_W) / 2.0;
+        let y = pos.y + (size.height - WINDOW_H) / 2.0;
+        window.set_outer_position(dioxus::desktop::LogicalPosition::new(x.max(0.0), y.max(0.0)));
+    }
+}
+
+/// Barra de título própria: marca, nome, versão, minimizar e fechar.
+#[component]
+pub fn TitleBar(title: String, version: String, on_close: EventHandler<()>) -> Element {
+    let window = use_window();
+    let (w_min, w_drag) = (window.clone(), window);
+    rsx! {
+        div { class: "bar", onmousedown: move |_| w_drag.drag(),
+            div { class: "brand",
+                span { dangerous_inner_html: BELT_SVG }
+                b { "{title}" }
+                span { "v{version}" }
+            }
+            div { class: "ctl", onmousedown: move |e| e.stop_propagation(),
+                button { aria_label: "Minimizar", onclick: move |_| w_min.set_minimized(true),
+                    svg { view_box: "0 0 10 10", path { d: "M0 5h10" } }
+                }
+                button { class: "x", aria_label: "Fechar", onclick: move |_| on_close.call(()),
+                    svg { view_box: "0 0 10 10", path { d: "M0 0l10 10M10 0L0 10" } }
+                }
+            }
+        }
+    }
+}
+
+/// Painel do céu: constelação em canvas, wordmark ORION, selo "por OBELYX" e a legenda da etapa.
+#[component]
+pub fn SkyPane(by: String, counter: String, star: String) -> Element {
+    rsx! {
+        div { class: "sky",
+            canvas { id: "sky" }
+            div { class: "cap" }
+            div { class: "meta",
+                div {
+                    div { class: "word", "Orion" }
+                    div { class: "by",
+                        span { dangerous_inner_html: OBELYX_SVG }
+                        "{by} " b { "Obelyx" }
+                    }
+                }
+                div { class: "caption",
+                    "{counter}"
+                    i { key: "{star}", "{star}" }
+                }
+            }
+        }
+    }
+}
+
+/// Barra de etapas: `total` segmentos; os anteriores a `step` (1 a `total`) ficam preenchidos.
+#[component]
+pub fn Steps(step: usize, total: usize, all_done: bool) -> Element {
+    rsx! {
+        div { class: "steps",
+            for i in 1..=total {
+                i { class: if i < step || (i == total && all_done) { "done" } else if i == step { "now" } else { "" } }
+            }
+        }
+    }
+}

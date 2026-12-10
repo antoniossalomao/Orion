@@ -46,8 +46,6 @@ pub enum Event {
     Submit,
     Done(Result<String, String>),
     Print,
-    /// Imprime o código mostrado no fim do primeiro uso (o código não viaja na mensagem).
-    PrintOnboarding,
 }
 
 impl App {
@@ -115,16 +113,6 @@ impl App {
                     match r {
                         Ok(novo) => f.new_code = Some(novo),
                         Err(e) => f.err = e,
-                    }
-                }
-            }
-            Event::PrintOnboarding => {
-                let code = self.onboarding.as_ref().and_then(|f| f.code.clone()).map(Zeroizing::new);
-                // no primeiro uso vale o idioma escolhido ali, que ainda pode não ser o da interface
-                let english = self.onboarding.as_ref().map(|f| f.language == "en");
-                if let Some(code) = code {
-                    if let Err(e) = print(&code, english) {
-                        self.toast(e);
                     }
                 }
             }
