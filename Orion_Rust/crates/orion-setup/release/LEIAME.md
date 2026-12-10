@@ -1,7 +1,6 @@
 # Chave do release
 
-O instalador baixa o app do GitHub Releases e só aceita arquivos cujo feed (`latest-cpu.json` /
-`latest-vulkan.json`) tenha assinatura minisign válida desta chave.
+O instalador baixa o app do GitHub Releases e só aceita arquivos cujo feed (`latest.json`) tenha assinatura minisign válida desta chave.
 
 1. O par já foi gerado (sem senha) e `minisign.pub` desta pasta já é a chave pública. Para trocar a chave: `minisign -G -p minisign.pub -s minisign.key`.
 2. (feito) A chave pública está commitada aqui.

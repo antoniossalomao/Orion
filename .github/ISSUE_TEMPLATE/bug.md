@@ -10,6 +10,6 @@ labels: bug
 
 **Como reproduzir**
 
-**Ambiente** (Windows, versão do Orion, CPU/Vulkan)
+**Ambiente** (Windows, versão do Orion, GPU/driver)
 
 **Logs** (sem segredos)

@@ -1,6 +1,6 @@
 name: Release Windows
 # Publica o instalador e o app no GitHub Releases (F10.11). O instalador pequeno baixa o app daqui:
-# cada variante (cpu/vulkan) tem um feed `latest-<variante>.json` assinado com minisign.
+# o feed `latest.json` (e as cópias legadas `latest-cpu/vulkan.json`) é assinado com minisign.
 # Chave pública: Orion_Rust/crates/orion-setup/release/minisign.pub. Segredos: MINISIGN_SECRET_KEY e,
 # se a chave tiver senha, MINISIGN_PASSWORD (veja o LEIAME.md daquela pasta).
 # Dispara com uma tag `v*` igual à versão do Cargo.toml (ex.: v0.1.0) ou pelo botão "Run workflow".
@@ -47,10 +47,6 @@ jobs:
   build:
     needs: versao
     runs-on: windows-latest
-    strategy:
-      fail-fast: true
-      matrix:
-        variante: [cpu, vulkan]
     defaults:
       run:
         working-directory: Orion_Rust
@@ -64,7 +60,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: Orion_Rust -> C:/t
-          key: release-${{ matrix.variante }}
+          key: release
       - name: Instalar NASM para o OpenSSL embutido do SQLCipher
         shell: pwsh
         run: |
@@ -73,7 +69,6 @@ jobs:
             "C:\Program Files\NASM" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
           }
       - name: Instalar SDK Vulkan
-        if: matrix.variante == 'vulkan'
         shell: pwsh
         run: |
           for ($i = 1; $i -le 4; $i++) {
@@ -87,25 +82,24 @@ jobs:
           if (!(Get-Command ninja -ErrorAction SilentlyContinue)) { choco install ninja -y --no-progress }
       - name: Compilar (release)
         env:
-          CMAKE_GENERATOR: ${{ matrix.variante == 'vulkan' && 'Ninja' || '' }}
+          CMAKE_GENERATOR: Ninja
         shell: pwsh
         run: |
-          $f = if ('${{ matrix.variante }}' -eq 'vulkan') { 'orion-server/local-vulkan,orion-server/sqlcipher,orion-llama/vulkan' } else { 'orion-server/sqlcipher' }
+          $f = 'orion-server/local-vulkan,orion-server/sqlcipher,orion-llama/vulkan'
           cargo build --release --locked -p orion-server -p orion-llama -p orion-setup --features $f
           if ($LASTEXITCODE -ne 0) { throw "cargo build falhou ($LASTEXITCODE)" }
-      - name: Separar os arquivos da variante
+      - name: Separar os arquivos
         shell: pwsh
         run: |
-          $v = '${{ matrix.variante }}'
           New-Item -ItemType Directory -Force saida | Out-Null
           foreach ($n in 'orion', 'orion-llama') {
             if (!(Test-Path "C:\t\release\$n.exe")) { throw "faltou $n.exe" }
-            Copy-Item "C:\t\release\$n.exe" "saida\$n-$v.exe"
+            Copy-Item "C:\t\release\$n.exe" "saida\$n.exe"
           }
-          if ($v -eq 'cpu') { Copy-Item C:\t\release\orion-setup.exe 'saida\Orion-Setup.exe' }
+          Copy-Item C:\t\release\orion-setup.exe 'saida\Orion-Setup.exe'
       - uses: actions/upload-artifact@v7
         with:
-          name: release-${{ matrix.variante }}
+          name: release
           path: Orion_Rust/saida
           if-no-files-found: error
 
@@ -120,27 +114,27 @@ jobs:
           sparse-checkout: Orion_Rust/crates/orion-setup/release
       - uses: actions/download-artifact@v8
         with:
-          pattern: release-*
-          merge-multiple: true
+          name: release
           path: saida
-      - name: Montar os feeds (latest-cpu.json / latest-vulkan.json)
+      - name: Montar o feed (latest.json)
         run: |
           set -euo pipefail
           versao="${TAG#v}"
           base="https://github.com/${{ github.repository }}/releases/download/$TAG"
-          for v in cpu vulkan; do
-            arquivos='[]'
-            for n in orion orion-llama; do
-              a="saida/$n-$v.exe"
-              test -s "$a"
-              arquivos=$(jq -c --arg name "$n.exe" --arg url "$base/$n-$v.exe" \
-                --arg sha "$(sha256sum "$a" | cut -d' ' -f1)" --argjson bytes "$(stat -c%s "$a")" \
-                '. + [{name: $name, url: $url, sha256: $sha, bytes: $bytes}]' <<<"$arquivos")
-            done
-            jq -cn --arg version "$versao" --argjson files "$arquivos" \
-              '{version: $version, channel: "stable", notes: "", files: $files}' > "saida/latest-$v.json"
-            cat "saida/latest-$v.json"; echo
+          arquivos='[]'
+          for n in orion orion-llama; do
+            a="saida/$n.exe"
+            test -s "$a"
+            arquivos=$(jq -c --arg name "$n.exe" --arg url "$base/$n.exe" \
+              --arg sha "$(sha256sum "$a" | cut -d' ' -f1)" --argjson bytes "$(stat -c%s "$a")" \
+              '. + [{name: $name, url: $url, sha256: $sha, bytes: $bytes}]' <<<"$arquivos")
           done
+          jq -cn --arg version "$versao" --argjson files "$arquivos" \
+            '{version: $version, channel: "stable", notes: "", files: $files}' > saida/latest.json
+          cat saida/latest.json; echo
+          # Instalações antigas ainda apontam para latest-cpu/vulkan.json: servem o mesmo app (agora só GPU).
+          cp saida/latest.json saida/latest-vulkan.json
+          cp saida/latest.json saida/latest-cpu.json
           test -s saida/Orion-Setup.exe
       - name: Assinar e conferir os feeds (minisign)
         env:
@@ -157,9 +151,9 @@ jobs:
           printf '%s\n' "$MINISIGN_SECRET_KEY" > "$chave"
           trap 'rm -f "$chave"' EXIT
           pub=Orion_Rust/crates/orion-setup/release/minisign.pub
-          for v in cpu vulkan; do
-            feed="saida/latest-$v.json"
-            printf '%s\n' "${MINISIGN_PASSWORD:-}" | minisign -S -s "$chave" -m "$feed" -x "$feed.minisig" -t "Orion $TAG ($v)"
+          for v in latest latest-vulkan latest-cpu; do
+            feed="saida/$v.json"
+            printf '%s\n' "${MINISIGN_PASSWORD:-}" | minisign -S -s "$chave" -m "$feed" -x "$feed.minisig" -t "Orion $TAG"
             # a chave do segredo tem de ser o par do minisign.pub que vai dentro do instalador
             minisign -V -p "$pub" -m "$feed" -x "$feed.minisig"
           done
@@ -171,7 +165,7 @@ jobs:
         run: |
           set -euo pipefail
           cat > notas.md <<TXT
-          Instale com **Orion-Setup.exe**: ele baixa o app da variante certa (cpu ou vulkan) e confere a assinatura minisign e o SHA-256.
+          Instale com **Orion-Setup.exe**: ele baixa o app (com GPU via Vulkan) e confere a assinatura minisign e o SHA-256.
           O Windows pode avisar "app não reconhecido" (SmartScreen) porque os executáveis não são assinados com certificado: clique em Mais informações → Executar assim mesmo.
           TXT
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then

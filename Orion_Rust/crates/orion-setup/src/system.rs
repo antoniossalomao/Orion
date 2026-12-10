@@ -13,21 +13,21 @@ use sysinfo::{Disks, System};
 pub const REPO_RELEASES: &str = "antoniossalomao/Orion";
 pub const CHAVE_PUBLICA: &str = include_str!("../release/minisign.pub");
 
-pub fn feed_url(vulkan: bool) -> String {
-    format!("https://github.com/{REPO_RELEASES}/releases/latest/download/latest-{}.json", if vulkan { "vulkan" } else { "cpu" })
+pub fn feed_url() -> String {
+    format!("https://github.com/{REPO_RELEASES}/releases/latest/download/latest.json")
 }
 
-/// Onde estão `orion.exe` e o `orion-llama.exe` (sidecar dos modelos locais): na pasta `cpu`/`vulkan` ao lado
+/// Onde estão `orion.exe` e o `orion-llama.exe` (sidecar dos modelos locais): na pasta `app` ao lado
 /// do instalador (instalação offline) ou, não havendo, baixados do GitHub Releases com assinatura
 /// minisign e SHA-256 conferidos. O segundo valor é a pasta temporária a apagar depois da cópia.
-pub fn obter_pacote(ao_lado: &Path, vulkan: bool, fetch: &dyn orion_updater::Fetch) -> Result<(PathBuf, Option<PathBuf>), String> {
-    let local = ao_lado.join(if vulkan { "vulkan" } else { "cpu" });
+pub fn obter_pacote(ao_lado: &Path, fetch: &dyn orion_updater::Fetch) -> Result<(PathBuf, Option<PathBuf>), String> {
+    let local = ao_lado.join("app");
     if local.join("orion.exe").is_file() {
         return Ok((local, None));
     }
     let tmp = std::env::temp_dir().join(format!("orion-instalacao-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
-    orion_updater::baixar_release(&feed_url(vulkan), CHAVE_PUBLICA, fetch, &tmp, &|_, _| {}).map_err(|e| {
+    orion_updater::baixar_release(&feed_url(), CHAVE_PUBLICA, fetch, &tmp, &|_, _| {}).map_err(|e| {
         let _ = std::fs::remove_dir_all(&tmp);
         format!("Não consegui baixar o Orion: {e}")
     })?;
@@ -274,12 +274,12 @@ pub fn default_models(pc: &PcInfo) -> Vec<LocalModel> {
         LocalModel {
             id: m.id.clone(),
             name: m.name.clone(),
-            desc_pt: if llm { "Reserva local, sem ferramentas. Teto de 30% da RAM." } else { "Transcrição local em português; CPU ou Vulkan." },
-            desc_en: if llm { "Local fallback, no tools. Limited to 30% of RAM." } else { "Local Portuguese transcription; CPU or Vulkan." },
+            desc_pt: if llm { "Reserva local, sem ferramentas. Teto de 30% da RAM." } else { "Transcrição local em português, na GPU (Vulkan)." },
+            desc_en: if llm { "Local fallback, no tools. Limited to 30% of RAM." } else { "Local Portuguese transcription, on the GPU (Vulkan)." },
             size_gb: m.bytes as f32 / 1_000_000_000.0,
             ram_gb: (m.bytes.saturating_add(orion_local::RUNTIME_RESERVE) / (1024 * 1024 * 1024) + 1) as u32,
             min_ram_gb: if llm { ((m.bytes + orion_local::RUNTIME_RESERVE) * 100 / 30 / (1024 * 1024 * 1024) + 1) as u32 } else { 4 },
-            // Estimativa: pesos do GGUF com folga de 20% para o cache de contexto. STT roda em CPU ou Vulkan, sem VRAM mínima.
+            // Estimativa: pesos do GGUF com folga de 20% para o cache de contexto. STT roda na GPU (Vulkan), sem VRAM mínima.
             min_vram_gb: if llm { ((m.bytes as f64 * 1.2) / 1_000_000_000.0).ceil() as u32 } else { 0 },
             recommended: if llm { recommendation.as_deref() == Some(&m.id) } else { m.id == "whisper-small" },
             selected: false, // REGRAS.md: opt-in não liga sozinho; recomendações não iniciam download.
@@ -298,7 +298,6 @@ pub struct SetupChoices {
     pub enable_voice: bool,
     /// Motor de gestos (ONNX Runtime + DirectML + modelos de mão), opt-in.
     pub enable_gestures: bool,
-    pub use_vulkan: bool,
     pub wake_bundle: String,
     pub pin_to_taskbar: bool,
     pub send_crash_reports: bool,
@@ -315,7 +314,6 @@ impl SetupChoices {
             start_with_windows: false,
             enable_voice: false,
             enable_gestures: false,
-            use_vulkan: false,
             wake_bundle: String::new(),
             pin_to_taskbar: true,
             send_crash_reports: false,
@@ -457,8 +455,9 @@ impl InstallPlan {
             "ORION_VOICE_ENABLED": choices.enable_voice,
             "ORION_VOICE_BARGE_IN": choices.enable_voice,
             "ORION_WAKE_ENABLED": false,
-            "ORION_LOCAL_MODEL_GPU": choices.use_vulkan,
-            "ORION_LOCAL_STT_GPU": choices.use_vulkan,
+            // O Orion só existe em GPU (Vulkan): sem opção de CPU.
+            "ORION_LOCAL_MODEL_GPU": true,
+            "ORION_LOCAL_STT_GPU": true,
             "installed_models": [],
         });
         let mut llm = false;
@@ -549,7 +548,7 @@ impl InstallPlan {
                 self.created_paths.push(manifest);
                 if self.real() {
                     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
-                    let (bundle, temporaria) = obter_pacote(executable.parent().ok_or("pasta do instalador ausente")?, choices.use_vulkan, &orion_updater::HttpFetch)?;
+                    let (bundle, temporaria) = obter_pacote(executable.parent().ok_or("pasta do instalador ausente")?, &orion_updater::HttpFetch)?;
                     let mut copied = Vec::new();
                     for (name, source) in [
                         ("orion.exe", bundle.join("orion.exe")),
@@ -648,7 +647,7 @@ impl InstallPlan {
                     // baixa e confere na tarefa diária, mas só troca os arquivos quando o Orion fecha (F10.16)
                     "install_on_close": true,
                     "crash_reports": choices.send_crash_reports,
-                    "feed_url": if CHAVE_PUBLICA.trim().is_empty() { serde_json::Value::Null } else { serde_json::json!(feed_url(choices.use_vulkan)) },
+                    "feed_url": if CHAVE_PUBLICA.trim().is_empty() { serde_json::Value::Null } else { serde_json::json!(feed_url()) },
                     "public_key": if CHAVE_PUBLICA.trim().is_empty() { serde_json::Value::Null } else { serde_json::json!(CHAVE_PUBLICA.trim()) },
                 });
                 std::fs::create_dir_all(&data_dir).map_err(|e| format!("falha ao criar {}: {e}", data_dir.display()))?;
@@ -717,17 +716,17 @@ mod tests {
     #[test]
     fn pacote_ao_lado_do_instalador_vale_e_nao_baixa() {
         let d = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(d.path().join("cpu")).unwrap();
-        std::fs::write(d.path().join("cpu").join("orion.exe"), b"x").unwrap();
-        let (pasta, tmp) = obter_pacote(d.path(), false, &Falso(Default::default())).unwrap();
-        assert_eq!(pasta, d.path().join("cpu"));
+        std::fs::create_dir_all(d.path().join("app")).unwrap();
+        std::fs::write(d.path().join("app").join("orion.exe"), b"x").unwrap();
+        let (pasta, tmp) = obter_pacote(d.path(), &Falso(Default::default())).unwrap();
+        assert_eq!(pasta, d.path().join("app"));
         assert!(tmp.is_none());
     }
 
     #[test]
     fn sem_pacote_e_sem_chave_publica_nao_baixa_e_explica() {
         let d = tempfile::tempdir().unwrap();
-        let erro = obter_pacote(d.path(), true, &Falso(Default::default())).unwrap_err();
+        let erro = obter_pacote(d.path(), &Falso(Default::default())).unwrap_err();
         assert!(erro.contains("Não consegui baixar o Orion"), "{erro}");
     }
 
@@ -739,7 +738,7 @@ mod tests {
         assert!(models.iter().all(|m| !m.selected));
         assert!(models.iter().any(|m| m.id == "qwen3-8b" && m.recommended));
         let choices = SetupChoices::new(&pc);
-        assert!(!choices.enable_voice && !choices.start_with_windows && !choices.use_vulkan);
+        assert!(!choices.enable_voice && !choices.start_with_windows);
     }
 
     fn plan_de_teste(root: &Path) -> (InstallPlan, Arc<RecordingRegistrar>) {

@@ -57,7 +57,7 @@ fn main() -> iced::Result {
     }
 
     // Prefere GPU real; se a criação da superfície falhar, o iced tenta o renderizador de CPU.
-    // A escolha da interface independe do opt-in Vulkan para IA local (REGRAS.md: portabilidade).
+    // A escolha da interface independe da GPU usada pela IA local (REGRAS.md: portabilidade).
     if std::env::var_os("ICED_BACKEND").is_none() {
         let instance = iced::wgpu::Instance::new(&iced::wgpu::InstanceDescriptor::from_env_or_default());
         let hardware = instance.enumerate_adapters(iced::wgpu::Backends::all()).iter().any(|adapter| {
