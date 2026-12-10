@@ -269,7 +269,12 @@ fn Footer(st: Signal<SetupState>) -> Element {
     let on_step5 = s.step == 5;
     rsx! {
         div { class: "foot",
-            span { class: "cap2", "{caption}" }
+            span { class: "cap2",
+                if s.step == 1 {
+                    i { class: "box", svg { view_box: "0 0 10 10", path { d: "M2 5.2l2 2L8 3" } } }
+                }
+                "{caption}"
+            }
             if show_back {
                 button { class: "btn quiet", onclick: move |_| st.write().prev(), "{t.back}" }
             }
@@ -278,6 +283,7 @@ fn Footer(st: Signal<SetupState>) -> Element {
                     apply(effect, &window);
                 },
                 "{label}"
+                svg { class: "arr", view_box: "0 0 12 12", path { d: "M2 6h8M6.5 2.5L10 6l-3.5 3.5" } }
             }
         }
     }
@@ -296,7 +302,7 @@ fn Step1(st: Signal<SetupState>) -> Element {
     let ram = format!("{} GB RAM", pc.ram_gb);
     let hint = pc.amber_hint(s.choices.language);
     rsx! {
-        p { class: "eyebrow", "{t.s1_eyebrow}" }
+        p { class: "eyebrow", "01 / 05 · {t.s1_eyebrow}" }
         h1 { "{t.s1_title}" }
         p { class: "lead", "{t.s1_lead}" }
         div { class: "lang",
@@ -308,10 +314,10 @@ fn Step1(st: Signal<SetupState>) -> Element {
         }
         p { class: "eyebrow sub", "{t.s1_pc_eyebrow}" }
         div { class: "chks",
-            Check { label: t.s1_sys_label, value: pc.os_label.clone(), warn: !pc.is_windows_11 }
-            Check { label: t.s1_ram_label, value: ram, warn: false }
-            Check { label: t.s1_gpu_label, value: gpu, warn: false }
-            Check { label: t.s1_disk_label, value: pc.disk_summary(), warn: pc.c_drive_low() }
+            Check { label: t.s1_sys_label, value: pc.os_label.clone(), warn: !pc.is_windows_11, icon: IC_SYS }
+            Check { label: t.s1_ram_label, value: ram, warn: false, icon: IC_RAM }
+            Check { label: t.s1_gpu_label, value: gpu, warn: false, icon: IC_GPU }
+            Check { label: t.s1_disk_label, value: pc.disk_summary(), warn: pc.c_drive_low(), icon: IC_DISK }
         }
         if let Some(h) = hint {
             p { class: "hint", "{h}" }
@@ -323,14 +329,22 @@ fn Step1(st: Signal<SetupState>) -> Element {
 }
 
 #[component]
-fn Check(label: &'static str, value: String, warn: bool) -> Element {
+fn Check(label: &'static str, value: String, warn: bool, icon: &'static str) -> Element {
     rsx! {
         div { class: "chk",
+            svg { class: "ic", view_box: "0 0 16 16", dangerous_inner_html: icon }
             small { "{label}" }
-            p { i { class: if warn { "dot warn" } else { "dot" } } "{value}" }
+            span { class: "sep", "·" }
+            p { "{value}" }
+            i { class: if warn { "dot warn" } else { "dot" } }
         }
     }
 }
+
+const IC_SYS: &str = r#"<rect x="2" y="3" width="12" height="8" rx="1.5"/><path d="M6 14h4M8 11v3"/>"#;
+const IC_RAM: &str = r#"<rect x="2" y="5" width="12" height="6" rx="1"/><path d="M5 8h.01M8 8h.01M11 8h.01M4 11v2M7 11v2M10 11v2M13 11v2"/>"#;
+const IC_GPU: &str = r#"<rect x="2" y="4" width="12" height="8" rx="1.5"/><circle cx="8" cy="8" r="2"/>"#;
+const IC_DISK: &str = r#"<rect x="2" y="6" width="12" height="5" rx="1.5"/><path d="M4.5 8.5h.01"/>"#;
 
 #[component]
 fn Step2(st: Signal<SetupState>) -> Element {
@@ -338,7 +352,7 @@ fn Step2(st: Signal<SetupState>) -> Element {
     let s = st.read();
     let models_hint = s.pc.step2_models_hint(s.choices.language);
     rsx! {
-        p { class: "eyebrow", "{t.s2_eyebrow}" }
+        p { class: "eyebrow", "02 / 05 · {t.s2_eyebrow}" }
         h1 { "{t.s2_title}" }
         div { style: "margin-top:24px",
             Folder { label: t.s2_app_label, value: s.choices.app_dir.display().to_string(), note: t.s2_app_hint.to_string(),
@@ -384,7 +398,7 @@ fn Step3(st: Signal<SetupState>) -> Element {
     let count = visible.len();
     rsx! {
         div { class: "s3",
-            p { class: "eyebrow", "{t.s3_eyebrow}" }
+            p { class: "eyebrow", "03 / 05 · {t.s3_eyebrow}" }
             h1 { "{t.s3_title}" }
             div { class: "tools",
                 div { class: "search",
@@ -439,7 +453,7 @@ fn Step4(st: Signal<SetupState>) -> Element {
     let c = &s.choices;
     let wake = c.wake_bundle.clone();
     rsx! {
-        p { class: "eyebrow", "{t.s4_eyebrow}" }
+        p { class: "eyebrow", "04 / 05 · {t.s4_eyebrow}" }
         h1 { "{t.s4_title}" }
         div { class: "opts",
             Opt { text: t.s4_opt_autostart, on: c.start_with_windows, toggle: EventHandler::new(move |_| { let v = st.read().choices.start_with_windows; st.write().choices.start_with_windows = !v; }) }
@@ -479,7 +493,7 @@ fn Step5(st: Signal<SetupState>) -> Element {
     let pct = s.current_install_percent();
     let labels = install_step_texts(s.choices.selected_models_gb(), s.choices.language);
     rsx! {
-        p { class: "eyebrow", "{t.s5_eyebrow}" }
+        p { class: "eyebrow", "05 / 05 · {t.s5_eyebrow}" }
         h1 { style: if done { "-webkit-text-fill-color:#a9d3db;background:none" } else { "" }, "{title}" }
         div { class: if s.install_error.is_some() { "track err" } else { "track" }, i { style: "width:{pct}%" } }
         p { class: "pct", "{pct as u32}%" }

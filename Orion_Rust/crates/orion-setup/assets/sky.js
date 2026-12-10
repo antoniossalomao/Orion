@@ -70,8 +70,8 @@
     vg.addColorStop(0, 'rgba(22,26,40,0.9)'); vg.addColorStop(1, 'rgba(22,26,40,0)');
     g.fillStyle = vg; g.fillRect(0, 0, W, H);
     g.globalCompositeOperation = 'lighter';
-    dust.forEach(function (d) { glow(g, d.x * W, d.y * H, d.r * 4, KIND.cool, d.a); });
-    var nx = 0.5 * W, ny = 0.64 * H, m = Math.min(W, H), nb = 0.55;
+    dust.forEach(function (d) { glow(g, d.x * W, d.y * H, d.r * 4, KIND.cool, d.a * 0.55); });
+    var nx = 0.5 * W, ny = 0.64 * H, m = Math.min(W, H), nb = 0.3;
     glow(g, nx, ny, m * 0.75, KIND.neb1, 0.20 * nb);
     glow(g, nx + 10, ny + 8, m * 0.38, KIND.neb2, 0.18 * nb);
     glow(g, nx + 4, ny + 4, m * 0.10, KIND.white, 0.10 * nb);
@@ -90,7 +90,7 @@
   function cam() {
     return {
       cx: W * 0.47, cy: H * 0.5,
-      zoom: 1 + 0.012 * Math.sin(S.sec * 0.11) + 0.03 * S.done,
+      zoom: 1.1 + 0.012 * Math.sin(S.sec * 0.11) + 0.03 * S.done,
       rot: 0.012 * Math.sin(S.sec * 0.05),
       ox: Math.sin(S.sec * 0.07) * 5 - S.px * 6,
       oy: Math.cos(S.sec * 0.09) * 4 - S.py * 6
@@ -157,11 +157,11 @@
     lines.forEach(function (l) {
       var a = pos[l.a], b = pos[l.b];
       g.globalCompositeOperation = 'source-over';
-      line(g, a[0], a[1], b[0], b[1], 1, [138, 144, 168], [138, 144, 168], 0.06, 0.06);
+      line(g, a[0], a[1], b[0], b[1], 1, [138, 144, 168], [138, 144, 168], 0.1, 0.1);
       if (l.p <= 0.001) return;
       var e = easeIO(l.p), xe = a[0] + (b[0] - a[0]) * e, ye = a[1] + (b[1] - a[1]) * e;
       g.globalCompositeOperation = 'lighter';
-      var om = 0.35 * (0.7 + 0.3 * S.done);
+      var om = 0.5 * (0.7 + 0.3 * S.done);
       line(g, a[0], a[1], xe, ye, 3.6, [164, 179, 222], [190, 204, 240], 0.05 * om, 0.55 * om);
       line(g, a[0], a[1], xe, ye, 1.1, [164, 179, 222], [190, 204, 240], 0.05 * 0.9, 0.55 * 0.9);
       if (l.p < 0.999) glow(g, xe, ye, 28, KIND.white, 0.7 * (1 - l.p * 0.6));
