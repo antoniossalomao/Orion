@@ -162,9 +162,8 @@
       if (l.p <= 0.001) return;
       var e = easeIO(l.p), xe = a[0] + (b[0] - a[0]) * e, ye = a[1] + (b[1] - a[1]) * e;
       g.globalCompositeOperation = 'lighter';
-      var om = 0.5 * (0.7 + 0.3 * S.done);
-      line(g, a[0], a[1], xe, ye, 3.6, [164, 179, 222], [190, 204, 240], 0.05 * om, 0.55 * om);
-      line(g, a[0], a[1], xe, ye, 1.1, [164, 179, 222], [190, 204, 240], 0.05 * 0.9, 0.55 * 0.9);
+      line(g, a[0], a[1], xe, ye, 2.2, [190, 204, 240], [210, 220, 245], 0.02, 0.10);
+      line(g, a[0], a[1], xe, ye, 0.8, [200, 210, 235], [225, 232, 248], 0.30, 0.42);
       if (l.p < 0.999) glow(g, xe, ye, 28, KIND.white, 0.7 * (1 - l.p * 0.6));
     });
 
@@ -180,9 +179,9 @@
       var age = s.born < 0 ? 99 : Math.max(S.sec - s.born, 0);
       var birth = age < 2.4 ? Math.sin(Math.min(age / 2.4, 1) * Math.PI) : 0;
       g.globalCompositeOperation = 'lighter';
-      glow(g, p[0], p[1], s.r * (26 + 18 * birth + 6 * S.done) * tw, KIND[s.kind], s.a * (0.55 + 0.35 * birth));
-      glow(g, p[0], p[1], s.r * 7 * tw, KIND.white, s.a * 0.8);
-      var len = s.r * (5 + 4 * birth) * tw, pa = s.a * (0.28 + 0.25 * birth);
+      glow(g, p[0], p[1], s.r * (14 + 12 * birth + 4 * S.done) * tw, KIND[s.kind], s.a * (0.38 + 0.3 * birth));
+      glow(g, p[0], p[1], s.r * 4 * tw, KIND.white, s.a * 0.6);
+      var len = s.r * (5 + 4 * birth) * tw, pa = s.a * (0.06 + 0.2 * birth);
       line(g, p[0], p[1], p[0] + ca * len, p[1] + sa * len, 0.9, s.core, s.core, pa, 0);
       line(g, p[0], p[1], p[0] - ca * len, p[1] - sa * len, 0.9, s.core, s.core, pa, 0);
       line(g, p[0], p[1], p[0] - sa * len * 0.8, p[1] + ca * len * 0.8, 0.9, s.core, s.core, pa, 0);
