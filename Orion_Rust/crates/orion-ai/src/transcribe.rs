@@ -22,6 +22,8 @@ pub struct Transcriber {
     key: String,
     url: String,
     provedor: String,
+    /// Serviço com API própria (`deepgram`, `assemblyai`, `gladia`, `elevenlabs`); vazio = formato da OpenAI (Groq).
+    servico: String,
     model: String,
     language: String,
     timeout: Duration,
@@ -36,9 +38,28 @@ impl Transcriber {
             key: api_key.into(),
             url: format!("{}/audio/transcriptions", base_url.trim_end_matches('/')),
             provedor: saidas::provedor_da_url(base_url, ""),
+            servico: String::new(),
             model: model.into(),
             language: "pt".into(),
             timeout: Duration::from_secs(90),
+        })
+    }
+
+    /// Transcrição por um serviço com API própria (`crate::servicos::MOTORES_STT`).
+    pub fn servico(id: &str, api_key: &str, model: &str) -> anyhow::Result<Self> {
+        anyhow::ensure!(!api_key.is_empty(), "chave de transcrição vazia");
+        anyhow::ensure!(crate::servicos::MOTORES_STT.contains(&id), "serviço de transcrição desconhecido: {id}");
+        let mut t = Self::new(api_key, "https://invalido.local/", model)?;
+        t.servico = id.into();
+        t.provedor = id.into();
+        t.url = String::new();
+        Ok(t)
+    }
+
+    fn remoto_proprio(&self, audio: &[u8], filename: &str, mime: &str) -> Result<String, TranscribeError> {
+        crate::servicos::transcrever(&self.servico, &self.key, &self.model, audio, filename, mime, None).map_err(|e| {
+            // a mensagem vem do serviço e nunca leva a chave nem a URL
+            TranscribeError(format!("a transcrição falhou: {}", e.chars().take(160).collect::<String>()))
         })
     }
 
@@ -49,6 +70,7 @@ impl Transcriber {
             key: String::new(),
             url: String::new(),
             provedor: String::new(),
+            servico: String::new(),
             model: String::new(),
             language: "pt".into(),
             timeout: Duration::from_secs(90),
@@ -124,6 +146,10 @@ impl Transcriber {
                 Err(_) => {}
             }
         }
+        if !self.servico.is_empty() {
+            let (eu, nome, tipo) = (self.clone(), filename.to_string(), mime.to_string());
+            return tokio::task::spawn_blocking(move || eu.remoto_proprio(&audio, &nome, &tipo)).await.map_err(|_| TranscribeError("transcrição interrompida".into()))?;
+        }
         let mut m = saidas::medir(&self.provedor, "transcribe", &self.model, audio.len(), "audio");
         let parte = reqwest::multipart::Part::bytes(audio)
             .file_name(filename.to_string())
@@ -160,6 +186,9 @@ impl Transcriber {
                 Err(e) if self.key.is_empty() => return Err(e),
                 Err(_) => {}
             }
+        }
+        if !self.servico.is_empty() {
+            return self.remoto_proprio(&audio, filename, mime);
         }
         let mut m = saidas::medir(&self.provedor, "transcribe", &self.model, audio.len(), "audio");
         let parte = reqwest::blocking::multipart::Part::bytes(audio)

@@ -126,6 +126,18 @@ pub struct Settings {
     pub voice_barge_in: bool,
     pub voice_aec_delay_ms: i32,
     pub transcribe_groq_fallback: bool,
+    /// Quem transcreve quando o áudio sai do computador: `groq` (padrão), `deepgram`, `assemblyai`, `gladia` ou `elevenlabs`.
+    /// A chave vem de `ORION_KEY_<ID>`; modelo vazio usa o padrão do serviço.
+    pub transcribe_provider: String,
+    /// Quem gera embeddings: `gemini` (padrão), `jina`, `voyage` ou `cohere`.
+    pub embed_provider: String,
+    /// Rerank remoto dos resultados da memória: vazio (desligado), `jina`, `voyage` ou `cohere`.
+    pub rerank_provider: String,
+    pub rerank_model: String,
+    /// Quem gera imagens: `gemini` (padrão), `stability` ou `pollinations`.
+    pub image_provider: String,
+    /// Voz do ElevenLabs quando `voice_tts_engine = elevenlabs`.
+    pub voice_elevenlabs_voice: String,
     pub telegram_2fa: bool,
     pub voice_speak: bool,
     pub voice_tts_voice: String,
@@ -508,6 +520,24 @@ impl Settings {
             voice_barge_in: e.b("voice_barge_in", false)?,
             voice_aec_delay_ms: e.num("voice_aec_delay_ms", 40i32, Some(0), Some(500))?,
             transcribe_groq_fallback: e.b("transcribe_groq_fallback", false)?,
+            transcribe_provider: match e.s("transcribe_provider", "groq").trim().to_lowercase().as_str() {
+                p @ ("groq" | "deepgram" | "assemblyai" | "gladia" | "elevenlabs") => p.into(),
+                _ => return erro("ORION_TRANSCRIBE_PROVIDER: use groq, deepgram, assemblyai, gladia ou elevenlabs".to_string()),
+            },
+            embed_provider: match e.s("embed_provider", "gemini").trim().to_lowercase().as_str() {
+                p @ ("gemini" | "jina" | "voyage" | "cohere") => p.into(),
+                _ => return erro("ORION_EMBED_PROVIDER: use gemini, jina, voyage ou cohere".to_string()),
+            },
+            rerank_provider: match e.s("rerank_provider", "").trim().to_lowercase().as_str() {
+                p @ ("" | "jina" | "voyage" | "cohere") => p.into(),
+                _ => return erro("ORION_RERANK_PROVIDER: use jina, voyage ou cohere (ou deixe vazio)".to_string()),
+            },
+            rerank_model: e.s("rerank_model", ""),
+            image_provider: match e.s("image_provider", "gemini").trim().to_lowercase().as_str() {
+                p @ ("gemini" | "stability" | "pollinations") => p.into(),
+                _ => return erro("ORION_IMAGE_PROVIDER: use gemini, stability ou pollinations".to_string()),
+            },
+            voice_elevenlabs_voice: e.s("voice_elevenlabs_voice", orion_ai::servicos::ELEVENLABS_VOZ),
             telegram_2fa: e.b("telegram_2fa", false)?,
             telegram_events: e.s("telegram_events", ""),
             voice_speak: e.b("voice_speak", true)?,
@@ -515,7 +545,8 @@ impl Settings {
             voice_tts_engine: match e.s("voice_tts_engine", "gemini").trim().to_lowercase().as_str() {
                 "edge" => "edge".into(),
                 "gemini" => "gemini".into(),
-                _ => return erro("ORION_VOICE_TTS_ENGINE: use gemini ou edge".to_string()),
+                "elevenlabs" => "elevenlabs".into(),
+                _ => return erro("ORION_VOICE_TTS_ENGINE: use gemini, elevenlabs ou edge".to_string()),
             },
             voice_tts_budget_usd: e.num("voice_tts_budget_usd", 10.0f64, Some(0.0), Some(1000.0))?,
             wake_enabled: e.b("wake_enabled", true)?,

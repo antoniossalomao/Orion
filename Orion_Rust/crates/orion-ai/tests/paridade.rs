@@ -520,6 +520,11 @@ fn modelos_e_url_do_provedor() {
     let l = parse_provedores(&json!([{"id": "groq", "rapido": "r1", "pesado": "p1"}]).to_string()).unwrap();
     assert_eq!(l[0].modelos(), [("rapido".to_string(), "r1".to_string()), ("pesado".to_string(), "p1".to_string())]);
     assert_eq!(l[0].base_url(), CATALOGO.iter().find(|(k, _)| *k == "groq").unwrap().1.base_url);
+    // endereço com variável: região padrão do Bedrock; conta da Cloudflare sem valor deixa o provedor de fora
+    let b = parse_provedores(&json!([{"id": "bedrock", "padrao": "m"}, {"id": "gonka", "padrao": "m"}]).to_string()).unwrap();
+    assert!(b[0].base_url().starts_with("https://bedrock-runtime.") && b[0].endereco_completo());
+    assert!(!b[1].endereco_completo());
+    assert_eq!(orion_ai::provedores::resolver("https://x/{ORION_VAR_QUE_NAO_EXISTE|abc}/v1"), "https://x/abc/v1");
     assert_eq!(chave_env("groq"), "ORION_KEY_GROQ");
     assert_eq!(chave_env("meu-x"), "ORION_KEY_MEU_X");
 }
@@ -539,7 +544,8 @@ fn orcamento_do_dia_por_provedor() {
 
 #[test]
 fn hosts_do_catalogo_contam_como_gratuitos() {
-    assert!(CATALOGO.iter().all(|(_, c)| host_gratuito(c.base_url)));
+    // endereços com {VAR} só viram host depois de resolvidos; os fixos precisam estar liberados
+    assert!(CATALOGO.iter().filter(|(_, c)| !c.base_url.contains('{')).all(|(_, c)| host_gratuito(c.base_url)));
     assert!(!host_gratuito("https://api.openai.com/v1"));
 }
 
