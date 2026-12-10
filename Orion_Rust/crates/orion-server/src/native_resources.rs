@@ -183,6 +183,11 @@ async fn run(
     if let Some(wake) = &_wake.0 {
         wake.set_capture_active(true);
     }
+    // Carrega o Whisper local enquanto o usuário ainda fala: a carga leva segundos e antes só
+    // começava depois de parar a gravação.
+    if let Some(t) = st.transcriber.as_ref() {
+        t.prewarm();
+    }
     let start = std::time::Instant::now();
     let mut pending = None;
     let mut tone_base: Option<orion_core::prosody::Prosody> = None;
@@ -224,7 +229,7 @@ async fn run(
             anyhow::bail!("gravação vazia");
         }
         *session.state.lock() = json!({"status":"transcribing","live":live});
-        let audio = orion_core::wake::pcm_para_wav(&pcm, 16000);
+        let audio = orion_core::wake::pcm_para_wav(&orion_core::wake::recortar_silencio(&pcm, 600.0), 16000);
         let text = st
             .transcriber
             .as_ref()

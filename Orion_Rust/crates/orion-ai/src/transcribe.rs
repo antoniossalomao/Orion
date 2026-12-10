@@ -18,6 +18,7 @@ pub struct TranscribeError(pub String);
 #[derive(Clone)]
 pub struct Transcriber {
     local: Option<std::sync::Arc<dyn Fn(Vec<u8>) -> Result<String, TranscribeError> + Send + Sync>>,
+    warm: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
     key: String,
     url: String,
     provedor: String,
@@ -31,6 +32,7 @@ impl Transcriber {
         anyhow::ensure!(!api_key.is_empty(), "chave de transcrição vazia");
         Ok(Transcriber {
             local: None,
+            warm: None,
             key: api_key.into(),
             url: format!("{}/audio/transcriptions", base_url.trim_end_matches('/')),
             provedor: saidas::provedor_da_url(base_url, ""),
@@ -43,6 +45,7 @@ impl Transcriber {
     pub fn with_local(local: std::sync::Arc<dyn Fn(Vec<u8>) -> Result<String, TranscribeError> + Send + Sync>, fallback: Option<Self>) -> Self {
         let mut t = fallback.unwrap_or_else(|| Self {
             local: None,
+            warm: None,
             key: String::new(),
             url: String::new(),
             provedor: String::new(),
@@ -52,6 +55,20 @@ impl Transcriber {
         });
         t.local = Some(local);
         t
+    }
+
+    /// Quem carrega o modelo local (pesado) registra aqui como aquecê-lo antes do primeiro áudio.
+    pub fn with_warm(mut self, warm: std::sync::Arc<dyn Fn() + Send + Sync>) -> Self {
+        self.warm = Some(warm);
+        self
+    }
+
+    /// Carrega o Whisper local em segundo plano (ex.: enquanto o usuário ainda fala), para que o
+    /// texto apareça logo depois de parar a gravação. Sem Whisper local não faz nada.
+    pub fn prewarm(&self) {
+        if let Some(warm) = self.warm.clone() {
+            let _ = std::thread::Builder::new().name("orion-stt-warm".into()).spawn(move || warm());
+        }
     }
 
     /// Há Whisper local: transcrever nunca tira o áudio do computador.

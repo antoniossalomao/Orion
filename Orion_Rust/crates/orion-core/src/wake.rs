@@ -64,6 +64,19 @@ pub fn rms(quadro: &[u8]) -> f64 {
     (soma / n as f64).sqrt()
 }
 
+/// Corta o silêncio do começo e do fim (com ~190 ms de folga). O tempo do Whisper cresce com a
+/// duração do áudio: no ditado, segundos de silêncio antes de falar e depois de apertar "parar"
+/// só somavam espera. Sem nenhum quadro acima do limiar, devolve o áudio como está.
+pub fn recortar_silencio(pcm: &[u8], limiar: f64) -> Vec<u8> {
+    const FOLGA: usize = 6;
+    let quadros: Vec<&[u8]> = pcm.chunks(FRAME_BYTES).collect();
+    let ativos: Vec<usize> = quadros.iter().enumerate().filter(|(_, q)| rms(q) >= limiar).map(|(i, _)| i).collect();
+    let (Some(&primeiro), Some(&ultimo)) = (ativos.first(), ativos.last()) else { return pcm.to_vec() };
+    let ini = primeiro.saturating_sub(FOLGA);
+    let fim = (ultimo + FOLGA + 1).min(quadros.len());
+    quadros[ini..fim].concat()
+}
+
 /// Empacota PCM 16-bit mono em WAV em memória (nada vai para o disco).
 pub fn pcm_para_wav(pcm: &[u8], rate: u32) -> Vec<u8> {
     let byte_rate = rate * 2;
@@ -753,6 +766,23 @@ mod tests {
             b.extend_from_slice(&amplitude.to_le_bytes());
         }
         b
+    }
+
+    #[test]
+    fn recorta_silencio_nas_pontas_e_mantem_a_fala() {
+        let mut pcm = Vec::new();
+        for _ in 0..100 {
+            pcm.extend(quadro(0));
+        }
+        for _ in 0..10 {
+            pcm.extend(quadro(4000));
+        }
+        for _ in 0..100 {
+            pcm.extend(quadro(0));
+        }
+        let out = recortar_silencio(&pcm, 600.0);
+        assert_eq!(out.len(), (6 + 10 + 6) * FRAME_BYTES);
+        assert_eq!(recortar_silencio(&quadro(0), 600.0), quadro(0));
     }
 
     #[test]

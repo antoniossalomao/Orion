@@ -32,16 +32,50 @@ impl Detector for OpenWakeWord {
     }
 }
 
+/// Quanto tempo o modelo fica na memória depois do último uso. Cobre ditados em sequência sem
+/// recarregar (a carga leva segundos) e ainda libera RAM/VRAM antes de o LLM responder.
+const OCIOSO: std::time::Duration = std::time::Duration::from_secs(45);
+
+#[derive(Default)]
+struct Cache {
+    contexto: Option<Arc<orion_voice::LocalWhisper>>,
+    usado: Option<std::time::Instant>,
+}
+
+fn obter(cache: &Arc<Mutex<Cache>>, model: &Path, gpu: bool) -> Result<Arc<orion_voice::LocalWhisper>, String> {
+    let mut c = cache.lock();
+    c.usado = Some(std::time::Instant::now());
+    if let Some(ctx) = &c.contexto {
+        return Ok(ctx.clone());
+    }
+    let ctx = Arc::new(orion_voice::LocalWhisper::load(model, gpu).map_err(|_| "modelo Whisper local indisponível".to_string())?);
+    c.contexto = Some(ctx.clone());
+    let vigia = cache.clone();
+    let _ = std::thread::Builder::new().name("orion-stt-idle".into()).spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        let mut c = vigia.lock();
+        if c.contexto.is_none() {
+            return;
+        }
+        if c.usado.is_none_or(|u| u.elapsed() >= OCIOSO) {
+            c.contexto = None;
+            return;
+        }
+    });
+    Ok(ctx)
+}
+
 pub fn transcriber(model: &Path, gpu: bool, fallback: Option<orion_ai::transcribe::Transcriber>) -> anyhow::Result<orion_ai::transcribe::Transcriber> {
     anyhow::ensure!(model.is_file(), "modelo Whisper ausente");
     let model = model.to_path_buf();
-    // Carrega só ao transcrever e libera os pesos antes de responder com o LLM.
     let serialization = Arc::new(Mutex::new(()));
-    Ok(orion_ai::transcribe::Transcriber::with_local(
+    let cache = Arc::new(Mutex::new(Cache::default()));
+    let (m2, c2, s2) = (model.clone(), cache.clone(), serialization.clone());
+    let transcriber = orion_ai::transcribe::Transcriber::with_local(
         Arc::new(move |audio| {
             let decoded = decode(audio).map_err(|_| orion_ai::transcribe::TranscribeError("não foi possível decodificar o áudio local".into()))?;
             let _serial = serialization.lock();
-            let context = orion_voice::LocalWhisper::load(&model, gpu).map_err(|_| orion_ai::transcribe::TranscribeError("modelo Whisper local indisponível".into()))?;
+            let context = obter(&cache, &model, gpu).map_err(orion_ai::transcribe::TranscribeError)?;
             let text = context.transcribe(decoded).map_err(|_| orion_ai::transcribe::TranscribeError("transcrição local falhou".into()))?;
             if text.is_empty() {
                 return Err(orion_ai::transcribe::TranscribeError("áudio sem fala".into()));
@@ -49,7 +83,11 @@ pub fn transcriber(model: &Path, gpu: bool, fallback: Option<orion_ai::transcrib
             Ok(text)
         }),
         fallback,
-    ))
+    );
+    Ok(transcriber.with_warm(Arc::new(move || {
+        let _serial = s2.lock();
+        let _ = obter(&c2, &m2, gpu);
+    })))
 }
 fn decode(audio: Vec<u8>) -> anyhow::Result<Vec<u8>> {
     if let Ok(spec) = hound::WavReader::new(std::io::Cursor::new(&audio)).map(|reader| reader.spec()) {
