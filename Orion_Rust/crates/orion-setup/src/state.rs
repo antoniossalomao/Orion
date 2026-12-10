@@ -28,7 +28,7 @@ pub enum Effect {
 
 pub struct SetupState {
     pub step: usize,
-    /// Quantas estrelas da constelação estão acesas (nunca diminui).
+    /// Progresso da constelação (1..=4 pelas etapas, 6 ao concluir a instalação); nunca diminui.
     pub lit: usize,
     pub pc: PcInfo,
     pub choices: SetupChoices,
@@ -144,7 +144,7 @@ impl SetupState {
     }
 
     fn mark_completed(&mut self) {
-        self.lit = 5;
+        self.lit = 6;
     }
 
     /// Avança o progresso da instalação em `dt` segundos. Downloads reais rodam em outra thread.
@@ -427,7 +427,7 @@ mod tests {
             app.tick_dt(0.05);
         }
         assert!(app.is_install_completed());
-        assert_eq!(app.lit, 5);
+        assert_eq!(app.lit, 6);
         assert!((app.current_install_percent() - 100.0).abs() < 0.01);
         app.install_plan.rollback();
     }

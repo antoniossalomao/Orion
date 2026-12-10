@@ -37,10 +37,11 @@
     star('Saiph', 0.64, 0.80, 2.2, 'cool', [0xe6, 0xec, 0xff], 3, 0),
     star('Rigel', 0.28, 0.78, 3.4, 'cool', [0xee, 0xf2, 0xff], 4, 0)
   ];
-  stars[0].born = 0; // Betelgeuse já nasce acendendo
+  // A constelação aparece inteira desde a primeira tela, estrela por estrela, em cascata rápida.
+  [0, 1.1, 0.5, 0.8, 1.4, 1.7, 2.0].forEach(function (d, i) { stars[i].born = d * 0.8; });
   var lines = [[0, 2], [2, 3], [3, 4], [1, 4], [0, 1], [4, 5], [2, 6]].map(function (p) { return { a: p[0], b: p[1], p: 0 }; });
 
-  var S = { lit: 1, done: 0, sec: 0, px: 0, py: 0, tx: 0, ty: 0, shoot: null, nextShoot: 5 };
+  var S = { lit: 5, done: 0, sec: 0, px: 0, py: 0, tx: 0, ty: 0, shoot: null, nextShoot: 5 };
   var canvas, ctx, dpr = 1, backdrop = null, last = 0, raf = 0, reduce = false, running = true;
 
   function rgba(c, a) { return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a + ')'; }
@@ -118,7 +119,7 @@
       var ready = stars[l.a].a > 0.85 && stars[l.b].a > 0.85;
       l.p = ready ? Math.min(l.p + dt / 1.6, 1) : Math.max(l.p - dt * 2, 0);
     });
-    var target = S.lit >= 5 && stars[6].a > 0.9 ? 1 : 0;
+    var target = S.lit >= 6 && stars[6].a > 0.9 ? 1 : 0;
     S.done += (target - S.done) * (1 - Math.exp(-0.8 * dt));
     if (!S.shoot && S.sec > S.nextShoot) {
       S.shoot = { x: 0.35 + rnd() * 0.55, y: 0.04 + rnd() * 0.25, born: S.sec };
@@ -216,7 +217,7 @@
   function start() { if (!raf && running) { last = 0; raf = requestAnimationFrame(frame); } }
 
   window.orionSky = {
-    setLit: function (n) { S.lit = Math.max(S.lit, Math.min(n, 5)); },
+    setLit: function (n) { S.lit = Math.max(S.lit, Math.min(n, 6)); },
     // Posição estática para capturas de tela: avança a simulação sem desenhar cada quadro.
     warm: function (seconds) { for (var t = 0; t < seconds; t += 1 / 30) step(1 / 30); draw(); }
   };
