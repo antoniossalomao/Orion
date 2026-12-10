@@ -16,6 +16,23 @@ const SKY_JS: &str = include_str!("../../assets/sky.js");
 /// Símbolo Obelyx (assets/obelyx/favicon.svg): selo "por OBELYX".
 const OBELYX_SVG: &str = include_str!("../../../../../assets/obelyx/favicon.svg");
 
+const GEIST: &[u8] = include_bytes!("../../assets/fonts/geist-latin-wght-normal.woff2");
+const GEIST_MONO: &[u8] = include_bytes!("../../assets/fonts/geist-mono-latin-wght-normal.woff2");
+
+/// Base64 padrão para embutir as fontes no HTML (o instalador não depende de rede nem de fontes instaladas).
+fn base64(data: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for c in data.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        out.push(T[(n >> 18) as usize & 63] as char);
+        out.push(T[(n >> 12) as usize & 63] as char);
+        out.push(if c.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
+        out.push(if c.len() > 2 { T[n as usize & 63] as char } else { '=' });
+    }
+    out
+}
+
 pub const WINDOW_W: f64 = 960.0;
 pub const WINDOW_H: f64 = 600.0;
 
@@ -32,7 +49,12 @@ pub struct Launch {
 
 /// Abre a janela do instalador e só volta quando ela fecha.
 pub fn run(launch: Launch) {
-    let head = format!("<meta charset=\"utf-8\"><style>{CSS}</style><script>{SKY_JS}</script>");
+    let fonts = format!(
+        "@font-face{{font-family:Geist;font-weight:100 900;src:url(data:font/woff2;base64,{}) format('woff2')}}@font-face{{font-family:'Geist Mono';font-weight:100 900;src:url(data:font/woff2;base64,{}) format('woff2')}}",
+        base64(GEIST),
+        base64(GEIST_MONO)
+    );
+    let head = format!("<meta charset=\"utf-8\"><style>{fonts}{CSS}</style><script>{SKY_JS}</script>");
     let icon = {
         let rgba = crate::sky::generate_belt_icon_rgba(64);
         Icon::from_rgba(rgba, 64, 64).ok()
