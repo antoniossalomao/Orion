@@ -639,7 +639,7 @@ pub async fn chave_guardar(_: Admin, State(st): State<Estado>, Json(c): Json<Cha
         recarregar_gateway(&st, atual).await?;
     }
     // a voz lê a chave do cofre a cada fala: vale na hora, sem reiniciar
-    let applies_now = c.nome.starts_with("ORION_KEY_") || c.nome == orion_core::gemini_voice::SECRET_NAME;
+    let applies_now = c.nome.starts_with("ORION_KEY_") || c.nome == orion_core::gemini_voice::SECRET_NAME || c.nome == orion_core::gemini_voice::FALLBACK_SECRET_NAME;
     Ok(Json(json!({"ok": true, "reiniciar": !applies_now})))
 }
 
@@ -945,6 +945,6 @@ pub async fn voice_status(_: Admin, State(st): State<Estado>) -> Json<Value> {
     let current = st.live.current.lock().clone().unwrap_or_else(|| st.settings.clone());
     let (seq, notice) = orion_core::gemini_voice::notice();
     let spend = crate::estado::gemini_voice_spend(&current).map(|(g, cap)| json!({"mes": g.month, "usd": (g.usd * 100.0).round() / 100.0, "segundos": g.seconds.round(), "teto_usd": cap}));
-    let has_key = tokio::task::spawn_blocking(|| orion_ai::secrets::get_secret(orion_core::gemini_voice::SECRET_NAME).is_some_and(|v| !v.trim().is_empty())).await.unwrap_or(false);
+    let has_key = tokio::task::spawn_blocking(|| orion_core::gemini_voice::api_key().is_some()).await.unwrap_or(false);
     Json(json!({"motor": current.voice_tts_engine, "voz": orion_core::gemini_voice::VOICE, "modelo": orion_core::gemini_voice::MODEL, "chave": has_key, "aviso_seq": seq, "aviso": notice, "gasto": spend}))
 }

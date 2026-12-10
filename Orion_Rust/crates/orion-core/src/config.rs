@@ -129,7 +129,7 @@ pub struct Settings {
     pub telegram_2fa: bool,
     pub voice_speak: bool,
     pub voice_tts_voice: String,
-    /// `gemini` (Charon calmo, sem reserva) ou `edge` (Edge TTS com reserva na voz do Windows).
+    /// `gemini` (Charon calmo, com a voz local de reserva) ou `edge` (só a voz local).
     pub voice_tts_engine: String,
     /// Teto mensal da voz Gemini em dólares; acima dele a voz fica indisponível até o mês virar.
     pub voice_tts_budget_usd: f64,

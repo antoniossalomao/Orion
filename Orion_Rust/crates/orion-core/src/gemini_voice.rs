@@ -1,9 +1,10 @@
 //! Voz do Orion: Gemini TTS com a voz Charon em tom calmo (decisão de 13/11/2026 com o Antônio).
 //!
-//! - Chave própria (`ORION_VOZ_GEMINI_KEY`), separada de `ORION_KEY_GEMINI`: o gateway do chat nunca
-//!   usa a chave da voz, então as respostas de texto não gastam o crédito da voz.
-//! - Sem reserva: se a chave faltar, o crédito do mês acabar ou o Google recusar, a fala NÃO cai para
-//!   outra voz. O erro diz que a voz está indisponível e fica em [`aviso`] para o app mostrar.
+//! - Chave: `ORION_VOZ_GEMINI_KEY` se existir; senão a mesma chave do Gemini que o Orion já usa
+//!   (`ORION_KEY_GEMINI`), como pediu o Antônio em 10/12/2026.
+//! - Se a chave faltar, o crédito do mês acabar ou o Google recusar, este speaker devolve erro e fica
+//!   em [`notice`]; quem monta o speaker (`orion-server`) encadeia a voz local como reserva.
+//! - Modelo: `ORION_VOICE_TTS_MODEL` primeiro, depois [`MODELS`]; um 404 de modelo tenta o seguinte.
 //! - Teto mensal em dólares (`ORION_VOICE_TTS_BUDGET_USD`, padrão 10), contado pelo áudio gerado:
 //!   25 tokens por segundo, US$ 9 por milhão até 31/12/2026 e US$ 18 depois.
 //! - O tom vai como marcação entre colchetes antes do texto. Instrução em frase ("Diga com voz
@@ -22,7 +23,10 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 pub const SECRET_NAME: &str = "ORION_VOZ_GEMINI_KEY";
-pub const MODEL: &str = "gemini-3.8-flash-tts";
+pub const FALLBACK_SECRET_NAME: &str = "ORION_KEY_GEMINI";
+/// Modelos de TTS do Gemini, do mais novo para o mais antigo.
+pub const MODELS: &[&str] = &["gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts"];
+pub const MODEL: &str = MODELS[0];
 pub const VOICE: &str = "Charon";
 pub const TONE: &str = "[calmly]";
 const BASE: &str = "https://generativelanguage.googleapis.com";
@@ -72,6 +76,28 @@ fn current_month() -> String {
     format!("{:04}-{:02}", d.year(), d.month())
 }
 
+/// Chave da voz; sem ela, a mesma chave do Gemini do chat.
+pub fn api_key() -> Option<String> {
+    [SECRET_NAME, FALLBACK_SECRET_NAME]
+        .iter()
+        .find_map(|n| orion_ai::secrets::get_secret(n).filter(|k| !k.trim().is_empty()))
+}
+
+fn models() -> Vec<String> {
+    let mut v: Vec<String> = Vec::new();
+    if let Ok(m) = std::env::var("ORION_VOICE_TTS_MODEL") {
+        if !m.trim().is_empty() {
+            v.push(m.trim().to_string());
+        }
+    }
+    for m in MODELS {
+        if !v.iter().any(|x| x == m) {
+            v.push((*m).to_string());
+        }
+    }
+    v
+}
+
 pub struct GeminiSpeaker {
     budget_usd: f64,
     file: PathBuf,
@@ -87,7 +113,7 @@ pub struct GeminiSpeaker {
 impl GeminiSpeaker {
     /// `pasta` guarda `voz-gasto.json` (só segundos e dólares do mês, nunca texto).
     pub fn new(dir: &std::path::Path, budget_usd: f64) -> Self {
-        Self::with_parts(dir, budget_usd, BASE.into(), Box::new(|| orion_ai::secrets::get_secret(SECRET_NAME).filter(|k| !k.trim().is_empty())))
+        Self::with_parts(dir, budget_usd, BASE.into(), Box::new(api_key))
     }
 
     pub fn with_parts(dir: &std::path::Path, budget_usd: f64, base: String, key: Box<dyn Fn() -> Option<String> + Send + Sync>) -> Self {
@@ -136,7 +162,7 @@ impl GeminiSpeaker {
 
     async fn generate(&self, text: &str) -> Result<Vec<u8>, SpeakError> {
         let Some(key) = (self.key)() else {
-            return Err(unavailable("falta a chave da voz (Configurações › Voz › Chave da voz)."));
+            return Err(unavailable("falta a chave de API do Gemini (Configurações › Modelos)."));
         };
         // reserva o custo previsto (~15 caracteres por segundo de fala, com folga) junto com a checagem.
         // O teto da fala vai até 3x o previsto, mas nunca além do que sobra no mês: vira
@@ -169,17 +195,35 @@ impl GeminiSpeaker {
                 "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": VOICE}}}
             }
         });
-        let mut m = medir("gemini-tts", "tts", MODEL, text.len(), "texto");
-        let resp = self
-            .client
-            .post(format!("{}/v1beta/models/{MODEL}:generateContent", self.base))
-            .header("x-goog-api-key", key)
-            .json(&body)
-            .send()
-            .await
-            .map_err(|_| unavailable("o Google não respondeu. Confira a internet."))?;
-        let status = resp.status().as_u16();
-        let body: Value = resp.json().await.unwrap_or(Value::Null);
+        let mut tried = String::new();
+        let mut last = (0u16, Value::Null);
+        for model in models() {
+            let mut m = medir("gemini-tts", "tts", &model, text.len(), "texto");
+            let resp = self
+                .client
+                .post(format!("{}/v1beta/models/{model}:generateContent", self.base))
+                .header("x-goog-api-key", key)
+                .json(&body)
+                .send()
+                .await
+                .map_err(|_| unavailable("o Google não respondeu. Confira a internet."))?;
+            let status = resp.status().as_u16();
+            let rbody: Value = resp.json().await.unwrap_or(Value::Null);
+            if status == 404 {
+                tried = format!("{tried} {model}");
+                last = (status, rbody);
+                continue;
+            }
+            if status == 200 {
+                m.ok = true;
+            }
+            last = (status, rbody);
+            break;
+        }
+        let (status, body) = last;
+        if status == 404 {
+            return Err(unavailable(&format!("nenhum modelo de voz do Gemini foi encontrado (tentei{tried}).")));
+        }
         match status {
             200 => {}
             429 => return Err(unavailable("o limite da API de voz foi atingido (cota ou crédito do Google). Tente mais tarde.")),
@@ -203,8 +247,6 @@ impl GeminiSpeaker {
             .decode(part["inlineData"]["data"].as_str().unwrap_or(""))
             .map_err(|_| unavailable("o áudio devolvido veio corrompido."))?;
         let (wav, seconds) = to_wav(&data, &mime).ok_or_else(|| unavailable("formato de áudio desconhecido."))?;
-        m.ok = true;
-        m.bytes_in = wav.len();
         self.record(seconds);
         clear_notice();
         Ok(wav)
@@ -269,4 +311,44 @@ pub fn to_wav(data: &[u8], mime: &str) -> Option<(Vec<u8>, f64)> {
         return Some((w, data.len() as f64 / (rate as f64 * 2.0)));
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[test]
+    fn modelos_comecam_pelo_mais_novo() {
+        assert_eq!(MODELS[0], MODEL);
+        assert!(models().iter().any(|m| m == "gemini-2.5-flash-preview-tts"));
+    }
+
+    /// Servidor falso: 404 para o primeiro modelo, PCM de 1 s para o segundo.
+    #[tokio::test]
+    async fn modelo_inexistente_cai_no_proximo() {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                let (mut s, _) = l.accept().await.unwrap();
+                let mut buf = vec![0u8; 8192];
+                let n = s.read(&mut buf).await.unwrap();
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let (code, body) = if req.contains(MODELS[0]) {
+                    ("404 Not Found", "{}".to_string())
+                } else {
+                    let pcm = base64::engine::general_purpose::STANDARD.encode(vec![0u8; 48_000]);
+                    ("200 OK", json!({"candidates": [{"content": {"parts": [{"inlineData": {"mimeType": "audio/L16;codec=pcm;rate=24000", "data": pcm}}]}}]}).to_string())
+                };
+                let resp = format!("HTTP/1.1 {code}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                let _ = s.write_all(resp.as_bytes()).await;
+            }
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let sp = GeminiSpeaker::with_parts(dir.path(), 10.0, format!("http://{addr}"), Box::new(|| Some("k".into())));
+        let wav = sp.synthesize("olá, tudo bem?").await.unwrap();
+        assert_eq!(&wav[..4], b"RIFF");
+        assert!(sp.spend().seconds > 0.9);
+    }
 }

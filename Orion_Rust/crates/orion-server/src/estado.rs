@@ -406,11 +406,19 @@ pub fn speaker_from_settings(settings: &Settings) -> Option<Arc<dyn orion_core::
     if !((settings.voice_enabled && (settings.voice_speak || settings.voice_live_enabled)) || settings.telegram_voice_reply) {
         return None;
     }
-    // Voz do Orion: Gemini (Charon calmo) com chave própria e teto mensal, SEM reserva. Se ficar
-    // indisponível, a fala não sai e o app avisa (decisão do Antônio, 13/11/2026).
+    // Voz do Orion: Gemini (Charon calmo, mesma chave do Gemini). Se falhar (sem chave, crédito, rede),
+    // cai na voz local para a resposta não ficar muda.
     if settings.voice_tts_engine == "gemini" {
-        return Some(gemini_voice(settings));
+        return Some(match voz_local(settings) {
+            Some(reserva) => Arc::new(SpeakerComReserva { primario: gemini_voice(settings), reserva }),
+            None => gemini_voice(settings),
+        });
     }
+    voz_local(settings)
+}
+
+/// Voz local: Edge TTS com a voz instalada no Windows como reserva; fora do Windows, só o Edge.
+fn voz_local(settings: &Settings) -> Option<Arc<dyn orion_core::voice::Speaker>> {
     #[cfg(windows)]
     {
         let windows: Arc<dyn orion_core::voice::Speaker> = Arc::new(orion_core::voice::WindowsSpeaker);
@@ -424,21 +432,22 @@ pub fn speaker_from_settings(settings: &Settings) -> Option<Arc<dyn orion_core::
     Some(Arc::new(orion_core::voice::EdgeSpeaker::new(&settings.voice_tts_voice, 30.0)))
 }
 
-/// Voz do Edge primeiro; se falhar (sem rede, limite do serviço), cai na voz instalada no Windows
-/// para a resposta nunca ficar muda.
-#[cfg(windows)]
+/// Voz primária primeiro; se falhar (sem chave, crédito, rede), cai na reserva para a resposta
+/// nunca ficar muda.
 struct SpeakerComReserva {
     primario: Arc<dyn orion_core::voice::Speaker>,
     reserva: Arc<dyn orion_core::voice::Speaker>,
 }
 
-#[cfg(windows)]
 impl orion_core::voice::Speaker for SpeakerComReserva {
     fn synthesize<'a>(&'a self, text: &'a str) -> futures::future::BoxFuture<'a, Result<Vec<u8>, orion_core::voice::SpeakError>> {
         Box::pin(async move {
             match self.primario.synthesize(text).await {
                 Ok(audio) => Ok(audio),
-                Err(_) => self.reserva.synthesize(text).await,
+                Err(e) => {
+                    tracing::warn!("voz principal falhou, usando a local: {e}");
+                    self.reserva.synthesize(text).await
+                }
             }
         })
     }
