@@ -1192,7 +1192,7 @@ impl App {
                 ("/chat".to_string(), b)
             }
         };
-        if self.p.prov == 3 { self.toast(crate::i18n::text("Gemini não usa a CLI (termos do Google): este turno vai pela API")); }
+        if self.p.prov == 3 { self.toast(crate::i18n::text("Antigravity não usa a CLI (termos do Google): este turno vai pela API")); }
         let (task, handle) = Task::run(api.stream(&path, body), |e| Msg::L(Lm::Chat(e))).abortable();
         self.abort = Some(handle);
         task

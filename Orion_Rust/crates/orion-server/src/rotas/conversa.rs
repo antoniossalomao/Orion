@@ -430,12 +430,24 @@ fn args_assinatura(a: &Assinatura) -> Vec<String> {
     let s = |x: &str| x.to_string();
     match (a.agente.as_str(), a.modelo.as_str()) {
         ("claude", m) => {
-            let modelo = match m { "opus" => "opus", "haiku" => "haiku", _ => "sonnet" };
+            // Chaves fixas do seletor; qualquer outra cai em Sonnet. Os antigos (opus/sonnet/haiku) seguem valendo.
+            let modelo = match m {
+                "fable-5-2" => "claude-fable-5-2",
+                "opus-5-5" => "claude-opus-5-5",
+                "sonnet-5-5" => "claude-sonnet-5-5",
+                "haiku-5-5" => "claude-haiku-5-5",
+                "opus" => "opus",
+                "haiku" => "haiku",
+                _ => "sonnet",
+            };
             vec![s("--model"), s(modelo), s("--tools"), s(""), s("--strict-mcp-config")]
         }
-        ("codex", _) => {
+        ("codex", m) => {
             let nivel = match a.esforco.as_str() { "baixo" => "low", "alto" => "high", _ => "medium" };
-            vec![s("-c"), format!("model_reasoning_effort={nivel}")]
+            let mut v = vec![s("-c"), format!("model_reasoning_effort={nivel}")];
+            // Só chaves conhecidas viram `-m`; vazio mantém o modelo padrão da CLI.
+            if let "gpt-6.2-astra" | "gpt-6.2-sol" | "gpt-6.1-terra" | "gpt-6-luna" = m { v.push(s("-m")); v.push(s(m)); }
+            v
         }
         _ => vec![],
     }

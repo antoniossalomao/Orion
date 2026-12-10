@@ -1474,7 +1474,7 @@
   "juntando o resultado": "ui-1400",
   "pronto": "ui-1401",
   "Entre uma vez no terminal: `claude login` ou `codex login`. O Orion só chama a CLI e nunca vê o token. Gemini usa chave de API.": "ui-1402",
-  "Gemini não usa a CLI (termos do Google): este turno vai pela API": "ui-1403",
+  "Antigravity não usa a CLI (termos do Google): este turno vai pela API": "ui-1403",
   "Copiar resposta": "ui-1404",
   "parando…": "ui-1405",
   "Parar a resposta": "ui-1406",

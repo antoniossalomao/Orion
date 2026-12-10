@@ -205,8 +205,18 @@ impl Default for Prefs {
     }
 }
 
-pub const PROV_NAMES: [&str; 5] = ["Auto", "Claude", "Codex", "Gemini", "Orion"];
-pub const PROV_MODELS: [&[&str]; 5] = [&[], &["Opus", "Sonnet", "Haiku"], &["Padrão", "Mini"], &["Pro", "Flash"], &[]];
+pub const PROV_NAMES: [&str; 5] = ["Auto", "Claude", "Codex", "Antigravity", "Orion"];
+/// Modelos atuais por provedor (conferidos nas docs oficiais de Claude e Codex e no seletor do Antigravity em 2026-12).
+pub const PROV_MODELS: [&[&str]; 5] = [
+    &[],
+    &["Fable 5.2", "Opus 5.5", "Sonnet 5.5", "Haiku 5.5"],
+    &["GPT-6.2 Astra", "GPT-6.2 Sol", "GPT-6.1 Terra", "GPT-6 Luna"],
+    &["Neon", "Carbon", "Hydrogen"],
+    &[],
+];
+/// Chave enviada ao servidor para cada modelo de PROV_MODELS (Claude e Codex rodam pela CLI).
+pub const CLAUDE_KEYS: [&str; 4] = ["fable-5-2", "opus-5-5", "sonnet-5-5", "haiku-5-5"];
+pub const CODEX_KEYS: [&str; 4] = ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"];
 pub const EFFORTS: [&str; 3] = ["Baixo", "Médio", "Alto"];
 
 impl Prefs {
@@ -220,7 +230,7 @@ impl Prefs {
     /// Escolha de assinatura a enviar ao servidor: só Claude (1) e Codex (2) rodam pela CLI.
     pub fn assinatura(&self) -> Option<serde_json::Value> {
         let agente = match self.prov { 1 => "claude", 2 => "codex", _ => return None };
-        let modelo = if self.prov == 1 { ["opus", "sonnet", "haiku"].get(self.model).copied().unwrap_or("sonnet") } else { "" };
+        let modelo = if self.prov == 1 { CLAUDE_KEYS.get(self.model).copied().unwrap_or("sonnet-5-5") } else { CODEX_KEYS.get(self.model).copied().unwrap_or("gpt-6.2-sol") };
         let esforco = ["baixo", "medio", "alto"].get(self.effort).copied().unwrap_or("medio");
         Some(serde_json::json!({"agente": agente, "modelo": modelo, "esforco": esforco}))
     }
