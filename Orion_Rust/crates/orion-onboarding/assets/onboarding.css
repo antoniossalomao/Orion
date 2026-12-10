@@ -54,3 +54,6 @@
 .code { margin-top: 18px; padding: 18px 16px; text-align: center; border: 1px solid rgba(74,140,153,.28); border-radius: 12px;
   background: linear-gradient(180deg, rgba(74,140,153,.10), rgba(74,140,153,.03)); font: 400 17px var(--mono); letter-spacing: .08em; color: #dfeff2; user-select: text; }
 .stage .hint { margin-top: 10px; }
+
+/* painel direito menor: tudo a ~86% para sobrar ar entre os elementos */
+.pane .stage, .pane .foot, .pane .errline { zoom: .86; }
