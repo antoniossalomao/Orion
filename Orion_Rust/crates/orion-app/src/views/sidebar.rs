@@ -12,7 +12,7 @@ use iced::alignment::Vertical;
 use iced::widget::{button, column, container, mouse_area, row, scrollable};
 use iced::{Background, Border, Length};
 
-const NAV: [(View, &str, &str); 4] = [(View::Home, "plus", "Nova conversa"), (View::Projetos, "folder", "Projetos"), (View::Memoria, "graph", "Memória"), (View::Aprovacoes, "shield", "Aprovações")];
+const NAV: [(View, &str, &str); 3] = [(View::Home, "plus", "Nova conversa"), (View::Memoria, "graph", "Memória"), (View::Aprovacoes, "shield", "Aprovações")];
 const MORE: [(View, &str, &str); 5] = [(View::Maestro, "bolt", "Maestro"), (View::Rotinas, "clock", "Rotinas"), (View::Nuvem, "cloud", "Segundo plano"), (View::Conhecimento, "book", "Conhecimento"), (View::Arquivadas, "archive", "Arquivadas")];
 
 fn nav_style(cur: bool) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
@@ -94,34 +94,43 @@ pub fn view(app: &App) -> El<'_> {
     }
     let _ = more_item;
 
-    let q = app.side_q.trim().to_lowercase();
-    let groups: [(&str, fn(&crate::data::Conv) -> bool); 5] = [
-        ("Fixadas", |c| c.pinned),
-        ("Hoje", |c| !c.pinned && c.day == "Hoje"),
-        ("Ontem", |c| !c.pinned && c.day == "Ontem"),
-        ("7 dias", |c| !c.pinned && c.day == "7 dias"),
-        ("Mais antigos", |c| !c.pinned && c.day == "Mais antigos"),
-    ];
+    // Como no Claude: primeiro os projetos (cada um abre e mostra suas conversas), depois os recentes.
     let mut list = column![].spacing(0);
-    let mut any = false;
-    for (g, f) in groups {
-        let items: Vec<usize> = app.convs.iter().enumerate().filter(|(_, c)| f(c) && (q.is_empty() || format!("{} {} {}", c.title, c.proj, c.msgs.iter().map(|m| match m { crate::data::ChatMsg::User(s) => s.to_string(), crate::data::ChatMsg::Orion(o) => o.body.to_string() }).collect::<Vec<_>>().join(" ")).to_lowercase().contains(&q))).map(|(i, _)| i).collect();
-        if items.is_empty() {
-            continue;
+    let head = |label: &'static str, msg: Option<Msg>| -> El<'_> {
+        let l = tx(crate::i18n::text(label), 11.5, t::FG3);
+        match msg {
+            Some(m) => button(l).padding(pad(t::SP_45, t::SP_25, t::SP_1, t::SP_25)).on_press(m).style(|_, _| button::Style { text_color: t::FG3, ..Default::default() }).into(),
+            None => container(l).padding(pad(t::SP_45, t::SP_25, t::SP_1, t::SP_25)).into(),
         }
-        any = true;
-        list = list.push(container(tx(crate::i18n::text(g), 11.5, t::FG3)).padding(pad(t::SP_45, t::SP_25, t::SP_1, t::SP_25)));
-        for i in items {
+    };
+    if !app.projects.is_empty() {
+        list = list.push(head("Projetos", Some(Msg::Go(View::Projetos))));
+        for p in &app.projects {
+            let aberto = app.side_proj.contains(&p.n);
+            let mine: Vec<usize> = app.convs.iter().enumerate().filter(|(_, c)| c.proj == p.n).map(|(i, _)| i).collect();
+            let fg = if aberto { t::FG } else { t::FG2 };
+            let linha = row![icon("folder", 16.0, fg), tx(ell(&p.n, 160.0, 13.5), 13.5, fg), grow(), icon(if aberto { "chevD" } else { "chevR" }, 14.0, t::FG3)].spacing(t::SP_3).align_y(Vertical::Center);
+            list = list.push(
+                button(container(linha).center_y(Length::Fill)).width(Length::Fill).height(Length::Fixed(if app.p.compact { 26.0 } else { 32.0 })).padding(pad(0.0, t::SP_25, 0.0, t::SP_25)).on_press(Msg::SideProj(p.n.clone())).style(nav_style(false)),
+            );
+            if aberto {
+                for i in mine {
+                    list = list.push(container(conv_item(app, i)).padding(pad(0.0, 0.0, 0.0, t::SP_5)));
+                }
+            }
+        }
+    }
+    list = list.push(head("Recentes", None));
+    let ordem: [fn(&crate::data::Conv) -> bool; 5] = [|c| c.pinned, |c| !c.pinned && c.day == "Hoje", |c| !c.pinned && c.day == "Ontem", |c| !c.pinned && c.day == "7 dias", |c| !c.pinned && c.day == "Mais antigos"];
+    let mut any = false;
+    for f in ordem {
+        for (i, _) in app.convs.iter().enumerate().filter(|(_, c)| f(c)) {
+            any = true;
             list = list.push(conv_item(app, i));
         }
     }
     if !any {
-        let vazio = if app.side_q.trim().is_empty() {
-            crate::i18n::text("Nenhuma conversa ainda. Comece uma nova.").to_string()
-        } else {
-            crate::i18n::formatted("Nenhuma conversa com “{}”", format!("Nenhuma conversa com “{}”", app.side_q))
-        };
-        list = list.push(container(tx(vazio, 13.0, t::FG3)).padding(t::SP_25));
+        list = list.push(container(tx(crate::i18n::text("Nenhuma conversa ainda. Comece uma nova."), 13.0, t::FG3)).padding(t::SP_25));
     }
     let scroll = scrollable(list.padding(pad(0.0, t::SP_2, t::SP_2, t::SP_2))).direction(scrollable::Direction::Vertical(thin_bar())).style(thin_scroll).height(Length::Fill);
     let scroll = container(scroll).padding(pad(0.0, 0.0, 0.0, 0.0)).width(Length::Fill).height(Length::Fill);
