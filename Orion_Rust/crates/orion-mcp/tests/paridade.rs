@@ -1,7 +1,7 @@
-//! Paridade com `tests/mcp_cliente/` e `tests/test_mcp_servidor.py` (Python): o protocolo MCP do
+//! Paridade com o antigo `tests/mcp_cliente/` e `tests/test_mcp_servidor.py` (Python): o protocolo MCP do
 //! lado cliente (stdio e Streamable HTTP) e o despacho do lado servidor.
 //!
-//! O servidor MCP de teste do cliente stdio é o mesmo `servidor_cru.py` dos testes Python
+//! O servidor MCP de teste do cliente stdio é `tests/fixtures/servidor_cru.py`, o mesmo dos testes Python
 //! (stdlib pura); sem `python3` no PATH esses testes se pulam. Ficam no `orion-core` (camada
 //! acima): configuração `mcp.json`, nomes de ferramenta, classes de risco, `McpManager`,
 //! reconexão, índice, recursos e prompts com allowlist, servidor somente leitura e exportação.
@@ -24,7 +24,7 @@ fn python() -> Option<String> {
 }
 
 fn cru_path() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../tests/mcp_cliente/servidor_cru.py")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/servidor_cru.py")
 }
 
 /// Conexão stdio com o servidor de teste; `None` (e o teste se pula) sem Python.
