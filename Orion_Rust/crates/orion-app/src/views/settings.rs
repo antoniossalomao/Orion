@@ -145,7 +145,7 @@ pub(crate) fn voice_key_card<'a>(app: &'a App) -> El<'a> {
             if !f.busy {
                 input = input.on_input(|s| Msg::KeyInput(s.into())).on_submit(Msg::KeySave);
             }
-            let desc = if f.error.is_empty() { crate::i18n::text("Chave só da voz, de um projeto do Google AI Studio com faturamento. O chat não usa esta chave.").to_string() } else { crate::i18n::status(&f.error) };
+            let desc = if f.error.is_empty() { crate::i18n::text("Opcional: sem ela, a voz usa a mesma chave do Gemini do Orion.").to_string() } else { crate::i18n::status(&f.error) };
             c = c.push(setting_el(
                 tx(crate::i18n::text("Chave da voz"), 13.5, t::FG).into(),
                 &desc,
@@ -691,11 +691,11 @@ fn section_one<'a>(app: &'a App, sec: Sec) -> El<'a> {
             c = c.push(crate::views::mini::settings());
             c = c.push(sh(crate::i18n::text("Fala")));
             c = c.push(setting(crate::i18n::text("Resposta falada"), crate::i18n::text("Só quando o pedido foi por voz"), badge(crate::i18n::text("só por voz"), Tone::Plain)));
-            // Voz do Orion: Gemini (Charon, tom calmo), chave própria e teto mensal, sem voz de reserva.
+            // Voz do Orion: Gemini (Charon, tom calmo), chave própria e teto mensal, com a voz local de reserva.
             let voice_status = app.voice_status.as_ref();
             let engine = voice_status.and_then(|v| v["motor"].as_str()).unwrap_or("gemini");
             if engine == "gemini" {
-                c = c.push(setting(crate::i18n::text("Voz do Orion"), crate::i18n::text("Charon, tom calmo (Gemini). Sem voz de reserva: se o crédito acabar, a fala avisa que está indisponível."), badge("Charon", Tone::Plain)));
+                c = c.push(setting(crate::i18n::text("Voz do Orion"), crate::i18n::text("Charon, tom calmo (Gemini), com a mesma chave do Gemini. Se falhar, a voz local assume."), badge("Charon", Tone::Plain)));
                 c = c.push(voice_key_card(app));
             }
             c = c.push(setting(crate::i18n::text("Idioma"), "", sel_pop(["Português (Brasil)", "English (US)"][p.voice_lang].into(), Pop::SetVoiceLang, app, menus::simple_menu(&["Português (Brasil)", "English (US)"], p.voice_lang, "vlang"))));
