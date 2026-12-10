@@ -159,6 +159,13 @@ impl LocalWhisper {
         let samples = reader.samples::<i16>().map(|v| v.map(|v| v as f32 / 32768.0)).collect::<Result<Vec<_>, _>>()?;
         let mut state = self.context.create_state()?;
         let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
+        // Latência: usa todos os núcleos (o padrão são 4), não carrega contexto de falas anteriores e
+        // desliga o fallback de temperatura (re-decodifica o trecho várias vezes quando a confiança é baixa).
+        let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(2, 8) as i32;
+        params.set_n_threads(threads);
+        params.set_no_context(true);
+        params.set_single_segment(samples.len() <= 16000 * 28);
+        params.set_temperature_inc(0.0);
         params.set_language(Some("pt"));
         params.set_translate(false);
         params.set_print_special(false);
