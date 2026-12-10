@@ -1,8 +1,8 @@
 name: Windows App completo (instalador, banco cifrado, llama e Vulkan)
-# Pacote completo para Windows: Orion Setup.exe + pastas `cpu` e `vulkan` (offline), cada uma com orion.exe e
-# orion-llama.exe, banco cifrado (SQLCipher) e Vulkan para a IA local na variante `vulkan`.
+# Pacote completo para Windows: Orion Setup.exe + pasta `app` (offline) com orion.exe e orion-llama.exe,
+# banco cifrado (SQLCipher) e Vulkan (GPU) para a IA local. O Orion só existe em GPU.
 # Sem testes e sem pesos de modelo (o instalador baixa os modelos). Só manual (workflow_dispatch), como manda o ADR 0007.
-# Compila duas variantes em paralelo e junta no artefato `Orion-Windows-Completo`.
+# Compila tudo num job só e publica o artefato `Orion-Windows-Completo`.
 on:
   workflow_dispatch:
     inputs:
@@ -21,10 +21,6 @@ env:
 jobs:
   build:
     runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        variante: [cpu, vulkan]
     defaults:
       run:
         working-directory: Orion_Rust
@@ -38,7 +34,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: Orion_Rust -> C:/t
-          key: app-completo-${{ matrix.variante }}-${{ inputs.perfil || 'release' }}
+          key: app-completo-${{ inputs.perfil || 'release' }}
       - name: Instalar NASM para o OpenSSL embutido do SQLCipher
         shell: pwsh
         run: |
@@ -47,7 +43,6 @@ jobs:
             "C:\Program Files\NASM" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
           }
       - name: Instalar SDK Vulkan
-        if: matrix.variante == 'vulkan'
         shell: pwsh
         run: |
           for ($i = 1; $i -le 4; $i++) {
@@ -62,14 +57,13 @@ jobs:
       - name: Compilar app, orion-llama e instalador
         shell: pwsh
         run: |
-          # Só define o gerador no Vulkan: CMAKE_GENERATOR vazio faz o crate cmake passar `-G ""` e quebra o build.
-          if ('${{ matrix.variante }}' -eq 'vulkan') { $env:CMAKE_GENERATOR = 'Ninja' }
-          $f = if ('${{ matrix.variante }}' -eq 'vulkan') { 'orion-server/local-vulkan,orion-server/sqlcipher,orion-llama/vulkan' } else { 'orion-server/sqlcipher' }
+          $env:CMAKE_GENERATOR = 'Ninja'
+          $f = 'orion-server/local-vulkan,orion-server/sqlcipher,orion-llama/vulkan'
           $a = @('build', '--locked', '-p', 'orion-server', '-p', 'orion-llama', '-p', 'orion-setup', '--features', $f)
           if ($env:PERFIL -eq 'release') { $a += '--release' }
           cargo @a
           if ($LASTEXITCODE -ne 0) { throw "cargo build falhou ($LASTEXITCODE)" }
-      - name: Separar os arquivos da variante
+      - name: Separar os arquivos
         shell: pwsh
         run: |
           $bin = "C:\t\$env:PERFIL"
@@ -78,10 +72,10 @@ jobs:
             if (!(Test-Path "$bin\$n")) { throw "faltou $n" }
             Copy-Item "$bin\$n" saida\
           }
-          if ('${{ matrix.variante }}' -eq 'cpu') { Copy-Item "$bin\orion-setup.exe" 'saida\Orion Setup.exe' }
+          Copy-Item "$bin\orion-setup.exe" 'saida\Orion Setup.exe'
       - uses: actions/upload-artifact@v7
         with:
-          name: variante-${{ matrix.variante }}
+          name: build
           path: Orion_Rust/saida
           if-no-files-found: error
   pacote:
@@ -90,26 +84,26 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
+          name: build
           path: partes
       - name: Montar o pacote completo
         run: |
           set -euo pipefail
-          mkdir -p pacote/cpu pacote/vulkan
-          cp "partes/variante-cpu/Orion Setup.exe" pacote/
-          cp partes/variante-cpu/orion.exe partes/variante-cpu/orion-llama.exe pacote/cpu/
-          cp partes/variante-vulkan/orion.exe partes/variante-vulkan/orion-llama.exe pacote/vulkan/
+          mkdir -p pacote/app
+          cp "partes/Orion Setup.exe" pacote/
+          cp partes/orion.exe partes/orion-llama.exe pacote/app/
           cat > pacote/LEIA-ME.txt <<TXT
           Orion para Windows: pacote completo (perfil: ${PERFIL})
-          Inclui: Orion Setup.exe, pasta cpu e pasta vulkan (orion.exe e orion-llama.exe em cada uma), banco cifrado (SQLCipher)
-          e Vulkan para modelos locais na variante vulkan. Nenhum peso de modelo vem aqui: o instalador baixa os modelos que você escolher.
-          Para instalar, extraia TODO o pacote, mantenha as pastas cpu e vulkan ao lado do instalador e execute Orion Setup.exe.
+          Inclui: Orion Setup.exe e a pasta app (orion.exe e orion-llama.exe), banco cifrado (SQLCipher)
+          e Vulkan (GPU) para modelos locais. Nenhum peso de modelo vem aqui: o instalador baixa os modelos que você escolher.
+          Para instalar, extraia TODO o pacote, mantenha a pasta app ao lado do instalador e execute Orion Setup.exe.
           O Windows pode avisar "app não reconhecido" (SmartScreen) porque os executáveis não são assinados:
           clique em Mais informações e depois em Executar assim mesmo.
           Logs: %APPDATA%\orion\logs (Configurações > Sistema > Mostrar avançado > Abrir pasta de logs).
           TXT
           sed -i 's/^          //' pacote/LEIA-ME.txt
           (cd pacote && find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum | sed 's# \./# #' > SHA256SUMS.txt)
-          test -f "pacote/Orion Setup.exe" && test -f pacote/cpu/orion.exe && test -f pacote/vulkan/orion-llama.exe
+          test -f "pacote/Orion Setup.exe" && test -f pacote/app/orion.exe && test -f pacote/app/orion-llama.exe
       - uses: actions/upload-artifact@v7
         with:
           name: Orion-Windows-Completo

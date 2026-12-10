@@ -114,9 +114,9 @@ cargo test --locked -p orion-policy -p orion-store -p orion-ai -p orion-core -p 
 cargo run -p orion-app --features snap --bin orion-snap -- snaps    # fotos das telas, sem janela
 ```
 
-Os workflows `.github/workflows/windows-app-cpu.yml` (app, com opções) e `windows-app-completo.yml` (pacote completo com instalador, banco cifrado, `orion-llama` e Vulkan) compilam o app para Windows, só manualmente e sem testes. Não há CI de testes nem workflow de release (removidos em 03/11/2026); a publicação de releases assinados exige recriar o workflow.
+O workflow `.github/workflows/windows-app-completo.yml` (pacote completo com instalador, banco cifrado, `orion-llama` e Vulkan) compila o app para Windows, só manualmente e sem testes. O Orion só existe em GPU (Vulkan); não há mais variante CPU. Não há CI de testes nem workflow de release (removidos em 03/11/2026); a publicação de releases assinados exige recriar o workflow.
 
-O workflow manual `Windows App e instalador (GPU automática)` pode incluir o instalador com `instalador=true`. Para o pacote solicitado sem modelos: `perfil=release`, `cifra=true`, `llama=false`, `instalador=true`. Ele inclui o app portátil e `Orion Setup.exe` com `cpu/orion.exe`, sem pesos ou downloads de modelos no build. Extraia a pasta inteira e deixe modelos, voz e Vulkan desmarcados ao instalar. O artefato de Actions não publica release. O disparo combinado com o visual aguarda as duas frentes.
+O artefato `Orion-Windows-Completo` traz `Orion Setup.exe` e a pasta `app/` (`orion.exe` e `orion-llama.exe`), sem pesos nem downloads de modelos no build. Extraia a pasta inteira ao instalar. O artefato de Actions não publica release.
 
 ## Layout
 
@@ -146,21 +146,19 @@ As opções específicas do Rust estão em `Orion_Rust/.env.example`; configure-
 
 Para 2FA, configure o bot e seus IDs permitidos no cofre/ambiente e `ORION_TELEGRAM_2FA=true`. Após a senha, digite na janela o código recebido no Telegram. Sem Telegram disponível o login com 2FA fica bloqueado; a reserva por Windows Hello ainda não está implementada. `ORION_TELEGRAM_VOICE_REPLY=true` permite resposta falada aos pedidos por áudio.
 
-Voz começa desligada. Configure `ORION_LOCAL_STT_MODEL` com um modelo Whisper ggml e `ORION_VOICE_ENABLED=true`. Para Vulkan, instale o SDK no ambiente de compilação, compile com `cargo build -p orion-server --features local-vulkan` e use `ORION_LOCAL_STT_GPU=true`; CPU é o padrão. Fallback Groq exige `ORION_TRANSCRIBE_GROQ_FALLBACK=true` além da chave. Áudio comprimido do Telegram usa ffmpeg local. TTS usa edge-tts quando disponível; no Windows, a voz instalada no sistema é a alternativa nativa sem Python. A escuta com interrupção usa playback cpal com decodificador MP3 e AEC3.
+Voz começa desligada. Configure `ORION_LOCAL_STT_MODEL` com um modelo Whisper ggml e `ORION_VOICE_ENABLED=true`. Para compilar com Vulkan, instale o SDK no ambiente de compilação, compile com `cargo build -p orion-server --features local-vulkan` e use `ORION_LOCAL_STT_GPU=true` (o instalador já grava isso). Fallback Groq exige `ORION_TRANSCRIBE_GROQ_FALLBACK=true` além da chave. Áudio comprimido do Telegram usa ffmpeg local. TTS usa edge-tts quando disponível; no Windows, a voz instalada no sistema é a alternativa nativa sem Python. A escuta com interrupção usa playback cpal com decodificador MP3 e AEC3.
 
 Para escuta local, habilite `ORION_WAKE_ENABLED=true`, `ORION_WAKE_ENGINE=openwakeword` e `ORION_WAKE_MODEL` apontando para `orion.onnx` de um bundle **Orion** validado, acompanhado de `orion.json` com hash, limiar e métricas. Para palmas, `ORION_CLAP_ENABLED=true`: mantenha silêncio nos primeiros dois segundos para a calibração. Palmas só abrem a janela. Respeitam pausa, pânico, não perturbe e teto por hora.
 
-O modo local embarcado é instalado pelo **Orion Setup.exe**, distribuído com as pastas `cpu/` e `vulkan/`, cada uma contendo `orion.exe` e `orion-llama.exe`. Escolha um LLM GGUF e/ou um Whisper na etapa de modelos; voz, downloads e Vulkan começam desmarcados. O instalador baixa os arquivos, verifica tamanho e SHA-256 e só então grava a configuração local. Vulkan requer driver compatível no PC. O LLM carrega só quando usado como reserva, sem ferramentas, e é descarregado ao terminar; o Windows limita o worker a 30% da RAM. O pacote manual atual inclui somente CPU e não inclui worker nem pesos; para usar somente APIs, deixe modelos locais e Vulkan desmarcados.
+O modo local embarcado é instalado pelo **Orion Setup.exe**, distribuído com a pasta `app/` (`orion.exe` e `orion-llama.exe`, compilados com Vulkan). Escolha um LLM GGUF e/ou um Whisper na etapa de modelos; voz e downloads começam desmarcados. O instalador baixa os arquivos, verifica tamanho e SHA-256 e só então grava a configuração local. A IA local roda na GPU e requer driver Vulkan compatível no PC. O LLM carrega só quando usado como reserva, sem ferramentas, e é descarregado ao terminar; o Windows limita o worker a 30% da RAM. O pacote não inclui pesos; para usar somente APIs, deixe os modelos locais desmarcados.
 
 Para compilar o pacote no Windows, com o Vulkan SDK instalado:
 
 ```powershell
 cd Orion_Rust
-cargo build --release -p orion-server -p orion-llama
-New-Item -ItemType Directory -Force pacote/cpu, pacote/vulkan | Out-Null
-Copy-Item target/release/orion.exe, target/release/orion-llama.exe pacote/cpu/
-cargo build --release -p orion-server -p orion-setup -p orion-llama --features orion-server/local-vulkan,orion-llama/vulkan
-Copy-Item target/release/orion.exe, target/release/orion-llama.exe pacote/vulkan/
+New-Item -ItemType Directory -Force pacote/app | Out-Null
+cargo build --release -p orion-server -p orion-setup -p orion-llama --features orion-server/local-vulkan,orion-server/sqlcipher,orion-llama/vulkan
+Copy-Item target/release/orion.exe, target/release/orion-llama.exe pacote/app/
 Copy-Item target/release/orion-setup.exe 'pacote/Orion Setup.exe'
 # Distribua a pasta pacote inteira. --preview abre a prévia sem baixar modelos.
 ```

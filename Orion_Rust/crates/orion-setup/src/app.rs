@@ -71,7 +71,6 @@ pub enum Message {
     ToggleAutostart(bool),
     ToggleVoice(bool),
     ToggleGestures(bool),
-    ToggleVulkan(bool),
     WakeBundleChanged(String),
     ToggleTaskbar(bool),
     ToggleCrashReports(bool),
@@ -555,10 +554,6 @@ impl SetupApp {
             }
             Message::ToggleGestures(val) => {
                 self.choices.enable_gestures = val;
-                Task::none()
-            }
-            Message::ToggleVulkan(val) => {
-                self.choices.use_vulkan = val;
                 Task::none()
             }
             Message::WakeBundleChanged(path) => {
@@ -1210,15 +1205,9 @@ impl SetupApp {
         .into()
     }
 
-    /// Etapa 4 (`orion-instalador.html` linhas 77–84, 303–307): 4 linhas `.opt` separadas por divisória fina.
+    /// Etapa 4 (`orion-instalador.html` linhas 77–84, 303–307): linhas `.opt` separadas por divisória fina.
     fn view_step_4<'a>(&'a self, s: &'a Texts, alpha: f32) -> Element<'a, Message> {
         let items = [
-            (
-                s.s4_opt_vulkan.0,
-                s.s4_opt_vulkan.1,
-                self.choices.use_vulkan,
-                Message::ToggleVulkan(!self.choices.use_vulkan),
-            ),
             (
                 s.s4_opt_autostart.0,
                 s.s4_opt_autostart.1,
