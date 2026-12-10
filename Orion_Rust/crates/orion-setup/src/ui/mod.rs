@@ -144,7 +144,7 @@ fn App() -> Element {
     let key_window = window.clone();
     let onkey = move |e: KeyboardEvent| match e.key() {
         Key::Enter => {
-            let effect = st.write().next();
+            let effect = st.write().advance();
             apply(effect, &key_window);
         }
         Key::Escape => {
@@ -252,7 +252,7 @@ fn Footer(st: Signal<SetupState>) -> Element {
                 button { class: "btn quiet", onclick: move |_| st.write().prev(), "{t.back}" }
             }
             button { class: "btn primary", disabled: !enabled, onclick: move |_| {
-                    let effect = if on_step5 { st.write().open_orion() } else { st.write().next() };
+                    let effect = if on_step5 { st.write().open_orion() } else { st.write().advance() };
                     apply(effect, &window);
                 },
                 "{label}"

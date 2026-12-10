@@ -97,7 +97,7 @@ h1 { margin-top: 10px; font: 300 26px/1.2 var(--display); letter-spacing: -.01em
 /* modelos */
 .models { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
 .model { text-align: left; padding: 9px 12px 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--surf);
-  display: flex; flex-direction: column; gap: 2px; height: 70px; transition: border-color .15s, background .15s; }
+  display: flex; flex-direction: column; gap: 2px; height: 68px; transition: border-color .15s, background .15s; }
 .model:hover:not(:disabled) { border-color: #353a42; }
 .model.on { border-color: var(--acc-line); background: var(--acc-soft); }
 .model:disabled { opacity: .4; cursor: default; }
@@ -109,7 +109,7 @@ h1 { margin-top: 10px; font: 300 26px/1.2 var(--display); letter-spacing: -.01em
 .on .tick { background: var(--acc); border-color: var(--acc); }
 .tick svg { width: 9px; height: 9px; stroke: var(--acc-ink); stroke-width: 2.2; fill: none; opacity: 0; } .on .tick svg { opacity: 1; }
 .pill { margin-left: auto; padding: 1px 7px; border: 1px solid var(--acc-line); border-radius: 99px; color: var(--acc); font: 500 9px var(--mono); letter-spacing: .06em; text-transform: uppercase; }
-.total { display: flex; justify-content: space-between; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); font: 400 11px var(--mono); color: var(--ink2); }
+.total { display: flex; justify-content: space-between; gap: 12px; white-space: nowrap; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); font: 400 11px var(--mono); color: var(--ink2); }
 
 /* opções */
 .opts { margin-top: 8px; }
@@ -143,3 +143,4 @@ h1 { margin-top: 10px; font: 300 26px/1.2 var(--display); letter-spacing: -.01em
 .dlg h2 { font: 400 17px var(--display); } .dlg .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 
 @media (prefers-reduced-motion: reduce) { .stage, .caption i, .veil { animation-duration: .01s; } }
+.total span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

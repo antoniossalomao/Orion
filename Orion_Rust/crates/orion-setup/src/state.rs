@@ -243,7 +243,7 @@ impl SetupState {
         };
     }
 
-    pub fn next(&mut self) -> Effect {
+    pub fn advance(&mut self) -> Effect {
         if !self.can_go_next() {
             return Effect::None;
         }
@@ -380,7 +380,7 @@ mod tests {
         app.toggle_language();
         assert_eq!(app.choices.language, Language::PtBr);
 
-        app.next();
+        app.advance();
         assert_eq!(app.step, 2);
         assert_eq!(app.lit, 2);
 
@@ -446,7 +446,7 @@ mod tests {
         let mut pc = PcInfo::prototype_reference();
         pc.is_windows_11 = false;
         let mut app = SetupState::new(pc, true);
-        assert_eq!(app.next(), Effect::None);
+        assert_eq!(app.advance(), Effect::None);
         assert_eq!(app.step, 1);
     }
 }
