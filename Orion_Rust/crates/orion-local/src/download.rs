@@ -19,7 +19,7 @@ pub fn verify_installed(path: &Path, artifact: &Artifact) -> anyhow::Result<()> 
 }
 
 fn verify_digest(path: &Path, sha256: &str, bytes: u64) -> anyhow::Result<()> {
-    let mut f = File::open(path)?;
+    let mut f = File::open(path).with_context(|| format!("não foi possível abrir {}", path.display()))?;
     ensure!(f.metadata()?.len() == bytes, "tamanho de modelo incorreto");
     let mut digest = Sha256::new();
     let mut chunk = [0u8; 65536];
@@ -37,7 +37,7 @@ fn verify_digest(path: &Path, sha256: &str, bytes: u64) -> anyhow::Result<()> {
 /// Retorna o caminho e se foi criado nesta instalação. `.part` permite retomar após queda.
 pub fn install(id: &str, directory: &Path, cancel: &AtomicBool, progress: &dyn Fn(u64, u64)) -> anyhow::Result<(PathBuf, bool)> {
     let a = catalog::find(id).context("modelo fora do catálogo fixado")?;
-    std::fs::create_dir_all(directory)?;
+    std::fs::create_dir_all(directory).with_context(|| format!("não foi possível criar {}", directory.display()))?;
     let target = directory.join(&a.filename);
     if target.exists() {
         let (sha, bytes) = a.final_digest();
@@ -81,7 +81,8 @@ pub fn install(id: &str, directory: &Path, cancel: &AtomicBool, progress: &dyn F
                 .write(true)
                 .truncate(offset == 0)
                 .append(offset > 0)
-                .open(&part)?;
+                .open(&part)
+                .with_context(|| format!("não foi possível gravar {}", part.display()))?;
             loop {
                 ensure!(!cancel.load(Ordering::SeqCst), "download cancelado");
                 let Some(chunk) = cancellable(response.chunk(), cancel).await? else {
@@ -109,9 +110,9 @@ pub fn install(id: &str, directory: &Path, cancel: &AtomicBool, progress: &dyn F
         // pacote conferido: extrai só o arquivo pedido para um temporário e confere de novo
         let tmp = directory.join(format!("{}.extract", a.filename));
         {
-            let mut zip = zip::ZipArchive::new(File::open(&part)?).context("pacote corrompido")?;
+            let mut zip = zip::ZipArchive::new(File::open(&part).with_context(|| format!("não foi possível abrir {}", part.display()))?).context("pacote corrompido")?;
             let mut inner = zip.by_name(entry).context("arquivo ausente no pacote")?;
-            let mut out = File::create(&tmp)?;
+            let mut out = File::create(&tmp).with_context(|| format!("não foi possível criar {}", tmp.display()))?;
             std::io::copy(&mut inner, &mut out)?;
             out.sync_all()?;
         }
@@ -120,15 +121,26 @@ pub fn install(id: &str, directory: &Path, cancel: &AtomicBool, progress: &dyn F
             let _ = std::fs::remove_file(&tmp);
             return Err(e);
         }
-        std::fs::hard_link(&tmp, &target)?;
-        let _ = std::fs::remove_file(tmp);
+        publish(&tmp, &target)?;
         let _ = std::fs::remove_file(part);
         return Ok((target, true));
     }
     // hard_link é atômico e falha se alguém criou o destino durante o download.
-    std::fs::hard_link(&part, &target)?;
-    let _ = std::fs::remove_file(part);
+    publish(&part, &target)?;
     Ok((target, true))
+}
+
+/// Move o arquivo conferido para o destino final sem sobrescrever outro que já exista.
+/// Tenta hard link (atômico); se o volume não suportar, usa rename, que também falha se o destino existir só no Unix,
+/// por isso conferimos antes.
+fn publish(from: &Path, to: &Path) -> anyhow::Result<()> {
+    ensure!(from.exists(), "arquivo baixado sumiu antes de ser movido ({}); antivírus pode tê-lo removido", from.display());
+    if std::fs::hard_link(from, to).is_ok() {
+        let _ = std::fs::remove_file(from);
+        return Ok(());
+    }
+    ensure!(!to.exists(), "o destino já existe: {}", to.display());
+    std::fs::rename(from, to).with_context(|| format!("não foi possível mover {} para {}", from.display(), to.display()))
 }
 
 async fn cancellable<T>(future: impl std::future::Future<Output = Result<T, reqwest::Error>>, cancel: &AtomicBool) -> anyhow::Result<T> {
