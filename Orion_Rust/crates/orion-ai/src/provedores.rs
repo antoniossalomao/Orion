@@ -13,21 +13,64 @@ pub struct Catalogado {
     pub base_url: &'static str,
 }
 
-/// Endereços conferidos na documentação de cada provedor.
+/// Endereços conferidos na documentação de cada provedor. Todos falam o formato da OpenAI
+/// (`/chat/completions`). `{VAR}` ou `{VAR|padrão}` vira a variável de ambiente `VAR` (ou o cofre);
+/// sem valor nem padrão, o provedor fica de fora até a variável existir.
 pub const CATALOGO: &[(&str, Catalogado)] = &[
     ("gemini", Catalogado { nome: "Google AI Studio (Gemini)", base_url: "https://generativelanguage.googleapis.com/v1beta/openai" }),
     ("groq", Catalogado { nome: "Groq", base_url: "https://api.groq.com/openai/v1" }),
-    ("cerebras", Catalogado { nome: "Cerebras", base_url: "https://api.cerebras.ai/v1" }),
     ("openrouter", Catalogado { nome: "OpenRouter", base_url: "https://openrouter.ai/api/v1" }),
-    ("mistral", Catalogado { nome: "Mistral", base_url: "https://api.mistral.ai/v1" }),
-    ("github", Catalogado { nome: "GitHub Models", base_url: "https://models.github.ai/inference" }),
     ("nvidia", Catalogado { nome: "NVIDIA NIM", base_url: "https://integrate.api.nvidia.com/v1" }),
     ("zai", Catalogado { nome: "Z.ai (GLM)", base_url: "https://api.z.ai/api/paas/v4" }),
-    // Modo turbo (diffusion LLM). A conta nova ganha 100 milhões de tokens grátis; depois disso é
-    // pago. Por isso não há modelo padrão em `defaults`: a chave sozinha não liga o provedor, só um
-    // item explícito em `ORION_PROVEDORES` (REGRAS.md: nada de API paga).
-    ("inception", Catalogado { nome: "Inception (Mercury, modo turbo)", base_url: "https://api.inceptionlabs.ai/v1" }),
+    // Região em ORION_BEDROCK_REGION (padrão us-east-1); a chave é uma Amazon Bedrock API key.
+    ("bedrock", Catalogado { nome: "Amazon Bedrock", base_url: "https://bedrock-runtime.{ORION_BEDROCK_REGION|us-east-1}.amazonaws.com/openai/v1" }),
+    ("cohere", Catalogado { nome: "Cohere", base_url: "https://api.cohere.ai/compatibility/v1" }),
+    // ID da conta em ORION_CLOUDFLARE_ACCOUNT_ID; a chave é um API token com permissão de Workers AI.
+    ("cloudflare", Catalogado { nome: "Cloudflare Workers AI", base_url: "https://api.cloudflare.com/client/v4/accounts/{ORION_CLOUDFLARE_ACCOUNT_ID}/ai/v1" }),
+    ("huggingface", Catalogado { nome: "Hugging Face", base_url: "https://router.huggingface.co/v1" }),
+    ("ollama_cloud", Catalogado { nome: "Ollama (nuvem)", base_url: "https://ollama.com/v1" }),
+    ("vercel", Catalogado { nome: "Vercel AI Gateway", base_url: "https://ai-gateway.vercel.sh/v1" }),
+    ("pollinations", Catalogado { nome: "Pollinations", base_url: "https://gen.pollinations.ai/v1" }),
+    ("siliconflow", Catalogado { nome: "SiliconFlow", base_url: "https://api.siliconflow.com/v1" }),
+    ("llm7", Catalogado { nome: "LLM7", base_url: "https://api.llm7.io/v1" }),
+    ("ovh", Catalogado { nome: "OVHcloud AI Endpoints", base_url: "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1" }),
+    ("kilo", Catalogado { nome: "Kilo Code", base_url: "https://api.kilo.ai/api/gateway" }),
+    ("aionlabs", Catalogado { nome: "AionLabs", base_url: "https://api.aionlabs.ai/v1" }),
+    // A Gonka é uma rede descentralizada: o endereço é o do broker que você usa (ORION_GONKA_URL, https, termina em /v1).
+    ("gonka", Catalogado { nome: "Gonka", base_url: "{ORION_GONKA_URL}" }),
+    ("opencode", Catalogado { nome: "OpenCode Zen", base_url: "https://opencode.ai/zen/v1" }),
 ];
+
+/// Serviços de nuvem que não são chat (voz, embeddings, imagem): a chave vive no mesmo lugar
+/// (`ORION_KEY_<ID>`), mas eles não entram na ordem de provedores de modelo.
+pub const SERVICOS: &[(&str, &str, &str)] = &[
+    ("elevenlabs", "ElevenLabs", "voz (TTS) e transcrição"),
+    ("assemblyai", "AssemblyAI", "transcrição"),
+    ("deepgram", "Deepgram", "transcrição"),
+    ("gladia", "Gladia", "transcrição"),
+    ("jina", "Jina AI", "embeddings e rerank"),
+    ("voyage", "Voyage AI", "embeddings e rerank"),
+    ("stability", "Stability AI", "imagem"),
+];
+
+/// Troca `{VAR}` / `{VAR|padrão}` pelo valor do ambiente ou do cofre. Sem valor, o token fica.
+pub fn resolver(url: &str) -> String {
+    let mut out = String::new();
+    let mut resto = url;
+    while let Some(i) = resto.find('{') {
+        out.push_str(&resto[..i]);
+        let Some(f) = resto[i..].find('}') else { break };
+        let token = &resto[i + 1..i + f];
+        let (nome, padrao) = token.split_once('|').map_or((token, None), |(n, p)| (n, Some(p)));
+        match crate::secrets::get_secret(nome).map(|v| v.trim().to_string()).filter(|v| !v.is_empty()).or(padrao.map(String::from)) {
+            Some(v) => out.push_str(v.trim_end_matches('/')),
+            None => out.push_str(&resto[i..=i + f]),
+        }
+        resto = &resto[i + f + 1..];
+    }
+    out.push_str(resto);
+    out
+}
 
 pub fn catalogado(id: &str) -> Option<&'static Catalogado> {
     CATALOGO.iter().find(|(k, _)| *k == id).map(|(_, c)| c)
@@ -81,7 +124,13 @@ impl ProvedorConf {
         if !self.url.is_empty() {
             return self.url.clone();
         }
-        catalogado(&self.id).map(|c| c.base_url.to_string()).unwrap_or_default()
+        catalogado(&self.id).map(|c| resolver(c.base_url)).unwrap_or_default()
+    }
+
+    /// Falta alguma variável do endereço (conta, região, broker): o provedor não pode ser chamado.
+    pub fn endereco_completo(&self) -> bool {
+        let u = self.base_url();
+        !u.is_empty() && !u.contains('{') && u.starts_with("http")
     }
 
     /// (camada, modelo) configurados; camada "" é o padrão.
@@ -103,6 +152,11 @@ pub fn parse_provedores(json: &str) -> Result<Vec<ProvedorConf>, String> {
     let mut vistos = std::collections::HashSet::new();
     let mut out = vec![];
     for p in lista {
+        // provedor que saiu do catálogo (sem 'url' própria): ignora em vez de quebrar a inicialização
+        if p.url.is_empty() && REMOVIDOS.contains(&p.id.trim().to_lowercase().as_str()) {
+            tracing::warn!("provedor '{}' saiu do catálogo e foi ignorado", p.id);
+            continue;
+        }
         let p = p.validar()?;
         if !vistos.insert(p.id.clone()) {
             return Err(format!("provedor repetido: {}", p.id));
@@ -122,13 +176,28 @@ pub fn defaults(id: &str) -> Option<ProvedorConf> {
     let model = match id {
         "gemini" => "gemini-3.5-flash-lite",
         "groq" => "llama-3.3-70b-versatile",
-        "cerebras" => "gpt-oss-120b",
         "openrouter" => "openrouter/free",
-        "mistral" => "mistral-small-latest",
-        "github" => "openai/gpt-4.1-mini",
         "nvidia" => "meta/llama-3.1-8b-instruct",
         "zai" => "glm-4.5-flash",
+        "bedrock" => "openai.gpt-oss-120b-1:0",
+        "cohere" => "command-a-03-2025",
+        "cloudflare" => "@cf/openai/gpt-oss-120b",
+        "huggingface" => "openai/gpt-oss-120b",
+        "ollama_cloud" => "gpt-oss:120b",
+        "vercel" => "openai/gpt-oss-120b",
+        "pollinations" => "openai",
+        "siliconflow" => "Qwen/Qwen3-8B",
+        "llm7" => "gpt-4o-mini",
+        "ovh" => "gpt-oss-120b",
+        "kilo" => "kilo-auto/free",
+        "aionlabs" => "aion-2.0",
+        "gonka" => "Qwen/Qwen3-235B-A22B-Instruct-2507-FP8",
+        "opencode" => "deepseek-v4-flash",
         _ => return None,
     };
     Some(ProvedorConf { id: id.into(), padrao: model.into(), ..Default::default() })
 }
+
+/// Ids que já existiram no catálogo e saíram (o Antônio não tem chave deles): quem os guardou no
+/// banco ou no `.env` não deve quebrar a inicialização.
+pub const REMOVIDOS: [&str; 4] = ["cerebras", "mistral", "github", "inception"];

@@ -12,6 +12,7 @@ fn ferramenta() -> orion_core::tools::registry::Tool {
         brave_key: sem_chave.clone(),
         image_key: sem_chave,
         image_model: String::new(),
+        image_provider: "gemini".into(),
         image_dir: None,
         cidade_padrao: String::new(),
     };

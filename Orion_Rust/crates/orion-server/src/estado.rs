@@ -186,6 +186,10 @@ fn espera(camada: &str) -> f64 {
 pub fn endpoints_dos_provedores(settings: &Settings, camadas: Option<&[&str]>) -> Vec<Endpoint> {
     let mut eps = vec![];
     for p in &settings.provedores {
+        if !p.endereco_completo() {
+            tracing::warn!("provedor {} sem endereço completo (conta, região ou broker): fica de fora", p.id);
+            continue;
+        }
         let env = orion_ai::provedores::chave_env(&p.id);
         let Some(chave) = get_secret(&env) else {
             tracing::warn!("provedor {} sem chave ({env}): fica de fora", p.id);
@@ -308,10 +312,18 @@ pub fn vision_from_settings(settings: &Settings) -> Option<orion_ai::vision::Vis
 }
 
 pub fn transcriber_from_settings(settings: &Settings) -> Option<orion_ai::transcribe::Transcriber> {
-    let fallback = if settings.transcribe_groq_fallback {
+    // Mesmo opt-in de sempre: o áudio só pode sair do computador com ORION_TRANSCRIBE_GROQ_FALLBACK ligado,
+    // seja qual for o serviço escolhido em ORION_TRANSCRIBE_PROVIDER (REGRAS.md: transcrever mídia é comando seu).
+    let fallback = if settings.transcribe_groq_fallback && settings.transcribe_provider != "groq" {
+        get_secret(&orion_ai::provedores::chave_env(&settings.transcribe_provider))
+            .filter(|k| !k.trim().is_empty())
+            .and_then(|k| orion_ai::transcribe::Transcriber::servico(&settings.transcribe_provider, &k, "").ok())
+    } else if settings.transcribe_groq_fallback {
         Some(settings.transcribe_api_key.clone())
             .filter(|k| !k.is_empty())
             .or_else(|| get_secret("ORION_TRANSCRIBE_API_KEY"))
+            .or_else(|| get_secret(&orion_ai::provedores::chave_env("groq")))
+            .filter(|k| !k.trim().is_empty())
             .and_then(|k| orion_ai::transcribe::Transcriber::new(&k, &settings.transcribe_url, &settings.transcribe_model).ok())
     } else {
         None
@@ -360,7 +372,13 @@ fn discover_model(settings: &Settings, kind: &str) -> Option<std::path::PathBuf>
 
 /// Sem chave de API, sem embeddings: a busca segue só por palavra-chave.
 pub fn embedder_from_settings(settings: &Settings) -> Option<Arc<dyn orion_store::Embedder>> {
-    let chave = Some(settings.embed_api_key.clone()).filter(|k| !k.is_empty()).or_else(|| get_secret("ORION_EMBED_API_KEY"))?;
+    if let Some(motor) = orion_ai::servicos::Motor::de_id(&settings.embed_provider) {
+        let chave = Some(settings.embed_api_key.clone()).filter(|k| !k.is_empty()).or_else(|| get_secret(&orion_ai::provedores::chave_env(motor.id()))).filter(|k| !k.trim().is_empty())?;
+        // o modelo padrão do Gemini não vale para os outros serviços
+        let modelo = if settings.embed_model == "gemini-embedding-001" { "" } else { settings.embed_model.as_str() };
+        return orion_ai::servicos::RemoteEmbedder::new(motor, &chave, modelo, settings.embed_dim).ok().map(|e| Arc::new(e) as Arc<dyn orion_store::Embedder>);
+    }
+    let chave = Some(settings.embed_api_key.clone()).filter(|k| !k.is_empty()).or_else(|| get_secret("ORION_EMBED_API_KEY")).or_else(|| get_secret(&orion_ai::provedores::chave_env("gemini")))?;
     orion_ai::embedders::GeminiEmbedder::new(&chave, &settings.embed_model, settings.embed_dim).ok().map(|e| Arc::new(e) as Arc<dyn orion_store::Embedder>)
 }
 
@@ -376,7 +394,13 @@ pub fn memory_from_settings(settings: &Settings) -> anyhow::Result<Store> {
         }
         Err(e) => return Err(e.into()),
     };
-    if settings.rerank {
+    if let Some(motor) = orion_ai::servicos::Motor::de_id(&settings.rerank_provider) {
+        // Opt-in explícito: o texto dos trechos candidatos sai para o serviço escolhido.
+        match get_secret(&orion_ai::provedores::chave_env(motor.id())).filter(|k| !k.trim().is_empty()).map(|k| orion_ai::servicos::RemoteReranker::new(motor, &k, &settings.rerank_model)) {
+            Some(Ok(r)) => *s.reranker.lock() = Some(Arc::new(r)),
+            _ => tracing::warn!("rerank remoto desligado: falta a chave {}", orion_ai::provedores::chave_env(motor.id())),
+        }
+    } else if settings.rerank {
         let dir = if settings.rerank_model_dir.trim().is_empty() {
             settings.data_dir.join("modelos").join("rerank")
         } else {
@@ -413,6 +437,13 @@ pub fn speaker_from_settings(settings: &Settings) -> Option<Arc<dyn orion_core::
     }
     // Voz do Orion: Gemini (Charon calmo, mesma chave do Gemini). Se falhar (sem chave, crédito, rede),
     // cai na voz local para a resposta não ficar muda.
+    if settings.voice_tts_engine == "elevenlabs" {
+        let eleven: Arc<dyn orion_core::voice::Speaker> = Arc::new(orion_core::elevenlabs_voice::ElevenLabsSpeaker::new(&settings.voice_elevenlabs_voice));
+        return Some(match voz_local(settings) {
+            Some(reserva) => Arc::new(SpeakerComReserva { primario: eleven, reserva }),
+            None => eleven,
+        });
+    }
     if settings.voice_tts_engine == "gemini" {
         return Some(match voz_local(settings) {
             Some(reserva) => Arc::new(SpeakerComReserva { primario: gemini_voice(settings), reserva }),
@@ -748,6 +779,7 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
                     &["ORION_IMAGE_API_KEY", "ORION_SEARCH_API_KEY", "ORION_EMBED_API_KEY"],
                 ),
                 image_model: settings.image_model.clone(),
+                image_provider: settings.image_provider.clone(),
                 image_dir: Some(settings.data_dir.join("imagens")),
                 cidade_padrao: settings.weather_city.clone(),
             });

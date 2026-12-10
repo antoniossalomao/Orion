@@ -354,7 +354,7 @@ fn section_one<'a>(app: &'a App, sec: Sec) -> El<'a> {
                 }
             } else {
             c = c.push(sh(crate::i18n::text("Cotas das APIs gratuitas · hoje")));
-            for (l, v, s) in [("Gemini (API)", 62.0, "930 de 1.500"), ("Groq", 100.0, "esgotada até 00:00"), ("Cerebras", 18.0, "180 de 1.000"), ("OpenRouter (free)", 40.0, "20 de 50"), ("Mistral", 9.0, "90 de 1.000")] {
+            for (l, v, s) in [("Gemini (API)", 62.0, "930 de 1.500"), ("Groq", 100.0, "esgotada até 00:00"), ("Cohere", 18.0, "180 de 1.000"), ("OpenRouter (free)", 40.0, "20 de 50"), ("NVIDIA NIM", 9.0, "90 de 1.000")] {
                 c = c.push(hbar_sz(l, v, s, if v >= 100.0 { t::DANGER } else { t::FG2 }, 11.5));
             }
             c = c.push(sh(crate::i18n::text("Assinaturas")));
@@ -451,7 +451,7 @@ fn section_one<'a>(app: &'a App, sec: Sec) -> El<'a> {
                     c = c.push(setting(&nome, &if pct >= 100.0 { crate::i18n::text("Cota da semana esgotada").to_string() } else { crate::i18n::formatted("{:.0}% da cota da semana usada", format!("{:.0}% da cota da semana usada", pct)) }, badge(if pct >= 100.0 { crate::i18n::text("esgotada") } else { "ok" }, if pct >= 100.0 { Tone::Err } else { Tone::Ok })));
                 }
             } else {
-            for (i, (l, v)) in [("Gemini (API)", 62), ("Groq", 100), ("Cerebras", 18), ("OpenRouter (free)", 40), ("Mistral", 9)].iter().enumerate() {
+            for (i, (l, v)) in [("Gemini (API)", 62), ("Groq", 100), ("Cohere", 18), ("OpenRouter (free)", 40), ("NVIDIA NIM", 9)].iter().enumerate() {
                     let d = if *v >= 100 { crate::i18n::text("Sem cota até 00:00").to_string() } else { crate::i18n::formatted("{}% da cota disponível", format!("{}% da cota disponível", 100 - v)) };
                     c = c.push(setting_el(row![mono_muted(&(i + 1).to_string()), tx(crate::i18n::text(l), 13.5, t::FG)].spacing(t::SP_2).into(), &d, row_c(vec![tip(ib("up", Some(toast("Reordenar")), false), crate::i18n::text("Subir na ordem")), btn(crate::i18n::text("Chave"), Kind::Normal, true, None, Some(toast(crate::i18n::text("Colar a chave (simulado)"))))])));
                 }

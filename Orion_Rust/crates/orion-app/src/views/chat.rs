@@ -12,7 +12,7 @@ use iced::{Border, Font, Length};
 
 pub fn via_label(p: &Prefs) -> String {
     match p.prov {
-        0 => "Orion · Cerebras".into(),
+        0 => "Orion · Groq".into(),
         4 => "Orion · Gemini".into(),
         _ => p.model_label(),
     }

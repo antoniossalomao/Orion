@@ -21,7 +21,7 @@ pub fn provedores_gratuitos() -> Vec<String> {
         .map(|s| s.to_string())
         .collect();
     for (_, c) in CATALOGO {
-        if let Some(h) = url::Url::parse(c.base_url).ok().and_then(|u| u.host_str().map(String::from)) {
+        if let Some(h) = url::Url::parse(&crate::provedores::resolver(c.base_url)).ok().and_then(|u| u.host_str().map(String::from)) {
             v.push(h);
         }
     }

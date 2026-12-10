@@ -42,9 +42,13 @@ Toda chamada a um destino de fora grava uma linha em `external_calls` (sem o con
 
 | Destino | Para quê | Condição |
 |---|---|---|
-| Provedores de modelo (Gemini, Groq, Cerebras, OpenRouter, Mistral, GitHub Models, NVIDIA, Z.ai ou endpoint com `url`) | Chat | Ordem em `ORION_PROVEDORES`; cota gratuita; chave com `orion chave <id>` |
+| Provedores de modelo (Gemini, Groq, OpenRouter, NVIDIA, Z.ai, Amazon Bedrock, Cohere, Cloudflare Workers AI, Hugging Face, Ollama nuvem, Vercel AI Gateway, Pollinations, SiliconFlow, LLM7, OVHcloud, Kilo Code, AionLabs, Gonka, OpenCode Zen ou endpoint com `url`) | Chat | Ordem em `ORION_PROVEDORES`; cota gratuita; chave com `orion chave <id>` |
 | Groq (Whisper) | Transcrição de voz e de mídia | Python: `ORION_TRANSCRIBE_API_KEY`; Rust: exige também `ORION_TRANSCRIBE_GROQ_FALLBACK=true` |
 | Gemini | Embeddings (`gemini-embedding-001`), visão, voz ao vivo, pesquisa com Google Search | Chave do Google AI Studio; voz ao vivo é opt-in |
+| ElevenLabs | Voz (`ORION_VOICE_TTS_ENGINE=elevenlabs`) e transcrição | Chave `ORION_KEY_ELEVENLABS`; transcrição exige o opt-in de áudio |
+| Deepgram, AssemblyAI, Gladia | Transcrição (`ORION_TRANSCRIBE_PROVIDER`) | Chave `ORION_KEY_<ID>`; exige `ORION_TRANSCRIBE_GROQ_FALLBACK=true` |
+| Jina, Voyage, Cohere | Embeddings (`ORION_EMBED_PROVIDER`) e rerank da memória (`ORION_RERANK_PROVIDER`) | Chave `ORION_KEY_<ID>`; rerank é opt-in |
+| Stability, Pollinations | Imagem (`ORION_IMAGE_PROVIDER`) | Chave `ORION_KEY_<ID>`; só no pedido de imagem |
 | Brave Search | `pesquisar_internet` | Opt-in (`ORION_WEB_TOOLS`) |
 | github.com | Clone raso de repositório público ao criar projeto com `git_url` (sem credencial, sem hooks) | Pedido seu na criação do projeto; bloqueado no pânico |
 | Microsoft (edge-tts) | Fala das respostas | Corte com `ORION_VOICE_SPEAK=false`; só o texto da resposta sai |

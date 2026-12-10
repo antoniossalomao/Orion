@@ -80,6 +80,7 @@ pub mod vigia;
 pub mod visao_cli;
 pub mod visao_local;
 pub mod voice;
+pub mod elevenlabs_voice;
 pub mod gemini_voice;
 pub mod wake;
 pub mod wake_whisper;

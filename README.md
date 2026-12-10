@@ -70,7 +70,7 @@ O arquivo de exemplo é `.env.example`; as escolhas salvas no app prevalecem par
 | Variável | Uso |
 |---|---|
 | `ORION_ADMIN_TOKEN` | Credencial de máquina (16+ caracteres) para scripts e a ponte de desktop |
-| `ORION_PROVEDORES` | Provedores de modelo em ordem de prioridade (Gemini, Groq, Cerebras, OpenRouter, Mistral, GitHub Models, NVIDIA, Z.ai ou outro com `url`) |
+| `ORION_PROVEDORES` | Provedores de modelo em ordem de prioridade (Gemini, Groq, OpenRouter, NVIDIA, Z.ai, Bedrock, Cohere, Cloudflare, Hugging Face, Ollama nuvem, Vercel, Pollinations, SiliconFlow, LLM7, OVHcloud, Kilo, AionLabs, Gonka, OpenCode ou outro com `url`; chaves em `ORION_KEY_<ID>`, veja `.env.example`) |
 | `ORION_GATEWAY_URL`, `ORION_GATEWAY_MODEL`, `ORION_GATEWAY_API_KEY` | Endpoint avulso compatível com a API da OpenAI (opcional) |
 | `ORION_DATA_DIR` | Onde fica o `orion.db` (padrão: pasta de dados do usuário no sistema) |
 | `ORION_HOST`, `ORION_PORT`, `ORION_ALLOWED_HOSTS` | Só `127.0.0.1` por padrão. Acesso de fora (ex.: Tailscale) só sobe com login |

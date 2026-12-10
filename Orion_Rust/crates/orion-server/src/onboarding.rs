@@ -91,12 +91,34 @@ impl Drop for Setup {
 pub(crate) const SECRET_NAMES: &[&str] = &[
     "ORION_KEY_GEMINI",
     "ORION_KEY_GROQ",
-    "ORION_KEY_CEREBRAS",
     "ORION_KEY_OPENROUTER",
-    "ORION_KEY_MISTRAL",
-    "ORION_KEY_GITHUB",
     "ORION_KEY_NVIDIA",
     "ORION_KEY_ZAI",
+    "ORION_KEY_BEDROCK",
+    "ORION_KEY_COHERE",
+    "ORION_KEY_CLOUDFLARE",
+    "ORION_KEY_HUGGINGFACE",
+    "ORION_KEY_OLLAMA_CLOUD",
+    "ORION_KEY_VERCEL",
+    "ORION_KEY_POLLINATIONS",
+    "ORION_KEY_SILICONFLOW",
+    "ORION_KEY_LLM7",
+    "ORION_KEY_OVH",
+    "ORION_KEY_KILO",
+    "ORION_KEY_AIONLABS",
+    "ORION_KEY_GONKA",
+    "ORION_KEY_OPENCODE",
+    "ORION_KEY_ELEVENLABS",
+    "ORION_KEY_ASSEMBLYAI",
+    "ORION_KEY_DEEPGRAM",
+    "ORION_KEY_GLADIA",
+    "ORION_KEY_JINA",
+    "ORION_KEY_VOYAGE",
+    "ORION_KEY_STABILITY",
+    // endereços que dependem de conta, região ou broker (não são segredos de verdade, mas ficam no cofre)
+    "ORION_CLOUDFLARE_ACCOUNT_ID",
+    "ORION_BEDROCK_REGION",
+    "ORION_GONKA_URL",
     "ORION_BRAVE_API_KEY",
     "ORION_TELEGRAM_TOKEN",
     "ORION_GITHUB_TOKEN",
@@ -337,13 +359,16 @@ pub async fn test_connection(body: Value) -> Result<Value, String> {
         .map_err(|_| "não foi possível iniciar a conexão")?;
     let req = match provider {
         "google" => client.get("https://generativelanguage.googleapis.com/v1beta/models").header("x-goog-api-key", &*key),
-        "groq" => client.get("https://api.groq.com/openai/v1/models").bearer_auth(&*key),
-        "cerebras" => client.get("https://api.cerebras.ai/v1/models").bearer_auth(&*key),
         "openrouter" => client.get("https://openrouter.ai/api/v1/key").bearer_auth(&*key),
-        "mistral" => client.get("https://api.mistral.ai/v1/models").bearer_auth(&*key),
-        "github" => client.get("https://api.github.com/user").header("User-Agent", "Orion").bearer_auth(&*key),
-        "nvidia" => client.get("https://integrate.api.nvidia.com/v1/models").bearer_auth(&*key),
-        "zai" => client.get("https://api.z.ai/api/paas/v4/models").bearer_auth(&*key),
+        "cloudflare" => client.get("https://api.cloudflare.com/client/v4/user/tokens/verify").bearer_auth(&*key),
+        // serviços de voz, embeddings e imagem: só uma consulta barata de conta ou um texto mínimo
+        "elevenlabs" => client.get("https://api.elevenlabs.io/v1/user").header("xi-api-key", &*key),
+        "assemblyai" => client.get("https://api.assemblyai.com/v2/transcript?limit=1").header("authorization", &*key),
+        "deepgram" => client.get("https://api.deepgram.com/v1/auth/token").header("authorization", format!("Token {}", &*key)),
+        "gladia" => client.get("https://api.gladia.io/v2/pre-recorded?limit=1").header("x-gladia-key", &*key),
+        "stability" => client.get("https://api.stability.ai/v1/user/account").bearer_auth(&*key),
+        "jina" => client.post("https://api.jina.ai/v1/embeddings").bearer_auth(&*key).json(&json!({"model": "jina-embeddings-v3", "task": "retrieval.query", "dimensions": 64, "input": ["ok"]})),
+        "voyage" => client.post("https://api.voyageai.com/v1/embeddings").bearer_auth(&*key).json(&json!({"model": "voyage-3.5", "input": ["ok"], "output_dimension": 256})),
         "brave" => client
             .get("https://api.search.brave.com/res/v1/web/search")
             .query(&[("q", "Orion"), ("count", "1")])
@@ -354,7 +379,16 @@ pub async fn test_connection(body: Value) -> Result<Value, String> {
             }
             client.get(format!("https://api.telegram.org/bot{}/getMe", &*key))
         }
-        _ => return Err("integração desconhecida".into()),
+        // provedores de chat do catálogo: lista de modelos no formato da OpenAI
+        outro => {
+            let id = if outro == "google" { "gemini" } else { outro };
+            let Some(c) = orion_ai::provedores::catalogado(id) else { return Err("integração desconhecida".into()) };
+            let base = orion_ai::provedores::resolver(c.base_url);
+            if base.contains('{') || !base.starts_with("https://") {
+                return Err("falta o endereço deste provedor (conta, região ou broker) no .env".into());
+            }
+            client.get(format!("{}/models", base.trim_end_matches('/'))).bearer_auth(&*key)
+        }
     };
     let resp = req.send().await.map_err(|_| "não foi possível conectar; confira a rede e tente novamente")?;
     if !resp.status().is_success() {

@@ -98,6 +98,8 @@ pub struct WebOpcoes {
     pub brave_key: Chave,
     pub image_key: Chave,
     pub image_model: String,
+    /// `gemini`, `stability` ou `pollinations`; os dois últimos leem `ORION_KEY_<ID>`.
+    pub image_provider: String,
     pub image_dir: Option<PathBuf>,
     pub cidade_padrao: String,
 }
@@ -311,10 +313,37 @@ fn web_tools_basicas(o: WebOpcoes) -> Vec<Tool> {
                 let c = cliente(90);
                 async move {
                     let Some(pasta) = o.image_dir.clone() else { return Ok(json!({"erro": "geração de imagem desligada neste Orion"})) };
-                    let Some(chave) = (o.image_key)() else { return Ok(json!({"erro": "sem chave de imagem (ORION_IMAGE_API_KEY ou a do Google AI Studio)"})) };
+                    let externo = matches!(o.image_provider.as_str(), "stability" | "pollinations");
+                    let chave = if externo { orion_ai::secrets::get_secret(&orion_ai::provedores::chave_env(&o.image_provider)) } else { (o.image_key)() };
+                    let Some(chave) = chave.filter(|k| !k.trim().is_empty()) else {
+                        return Ok(json!({"erro": if externo { format!("sem chave de imagem ({})", orion_ai::provedores::chave_env(&o.image_provider)) } else { "sem chave de imagem (ORION_IMAGE_API_KEY ou a do Google AI Studio)".to_string() }}));
+                    };
                     let pedido: String = a.s("descricao")?.trim().chars().take(2000).collect();
                     if pedido.is_empty() {
                         return Ok(json!({"erro": "descrição vazia"}));
+                    }
+                    if externo {
+                        let (provedor, texto) = (o.image_provider.clone(), pedido.clone());
+                        let r = tokio::task::spawn_blocking(move || orion_ai::servicos::gerar_imagem(&provedor, &chave, &texto, None)).await;
+                        let img = match r {
+                            Ok(Ok(i)) => i,
+                            Ok(Err(e)) => return Ok(json!({"erro": format!("a geração falhou: {}", e.chars().take(160).collect::<String>())})),
+                            Err(_) => return Ok(json!({"erro": "a geração foi interrompida"})),
+                        };
+                        let Some(ext) = tipo_imagem(&img.mime) else { return Ok(json!({"erro": "o provedor devolveu um tipo de imagem não aceito"})) };
+                        if img.bytes.is_empty() || img.bytes.len() > MAX_IMAGEM || !assinatura_confere(&img.bytes, &img.mime) {
+                            return Ok(json!({"erro": "o provedor devolveu uma imagem inválida ou grande demais"}));
+                        }
+                        std::fs::create_dir_all(&pasta)?;
+                        let mut r4 = [0u8; 4];
+                        rand::thread_rng().fill_bytes(&mut r4);
+                        let nome = format!("img-{}-{}{ext}", crate::util::agora() as i64, hex::encode(r4));
+                        std::fs::write(pasta.join(&nome), &img.bytes)?;
+                        podar_imagens(&pasta);
+                        return Ok(json!({
+                            "ok": true, "arquivo": nome, "markdown": format!("![{}](/imagens/{nome})", alt(&pedido)),
+                            "aviso": "Copie o campo 'markdown' na resposta para o Antônio ver a imagem.",
+                        }));
                     }
                     let corpo = json!({"contents": [{"parts": [{"text": pedido}]}], "generationConfig": {"responseModalities": ["TEXT", "IMAGE"]}});
                     let mut m = saidas::medir("gemini", "image", &o.image_model, corpo.to_string().len(), "texto");
