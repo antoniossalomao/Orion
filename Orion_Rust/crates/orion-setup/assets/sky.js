@@ -16,7 +16,7 @@
     var z = rnd(), x = rnd(), y = rnd();
     var ph = rnd() * Math.PI * 2, sp = 0.15 + rnd() * 0.35;
     var tint = rnd() < 0.15 ? [255, 220, 190] : (rnd() < 0.25 ? [190, 205, 255] : [225, 230, 242]);
-    bg.push({ x: x, y: y, z: z, r: 0.25 + z * z * 1.1, a: 0.12 + z * 0.55, ph: ph, sp: sp, tint: tint });
+    bg.push({ x: x, y: y, z: z, r: 0.25 + z * z * 1.1, a: 0.08 + z * 0.4, ph: ph, sp: sp, tint: tint });
   }
   for (var j = 0; j < 90; j++) {
     var t = rnd();
@@ -68,11 +68,11 @@
     g.fillStyle = '#07080b'; g.fillRect(0, 0, W, H);
     var vmax = Math.max(W, H) * 0.8;
     var vg = g.createRadialGradient(W * 0.45, H * 0.45, 0, W * 0.45, H * 0.45, vmax);
-    vg.addColorStop(0, 'rgba(22,26,40,0.9)'); vg.addColorStop(1, 'rgba(22,26,40,0)');
+    vg.addColorStop(0, 'rgba(16,19,30,0.5)'); vg.addColorStop(1, 'rgba(22,26,40,0)');
     g.fillStyle = vg; g.fillRect(0, 0, W, H);
     g.globalCompositeOperation = 'lighter';
-    dust.forEach(function (d) { glow(g, d.x * W, d.y * H, d.r * 4, KIND.cool, d.a * 0.55); });
-    var nx = 0.5 * W, ny = 0.64 * H, m = Math.min(W, H), nb = 0.3;
+    dust.forEach(function (d) { glow(g, d.x * W, d.y * H, d.r * 4, KIND.cool, d.a * 0.3); });
+    var nx = 0.5 * W, ny = 0.64 * H, m = Math.min(W, H), nb = 0.14;
     glow(g, nx, ny, m * 0.75, KIND.neb1, 0.20 * nb);
     glow(g, nx + 10, ny + 8, m * 0.38, KIND.neb2, 0.18 * nb);
     glow(g, nx + 4, ny + 4, m * 0.10, KIND.white, 0.10 * nb);
@@ -80,7 +80,7 @@
   }
 
   function fit() {
-    var d = Math.max(1, window.devicePixelRatio || 1);
+    var d = Math.min(4, Math.max(2, (window.devicePixelRatio || 1) * 1.5));
     if (backdrop && d === dpr && canvas.width === Math.round(W * dpr)) return;
     dpr = d;
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);

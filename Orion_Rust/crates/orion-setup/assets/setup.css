@@ -34,7 +34,7 @@ input { font: inherit; color: inherit; }
 .body { display: grid; grid-template-columns: 468px 1fr; min-height: 0; border-top: 1px solid var(--line); }
 
 /* céu */
-.sky { position: relative; width: 468px; height: 559px; background: #07080b; overflow: hidden; border-right: 1px solid var(--line); }
+.sky { position: relative; width: 468px; height: 559px; background: #040507; overflow: hidden; border-right: 1px solid var(--line); }
 .sky canvas { position: absolute; inset: 0; width: 468px; height: 559px; display: block; }
 .sky .cap { position: absolute; left: 0; right: 0; bottom: 0; height: 130px; pointer-events: none;
   background: linear-gradient(to bottom, transparent, rgba(7,8,11,.88)); }
