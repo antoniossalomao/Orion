@@ -27,7 +27,7 @@ extern "system" {
 #[link(name = "gdi32")]
 extern "system" {
     fn CreateSolidBrush(color: u32) -> isize;
-    fn CreateRoundRectRgn(left: i32, top: i32, right: i32, bottom: i32, ellipse_w: i32, ellipse_h: i32) -> isize;
+    fn CreatePolygonRgn(points: *const windows_sys::Win32::Foundation::POINT, count: i32, mode: i32) -> isize;
     fn DeleteObject(object: isize) -> i32;
 }
 #[link(name = "kernel32")]
@@ -118,7 +118,7 @@ pub fn window_focused(hwnd: isize) -> bool { unsafe { GetForegroundWindow() == h
 
 /// Recorta inclusive no renderizador CPU e centraliza no monitor atual, sem roubar o foco.
 /// Coordenadas físicas preservam monitores à esquerda e escalas diferentes do Windows.
-pub fn style_island_window(hwnd: isize, radius: i32, interactive: bool) {
+pub fn style_island_window(hwnd: isize, radius: i32, shoulder: i32, interactive: bool) {
     use windows_sys::Win32::Foundation::RECT;
     use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
     unsafe {
@@ -131,8 +131,7 @@ pub fn style_island_window(hwnd: isize, radius: i32, interactive: bool) {
         if GetWindowRect(hwnd, &mut rect) == 0 { return; }
         let (width, height) = (rect.right - rect.left, rect.bottom - rect.top);
         let dpi = GetDpiForWindow(hwnd).max(96) as f32 / 96.0;
-        let diameter = (radius as f32 * dpi * 2.0).round() as i32;
-        let region = CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter);
+        let region = island_region(width, height, radius as f32 * dpi, shoulder as f32 * dpi);
         // O Windows assume a região só quando SetWindowRgn dá certo.
         if region != 0 && SetWindowRgn(hwnd, region, 1) == 0 { DeleteObject(region); }
         let monitor = MonitorFromWindow(hwnd as _, MONITOR_DEFAULTTONEAREST);
@@ -141,13 +140,36 @@ pub fn style_island_window(hwnd: isize, radius: i32, interactive: bool) {
         if GetMonitorInfoW(monitor, &mut info) != 0 {
             let work = info.rcWork;
             let x = work.left + ((work.right - work.left - width) / 2).max(0);
-            let y = work.top + (12.0 * dpi).round() as i32;
+            // Colada na borda superior do monitor: os ombros côncavos fundem a ilha à tela.
+            let y = info.rcMonitor.top;
             let flags = SWP_NOSIZE | SWP_NOACTIVATE | if style != original { SWP_FRAMECHANGED } else { 0 };
             SetWindowPos(hwnd, -1, x, y, 0, 0, flags);
         }
         atributo(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE);
         atributo(hwnd, DWMWA_BORDER_COLOR, 0xFFFF_FFFE);
     }
+}
+
+/// Região da ilha: topo reto, ombros côncavos nas pontas e cantos de baixo arredondados.
+/// A região só recorta; o desenho suave (com alfa) é do app.
+unsafe fn island_region(width: i32, height: i32, radius: f32, shoulder: f32) -> isize {
+    use windows_sys::Win32::Foundation::POINT;
+    let (w, h) = (width as f32, height as f32);
+    let radius = radius.min(h / 2.0).max(0.0);
+    let mut pts: Vec<(f32, f32)> = vec![(0.0, 0.0), (w, 0.0)];
+    let steps = 16;
+    let arc = |pts: &mut Vec<(f32, f32)>, cx: f32, cy: f32, r: f32, from: f32, to: f32| {
+        for i in 0..=steps {
+            let a = (from + (to - from) * i as f32 / steps as f32).to_radians();
+            pts.push((cx + r * a.cos(), cy + r * a.sin()));
+        }
+    };
+    arc(&mut pts, w, shoulder, shoulder, -90.0, -180.0);
+    arc(&mut pts, w - shoulder - radius, h - radius, radius, 0.0, 90.0);
+    arc(&mut pts, shoulder + radius, h - radius, radius, 90.0, 180.0);
+    arc(&mut pts, 0.0, shoulder, shoulder, 0.0, -90.0);
+    let pts: Vec<POINT> = pts.into_iter().map(|(x, y)| POINT { x: x.round() as i32, y: y.round() as i32 }).collect();
+    CreatePolygonRgn(pts.as_ptr(), pts.len() as i32, 1) // ALTERNATE
 }
 
 fn atributo(hwnd: isize, qual: u32, valor: u32) -> bool {

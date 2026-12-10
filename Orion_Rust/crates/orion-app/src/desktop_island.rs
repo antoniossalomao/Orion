@@ -8,12 +8,26 @@ use std::time::{Duration, Instant};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode { Compact, Desktop, Expanded }
 
+/// Largura de cada ombro côncavo que funde a ilha à borda superior da tela (como um notch).
+pub const SHOULDER: f32 = 14.0;
+
 impl Mode {
+    /// Tamanho da janela: corpo da ilha mais um ombro de cada lado.
     pub fn size(self) -> Size {
+        let (w, h) = match self {
+            Self::Compact => (156.0, 36.0),
+            Self::Desktop => (344.0, 60.0),
+            Self::Expanded => (496.0, 264.0),
+        };
+        Size::new(w + 2.0 * SHOULDER, h)
+    }
+
+    /// Raio dos cantos de baixo, suave e proporcional à altura.
+    pub fn bottom_radius(self) -> f32 {
         match self {
-            Self::Compact => Size::new(156.0, 36.0),
-            Self::Desktop => Size::new(344.0, 60.0),
-            Self::Expanded => Size::new(496.0, 264.0),
+            Self::Compact => 16.0,
+            Self::Desktop => 24.0,
+            Self::Expanded => 28.0,
         }
     }
 }
@@ -141,12 +155,12 @@ impl App {
         let visibility = if changed { window::set_mode(id, if show { window::Mode::Windowed } else { window::Mode::Hidden }) } else { Task::none() };
         if show {
             let size = if self.p.reduced || self.system_reduces_motion { self.desktop_island.mode.size() } else { self.desktop_island.size() };
-            let radius = if self.desktop_island.mode == Mode::Expanded { 30 } else { 32 };
+            let radius = self.desktop_island.mode.bottom_radius().round() as i32;
             let interactive = self.desktop_island.mode == Mode::Expanded;
             return window::resize(id, size).chain(window::run(id, move |handle| {
                 if let Ok(handle) = handle.window_handle() {
                     if let window::raw_window_handle::RawWindowHandle::Win32(h) = handle.as_raw() {
-                        orion_platform::style_island_window(h.hwnd.get(), radius, interactive);
+                        orion_platform::style_island_window(h.hwnd.get(), radius, crate::desktop_island::SHOULDER as i32, interactive);
                     }
                 }
                 Msg::Noop

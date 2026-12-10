@@ -45,7 +45,7 @@ pub fn main_window() -> Option<isize> {
 #[cfg(not(windows))]
 pub fn set_main_window(_hwnd: isize) {}
 #[cfg(not(windows))]
-pub fn style_island_window(_hwnd: isize, _radius: i32, _interactive: bool) {}
+pub fn style_island_window(_hwnd: isize, _radius: i32, _shoulder: i32, _interactive: bool) {}
 #[cfg(not(windows))]
 pub fn desktop_focused() -> Option<bool> { None }
 #[cfg(not(windows))]

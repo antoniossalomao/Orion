@@ -6,7 +6,7 @@ use crate::desktop_island::{Event, Mode};
 use crate::theme as t;
 use crate::ui::*;
 use iced::alignment::Vertical;
-use iced::widget::{button, canvas, column, container, row, scrollable, text_editor, Space};
+use iced::widget::{button, canvas, column, container, row, scrollable, stack, text_editor, Space};
 use iced::{Border, Color, Length};
 
 fn action(event: Event) -> Msg { Msg::DesktopIsland(event) }
@@ -37,6 +37,44 @@ impl canvas::Program<Msg> for Signal {
     }
 }
 
+/// Corpo da ilha: topo reto e colado à tela, ombros côncavos que se fundem a ela e cantos de baixo
+/// arredondados e suaves. Desenhado com alfa, então as bordas saem sem serrilhado.
+struct Shape { radius: f32 }
+impl canvas::Program<Msg> for Shape {
+    type State = ();
+    fn draw(&self, _: &(), renderer: &iced::Renderer, _: &iced::Theme, bounds: iced::Rectangle, _: iced::mouse::Cursor) -> Vec<canvas::Geometry> {
+        use iced::Point;
+        let mut frame = canvas::Frame::new(renderer, bounds.size());
+        let (w, h, s) = (bounds.width, bounds.height, crate::desktop_island::SHOULDER);
+        let r = self.radius.min(h / 2.0);
+        // arcos por pontos (graus, y para baixo), na mesma ordem da região recortada em `orion-platform`
+        let mut pts: Vec<Point> = vec![Point::new(0.0, 0.0), Point::new(w, 0.0)];
+        let mut arc = |cx: f32, cy: f32, rad: f32, from: f32, to: f32| {
+            for i in 0..=24 {
+                let a = (from + (to - from) * i as f32 / 24.0).to_radians();
+                pts.push(Point::new(cx + rad * a.cos(), cy + rad * a.sin()));
+            }
+        };
+        arc(w, s, s, -90.0, -180.0);
+        arc(w - s - r, h - r, r, 0.0, 90.0);
+        arc(s + r, h - r, r, 90.0, 180.0);
+        arc(0.0, s, s, 0.0, -90.0);
+        let body = canvas::Path::new(|p| {
+            p.move_to(pts[0]);
+            for q in &pts[1..] { p.line_to(*q); }
+            p.close();
+        });
+        // contorno sem o topo: a ilha se funde à borda da tela
+        let edge = canvas::Path::new(|p| {
+            p.move_to(pts[2]);
+            for q in &pts[3..] { p.line_to(*q); }
+        });
+        frame.fill(&body, t::ISLAND_BG);
+        frame.stroke(&edge, canvas::Stroke::default().with_color(Color::from_rgba(1.0, 1.0, 1.0, 0.08)).with_width(1.0));
+        vec![frame.into_geometry()]
+    }
+}
+
 pub fn view(app: &App) -> El<'_> {
     let mode = app.desktop_island.mode;
     let shortcut = crate::keys::display(&crate::keys::effective("g_mini"));
@@ -47,13 +85,13 @@ pub fn view(app: &App) -> El<'_> {
         Mode::Compact => button(
             row![signal(false), Space::new().width(Length::Fill), signal(true)].align_y(Vertical::Center)
         ).padding([4, 16]).width(Length::Fill).height(Length::Fill).on_press(action(Event::Wake))
-            .style(|_, _| button::Style { background: Some(t::ISLAND_BG.into()), text_color: t::FG, border: Border { radius: 30.0.into(), ..Default::default() }, ..Default::default() }).into(),
+            .style(|_, _| button::Style { background: None, text_color: t::FG, border: Border::default(), ..Default::default() }).into(),
         Mode::Desktop => button(
             row![signal(false), column![txf("Orion", 16.0, t::FG, t::UI_MED), tx(crate::i18n::text(status), 11.0, t::FG3)].spacing(0), grow(),
                 container(tx(shortcut.clone(), 10.0, t::FG2)).padding([4, 8]).style(surface(Some(t::RAISE), Some(t::LINE2), 7.0)), signal(true)]
                 .spacing(10).align_y(Vertical::Center)
         ).padding([9, 18]).width(Length::Fill).height(Length::Fill).on_press(action(Event::Wake))
-            .style(|_, _| button::Style { background: Some(t::ISLAND_BG.into()), text_color: t::FG, border: Border { radius: 30.0.into(), ..Default::default() }, ..Default::default() }).into(),
+            .style(|_, _| button::Style { background: None, text_color: t::FG, border: Border::default(), ..Default::default() }).into(),
         Mode::Expanded => {
             let header = row![signal(false), txf("Orion", 18.0, t::FG, t::UI_MED),
                 tx(crate::i18n::text(status), 11.0, if active { t::OK } else { t::FG3 }), grow(),
@@ -98,6 +136,9 @@ pub fn view(app: &App) -> El<'_> {
             container(column![header, editor, preview, controls, footer].spacing(8)).padding([14, 20]).width(Length::Fill).height(Length::Fill).into()
         }
     };
-    container(body).width(Length::Fill).height(Length::Fill)
-        .style(move |_| container::Style { background: Some(t::ISLAND_BG.into()), text_color: Some(t::FG), border: Border { color: Color::from_rgba(1.0, 1.0, 1.0, 0.10), width: 1.0, radius: if mode == Mode::Expanded { 30.0.into() } else { 32.0.into() } }, ..Default::default() }).into()
+    let shoulder = crate::desktop_island::SHOULDER;
+    stack![
+        canvas(Shape { radius: mode.bottom_radius() }).width(Length::Fill).height(Length::Fill),
+        container(body).padding([0.0, shoulder]).width(Length::Fill).height(Length::Fill).style(|_| container::Style { text_color: Some(t::FG), ..Default::default() }),
+    ].width(Length::Fill).height(Length::Fill).into()
 }
