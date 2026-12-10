@@ -7,14 +7,13 @@ use crate::popover::Popover;
 use crate::sky::spinner;
 use crate::theme as t;
 use crate::ui::*;
-use crate::views::login::field_style;
 use crate::views::menus;
 use iced::alignment::Vertical;
-use iced::widget::{button, column, container, mouse_area, row, scrollable, stack, text_input};
+use iced::widget::{button, column, container, mouse_area, row, scrollable};
 use iced::{Background, Border, Length};
 
-const NAV: [(View, &str, &str); 6] = [(View::Home, "plus", "Nova conversa"), (View::Projetos, "folder", "Projetos"), (View::Maestro, "bolt", "Maestro"), (View::Memoria, "graph", "Memória"), (View::Aprovacoes, "shield", "Aprovações"), (View::Rotinas, "clock", "Rotinas")];
-const MORE: [(View, &str, &str); 3] = [(View::Nuvem, "cloud", "Segundo plano"), (View::Conhecimento, "book", "Conhecimento"), (View::Arquivadas, "archive", "Arquivadas")];
+const NAV: [(View, &str, &str); 4] = [(View::Home, "plus", "Nova conversa"), (View::Projetos, "folder", "Projetos"), (View::Memoria, "graph", "Memória"), (View::Aprovacoes, "shield", "Aprovações")];
+const MORE: [(View, &str, &str); 5] = [(View::Maestro, "bolt", "Maestro"), (View::Rotinas, "clock", "Rotinas"), (View::Nuvem, "cloud", "Segundo plano"), (View::Conhecimento, "book", "Conhecimento"), (View::Arquivadas, "archive", "Arquivadas")];
 
 fn nav_style(cur: bool) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
     move |_, st| {
@@ -64,32 +63,14 @@ impl<T> Rot for T {
 
 pub fn view(app: &App) -> El<'_> {
     let drawer = app.is_drawer_mode();
+    // Topo mínimo: recolher e o cinturão da marca (voltar e avançar seguem nos atalhos).
     let top = row![
         if drawer { tip(ib("close", Some(Msg::Drawer(false)), false), crate::i18n::text("Fechar menu")) } else { tip(ib("panelL", Some(Msg::Collapse), false), crate::i18n::text("Recolher (Ctrl B)")) },
-        container(row![belt_fg(false), txf("Orion", 15.0, t::FG, t::UI_MED)].spacing(t::SP_25).align_y(Vertical::Center)).padding(pad(0.0, t::SP_2, 0.0, t::SP_2)),
-        grow(),
-        if drawer { sp_w(0.0) } else { tip(ib("back", if app.hist.is_empty() { None } else { Some(Msg::Back) }, false), crate::i18n::text("Voltar")) },
-        if drawer { sp_w(0.0) } else { tip(ib("fwd", if app.fwd.is_empty() { None } else { Some(Msg::Fwd) }, false), crate::i18n::text("Avançar")) },
+        container(belt_fg(false)).padding(pad(0.0, t::SP_2, 0.0, t::SP_2)),
     ]
     .spacing(t::SP_05)
     .align_y(Vertical::Center)
     .height(Length::Fixed(46.0));
-
-    let search = stack![
-        text_input(crate::i18n::text("Procurar nas conversas"), &app.side_q)
-            .on_input(Msg::SideQ)
-            .size(13)
-            .font(t::UI)
-            .padding(pad(t::SP_15, t::SP_25, t::SP_15, t::SP_8))
-            .style(|th, st| {
-                let mut s = field_style(t::HOVER, iced::Color::TRANSPARENT, t::LINE2, 8.0)(th, st);
-                if matches!(st, text_input::Status::Focused { .. }) {
-                    s.background = t::BG.into();
-                }
-                s
-            }),
-        container(icon("search", 14.0, t::FG3)).padding(pad(t::SP_2, 0.0, 0.0, t::SP_25)),
-    ];
 
     let mut nav = column![].spacing(t::SP_PX);
     for (i, (v, ic, l)) in NAV.iter().enumerate() {
@@ -153,15 +134,11 @@ pub fn view(app: &App) -> El<'_> {
     let mut initials: String = profile_name.split_whitespace().filter_map(|part| part.chars().next()).flat_map(char::to_uppercase).take(2).collect();
     if initials.is_empty() { initials.push('?'); }
     let account_open = app.pop == Some(Pop::Account);
-    let identity = container(column![
-        txf(ell(display_name, label_width, 13.5), 13.5, t::FG, t::UI_MED).line_height(iced::widget::text::LineHeight::Relative(1.2)),
-        tx(crate::i18n::text(" · PC principal").trim_start_matches([' ', '·']), 11.5, t::FG3).line_height(iced::widget::text::LineHeight::Relative(1.2)),
-    ].spacing(t::SP_05)).width(Length::Fill).clip(true);
+    let identity = container(txf(ell(display_name, label_width, 13.5), 13.5, t::FG, t::UI_MED)).width(Length::Fill).clip(true);
     let me_btn = button(container(
         row![
             avatar_view(app.p.avatar.as_deref(), &initials, 32.0),
             identity,
-            crate::icons::icon_rot("chevD", 14.0, t::FG3, if account_open { 180.0 } else { 0.0 })
         ]
         .spacing(t::SP_25)
         .align_y(Vertical::Center),
@@ -174,16 +151,12 @@ pub fn view(app: &App) -> El<'_> {
     let me: El = Popover::new(tip(me_btn, profile_name), menus::account_menu(app), account_open).above(true).on_dismiss(Msg::ClosePop).into();
     let foot = column![hline(), sp_h(t::SP_2), row![container(me).width(Length::Fill), tip(ib_sz("gear", 40.0, 18.0, Some(Msg::OpenSettings(None)), false), crate::i18n::text("Configurações (Ctrl ,)"))].spacing(t::SP_15).align_y(Vertical::Center)];
 
-    container(column![top, search_wrap(search), container(nav).padding(pad(0.0, t::SP_2, 0.0, t::SP_2)), scroll, container(foot).padding(pad(0.0, t::SP_2, t::SP_2, t::SP_2))].spacing(0))
+    container(column![top, container(nav).padding(pad(0.0, t::SP_2, 0.0, t::SP_2)), scroll, container(foot).padding(pad(0.0, t::SP_2, t::SP_2, t::SP_2))].spacing(0))
         .width(Length::Fixed(sidebar_width))
         .height(Length::Fill)
         .padding(pad(0.0, 0.0, 0.0, 0.0))
         .style(move |_| container::Style { background: Some(if mica { t::alpha(t::SIDE, 0.78) } else { t::SIDE }.into()), ..Default::default() })
         .into()
-}
-
-fn search_wrap<'a>(e: impl Into<El<'a>>) -> El<'a> {
-    container(e).padding(pad(t::SP_1, t::SP_2, t::SP_25, t::SP_2)).into()
 }
 
 fn conv_item(app: &App, i: usize) -> El<'_> {
@@ -196,20 +169,14 @@ fn conv_item(app: &App, i: usize) -> El<'_> {
         None => {}
     }
     title = title.push(tx(ell(&c.title, 190.0, 13.5), 13.5, t::FG));
-    let suffix = match c.origin {
-        Some(Origin::Rotina) => crate::i18n::text(" · Rotina"),
-        Some(Origin::Telegram) => crate::i18n::text(" · via Telegram"),
-        None => "",
-    };
-    let sub = tx(format!("{}{}", c.proj, suffix), 11.5, t::FG3);
     let ind: El = match c.state {
         ConvState::Pending => dot_halo(t::SIGNAL, t::SIGNAL_SOFT),
         ConvState::Running => spinner(app.spin, 12.0),
         ConvState::Unread => dot_el(t::ACCENT, 6.0),
         ConvState::Normal => sp_w(0.0),
     };
-    let pad_v = if app.p.compact { 3.0 } else { 6.0 };
-    let body = row![column![title, sub].width(Length::Fill), container(ind).center_y(Length::Shrink)].spacing(t::SP_2).align_y(Vertical::Center);
+    let pad_v = if app.p.compact { 4.0 } else { 7.0 };
+    let body = row![column![title].width(Length::Fill), container(ind).center_y(Length::Shrink)].spacing(t::SP_2).align_y(Vertical::Center);
     button(body)
         .width(Length::Fill)
         .padding(pad(pad_v, t::SP_25, pad_v, t::SP_25))
