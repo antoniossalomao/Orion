@@ -377,6 +377,8 @@ pub struct App {
     pub convs: Vec<Conv>,
     pub collapsed: bool,
     pub more: bool,
+    /// Projetos abertos na barra lateral (nome).
+    pub side_proj: std::collections::BTreeSet<String>,
     pub side_q: String,
     pub drawer: bool,
     pub composer: text_editor::Content,
@@ -623,6 +625,7 @@ pub enum Msg {
     Fwd,
     Collapse,
     ToggleMore,
+    SideProj(String),
     SideQ(String),
     Drawer(bool),
     // composer
@@ -905,6 +908,7 @@ impl App {
             // barra lateral começa recolhida (pedido do Antônio); Ctrl+B ou o botão abre
             collapsed: true,
             more: false,
+            side_proj: Default::default(),
             side_q: String::new(),
             drawer: false,
             composer: text_editor::Content::new(),
@@ -1517,6 +1521,11 @@ impl App {
             }
             Msg::Collapse => self.collapsed = !self.collapsed,
             Msg::ToggleMore => self.more = !self.more,
+            Msg::SideProj(n) => {
+                if !self.side_proj.remove(&n) {
+                    self.side_proj.insert(n);
+                }
+            }
             Msg::SideQ(s) => self.side_q = s,
             Msg::Drawer(b) => self.drawer = b,
             Msg::Pop(p) => self.pop = if self.pop == Some(p) { None } else { Some(p) },

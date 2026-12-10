@@ -287,6 +287,7 @@ pub fn scenarios() -> Vec<(&'static str, Size, App)> {
     v.push(("60-gaveta", Size::new(700.0, 900.0), cena(|a| {
         a.win = Size::new(700.0, 900.0);
         a.update(Msg::OpenConv(0));
+        a.update(Msg::SideProj("Orion".into()));
         a.drawer = true;
     })));
     // transições no meio do caminho (marcas de tempo + 100 ms)

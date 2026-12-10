@@ -7,14 +7,13 @@ use crate::popover::Popover;
 use crate::sky::spinner;
 use crate::theme as t;
 use crate::ui::*;
-use crate::views::login::field_style;
 use crate::views::menus;
 use iced::alignment::Vertical;
-use iced::widget::{button, column, container, mouse_area, row, scrollable, stack, text_input};
+use iced::widget::{button, column, container, mouse_area, row, scrollable};
 use iced::{Background, Border, Length};
 
-const NAV: [(View, &str, &str); 6] = [(View::Home, "plus", "Nova conversa"), (View::Projetos, "folder", "Projetos"), (View::Maestro, "bolt", "Maestro"), (View::Memoria, "graph", "Memória"), (View::Aprovacoes, "shield", "Aprovações"), (View::Rotinas, "clock", "Rotinas")];
-const MORE: [(View, &str, &str); 3] = [(View::Nuvem, "cloud", "Segundo plano"), (View::Conhecimento, "book", "Conhecimento"), (View::Arquivadas, "archive", "Arquivadas")];
+const NAV: [(View, &str, &str); 3] = [(View::Home, "plus", "Nova conversa"), (View::Memoria, "graph", "Memória"), (View::Aprovacoes, "shield", "Aprovações")];
+const MORE: [(View, &str, &str); 5] = [(View::Maestro, "bolt", "Maestro"), (View::Rotinas, "clock", "Rotinas"), (View::Nuvem, "cloud", "Segundo plano"), (View::Conhecimento, "book", "Conhecimento"), (View::Arquivadas, "archive", "Arquivadas")];
 
 fn nav_style(cur: bool) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
     move |_, st| {
@@ -64,32 +63,14 @@ impl<T> Rot for T {
 
 pub fn view(app: &App) -> El<'_> {
     let drawer = app.is_drawer_mode();
+    // Topo mínimo: recolher e o cinturão da marca (voltar e avançar seguem nos atalhos).
     let top = row![
         if drawer { tip(ib("close", Some(Msg::Drawer(false)), false), crate::i18n::text("Fechar menu")) } else { tip(ib("panelL", Some(Msg::Collapse), false), crate::i18n::text("Recolher (Ctrl B)")) },
-        container(row![belt_fg(false), txf("Orion", 15.0, t::FG, t::UI_MED)].spacing(t::SP_25).align_y(Vertical::Center)).padding(pad(0.0, t::SP_2, 0.0, t::SP_2)),
-        grow(),
-        if drawer { sp_w(0.0) } else { tip(ib("back", if app.hist.is_empty() { None } else { Some(Msg::Back) }, false), crate::i18n::text("Voltar")) },
-        if drawer { sp_w(0.0) } else { tip(ib("fwd", if app.fwd.is_empty() { None } else { Some(Msg::Fwd) }, false), crate::i18n::text("Avançar")) },
+        container(belt_fg(false)).padding(pad(0.0, t::SP_2, 0.0, t::SP_2)),
     ]
     .spacing(t::SP_05)
     .align_y(Vertical::Center)
     .height(Length::Fixed(46.0));
-
-    let search = stack![
-        text_input(crate::i18n::text("Procurar nas conversas"), &app.side_q)
-            .on_input(Msg::SideQ)
-            .size(13)
-            .font(t::UI)
-            .padding(pad(t::SP_15, t::SP_25, t::SP_15, t::SP_8))
-            .style(|th, st| {
-                let mut s = field_style(t::HOVER, iced::Color::TRANSPARENT, t::LINE2, 8.0)(th, st);
-                if matches!(st, text_input::Status::Focused { .. }) {
-                    s.background = t::BG.into();
-                }
-                s
-            }),
-        container(icon("search", 14.0, t::FG3)).padding(pad(t::SP_2, 0.0, 0.0, t::SP_25)),
-    ];
 
     let mut nav = column![].spacing(t::SP_PX);
     for (i, (v, ic, l)) in NAV.iter().enumerate() {
@@ -113,34 +94,43 @@ pub fn view(app: &App) -> El<'_> {
     }
     let _ = more_item;
 
-    let q = app.side_q.trim().to_lowercase();
-    let groups: [(&str, fn(&crate::data::Conv) -> bool); 5] = [
-        ("Fixadas", |c| c.pinned),
-        ("Hoje", |c| !c.pinned && c.day == "Hoje"),
-        ("Ontem", |c| !c.pinned && c.day == "Ontem"),
-        ("7 dias", |c| !c.pinned && c.day == "7 dias"),
-        ("Mais antigos", |c| !c.pinned && c.day == "Mais antigos"),
-    ];
+    // Como no Claude: primeiro os projetos (cada um abre e mostra suas conversas), depois os recentes.
     let mut list = column![].spacing(0);
-    let mut any = false;
-    for (g, f) in groups {
-        let items: Vec<usize> = app.convs.iter().enumerate().filter(|(_, c)| f(c) && (q.is_empty() || format!("{} {} {}", c.title, c.proj, c.msgs.iter().map(|m| match m { crate::data::ChatMsg::User(s) => s.to_string(), crate::data::ChatMsg::Orion(o) => o.body.to_string() }).collect::<Vec<_>>().join(" ")).to_lowercase().contains(&q))).map(|(i, _)| i).collect();
-        if items.is_empty() {
-            continue;
+    let head = |label: &'static str, msg: Option<Msg>| -> El<'_> {
+        let l = tx(crate::i18n::text(label), 11.5, t::FG3);
+        match msg {
+            Some(m) => button(l).padding(pad(t::SP_45, t::SP_25, t::SP_1, t::SP_25)).on_press(m).style(|_, _| button::Style { text_color: t::FG3, ..Default::default() }).into(),
+            None => container(l).padding(pad(t::SP_45, t::SP_25, t::SP_1, t::SP_25)).into(),
         }
-        any = true;
-        list = list.push(container(tx(crate::i18n::text(g), 11.5, t::FG3)).padding(pad(t::SP_45, t::SP_25, t::SP_1, t::SP_25)));
-        for i in items {
+    };
+    if !app.projects.is_empty() {
+        list = list.push(head("Projetos", Some(Msg::Go(View::Projetos))));
+        for p in &app.projects {
+            let aberto = app.side_proj.contains(&p.n);
+            let mine: Vec<usize> = app.convs.iter().enumerate().filter(|(_, c)| c.proj == p.n).map(|(i, _)| i).collect();
+            let fg = if aberto { t::FG } else { t::FG2 };
+            let linha = row![icon("folder", 16.0, fg), tx(ell(&p.n, 160.0, 13.5), 13.5, fg), grow(), icon(if aberto { "chevD" } else { "chevR" }, 14.0, t::FG3)].spacing(t::SP_3).align_y(Vertical::Center);
+            list = list.push(
+                button(container(linha).center_y(Length::Fill)).width(Length::Fill).height(Length::Fixed(if app.p.compact { 26.0 } else { 32.0 })).padding(pad(0.0, t::SP_25, 0.0, t::SP_25)).on_press(Msg::SideProj(p.n.clone())).style(nav_style(false)),
+            );
+            if aberto {
+                for i in mine {
+                    list = list.push(container(conv_item(app, i)).padding(pad(0.0, 0.0, 0.0, t::SP_5)));
+                }
+            }
+        }
+    }
+    list = list.push(head("Recentes", None));
+    let ordem: [fn(&crate::data::Conv) -> bool; 5] = [|c| c.pinned, |c| !c.pinned && c.day == "Hoje", |c| !c.pinned && c.day == "Ontem", |c| !c.pinned && c.day == "7 dias", |c| !c.pinned && c.day == "Mais antigos"];
+    let mut any = false;
+    for f in ordem {
+        for (i, _) in app.convs.iter().enumerate().filter(|(_, c)| f(c)) {
+            any = true;
             list = list.push(conv_item(app, i));
         }
     }
     if !any {
-        let vazio = if app.side_q.trim().is_empty() {
-            crate::i18n::text("Nenhuma conversa ainda. Comece uma nova.").to_string()
-        } else {
-            crate::i18n::formatted("Nenhuma conversa com “{}”", format!("Nenhuma conversa com “{}”", app.side_q))
-        };
-        list = list.push(container(tx(vazio, 13.0, t::FG3)).padding(t::SP_25));
+        list = list.push(container(tx(crate::i18n::text("Nenhuma conversa ainda. Comece uma nova."), 13.0, t::FG3)).padding(t::SP_25));
     }
     let scroll = scrollable(list.padding(pad(0.0, t::SP_2, t::SP_2, t::SP_2))).direction(scrollable::Direction::Vertical(thin_bar())).style(thin_scroll).height(Length::Fill);
     let scroll = container(scroll).padding(pad(0.0, 0.0, 0.0, 0.0)).width(Length::Fill).height(Length::Fill);
@@ -153,15 +143,11 @@ pub fn view(app: &App) -> El<'_> {
     let mut initials: String = profile_name.split_whitespace().filter_map(|part| part.chars().next()).flat_map(char::to_uppercase).take(2).collect();
     if initials.is_empty() { initials.push('?'); }
     let account_open = app.pop == Some(Pop::Account);
-    let identity = container(column![
-        txf(ell(display_name, label_width, 13.5), 13.5, t::FG, t::UI_MED).line_height(iced::widget::text::LineHeight::Relative(1.2)),
-        tx(crate::i18n::text(" · PC principal").trim_start_matches([' ', '·']), 11.5, t::FG3).line_height(iced::widget::text::LineHeight::Relative(1.2)),
-    ].spacing(t::SP_05)).width(Length::Fill).clip(true);
+    let identity = container(txf(ell(display_name, label_width, 13.5), 13.5, t::FG, t::UI_MED)).width(Length::Fill).clip(true);
     let me_btn = button(container(
         row![
             avatar_view(app.p.avatar.as_deref(), &initials, 32.0),
             identity,
-            crate::icons::icon_rot("chevD", 14.0, t::FG3, if account_open { 180.0 } else { 0.0 })
         ]
         .spacing(t::SP_25)
         .align_y(Vertical::Center),
@@ -174,16 +160,12 @@ pub fn view(app: &App) -> El<'_> {
     let me: El = Popover::new(tip(me_btn, profile_name), menus::account_menu(app), account_open).above(true).on_dismiss(Msg::ClosePop).into();
     let foot = column![hline(), sp_h(t::SP_2), row![container(me).width(Length::Fill), tip(ib_sz("gear", 40.0, 18.0, Some(Msg::OpenSettings(None)), false), crate::i18n::text("Configurações (Ctrl ,)"))].spacing(t::SP_15).align_y(Vertical::Center)];
 
-    container(column![top, search_wrap(search), container(nav).padding(pad(0.0, t::SP_2, 0.0, t::SP_2)), scroll, container(foot).padding(pad(0.0, t::SP_2, t::SP_2, t::SP_2))].spacing(0))
+    container(column![top, container(nav).padding(pad(0.0, t::SP_2, 0.0, t::SP_2)), scroll, container(foot).padding(pad(0.0, t::SP_2, t::SP_2, t::SP_2))].spacing(0))
         .width(Length::Fixed(sidebar_width))
         .height(Length::Fill)
         .padding(pad(0.0, 0.0, 0.0, 0.0))
         .style(move |_| container::Style { background: Some(if mica { t::alpha(t::SIDE, 0.78) } else { t::SIDE }.into()), ..Default::default() })
         .into()
-}
-
-fn search_wrap<'a>(e: impl Into<El<'a>>) -> El<'a> {
-    container(e).padding(pad(t::SP_1, t::SP_2, t::SP_25, t::SP_2)).into()
 }
 
 fn conv_item(app: &App, i: usize) -> El<'_> {
@@ -196,20 +178,14 @@ fn conv_item(app: &App, i: usize) -> El<'_> {
         None => {}
     }
     title = title.push(tx(ell(&c.title, 190.0, 13.5), 13.5, t::FG));
-    let suffix = match c.origin {
-        Some(Origin::Rotina) => crate::i18n::text(" · Rotina"),
-        Some(Origin::Telegram) => crate::i18n::text(" · via Telegram"),
-        None => "",
-    };
-    let sub = tx(format!("{}{}", c.proj, suffix), 11.5, t::FG3);
     let ind: El = match c.state {
         ConvState::Pending => dot_halo(t::SIGNAL, t::SIGNAL_SOFT),
         ConvState::Running => spinner(app.spin, 12.0),
         ConvState::Unread => dot_el(t::ACCENT, 6.0),
         ConvState::Normal => sp_w(0.0),
     };
-    let pad_v = if app.p.compact { 3.0 } else { 6.0 };
-    let body = row![column![title, sub].width(Length::Fill), container(ind).center_y(Length::Shrink)].spacing(t::SP_2).align_y(Vertical::Center);
+    let pad_v = if app.p.compact { 4.0 } else { 7.0 };
+    let body = row![column![title].width(Length::Fill), container(ind).center_y(Length::Shrink)].spacing(t::SP_2).align_y(Vertical::Center);
     button(body)
         .width(Length::Fill)
         .padding(pad(pad_v, t::SP_25, pad_v, t::SP_25))
