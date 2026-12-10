@@ -1,17 +1,350 @@
 [
-  {"id":"whisper-small","name":"Whisper small","kind":"stt","repository":"ggerganov/whisper.cpp","revision":"5359861c739e955e79d9a303bcbc70fb988958b1","filename":"ggml-small.bin","sha256":"1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b","bytes":487601967},
-  {"id":"whisper-large-v3-turbo","name":"Whisper large-v3-turbo Q5","kind":"stt","repository":"ggerganov/whisper.cpp","revision":"5359861c739e955e79d9a303bcbc70fb988958b1","filename":"ggml-large-v3-turbo-q5_0.bin","sha256":"394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2","bytes":574041195},
-  {"id":"qwen3-0.6b","name":"Qwen 3 0.6B Q8","kind":"llm","repository":"Qwen/Qwen3-0.6B-GGUF","revision":"23749fefcc72300e3a2ad315e1317431b06b590a","filename":"Qwen3-0.6B-Q8_0.gguf","sha256":"9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031","bytes":639446688},
-  {"id":"qwen3-1.7b","name":"Qwen 3 1.7B Q8","kind":"llm","repository":"Qwen/Qwen3-1.7B-GGUF","revision":"90862c4b9d2787eaed51d12237eafdfe7c5f6077","filename":"Qwen3-1.7B-Q8_0.gguf","sha256":"061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a","bytes":1834426016},
-  {"id":"qwen3-4b","name":"Qwen 3 4B Q4","kind":"llm","repository":"Qwen/Qwen3-4B-GGUF","revision":"bc640142c66e1fdd12af0bd68f40445458f3869b","filename":"Qwen3-4B-Q4_K_M.gguf","sha256":"7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5","bytes":2497280256},
-  {"id":"qwen3-8b","name":"Qwen 3 8B Q4","kind":"llm","repository":"Qwen/Qwen3-8B-GGUF","revision":"7c41481f57cb95916b40956ab2f0b139b296d974","filename":"Qwen3-8B-Q4_K_M.gguf","sha256":"d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785","bytes":5027783488},
-  {"id":"phi-4-mini-3.8b","name":"Phi 4 mini Q4","kind":"llm","repository":"bartowski/microsoft_Phi-4-mini-instruct-GGUF","revision":"7ff82c2aaa4dde30121698a973765f39be5288c0","filename":"microsoft_Phi-4-mini-instruct-Q4_K_M.gguf","sha256":"01999f17c39cc3074afae5e9c539bc82d45f2dd7faa3917c66cbef76fce8c0c2","bytes":2491874688},
-  {"id":"mistral-small-3.2-24b","name":"Mistral Small 3.2 24B Q4","kind":"llm","repository":"bartowski/mistralai_Mistral-Small-3.2-24B-Instruct-2506-GGUF","revision":"b3592d09be469bedab6be51f577824b3b6b76ba1","filename":"mistralai_Mistral-Small-3.2-24B-Instruct-2506-Q4_K_M.gguf","sha256":"80f5bda68f156f12650ca03a0a2dbfae06a215ac41caa773b8631a479f82415e","bytes":14333915264},
-  {"id":"onnxruntime-directml-1.24.4","name":"ONNX Runtime 1.24.4 (DirectML)","kind":"gestures","repository":"microsoft.ml.onnxruntime.directml","revision":"1.24.4","filename":"onnxruntime.dll","sha256":"57e9f11b73437bef7a309496135d4c1f96b1a8e9ddba60013fa27bfc1d788681","bytes":12458649,"url":"https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.directml/1.24.4/microsoft.ml.onnxruntime.directml.1.24.4.nupkg","extract":"runtimes/win-x64/native/onnxruntime.dll","extracted_sha256":"e7eedec6a6f26dc39dc948276a75ef6d2bee3fff944d874ceed0bbd3b97bff40","extracted_bytes":17328152},
-  {"id":"directml-1.15.4","name":"DirectML 1.15.4","kind":"gestures","repository":"microsoft.ai.directml","revision":"1.15.4","filename":"DirectML.dll","sha256":"4e7cb7ddce8cf837a7a75dc029209b520ca0101470fcdf275c1f49736a3615b9","bytes":202292617,"url":"https://api.nuget.org/v3-flatcontainer/microsoft.ai.directml/1.15.4/microsoft.ai.directml.1.15.4.nupkg","extract":"bin/x64-win/DirectML.dll","extracted_sha256":"9c9e6d822561c6c41b90e6994b3e8857cf1d66dbfb1e0c4c799c7c89b4e92da1","extracted_bytes":18527776},
-  {"id":"mediapipe-palm-detection","name":"MediaPipe palm detection (OpenCV Zoo)","kind":"gestures","repository":"opencv/palm_detection_mediapipe","revision":"233e619dcea1759bf6de707b9b904fe30881ea55","filename":"palm_detection_mediapipe_2023feb.onnx","sha256":"78ff51c38496b7fc8b8ebdb6cc8c1abb02fa6c38427c6848254cdaba57fcce7c","bytes":3905734},
-  {"id":"mediapipe-hand-landmarks","name":"MediaPipe hand landmarks (OpenCV Zoo)","kind":"gestures","repository":"opencv/handpose_estimation_mediapipe","revision":"4b2a0b446e5cf2f11fb6b2c7251091c035d2c1f7","filename":"handpose_estimation_mediapipe_2023feb.onnx","sha256":"db0898ae717b76b075d9bf563af315b29562e11f8df5027a1ef07b02bef6d81c","bytes":4099621},
-  {"id":"yunet-face-detection","name":"YuNet: rosto e cinco pontos (OpenCV Zoo)","kind":"vision","repository":"opencv/face_detection_yunet","revision":"3cc26e7f1014a5ee5d74a42acee58bafc9d0a310","filename":"face_detection_yunet_2023mar.onnx","sha256":"8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4","bytes":232589},
-  {"id":"sface-face-recognition","name":"SFace: reconhecimento facial (OpenCV Zoo)","kind":"vision","repository":"opencv/face_recognition_sface","revision":"3d7082438a6e4551e840c9b2bb60b71e8da4b524","filename":"face_recognition_sface_2021dec.onnx","sha256":"0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79","bytes":38696353},
-  {"id":"yolox-object-detection","name":"YOLOX-S: 80 classes de objetos (OpenCV Zoo)","kind":"vision","repository":"opencv/object_detection_yolox","revision":"78c368f74ce73ee28fc7a1be418a598c71b58b52","filename":"object_detection_yolox_2022nov.onnx","sha256":"c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063","bytes":35858002}
+  {
+    "id": "whisper-small",
+    "name": "Whisper small",
+    "kind": "stt",
+    "repository": "ggerganov/whisper.cpp",
+    "revision": "5359861c739e955e79d9a303bcbc70fb988958b1",
+    "filename": "ggml-small.bin",
+    "sha256": "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
+    "bytes": 487601967
+  },
+  {
+    "id": "whisper-large-v3-turbo",
+    "name": "Whisper large-v3-turbo Q5",
+    "kind": "stt",
+    "repository": "ggerganov/whisper.cpp",
+    "revision": "5359861c739e955e79d9a303bcbc70fb988958b1",
+    "filename": "ggml-large-v3-turbo-q5_0.bin",
+    "sha256": "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
+    "bytes": 574041195
+  },
+  {
+    "id": "qwen3-0.6b",
+    "name": "Qwen 3 0.6B Q8",
+    "kind": "llm",
+    "repository": "Qwen/Qwen3-0.6B-GGUF",
+    "revision": "23749fefcc72300e3a2ad315e1317431b06b590a",
+    "filename": "Qwen3-0.6B-Q8_0.gguf",
+    "sha256": "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031",
+    "bytes": 639446688
+  },
+  {
+    "id": "qwen3-1.7b",
+    "name": "Qwen 3 1.7B Q8",
+    "kind": "llm",
+    "repository": "Qwen/Qwen3-1.7B-GGUF",
+    "revision": "90862c4b9d2787eaed51d12237eafdfe7c5f6077",
+    "filename": "Qwen3-1.7B-Q8_0.gguf",
+    "sha256": "061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a",
+    "bytes": 1834426016
+  },
+  {
+    "id": "qwen3-4b",
+    "name": "Qwen 3 4B Q4",
+    "kind": "llm",
+    "repository": "Qwen/Qwen3-4B-GGUF",
+    "revision": "bc640142c66e1fdd12af0bd68f40445458f3869b",
+    "filename": "Qwen3-4B-Q4_K_M.gguf",
+    "sha256": "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5",
+    "bytes": 2497280256
+  },
+  {
+    "id": "qwen3-8b",
+    "name": "Qwen 3 8B Q4",
+    "kind": "llm",
+    "repository": "Qwen/Qwen3-8B-GGUF",
+    "revision": "7c41481f57cb95916b40956ab2f0b139b296d974",
+    "filename": "Qwen3-8B-Q4_K_M.gguf",
+    "sha256": "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
+    "bytes": 5027783488
+  },
+  {
+    "id": "phi-4-mini-3.8b",
+    "name": "Phi 4 mini Q4",
+    "kind": "llm",
+    "repository": "bartowski/microsoft_Phi-4-mini-instruct-GGUF",
+    "revision": "7ff82c2aaa4dde30121698a973765f39be5288c0",
+    "filename": "microsoft_Phi-4-mini-instruct-Q4_K_M.gguf",
+    "sha256": "01999f17c39cc3074afae5e9c539bc82d45f2dd7faa3917c66cbef76fce8c0c2",
+    "bytes": 2491874688
+  },
+  {
+    "id": "mistral-small-3.2-24b",
+    "name": "Mistral Small 3.2 24B Q4",
+    "kind": "llm",
+    "repository": "bartowski/mistralai_Mistral-Small-3.2-24B-Instruct-2506-GGUF",
+    "revision": "b3592d09be469bedab6be51f577824b3b6b76ba1",
+    "filename": "mistralai_Mistral-Small-3.2-24B-Instruct-2506-Q4_K_M.gguf",
+    "sha256": "80f5bda68f156f12650ca03a0a2dbfae06a215ac41caa773b8631a479f82415e",
+    "bytes": 14333915264
+  },
+  {
+    "id": "onnxruntime-directml-1.24.4",
+    "name": "ONNX Runtime 1.24.4 (DirectML)",
+    "kind": "gestures",
+    "repository": "microsoft.ml.onnxruntime.directml",
+    "revision": "1.24.4",
+    "filename": "onnxruntime.dll",
+    "sha256": "57e9f11b73437bef7a309496135d4c1f96b1a8e9ddba60013fa27bfc1d788681",
+    "bytes": 12458649,
+    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.directml/1.24.4/microsoft.ml.onnxruntime.directml.1.24.4.nupkg",
+    "extract": "runtimes/win-x64/native/onnxruntime.dll",
+    "extracted_sha256": "e7eedec6a6f26dc39dc948276a75ef6d2bee3fff944d874ceed0bbd3b97bff40",
+    "extracted_bytes": 17328152
+  },
+  {
+    "id": "directml-1.15.4",
+    "name": "DirectML 1.15.4",
+    "kind": "gestures",
+    "repository": "microsoft.ai.directml",
+    "revision": "1.15.4",
+    "filename": "DirectML.dll",
+    "sha256": "4e7cb7ddce8cf837a7a75dc029209b520ca0101470fcdf275c1f49736a3615b9",
+    "bytes": 202292617,
+    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.ai.directml/1.15.4/microsoft.ai.directml.1.15.4.nupkg",
+    "extract": "bin/x64-win/DirectML.dll",
+    "extracted_sha256": "9c9e6d822561c6c41b90e6994b3e8857cf1d66dbfb1e0c4c799c7c89b4e92da1",
+    "extracted_bytes": 18527776
+  },
+  {
+    "id": "mediapipe-palm-detection",
+    "name": "MediaPipe palm detection (OpenCV Zoo)",
+    "kind": "gestures",
+    "repository": "opencv/palm_detection_mediapipe",
+    "revision": "233e619dcea1759bf6de707b9b904fe30881ea55",
+    "filename": "palm_detection_mediapipe_2023feb.onnx",
+    "sha256": "78ff51c38496b7fc8b8ebdb6cc8c1abb02fa6c38427c6848254cdaba57fcce7c",
+    "bytes": 3905734
+  },
+  {
+    "id": "mediapipe-hand-landmarks",
+    "name": "MediaPipe hand landmarks (OpenCV Zoo)",
+    "kind": "gestures",
+    "repository": "opencv/handpose_estimation_mediapipe",
+    "revision": "4b2a0b446e5cf2f11fb6b2c7251091c035d2c1f7",
+    "filename": "handpose_estimation_mediapipe_2023feb.onnx",
+    "sha256": "db0898ae717b76b075d9bf563af315b29562e11f8df5027a1ef07b02bef6d81c",
+    "bytes": 4099621
+  },
+  {
+    "id": "yunet-face-detection",
+    "name": "YuNet: rosto e cinco pontos (OpenCV Zoo)",
+    "kind": "vision",
+    "repository": "opencv/face_detection_yunet",
+    "revision": "3cc26e7f1014a5ee5d74a42acee58bafc9d0a310",
+    "filename": "face_detection_yunet_2023mar.onnx",
+    "sha256": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
+    "bytes": 232589
+  },
+  {
+    "id": "sface-face-recognition",
+    "name": "SFace: reconhecimento facial (OpenCV Zoo)",
+    "kind": "vision",
+    "repository": "opencv/face_recognition_sface",
+    "revision": "3d7082438a6e4551e840c9b2bb60b71e8da4b524",
+    "filename": "face_recognition_sface_2021dec.onnx",
+    "sha256": "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79",
+    "bytes": 38696353
+  },
+  {
+    "id": "yolox-object-detection",
+    "name": "YOLOX-S: 80 classes de objetos (OpenCV Zoo)",
+    "kind": "vision",
+    "repository": "opencv/object_detection_yolox",
+    "revision": "78c368f74ce73ee28fc7a1be418a598c71b58b52",
+    "filename": "object_detection_yolox_2022nov.onnx",
+    "sha256": "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063",
+    "bytes": 35858002
+  },
+  {
+    "id": "qwen3.5-0.8b",
+    "name": "Qwen 3.5 0.8B Q8",
+    "kind": "llm",
+    "repository": "unsloth/Qwen3.5-0.8B-GGUF",
+    "revision": "6ab461498e2023f6e3c1baea90a8f0fe38ab64d0",
+    "filename": "Qwen3.5-0.8B-Q8_0.gguf",
+    "sha256": "0ad885ffd4bb022fc4f0d33a3308fa108ef8613159d3b3a67e23abca056b7a6c",
+    "bytes": 811843840
+  },
+  {
+    "id": "qwen3.5-2b",
+    "name": "Qwen 3.5 2B Q8",
+    "kind": "llm",
+    "repository": "unsloth/Qwen3.5-2B-GGUF",
+    "revision": "f6d5376be1edb4d416d56da11e5397a961aca8ae",
+    "filename": "Qwen3.5-2B-Q8_0.gguf",
+    "sha256": "1b04acba824817554f4ce23639bc8495ff70453b8fcb047900c731521021f2c1",
+    "bytes": 2012012800
+  },
+  {
+    "id": "qwen3.5-4b",
+    "name": "Qwen 3.5 4B Q4",
+    "kind": "llm",
+    "repository": "unsloth/Qwen3.5-4B-GGUF",
+    "revision": "e87f176479d0855a907a41277aca2f8ee7a09523",
+    "filename": "Qwen3.5-4B-Q4_K_M.gguf",
+    "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+    "bytes": 2740937888
+  },
+  {
+    "id": "qwen3.5-9b",
+    "name": "Qwen 3.5 9B Q4",
+    "kind": "llm",
+    "repository": "unsloth/Qwen3.5-9B-GGUF",
+    "revision": "3885219b6810b007914f3a7950a8d1b469d598a5",
+    "filename": "Qwen3.5-9B-Q4_K_M.gguf",
+    "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+    "bytes": 5680522464
+  },
+  {
+    "id": "gemma-4-e2b",
+    "name": "Gemma 4 E2B Q4",
+    "kind": "llm",
+    "repository": "unsloth/gemma-4-E2B-it-GGUF",
+    "revision": "0314792d7f1f7e229411f620751375812bb9faf2",
+    "filename": "gemma-4-E2B-it-Q4_K_M.gguf",
+    "sha256": "740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8",
+    "bytes": 3106738272
+  },
+  {
+    "id": "gemma-4-e4b",
+    "name": "Gemma 4 E4B Q4",
+    "kind": "llm",
+    "repository": "unsloth/gemma-4-E4B-it-GGUF",
+    "revision": "bfc15c382204943c3a8fff0c750b94ae2364d7a3",
+    "filename": "gemma-4-E4B-it-Q4_K_M.gguf",
+    "sha256": "85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87",
+    "bytes": 4977171584
+  },
+  {
+    "id": "gemma-4-12b",
+    "name": "Gemma 4 12B Q4",
+    "kind": "llm",
+    "repository": "unsloth/gemma-4-12b-it-GGUF",
+    "revision": "fc034cfff751157913579611efad8462ac1be606",
+    "filename": "gemma-4-12b-it-Q4_K_M.gguf",
+    "sha256": "0a270ec9fe6b34f4a0d33992b6135117b484ebc4766ab76b51d4ae8c457e4c42",
+    "bytes": 7121861440
+  },
+  {
+    "id": "ministral-3-3b",
+    "name": "Ministral 3 3B Q4",
+    "kind": "llm",
+    "repository": "mistralai/Ministral-3-3B-Instruct-2512-GGUF",
+    "revision": "eb599d408350ea2bb60452cb86be7c7b2fc28227",
+    "filename": "Ministral-3-3B-Instruct-2512-Q4_K_M.gguf",
+    "sha256": "9ed150d4367e68df0ac8e1540f6ddc65b42d0ee26378329d1ecbca60f93fc5f8",
+    "bytes": 2147023008
+  },
+  {
+    "id": "ministral-3-8b",
+    "name": "Ministral 3 8B Q4",
+    "kind": "llm",
+    "repository": "mistralai/Ministral-3-8B-Instruct-2512-GGUF",
+    "revision": "0102285ad796bd99af90f58de616092e5630e970",
+    "filename": "Ministral-3-8B-Instruct-2512-Q4_K_M.gguf",
+    "sha256": "33e7a72cf5e6e2cfc2f2847075acc013d68bba023e35310cef86b5cf8fdca761",
+    "bytes": 5198911904
+  },
+  {
+    "id": "ministral-3-14b",
+    "name": "Ministral 3 14B Q4",
+    "kind": "llm",
+    "repository": "mistralai/Ministral-3-14B-Instruct-2512-GGUF",
+    "revision": "74fac473c43357d7fb2671713608183cc72496d0",
+    "filename": "Ministral-3-14B-Instruct-2512-Q4_K_M.gguf",
+    "sha256": "824e0f3373e69b84f2cae46fdcb9bd1ebc6ab3bfc7acc125d818b7b8178cc613",
+    "bytes": 8239593024
+  },
+  {
+    "id": "llama-3.2-1b",
+    "name": "Llama 3.2 1B Q4",
+    "kind": "llm",
+    "repository": "bartowski/Llama-3.2-1B-Instruct-GGUF",
+    "revision": "067b946cf014b7c697f3654f621d577a3e3afd1c",
+    "filename": "Llama-3.2-1B-Instruct-Q4_K_M.gguf",
+    "sha256": "6f85a640a97cf2bf5b8e764087b1e83da0fdb51d7c9fab7d0fece9385611df83",
+    "bytes": 807694464
+  },
+  {
+    "id": "llama-3.2-3b",
+    "name": "Llama 3.2 3B Q4",
+    "kind": "llm",
+    "repository": "bartowski/Llama-3.2-3B-Instruct-GGUF",
+    "revision": "5ab33fa94d1d04e903623ae72c95d1696f09f9e8",
+    "filename": "Llama-3.2-3B-Instruct-Q4_K_M.gguf",
+    "sha256": "6c1a2b41161032677be168d354123594c0e6e67d2b9227c84f296ad037c728ff",
+    "bytes": 2019377696
+  },
+  {
+    "id": "smollm3-3b",
+    "name": "SmolLM3 3B Q4",
+    "kind": "llm",
+    "repository": "ggml-org/SmolLM3-3B-GGUF",
+    "revision": "4965cb60b150737b68a0408c36aeefb65078f894",
+    "filename": "SmolLM3-Q4_K_M.gguf",
+    "sha256": "8334b850b7bd46238c16b0c550df2138f0889bf433809008cc17a8b05761863e",
+    "bytes": 1915305312
+  },
+  {
+    "id": "qwen3-14b",
+    "name": "Qwen 3 14B Q4",
+    "kind": "llm",
+    "repository": "Qwen/Qwen3-14B-GGUF",
+    "revision": "530227a7d994db8eca5ab5ced2fb692b614357fd",
+    "filename": "Qwen3-14B-Q4_K_M.gguf",
+    "sha256": "500a8806e85ee9c83f3ae08420295592451379b4f8cf2d0f41c15dffeb6b81f0",
+    "bytes": 9001752960
+  },
+  {
+    "id": "whisper-tiny",
+    "name": "Whisper tiny",
+    "kind": "stt",
+    "repository": "ggerganov/whisper.cpp",
+    "revision": "5359861c739e955e79d9a303bcbc70fb988958b1",
+    "filename": "ggml-tiny.bin",
+    "sha256": "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21",
+    "bytes": 77691713
+  },
+  {
+    "id": "whisper-base",
+    "name": "Whisper base",
+    "kind": "stt",
+    "repository": "ggerganov/whisper.cpp",
+    "revision": "5359861c739e955e79d9a303bcbc70fb988958b1",
+    "filename": "ggml-base.bin",
+    "sha256": "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe",
+    "bytes": 147951465
+  },
+  {
+    "id": "whisper-medium-q5",
+    "name": "Whisper medium Q5",
+    "kind": "stt",
+    "repository": "ggerganov/whisper.cpp",
+    "revision": "5359861c739e955e79d9a303bcbc70fb988958b1",
+    "filename": "ggml-medium-q5_0.bin",
+    "sha256": "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f",
+    "bytes": 539212467
+  },
+  {
+    "id": "whisper-large-v3-q5",
+    "name": "Whisper large-v3 Q5",
+    "kind": "stt",
+    "repository": "ggerganov/whisper.cpp",
+    "revision": "5359861c739e955e79d9a303bcbc70fb988958b1",
+    "filename": "ggml-large-v3-q5_0.bin",
+    "sha256": "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1",
+    "bytes": 1081140203
+  },
+  {
+    "id": "whisper-large-v3-turbo-q8",
+    "name": "Whisper large-v3-turbo Q8",
+    "kind": "stt",
+    "repository": "ggerganov/whisper.cpp",
+    "revision": "5359861c739e955e79d9a303bcbc70fb988958b1",
+    "filename": "ggml-large-v3-turbo-q8_0.bin",
+    "sha256": "317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1",
+    "bytes": 874188075
+  }
 ]
