@@ -434,7 +434,7 @@ fn Step5(st: Signal<SetupState>) -> Element {
     let labels = install_step_texts(s.choices.selected_models_gb(), s.choices.language);
     rsx! {
         p { class: "eyebrow", "{t.s5_eyebrow}" }
-        h1 { "{title}" }
+        h1 { style: if done { "-webkit-text-fill-color:#8fe3f2;background:none" } else { "" }, "{title}" }
         div { class: if s.install_error.is_some() { "track err" } else { "track" }, i { style: "width:{pct}%" } }
         p { class: "pct", "{pct as u32}%" }
         div { class: "log",
