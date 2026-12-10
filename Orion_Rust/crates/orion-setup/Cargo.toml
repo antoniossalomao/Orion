@@ -20,6 +20,7 @@ orion-sky.workspace = true
 orion-updater = { path = "../orion-updater" }
 cpal.workspace = true
 iced.workspace = true
+dioxus = { version = "0.7", default-features = false, features = ["desktop", "macro", "hooks", "signals", "html", "launch", "document"] }
 image.workspace = true
 parking_lot.workspace = true
 serde.workspace = true

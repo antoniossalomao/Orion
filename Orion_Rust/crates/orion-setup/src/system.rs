@@ -231,10 +231,25 @@ fn detect_gpu() -> (String, u32, String) {
     ("Não identificada".into(), 0, "Verificar driver Vulkan".into())
 }
 
+/// Categoria exibida na Etapa 3.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum ModelCategory {
+    /// Modelos de conversa (LLM).
+    Chat,
+    /// Voz: transcrição (Whisper).
+    Voice,
+    /// Visão e câmera: rosto, objetos e mãos.
+    Vision,
+}
+
+/// Id do pacote de visão (não é um arquivo do catálogo: liga `enable_gestures`).
+pub const VISION_PACK: &str = "vision-pack";
+
 #[derive(Debug, Clone, Serialize)]
 pub struct LocalModel {
     pub id: String,
     pub name: String,
+    pub category: ModelCategory,
     pub desc_pt: &'static str,
     pub desc_en: &'static str,
     pub size_gb: f32,
@@ -256,26 +271,84 @@ impl LocalModel {
     pub fn meta_line(&self, lang: Language) -> String {
         format!("{} · RAM ~{} GB", format_gb(self.size_gb, lang), self.ram_gb)
     }
+
+    /// Texto usado pelo campo de busca (nome, descrição nos dois idiomas, id e categoria).
+    pub fn matches(&self, query: &str) -> bool {
+        let q = query.trim().to_lowercase();
+        if q.is_empty() {
+            return true;
+        }
+        let cat = match self.category {
+            ModelCategory::Chat => "conversa chat llm texto",
+            ModelCategory::Voice => "voz voice transcrição transcription whisper áudio audio",
+            ModelCategory::Vision => "visão vision câmera camera rosto face objetos objects mãos hands gestos",
+        };
+        let hay = format!("{} {} {} {} {cat}", self.name, self.id, self.desc_pt, self.desc_en).to_lowercase();
+        q.split_whitespace().all(|word| hay.contains(word))
+    }
 }
 
-/// Os 8 modelos da Etapa 3 com regras de recomendação e pré-marcação por RAM e VRAM (§6 Etapa 3).
+/// Descrição curta (pt, en) de cada artefato do catálogo.
+fn model_blurb(id: &str, llm: bool) -> (&'static str, &'static str) {
+    match id {
+        "qwen3.5-0.8b" => ("Qwen 3.5 mínimo: respostas rápidas em PCs modestos.", "Smallest Qwen 3.5: fast replies on modest PCs."),
+        "qwen3.5-2b" => ("Qwen 3.5 pequeno: bom equilíbrio para 8 GB de RAM.", "Small Qwen 3.5: a good fit for 8 GB of RAM."),
+        "qwen3.5-4b" => ("Qwen 3.5 médio: raciocínio e português sólidos.", "Mid-size Qwen 3.5: solid reasoning and Portuguese."),
+        "qwen3.5-9b" => ("Qwen 3.5 grande: o melhor da família para 32 GB.", "Large Qwen 3.5: the family's best for 32 GB."),
+        "gemma-4-e2b" => ("Gemma 4 compacto do Google, eficiente em GPU fraca.", "Compact Google Gemma 4, efficient on weak GPUs."),
+        "gemma-4-e4b" => ("Gemma 4 médio do Google: ótimo uso geral.", "Mid-size Google Gemma 4: great all-rounder."),
+        "gemma-4-12b" => ("Gemma 4 grande do Google: respostas mais completas.", "Large Google Gemma 4: more complete answers."),
+        "ministral-3-3b" => ("Ministral 3 pequeno da Mistral, multilíngue.", "Small Mistral Ministral 3, multilingual."),
+        "ministral-3-8b" => ("Ministral 3 médio da Mistral, multilíngue.", "Mid-size Mistral Ministral 3, multilingual."),
+        "ministral-3-14b" => ("Ministral 3 grande da Mistral: exige bastante RAM.", "Large Mistral Ministral 3: needs plenty of RAM."),
+        "llama-3.2-1b" => ("Llama 3.2 mínimo da Meta, leve e direto.", "Tiny Meta Llama 3.2, light and direct."),
+        "llama-3.2-3b" => ("Llama 3.2 pequeno da Meta, bom para tarefas curtas.", "Small Meta Llama 3.2, good for short tasks."),
+        "smollm3-3b" => ("SmolLM3: 3B aberto e enxuto da Hugging Face.", "SmolLM3: lean open 3B from Hugging Face."),
+        "qwen3-0.6b" | "qwen3-1.7b" | "qwen3-4b" | "qwen3-8b" | "qwen3-14b" => ("Qwen 3 (geração anterior), estável e bem testado.", "Qwen 3 (previous generation), stable and well tested."),
+        "phi-4-mini-3.8b" => ("Phi 4 mini da Microsoft, forte em lógica e código.", "Microsoft Phi 4 mini, strong in logic and code."),
+        "mistral-small-3.2-24b" => ("Mistral Small 24B: o maior, só para muita RAM.", "Mistral Small 24B: the largest, needs lots of RAM."),
+        "whisper-tiny" => ("Transcrição mínima, a mais rápida e menos precisa.", "Minimal transcription, fastest and least accurate."),
+        "whisper-base" => ("Transcrição leve para ditados curtos.", "Light transcription for short dictation."),
+        "whisper-small" => ("Transcrição local em português, na GPU (Vulkan).", "Local Portuguese transcription, on the GPU (Vulkan)."),
+        "whisper-medium-q5" => ("Transcrição mais precisa, ainda moderada.", "More accurate transcription, still moderate."),
+        "whisper-large-v3-turbo" | "whisper-large-v3-turbo-q8" => ("Large-v3 turbo: precisão alta com boa velocidade.", "Large-v3 turbo: high accuracy with good speed."),
+        "whisper-large-v3-q5" => ("Large-v3: a transcrição mais precisa.", "Large-v3: the most accurate transcription."),
+        _ if llm => ("Reserva local, sem ferramentas. Teto de 30% da RAM.", "Local fallback, no tools. Limited to 30% of RAM."),
+        _ => ("Transcrição local em português, na GPU (Vulkan).", "Local Portuguese transcription, on the GPU (Vulkan)."),
+    }
+}
+
+/// Famílias atuais que o instalador recomenda, da preferida para a mais modesta.
+const PREFERRED_LLMS: [&str; 6] = ["qwen3.5-9b", "gemma-4-e4b", "qwen3.5-4b", "gemma-4-e2b", "qwen3.5-2b", "qwen3.5-0.8b"];
+
 /// Mesma pasta que o app procura (`orion_core::hand_gestures::runtime_dir`): `%LOCALAPPDATA%\Orion\runtime`.
 pub fn gestures_runtime_dir() -> Option<PathBuf> {
     std::env::var_os("ORION_RUNTIME_DIR").map(PathBuf::from).or_else(|| std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Orion").join("runtime")))
 }
 
+/// Modelos da Etapa 3: conversa, voz e o pacote de visão, ordenados por tamanho dentro de cada grupo.
 pub fn default_models(pc: &PcInfo) -> Vec<LocalModel> {
     let total = pc.ram_gb as u64 * 1024 * 1024 * 1024;
-    let models: Vec<_> = orion_local::catalog::all().into_iter().filter(|m| matches!(m.kind.as_str(), "llm" | "stt")).collect();
-    let recommendation = models.iter().filter(|m| m.kind == "llm" && orion_local::admitted(m.bytes, total, total))
-        .max_by_key(|m| m.bytes).map(|m| m.id.clone());
-    models.into_iter().map(|m| {
+    let all = orion_local::catalog::all();
+    let admitted = |m: &orion_local::catalog::Artifact| m.kind == "llm" && orion_local::admitted(m.bytes, total, total);
+    let recommendation = PREFERRED_LLMS
+        .iter()
+        .find(|id| all.iter().any(|m| m.id == **id && admitted(m)))
+        .map(|id| id.to_string())
+        .or_else(|| all.iter().filter(|m| admitted(m)).max_by_key(|m| m.bytes).map(|m| m.id.clone()));
+    let mut models: Vec<_> = all.iter().filter(|m| matches!(m.kind.as_str(), "llm" | "stt")).collect();
+    // Famílias atuais primeiro; dentro de cada grupo, do menor para o maior.
+    let older = |id: &str| id.starts_with("qwen3-") || id.starts_with("llama-3.2") || id.starts_with("phi-4") || id.starts_with("mistral-small");
+    models.sort_by_key(|m| (m.kind != "llm", older(&m.id), m.bytes));
+    let mut out: Vec<LocalModel> = models.into_iter().map(|m| {
         let llm = m.kind == "llm";
+        let (desc_pt, desc_en) = model_blurb(&m.id, llm);
         LocalModel {
             id: m.id.clone(),
             name: m.name.clone(),
-            desc_pt: if llm { "Reserva local, sem ferramentas. Teto de 30% da RAM." } else { "Transcrição local em português, na GPU (Vulkan)." },
-            desc_en: if llm { "Local fallback, no tools. Limited to 30% of RAM." } else { "Local Portuguese transcription, on the GPU (Vulkan)." },
+            category: if llm { ModelCategory::Chat } else { ModelCategory::Voice },
+            desc_pt,
+            desc_en,
             size_gb: m.bytes as f32 / 1_000_000_000.0,
             ram_gb: (m.bytes.saturating_add(orion_local::RUNTIME_RESERVE) / (1024 * 1024 * 1024) + 1) as u32,
             min_ram_gb: if llm { ((m.bytes + orion_local::RUNTIME_RESERVE) * 100 / 30 / (1024 * 1024 * 1024) + 1) as u32 } else { 4 },
@@ -284,7 +357,22 @@ pub fn default_models(pc: &PcInfo) -> Vec<LocalModel> {
             recommended: if llm { recommendation.as_deref() == Some(&m.id) } else { m.id == "whisper-small" },
             selected: false, // REGRAS.md: opt-in não liga sozinho; recomendações não iniciam download.
         }
-    }).collect()
+    }).collect();
+    let pack_bytes: u64 = orion_local::catalog::VISION_RUNTIME.iter().filter_map(|id| orion_local::catalog::find(id)).map(|a| a.bytes).sum();
+    out.push(LocalModel {
+        id: VISION_PACK.into(),
+        name: "Visão com GPU".into(),
+        category: ModelCategory::Vision,
+        desc_pt: "Câmera: rosto (YuNet, SFace), objetos (YOLOX) e mãos (MediaPipe).",
+        desc_en: "Camera: face (YuNet, SFace), objects (YOLOX) and hands (MediaPipe).",
+        size_gb: pack_bytes as f32 / 1_000_000_000.0,
+        ram_gb: 2,
+        min_ram_gb: 4,
+        min_vram_gb: 0,
+        recommended: false,
+        selected: false,
+    });
+    out
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -449,7 +537,7 @@ impl InstallPlan {
         let data_existed = data_dir.exists();
         std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
         if !data_existed { self.created_paths.push(data_dir.clone()); }
-        let selected: Vec<_> = choices.models.iter().filter(|m| m.selected).collect();
+        let selected: Vec<_> = choices.models.iter().filter(|m| m.selected && m.id != VISION_PACK).collect();
         let mut config = serde_json::json!({
             "ORION_DATA_DIR": choices.data_dir,
             "ORION_VOICE_ENABLED": choices.enable_voice,
@@ -744,9 +832,9 @@ mod tests {
     fn modelos_so_baixam_apos_escolha_e_respeitam_o_teto() {
         let pc = PcInfo::prototype_reference();
         let models = default_models(&pc);
-        assert_eq!(models.len(), 8);
+        assert!(models.len() >= 20);
         assert!(models.iter().all(|m| !m.selected));
-        assert!(models.iter().any(|m| m.id == "qwen3-8b" && m.recommended));
+        assert!(models.iter().any(|m| m.id == "qwen3.5-9b" && m.recommended));
         let choices = SetupChoices::new(&pc);
         assert!(!choices.enable_voice && !choices.start_with_windows);
     }

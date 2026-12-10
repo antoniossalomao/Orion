@@ -26,22 +26,6 @@ O Orion é um produto da [Obelyx](https://github.com/antoniossalomao/obelyx), em
 
 App nativo para Windows em Rust: `orion.exe` reúne interface iced e núcleo no mesmo processo, sem porta de API e sem Python obrigatório. O worker opcional `orion-llama.exe` atende modelos locais. O código inclui diário no vault, Windows Hello, anexos e configurações reais de recursos; o aceite de dispositivos, a distribuição assinada e o release publicado continuam pendentes. O estado detalhado fica em [ORION.md](docs/ORION.md).
 
-O [PR #62](https://github.com/antoniossalomao/Orion/pull/62) foi mergeado em 27/10, com a main do PR #61, removendo n8n e ligando os recursos às configurações e ações do app. Os 550 testes existentes e verificações com modelos ONNX reais passaram. O [pacote Windows atualizado](https://github.com/antoniossalomao/Orion/actions/runs/40604552924/artifacts/12782072444) foi gerado e conferido, com app e instalador, SQLCipher e sem pesos/worker de IA local. A interface usa GPU automaticamente quando disponível; transcrição e modelos ONNX usam CPU neste pacote. Extraia o ZIP inteiro e mantenha a pasta `cpu` junto de `Orion Setup.exe`. O pacote manual não é um release assinado.
-
-## Telas
-
-Renderizadas pelo `orion-snap` a partir de dados de exemplo.
-
-| Primeira execução | Início |
-|---|---|
-| ![Onboarding](assets/screenshots/00-onboarding-1-conta.png) | ![Início](assets/screenshots/02-inicio.png) |
-| **Conversa** | **Aprovações** |
-| ![Conversa](assets/screenshots/03-chat-ram.png) | ![Aprovações](assets/screenshots/11-aprovacoes.png) |
-| **Projetos** | **Memória** |
-| ![Projetos](assets/screenshots/10-projetos.png) | ![Memória](assets/screenshots/20-memoria.png) |
-| **Configurações** | **Privacidade** |
-| ![Configurações](assets/screenshots/17-cfg-painel.png) | ![Privacidade](assets/screenshots/33-cfg-privacidade.png) |
-
 ## Documentação
 
 | Arquivo | Conteúdo |
@@ -49,10 +33,6 @@ Renderizadas pelo `orion-snap` a partir de dados de exemplo.
 | [ORION.md](docs/ORION.md) | Visão, estado por etapa, pendências suas, plano Rust, backlog e decisões |
 | [REGRAS.md](docs/REGRAS.md) | Princípios do projeto, onde o código os impõe e o teste que os prova |
 | [ARQUITETURA.md](docs/ARQUITETURA.md) | Módulos, dados, saídas para fora, fluxos e referências |
-| [ORION_MELHORIAS_PRE_V1.md](docs/ORION.md#melhorias-pre-v1) | Pendências e critérios para concluir a v1 |
-| [ORION_LEGADO.md](https://github.com/antoniossalomao/Orion/blob/9d5deb9f0132e5e4b6538d340d0b9eb061d6de43/Memorias%20Do%20Projeto/ORION_LEGADO.md) | Operação do Python antigo (referência histórica), o legado e a tabela de opt-ins |
-| [Roadmap pós-v1](docs/ORION.md#melhorias-pos-v1) | Planejamento após a v1 |
-| Protótipos | [Interface](docs/ORION_UI_MOCKUP.html) e [instalador](docs/ORION_INSTALADOR_PROTOTIPO.html) |
 | [AGENTS.md](AGENTS.md) | Instruções para agentes de IA que trabalham no repositório |
 
 ## Como rodar
