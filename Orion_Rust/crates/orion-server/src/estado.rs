@@ -330,6 +330,11 @@ pub fn transcriber_from_settings(settings: &Settings) -> Option<orion_ai::transc
 /// arquivo do catálogo (tamanho conferido) nas pastas de modelos para a voz achar o que já foi baixado.
 #[cfg(windows)]
 fn discover_stt_model(settings: &Settings) -> Option<std::path::PathBuf> {
+    discover_model(settings, "stt")
+}
+
+#[cfg(windows)]
+fn discover_model(settings: &Settings, kind: &str) -> Option<std::path::PathBuf> {
     let mut dirs = vec![settings.data_dir.join("modelos")];
     if let Some(d) = settings.local_model_path.as_ref().and_then(|p| p.parent()) {
         dirs.push(d.to_path_buf());
@@ -342,7 +347,7 @@ fn discover_stt_model(settings: &Settings) -> Option<std::path::PathBuf> {
     {
         dirs.push(d);
     }
-    for artifact in orion_local::catalog::all().into_iter().filter(|a| a.kind == "stt") {
+    for artifact in orion_local::catalog::all().into_iter().filter(|a| a.kind == kind) {
         for dir in &dirs {
             let path = dir.join(&artifact.filename);
             if path.metadata().is_ok_and(|m| m.len() == artifact.bytes) {
@@ -1278,8 +1283,25 @@ fn listen_from_settings(
         let mut wake_aviso: Option<String> = None;
         let mut detector: Box<dyn Detector> = Box::new(DetectorInerte);
         if wake_on {
-            if settings.wake_engine != "openwakeword" {
-                tracing::warn!("palavra de ativação desligada: exige ORION_WAKE_ENGINE=openwakeword");
+            if settings.wake_engine == "whisper" {
+                // Padrão: Whisper local (base quantizado) com VAD antes; dispensa modelo treinado.
+                match settings.wake_model.clone().or_else(|| discover_model(settings, "wake-stt")) {
+                    Some(model) => match orion_core::native_audio::whisper_wake(&model, settings.local_stt_gpu) {
+                        Ok(d) => detector = Box::new(d),
+                        Err(e) => {
+                            tracing::warn!("palavra de ativação desligada: {e}");
+                            wake_aviso = Some(format!("palavra de ativação desligada: {e}"));
+                            wake_on = false;
+                        }
+                    },
+                    None => {
+                        tracing::warn!("palavra de ativação desligada: falta o modelo Whisper da palavra (ggml-base-q5_1.bin)");
+                        wake_aviso = Some("palavra de ativação desligada: baixe o modelo \"Whisper base Q5 (palavra Orion)\" na tela de Modelos".into());
+                        wake_on = false;
+                    }
+                }
+            } else if settings.wake_engine != "openwakeword" {
+                tracing::warn!("palavra de ativação desligada: motor sem suporte ({})", settings.wake_engine);
                 wake_on = false;
             } else if let Some(model) = &settings.wake_model {
                 match orion_core::native_audio::OpenWakeWord::load(model, settings.wake_threshold as f32) {

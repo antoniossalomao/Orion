@@ -152,6 +152,25 @@ impl LocalWhisper {
             .map_err(|_| anyhow!("não foi possível carregar o modelo Whisper"))?;
         Ok(Self { context })
     }
+    /// Trecho curto de PCM int16 mono 16 kHz (palavra de ativação): poucas threads para não pesar na
+    /// escuta contínua, sem contexto anterior e sem fallback de temperatura.
+    pub fn transcribe_short(&self, pcm: &[u8]) -> anyhow::Result<String> {
+        let samples: Vec<f32> = pcm.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).collect();
+        let mut state = self.context.create_state()?;
+        let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
+        params.set_n_threads(2);
+        params.set_no_context(true);
+        params.set_single_segment(true);
+        params.set_temperature_inc(0.0);
+        params.set_language(Some("pt"));
+        params.set_translate(false);
+        params.set_print_special(false);
+        params.set_print_progress(false);
+        params.set_print_realtime(false);
+        params.set_print_timestamps(false);
+        state.full(params, &samples)?;
+        Ok(state.as_iter().map(|s| s.to_string()).collect::<Vec<_>>().join("").trim().to_string())
+    }
     pub fn transcribe(&self, audio: Vec<u8>) -> anyhow::Result<String> {
         let mut reader = hound::WavReader::new(std::io::Cursor::new(audio)).context("Whisper local exige WAV PCM; converta o áudio comprimido antes")?;
         let spec = reader.spec();
