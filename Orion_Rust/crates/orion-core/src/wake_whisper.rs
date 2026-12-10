@@ -1,0 +1,233 @@
+//! Detector da palavra "Orion" feito com Whisper local, sem modelo treinado.
+//!
+//! Custo baixo em escuta contínua: os quadros passam primeiro por um VAD de energia (barato, adapta-se
+//! ao ruído do ambiente); só trechos curtos de fala vão ao Whisper (modelo `base` quantizado, na GPU),
+//! numa thread à parte, para não travar a captura. O texto é comparado de forma tolerante a variações
+//! de pronúncia ("Órion", "Oriom", "O rion"). Nada vai para disco ou rede (REGRAS.md: wake só local).
+
+use crate::wake::{rms, Detector, FRAME_BYTES, SAMPLE_RATE};
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{sync_channel, SyncSender};
+use std::sync::Arc;
+
+/// Transcreve PCM int16 mono 16 kHz. `None` = falha ou sem fala.
+pub type Transcribe = Arc<dyn Fn(&[u8]) -> Option<String> + Send + Sync>;
+
+const PRE_ROLL: usize = 4; // ~128 ms antes do início da fala
+const FIM_SILENCIO: usize = 11; // ~350 ms de silêncio fecham o trecho
+const MIN_FALA: usize = 6; // ~190 ms: abaixo disso é estalo, não palavra
+const MAX_TRECHO: usize = 80; // ~2,5 s: "Orion" cabe com folga; fala longa é cortada em pedaços
+const MIN_AUDIO_S: f64 = 1.2; // o whisper.cpp recusa menos de 1 s; completa com silêncio
+const PISO_RMS: f64 = 350.0;
+
+pub struct WhisperWake {
+    tx: SyncSender<Vec<u8>>,
+    achou: Arc<AtomicBool>,
+    pre: VecDeque<Vec<u8>>,
+    trecho: Vec<u8>,
+    falando: bool,
+    quadros_fala: usize,
+    quadros_silencio: usize,
+    ruido: f64,
+}
+
+impl WhisperWake {
+    pub fn new(transcrever: Transcribe) -> Self {
+        let (tx, rx) = sync_channel::<Vec<u8>>(2);
+        let achou = Arc::new(AtomicBool::new(false));
+        let flag = achou.clone();
+        std::thread::Builder::new()
+            .name("orion-wake-whisper".into())
+            .spawn(move || {
+                // Termina sozinha quando o detector é descartado (o canal fecha).
+                while let Ok(mut pcm) = rx.recv() {
+                    let minimo = (SAMPLE_RATE as f64 * MIN_AUDIO_S) as usize * 2;
+                    if pcm.len() < minimo {
+                        pcm.resize(minimo, 0);
+                    }
+                    if transcrever(&pcm).is_some_and(|t| contem_orion(&t)) {
+                        flag.store(true, Ordering::SeqCst);
+                    }
+                }
+            })
+            .ok();
+        Self { tx, achou, pre: VecDeque::new(), trecho: Vec::new(), falando: false, quadros_fala: 0, quadros_silencio: 0, ruido: PISO_RMS / 3.0 }
+    }
+
+    fn fechar(&mut self) {
+        if self.quadros_fala >= MIN_FALA {
+            let _ = self.tx.try_send(std::mem::take(&mut self.trecho)); // fila cheia: descarta, nunca bloqueia
+        }
+        self.trecho.clear();
+        self.falando = false;
+        self.quadros_fala = 0;
+        self.quadros_silencio = 0;
+    }
+}
+
+impl Detector for WhisperWake {
+    fn reset(&mut self) {
+        self.pre.clear();
+        self.trecho.clear();
+        self.falando = false;
+        self.quadros_fala = 0;
+        self.quadros_silencio = 0;
+        self.achou.store(false, Ordering::SeqCst);
+    }
+
+    fn feed(&mut self, pcm: &[u8]) -> bool {
+        for quadro in pcm.chunks(FRAME_BYTES).filter(|q| q.len() == FRAME_BYTES) {
+            let energia = rms(quadro);
+            let limiar = (self.ruido * 3.0).max(PISO_RMS);
+            let fala = energia >= limiar;
+            if !fala {
+                // Piso de ruído com média móvel lenta, só em quadros sem fala.
+                self.ruido = self.ruido * 0.98 + energia * 0.02;
+            }
+            if self.falando {
+                self.trecho.extend_from_slice(quadro);
+                if fala {
+                    self.quadros_fala += 1;
+                    self.quadros_silencio = 0;
+                } else {
+                    self.quadros_silencio += 1;
+                }
+                if self.quadros_silencio >= FIM_SILENCIO || self.trecho.len() >= MAX_TRECHO * FRAME_BYTES {
+                    self.fechar();
+                }
+            } else if fala {
+                self.falando = true;
+                self.quadros_fala = 1;
+                self.quadros_silencio = 0;
+                self.trecho = self.pre.drain(..).flatten().collect();
+                self.trecho.extend_from_slice(quadro);
+            } else {
+                self.pre.push_back(quadro.to_vec());
+                if self.pre.len() > PRE_ROLL {
+                    self.pre.pop_front();
+                }
+            }
+        }
+        self.achou.swap(false, Ordering::SeqCst)
+    }
+}
+
+fn palavras(texto: &str) -> Vec<String> {
+    crate::wake::normalizar(texto)
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|p| !p.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+fn distancia(a: &str, b: &str) -> usize {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let mut linha: Vec<usize> = (0..=b.len()).collect();
+    for i in 1..=a.len() {
+        let mut anterior = linha[0];
+        linha[0] = i;
+        for j in 1..=b.len() {
+            let atual = linha[j];
+            linha[j] = (linha[j] + 1).min(linha[j - 1] + 1).min(anterior + usize::from(a[i - 1] != b[j - 1]));
+            anterior = atual;
+        }
+    }
+    linha[b.len()]
+}
+
+fn parece_orion(p: &str) -> bool {
+    const VARIANTES: [&str; 8] = ["orion", "oriom", "orian", "oriao", "orien", "orrion", "oryon", "orions"];
+    const RECUSADAS: [&str; 4] = ["onion", "origem", "orgao", "orion's"];
+    if RECUSADAS.contains(&p) {
+        return false;
+    }
+    VARIANTES.contains(&p) || ((4..=6).contains(&p.chars().count()) && p.starts_with(['o', 'a', 'u', 'h']) && distancia(p, "orion") <= 1)
+}
+
+/// Aceita variações de pronúncia e de transcrição de "Orion" em PT-BR.
+pub fn contem_orion(texto: &str) -> bool {
+    let ps = palavras(texto);
+    ps.iter().any(|p| parece_orion(p)) || ps.windows(2).any(|w| parece_orion(&format!("{}{}", w[0], w[1])))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn aceita_variacoes_de_pronuncia() {
+        for t in ["Orion", "Órion.", "Oriom", "Hey, Orion!", "ei órion, abre isso", "O rion", "Orian", "Oryon", "ORIÃO", "Orrion"] {
+            assert!(contem_orion(t), "{t}");
+        }
+    }
+
+    #[test]
+    fn recusa_outras_palavras() {
+        for t in ["obrigado", "origem", "oração", "onion", "Legendas pela comunidade", "", "ouro", "ontem", "horizonte"] {
+            assert!(!contem_orion(t), "{t}");
+        }
+    }
+
+    fn quadro(amp: i16) -> Vec<u8> {
+        (0..512).flat_map(|i| (if i % 2 == 0 { amp } else { -amp }).to_le_bytes()).collect()
+    }
+
+    fn esperar(d: &mut WhisperWake) -> bool {
+        let t = Instant::now();
+        while t.elapsed() < Duration::from_secs(2) {
+            if d.feed(&quadro(0)) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        false
+    }
+
+    #[test]
+    fn so_fala_chega_ao_whisper_e_detecta() {
+        let chamadas = Arc::new(parking_lot::Mutex::new(Vec::<usize>::new()));
+        let c = chamadas.clone();
+        let mut d = WhisperWake::new(Arc::new(move |pcm| {
+            c.lock().push(pcm.len());
+            Some("Órion".into())
+        }));
+        for _ in 0..200 {
+            assert!(!d.feed(&quadro(10))); // silêncio: nunca vai ao whisper
+        }
+        assert!(chamadas.lock().is_empty());
+        for _ in 0..20 {
+            d.feed(&quadro(6000));
+        }
+        let mut achou = false;
+        for _ in 0..FIM_SILENCIO + 1 {
+            achou |= d.feed(&quadro(10));
+        }
+        assert!(achou || esperar(&mut d));
+        assert_eq!(chamadas.lock().len(), 1);
+        assert!(chamadas.lock()[0] >= (SAMPLE_RATE as f64 * MIN_AUDIO_S) as usize * 2);
+    }
+
+    #[test]
+    fn estalo_curto_e_texto_errado_nao_ativam() {
+        let n = Arc::new(parking_lot::Mutex::new(0));
+        let c = n.clone();
+        let mut d = WhisperWake::new(Arc::new(move |_| {
+            *c.lock() += 1;
+            Some("obrigado".into())
+        }));
+        d.feed(&quadro(9000)); // 1 quadro: estalo
+        for _ in 0..FIM_SILENCIO + 1 {
+            d.feed(&quadro(10));
+        }
+        for _ in 0..20 {
+            d.feed(&quadro(6000));
+        }
+        for _ in 0..FIM_SILENCIO + 1 {
+            d.feed(&quadro(10));
+        }
+        assert!(!esperar(&mut d));
+        assert_eq!(*n.lock(), 1);
+    }
+}

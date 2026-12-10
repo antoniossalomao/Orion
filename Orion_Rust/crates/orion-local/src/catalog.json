@@ -20,6 +20,16 @@
     "bytes": 574041195
   },
   {
+    "id": "whisper-base-wake",
+    "name": "Whisper base Q5 (palavra Orion)",
+    "kind": "wake-stt",
+    "repository": "ggerganov/whisper.cpp",
+    "revision": "5359861c739e955e79d9a303bcbc70fb988958b1",
+    "filename": "ggml-base-q5_1.bin",
+    "sha256": "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898",
+    "bytes": 59707625
+  },
+  {
     "id": "qwen3-0.6b",
     "name": "Qwen 3 0.6B Q8",
     "kind": "llm",

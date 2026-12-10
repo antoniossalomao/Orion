@@ -416,9 +416,9 @@ impl Settings {
             // REGRAS.md: Telegram com default-deny e aprovação só por botão
             return erro("ORION_TELEGRAM_TOKEN exige ORION_TELEGRAM_ALLOWED_USERS: sem lista de usuários o bot não sobe (default-deny)");
         }
-        let wake_engine = e.s("wake_engine", "openwakeword");
-        if !["openwakeword", "vosk"].contains(&wake_engine.as_str()) {
-            return erro("ORION_WAKE_ENGINE: openwakeword ou vosk");
+        let wake_engine = e.s("wake_engine", "whisper");
+        if !["whisper", "openwakeword", "vosk"].contains(&wake_engine.as_str()) {
+            return erro("ORION_WAKE_ENGINE: whisper, openwakeword ou vosk");
         }
         let research = match e.raw("research").map(str::trim).filter(|v| !v.is_empty()) {
             None => serde_json::json!({"enabled": false, "secret_ref": "ORION_RESEARCH_BRAVE_KEY"}),
@@ -518,7 +518,7 @@ impl Settings {
                 _ => return erro("ORION_VOICE_TTS_ENGINE: use gemini ou edge".to_string()),
             },
             voice_tts_budget_usd: e.num("voice_tts_budget_usd", 10.0f64, Some(0.0), Some(1000.0))?,
-            wake_enabled: e.b("wake_enabled", false)?,
+            wake_enabled: e.b("wake_enabled", true)?,
             wake_engine,
             wake_model: e.path_opt("wake_model"),
             wake_words: e.str_list("wake_words", vec!["orion".into(), "órion".into()], ',')?,
@@ -528,7 +528,7 @@ impl Settings {
             wake_silence_s: e.num("wake_silence_s", 1.0f64, Some(0.3), Some(5.0))?,
             wake_max_s: e.num("wake_max_s", 15.0f64, Some(3.0), Some(60.0))?,
             wake_max_per_hour: e.num("wake_max_per_hour", 30u32, Some(1), Some(600))?,
-            clap_enabled: e.b("clap_enabled", false)?,
+            clap_enabled: e.b("clap_enabled", true)?,
             clap_ratio: e.num("clap_ratio", 6.0f64, Some(2.0), Some(60.0))?,
             clap_action,
             clap_max_per_hour: e.num("clap_max_per_hour", 20u32, Some(1), Some(600))?,

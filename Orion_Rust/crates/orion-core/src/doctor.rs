@@ -144,7 +144,7 @@ fn opcionais(s: &Settings) -> Vec<Checagem> {
     if !s.research_at.is_empty() && !(s.web_tools && s.vault_dir.is_some()) {
         out.push(c("pesquisa noturna", Nivel::Aviso, format!("ORION_RESEARCH_AT sem ORION_WEB_TOOLS e vault{}", ver("10"))));
     }
-    if s.wake_enabled && !s.voice_enabled {
+    if s.wake_enabled && !s.voice_enabled && s.wake_engine != "whisper" {
         out.push(c("palavra de ativação", Nivel::Aviso, format!("wake ligado sem ORION_VOICE_ENABLED{}", ver("4.4"))));
     }
     if s.weekly_ai && s.briefing_at.is_empty() {

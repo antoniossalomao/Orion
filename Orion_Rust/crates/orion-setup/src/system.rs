@@ -542,7 +542,10 @@ impl InstallPlan {
             "ORION_DATA_DIR": choices.data_dir,
             "ORION_VOICE_ENABLED": choices.enable_voice,
             "ORION_VOICE_BARGE_IN": choices.enable_voice,
-            "ORION_WAKE_ENABLED": false,
+            // Palavra "Orion" por Whisper local: ligada por padrão; o modelo pequeno é baixado abaixo.
+            "ORION_WAKE_ENABLED": self.root_override.is_none(),
+            "ORION_WAKE_ENGINE": "whisper",
+            "ORION_CLAP_ENABLED": true,
             // O Orion só existe em GPU (Vulkan): sem opção de CPU.
             "ORION_LOCAL_MODEL_GPU": true,
             "ORION_LOCAL_STT_GPU": true,
@@ -573,6 +576,12 @@ impl InstallPlan {
             }
         }
         if cancel.load(std::sync::atomic::Ordering::SeqCst) { return Err("instalação cancelada".into()); }
+        if self.root_override.is_none() {
+            // Whisper base quantizado (~60 MB): só ouve a palavra "Orion", não substitui o modelo de transcrição.
+            let (path, created) = orion_local::download::install("whisper-base-wake", &models_dir, cancel, progress).map_err(|e| format!("modelo whisper-base-wake: {e:#}"))?;
+            if created { self.created_paths.push(path.clone()); }
+            config["ORION_WAKE_MODEL"] = serde_json::json!(path);
+        }
         if choices.enable_voice && !choices.wake_bundle.trim().is_empty() && self.root_override.is_none() {
             let source_dir = Path::new(choices.wake_bundle.trim());
             let (source, manifest) = orion_local::wake::load(source_dir, false).map_err(|e| e.to_string())?;
@@ -590,6 +599,7 @@ impl InstallPlan {
             if !stt { return Err("Escuta Orion exige selecionar também um modelo Whisper".into()); }
             config["ORION_WAKE_MODEL"] = serde_json::json!(target_dir.join("orion.onnx"));
             config["ORION_WAKE_THRESHOLD"] = serde_json::json!(manifest.threshold);
+            config["ORION_WAKE_ENGINE"] = serde_json::json!("openwakeword");
             config["ORION_WAKE_ENABLED"] = serde_json::json!(true);
         }
         if choices.enable_gestures && self.root_override.is_none() {
