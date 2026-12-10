@@ -5,7 +5,7 @@
 
 use crate::audio::SoundController;
 use crate::i18n::Language;
-use crate::system::{InstallPlan, PcInfo, SetupChoices, StepItemStatus};
+use crate::system::{InstallPlan, LocalModel, ModelCategory, PcInfo, SetupChoices, StepItemStatus, VISION_PACK};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc};
@@ -43,6 +43,9 @@ pub struct SetupState {
     pub sound: SoundController,
     pub dry_run: bool,
     pub selected_disk_idx: usize,
+    /// Busca e categoria da lista de modelos (Etapa 3).
+    pub model_query: String,
+    pub model_category: Option<ModelCategory>,
     download_worker: Option<mpsc::Receiver<(InstallPlan, Result<String, String>)>>,
     download_cancel: Arc<AtomicBool>,
     download_progress: Arc<AtomicU64>,
@@ -76,6 +79,8 @@ impl SetupState {
             sound: SoundController::new(),
             dry_run,
             selected_disk_idx,
+            model_query: String::new(),
+            model_category: None,
             download_worker: None,
             download_cancel: Arc::new(AtomicBool::new(false)),
             download_progress: Arc::new(AtomicU64::new(0)),
@@ -281,7 +286,24 @@ impl SetupState {
         }
     }
 
+    /// Modelos que passam pelo filtro de categoria e pelo campo de busca.
+    pub fn visible_models(&self) -> Vec<&LocalModel> {
+        self.choices
+            .models
+            .iter()
+            .filter(|m| self.model_category.is_none_or(|c| c == m.category) && m.matches(&self.model_query))
+            .collect()
+    }
+
     pub fn toggle_model(&mut self, id: &str) {
+        if id == VISION_PACK {
+            let on = !self.choices.enable_gestures;
+            self.choices.enable_gestures = on;
+            if let Some(m) = self.choices.models.iter_mut().find(|m| m.id == VISION_PACK) {
+                m.selected = on;
+            }
+            return;
+        }
         let selected = self.choices.models.iter().find(|m| m.id == id).is_some_and(|m| m.selected);
         if !selected {
             if let Some(a) = orion_local::catalog::find(id) {
@@ -439,6 +461,23 @@ mod tests {
         a.install_plan.rollback();
         assert!(files.iter().all(|p| p.exists()));
         b.install_plan.rollback();
+    }
+
+    #[test]
+    fn catalogo_tem_20_ou_mais_modelos_com_busca_e_categorias() {
+        let mut app = SetupState::new_prototype_reference();
+        assert!(app.choices.models.len() >= 20);
+        app.model_query = "gemma".into();
+        assert!(app.visible_models().iter().all(|m| m.name.to_lowercase().contains("gemma")));
+        assert!(!app.visible_models().is_empty());
+        app.model_query = "transcrição".into();
+        assert!(app.visible_models().iter().all(|m| m.category == ModelCategory::Voice));
+        app.model_query.clear();
+        app.model_category = Some(ModelCategory::Vision);
+        assert_eq!(app.visible_models().len(), 1);
+        app.toggle_model(VISION_PACK);
+        assert!(app.choices.enable_gestures);
+        assert!(app.choices.models.iter().any(|m| m.id == VISION_PACK && m.selected));
     }
 
     #[test]

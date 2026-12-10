@@ -5,7 +5,7 @@
 
 use crate::i18n::{format_gb, install_step_texts, star_name, step_counter, texts};
 use crate::state::{Effect, SetupState};
-use crate::system::{PcInfo, StepItemStatus};
+use crate::system::{ModelCategory, PcInfo, StepItemStatus};
 use dioxus::desktop::tao::window::Icon;
 use dioxus::desktop::{use_window, Config, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
@@ -371,38 +371,63 @@ fn Step3(st: Signal<SetupState>) -> Element {
     let t = texts(st.read().choices.language);
     let s = st.read();
     let lang = s.choices.language;
+    let en = lang == crate::i18n::Language::En;
     let ram = s.pc.ram_gb;
+    let visible = s.visible_models();
+    let tabs: [(Option<ModelCategory>, &str); 4] = [
+        (None, if en { "All" } else { "Todos" }),
+        (Some(ModelCategory::Chat), if en { "Chat" } else { "Conversa" }),
+        (Some(ModelCategory::Voice), if en { "Voice" } else { "Voz" }),
+        (Some(ModelCategory::Vision), if en { "Vision" } else { "Visão" }),
+    ];
+    let query = s.model_query.clone();
+    let count = visible.len();
     rsx! {
-        p { class: "eyebrow", "{t.s3_eyebrow}" }
-        h1 { "{t.s3_title}" }
-        p { class: "lead", style: "font-size:11.5px;margin-top:6px;max-width:none;line-height:1.5", "{t.s3_lead}" }
-        div { class: "models",
-            for m in s.choices.models.iter() {
-                {
-                    let id = m.id.clone();
-                    let blocked = m.min_ram_gb > ram;
-                    let ram_txt = if blocked { format!("RAM ≥{} GB", m.min_ram_gb) } else { format!("RAM ~{} GB", m.ram_gb) };
-                    rsx! {
-                        button { key: "{m.id}", class: if m.selected { "model on" } else { "model" }, disabled: blocked,
-                            onclick: move |_| st.write().toggle_model(&id),
-                            div { class: "top",
-                                span { "{m.name}" }
+        div { class: "s3",
+            p { class: "eyebrow", "{t.s3_eyebrow}" }
+            h1 { "{t.s3_title}" }
+            div { class: "tools",
+                div { class: "search",
+                    svg { view_box: "0 0 12 12", circle { cx: "5", cy: "5", r: "3.6" } path { d: "M8 8l3 3" } }
+                    input { r#type: "text", placeholder: if en { "Search…" } else { "Buscar…" },
+                        value: "{query}", oninput: move |e| st.write().model_query = e.value(), onkeydown: move |e| e.stop_propagation() }
+                    if !query.is_empty() {
+                        button { class: "clear", aria_label: "Limpar", onclick: move |_| st.write().model_query.clear(), "×" }
+                    }
+                }
+                div { class: "tabs",
+                    for (cat, label) in tabs {
+                        button { key: "{label}", class: if s.model_category == cat { "tab on" } else { "tab" }, onclick: move |_| st.write().model_category = cat, "{label}" }
+                    }
+                }
+            }
+            div { class: "list",
+                if count == 0 {
+                    p { class: "empty", if en { "No model matches your search." } else { "Nenhum modelo encontrado." } }
+                }
+                for m in visible {
+                    {
+                        let id = m.id.clone();
+                        let blocked = m.min_ram_gb > ram;
+                        let ram_txt = if blocked { format!("RAM ≥{} GB", m.min_ram_gb) } else { format!("RAM ~{} GB", m.ram_gb) };
+                        rsx! {
+                            button { key: "{m.id}", class: if m.selected { "row on" } else { "row" }, disabled: blocked,
+                                onclick: move |_| st.write().toggle_model(&id),
                                 span { class: "tick", svg { view_box: "0 0 10 10", path { d: "M2 5.2l2 2L8 3" } } }
-                            }
-                            span { class: "d", "{m.desc(lang)}" }
-                            div { class: "m",
-                                span { "{format_gb(m.size_gb, lang)}" }
-                                span { "{ram_txt}" }
-                                if m.recommended { span { class: "pill", "{t.s3_rec_badge}" } }
+                                span { class: "txt",
+                                    b { "{m.name}" if m.recommended { i { class: "pill", "{t.s3_rec_badge}" } } }
+                                    small { "{m.desc(lang)}" }
+                                }
+                                span { class: "meta", "{format_gb(m.size_gb, lang)}" br {} "{ram_txt}" }
                             }
                         }
                     }
                 }
             }
-        }
-        div { class: "total",
-            span { "{s.choices.total_line_left()}" }
-            span { "{t.s3_bg_note}" }
+            div { class: "total",
+                span { "{s.choices.total_line_left()}" }
+                span { "{t.s3_bg_note}" }
+            }
         }
     }
 }
@@ -419,7 +444,6 @@ fn Step4(st: Signal<SetupState>) -> Element {
         div { class: "opts",
             Opt { text: t.s4_opt_autostart, on: c.start_with_windows, toggle: EventHandler::new(move |_| { let v = st.read().choices.start_with_windows; st.write().choices.start_with_windows = !v; }) }
             Opt { text: t.s4_opt_voice, on: c.enable_voice, toggle: EventHandler::new(move |_| { let v = st.read().choices.enable_voice; st.write().choices.enable_voice = !v; }) }
-            Opt { text: t.s4_opt_gestures, on: c.enable_gestures, toggle: EventHandler::new(move |_| { let v = st.read().choices.enable_gestures; st.write().choices.enable_gestures = !v; }) }
             Opt { text: t.s4_opt_taskbar, on: c.pin_to_taskbar, toggle: EventHandler::new(move |_| { let v = st.read().choices.pin_to_taskbar; st.write().choices.pin_to_taskbar = !v; }) }
             Opt { text: t.s4_opt_crash, on: c.send_crash_reports, toggle: EventHandler::new(move |_| { let v = st.read().choices.send_crash_reports; st.write().choices.send_crash_reports = !v; }) }
         }
