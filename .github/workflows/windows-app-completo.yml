@@ -28,6 +28,13 @@ jobs:
       LIBCLANG_PATH: C:\Program Files\LLVM\bin
       # Alvo curto: evita caminhos longos no MSBuild.
       CARGO_TARGET_DIR: C:\t
+      # sccache: guarda cada crate e cada arquivo C/C++ compilado no cache do GitHub Actions.
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+      CARGO_INCREMENTAL: "0"
+      CMAKE_C_COMPILER_LAUNCHER: sccache
+      CMAKE_CXX_COMPILER_LAUNCHER: sccache
+      VULKAN_VERSAO: 1.4.341
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -35,6 +42,8 @@ jobs:
         with:
           workspaces: Orion_Rust -> C:/t
           key: app-completo-${{ inputs.perfil || 'release' }}
+          cache-on-failure: true
+      - uses: mozilla-actions/sccache-action@v0.0.11
       - name: Instalar NASM para o OpenSSL embutido do SQLCipher
         shell: pwsh
         run: |
@@ -42,14 +51,23 @@ jobs:
             choco install nasm -y --no-progress
             "C:\Program Files\NASM" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
           }
+      - name: Restaurar SDK Vulkan do cache
+        id: vulkan
+        uses: actions/cache@v6
+        with:
+          path: C:\VulkanSDK
+          key: vulkan-sdk-${{ env.VULKAN_VERSAO }}-${{ runner.os }}
       - name: Instalar SDK Vulkan
         shell: pwsh
         run: |
-          for ($i = 1; $i -le 4; $i++) {
-            choco install vulkan-sdk --version=1.4.341 -y --no-progress
-            if (Test-Path 'C:\VulkanSDK') { break }
-            if ($i -lt 4) { Start-Sleep -Seconds (30 * $i) }
+          if ('${{ steps.vulkan.outputs.cache-hit }}' -ne 'true') {
+            for ($i = 1; $i -le 4; $i++) {
+              choco install vulkan-sdk --version=$env:VULKAN_VERSAO -y --no-progress
+              if (Test-Path 'C:\VulkanSDK') { break }
+              if ($i -lt 4) { Start-Sleep -Seconds (30 * $i) }
+            }
           }
+          if (!(Test-Path 'C:\VulkanSDK')) { throw "SDK Vulkan ausente" }
           $sdk = (Get-ChildItem 'C:\VulkanSDK' -Directory | Sort-Object Name -Descending | Select-Object -First 1).FullName
           "VULKAN_SDK=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "$sdk\Bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
@@ -63,6 +81,7 @@ jobs:
           if ($env:PERFIL -eq 'release') { $a += '--release' }
           cargo @a
           if ($LASTEXITCODE -ne 0) { throw "cargo build falhou ($LASTEXITCODE)" }
+          sccache --show-stats
       - name: Separar os arquivos
         shell: pwsh
         run: |
