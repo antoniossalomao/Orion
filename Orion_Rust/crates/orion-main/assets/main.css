@@ -37,13 +37,22 @@ html, body, #main { height: 100%; }
 @keyframes shake { 0%,100% { transform: none; } 20% { transform: translateX(-4px); } 40% { transform: translateX(4px); } 60% { transform: translateX(-3px); } 80% { transform: translateX(2px); } }
 
 /* ---- entrada ---- */
-.login { position: absolute; inset: 0; display: grid; place-items: center; }
+.login { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); }
+.login .lp { position: relative; overflow: hidden; border-right: 1px solid rgba(255,255,255,.06); background: linear-gradient(180deg, rgba(14,18,32,.9), rgba(8,10,18,.95)); }
 .login .haze { position: absolute; inset: 0; pointer-events: none;
-  background: radial-gradient(520px 380px at 50% 46%, rgba(74,140,153,.11), transparent 70%), radial-gradient(900px 500px at 50% 120%, rgba(110,96,180,.06), transparent 70%); }
-.login .card { position: relative; width: 380px; animation: rise .5s var(--ease) both; }
-.login .card > * { animation: rise .5s var(--ease) both; }
-.login .card > :nth-child(2) { animation-delay: .04s; } .login .card > :nth-child(3) { animation-delay: .08s; } .login .card > :nth-child(n+4) { animation-delay: .12s; }
-.login .lead { max-width: none; }
+  background: radial-gradient(420px 340px at 38% 40%, rgba(74,100,170,.16), transparent 70%), radial-gradient(360px 300px at 55% 70%, rgba(120,70,130,.08), transparent 70%); }
+.login .const { position: absolute; inset: 0; width: 100%; height: 100%; animation: fadein 1s var(--ease) both; }
+.login .wm { position: absolute; left: 36px; bottom: 30px; display: flex; flex-direction: column; gap: 6px; }
+.login .wm b { font: 300 26px var(--display); letter-spacing: -.01em; color: var(--ink); }
+.login .dots { display: inline-block; width: 26px; height: 26px; } .login .dots svg { width: 100%; height: 100%; }
+.login .dots.big { width: 30px; height: 30px; display: block; margin: 0 auto 10px; }
+.login .ver { position: absolute; right: 30px; bottom: 34px; font: 400 11px var(--font); color: var(--mute); }
+.login .rp { position: relative; display: grid; place-items: center; align-content: center; }
+.login .card { width: min(380px, 78%); padding: 28px 28px 24px; border-radius: 16px; border: 1px solid rgba(255,255,255,.07);
+  background: linear-gradient(180deg, rgba(255,255,255,.03), rgba(255,255,255,.012)); box-shadow: var(--hi), 0 24px 60px -30px #000; animation: rise .5s var(--ease) both; }
+.login .card h1 { text-align: center; font-size: 24px; }
+.login .cap { margin-top: 14px; text-align: center; font-size: 12px; color: var(--mute); }
+.login .acts .btn.primary { flex: 1; justify-content: center; }
 .fld { margin-top: 14px; } .fld .label { margin-bottom: 6px; }
 .inp { width: 100%; padding: 9px 13px; border: 1px solid rgba(255,255,255,.07); border-radius: 10px; font: 400 13px var(--font); user-select: text;
   background: linear-gradient(180deg, rgba(255,255,255,.028), rgba(255,255,255,.012)); box-shadow: var(--hi); transition: border-color .2s, background .2s; }
