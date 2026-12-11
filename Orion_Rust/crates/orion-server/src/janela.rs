@@ -26,12 +26,17 @@ pub struct Janela {
     pub(crate) conflitos: parking_lot::Mutex<HashMap<String, (String, String)>>,
     /// Ids das tarefas da nuvem na ordem da última lista (os avisos chegam por posição).
     logado: std::sync::atomic::AtomicBool,
+    /// Canvas: id da interface → id real (nós, setas, espaços) e espaço aberto.
+    pub(crate) canvas_ids: parking_lot::Mutex<HashMap<String, String>>,
+    pub(crate) canvas_atual: parking_lot::Mutex<String>,
+    /// Último gesto lido da câmera, mostrado no painel enquanto ela estiver aberta.
+    pub(crate) gesto: parking_lot::Mutex<Option<String>>,
     pub(crate) nuvem: parking_lot::Mutex<Vec<String>>,
 }
 
 impl Janela {
     pub fn new(api: Api, dados: PathBuf) -> Arc<Self> {
-        Arc::new(Self { api, dados, face: Default::default(), alias: Default::default(), conflitos: Default::default(), nuvem: Default::default(), logado: Default::default() })
+        Arc::new(Self { api, dados, face: Default::default(), alias: Default::default(), conflitos: Default::default(), nuvem: Default::default(), gesto: Default::default(), canvas_ids: Default::default(), canvas_atual: Default::default(), logado: Default::default() })
     }
 
     /// Primeira linha enviada ao filho: usuário, idioma, Face ID e, se já entrou, conversas e projetos.
@@ -50,15 +55,16 @@ impl Janela {
             projects = self.projetos().await.unwrap_or(json!([]));
         }
         // as páginas de trabalho leem estas listas uma vez; sem elas cairiam nos dados de exemplo
-        let (mut approvals, mut projects_full, mut routines) = (json!([]), json!([]), json!([]));
+        let (mut approvals, mut acts, mut projects_full, mut routines) = (json!([]), json!([]), json!([]), json!([]));
         if logged_in {
             approvals = self.aprovacoes().await;
+            acts = self.decisoes().await;
             projects_full = self.projetos_cheio().await;
             routines = self.rotinas().await;
         }
         json!({"user":user,"name":name,"language":language,"face_id":self.api.face_id_enabled(),
             "logged_in":logged_in,"projects":projects,"convs":convs,
-            "approvals":approvals,"acts":[],"projects_full":projects_full,"routines":routines})
+            "approvals":approvals,"acts":acts,"projects_full":projects_full,"routines":routines})
     }
 
     pub fn handler(self: &Arc<Self>) -> Handler {
@@ -105,6 +111,8 @@ impl Janela {
                 }
                 Ok(Value::Null)
             }
+            "face_preview" => Ok(self.face_preview(s(&arg, "session")).await),
+            "overlay_estado" => Ok(self.overlay_estado().await),
             "convs" => self.convs().await,
             "projetos" => self.projetos().await,
             "conversa" => self.conversa(s(&arg, "id")).await,
@@ -122,7 +130,7 @@ impl Janela {
                 }
                 r
             }
-            "aprovacoes" => Ok(json!({"approvals": self.aprovacoes().await, "acts": []})),
+            "aprovacoes" => Ok(json!({"approvals": self.aprovacoes().await, "acts": self.decisoes().await})),
             "projetos_cheio" => Ok(self.projetos_cheio().await),
             "rotinas" => Ok(self.rotinas().await),
             "projeto_criar" => {
@@ -137,10 +145,12 @@ impl Janela {
                 self.api.post(&format!("/rotinas/{}/{acao}", s(&arg, "id")), json!({})).await.map(|_| Value::Null)
             }
             "rotina_criar" => Err("Crie rotinas pela conversa: peça ao Orion e aprove o arquivo.".into()),
-            other => match self.extra(other, &arg).await {
-                Some(r) => r,
-                None => Ok(Value::Null),
-            },
+            other => {
+                if let Some(r) = self.canvas_op(other, &arg).await {
+                    return r;
+                }
+                self.extra(other, &arg).await.unwrap_or(Ok(Value::Null))
+            }
             // páginas ainda não migradas e avisos sem efeito aqui (a janela mostra o aviso por conta própria)
         }
     }
@@ -165,6 +175,18 @@ impl Janela {
     async fn aprovacoes(&self) -> Value {
         let v = self.api.get("/approvals").await.unwrap_or(Value::Null);
         Value::Array(v.as_array().map(|a| a.as_slice()).unwrap_or(&[]).iter().map(map_aprovacao).collect())
+    }
+
+    /// Histórico de decisões do painel (`decisoes.recentes`), no formato da lista de atividade.
+    async fn decisoes(&self) -> Value {
+        let v = self.api.get("/painel").await.unwrap_or(Value::Null);
+        Value::Array(
+            orion_app::live::map_decisions(&v)
+                .into_iter()
+                .enumerate()
+                .map(|(i, a)| json!({"id":format!("d{i}"),"when":a.when,"text":a.text,"kind":a.kind,"label":a.label,"undoable":a.undoable,"undone":a.undone}))
+                .collect(),
+        )
     }
 
     async fn projetos_cheio(&self) -> Value {

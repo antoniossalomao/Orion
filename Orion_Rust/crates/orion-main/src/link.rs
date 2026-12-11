@@ -21,6 +21,29 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::oneshot;
 
+/// Avisos que o principal manda sem pedido (atalhos globais, bandeja, ilha): `{"ev":"acao","nome":…}`.
+/// Guardados até a interface se inscrever em [`events`].
+static EVENTS: std::sync::Mutex<(Option<tokio::sync::mpsc::UnboundedSender<Value>>, Vec<Value>)> = std::sync::Mutex::new((None, Vec::new()));
+
+fn push_event(v: Value) {
+    let mut g = EVENTS.lock().unwrap();
+    match &g.0 {
+        Some(tx) if tx.send(v.clone()).is_ok() => {}
+        _ => g.1.push(v),
+    }
+}
+
+/// Fila dos avisos do principal (só uma interface escuta).
+pub fn events() -> tokio::sync::mpsc::UnboundedReceiver<Value> {
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut g = EVENTS.lock().unwrap();
+    for v in g.1.drain(..) {
+        let _ = tx.send(v);
+    }
+    g.0 = Some(tx);
+    rx
+}
+
 type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>>;
 
 /// Cliente da interface. Em `Preview` (sem processo principal) responde com dados de exemplo.
@@ -52,6 +75,10 @@ impl Link {
         std::thread::spawn(move || {
             for line in std::io::stdin().lock().lines().map_while(Result::ok) {
                 let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+                if v.get("ev").is_some() {
+                    push_event(v);
+                    continue;
+                }
                 let Some(id) = v["id"].as_u64() else { continue };
                 let result = match v.get("err").and_then(Value::as_str) {
                     Some(e) => Err(e.to_string()),

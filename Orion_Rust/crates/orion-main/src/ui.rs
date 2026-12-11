@@ -490,6 +490,14 @@ fn App() -> Element {
         *FACE_HUD.write() = Some(sample_frame(Some(if scene == "face-error" { 0.31 } else if scene == "face-success" { 0.97 } else { 0.624 }), false));
     }
     let ov = layers::use_ov(&scene);
+    use_future(move || async move {
+        let mut rx = crate::link::events();
+        while let Some(v) = rx.recv().await {
+            if v["ev"] == "acao" {
+                layers::on_action(ctx, ov, v["nome"].as_str().unwrap_or(""));
+            }
+        }
+    });
     let close_link = ctx.link();
     let w = window.clone();
     let screen = *ctx.screen.read();
