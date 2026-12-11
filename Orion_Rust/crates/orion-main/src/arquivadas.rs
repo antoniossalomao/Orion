@@ -1,0 +1,86 @@
+//! Página "Conversas arquivadas": só arquivam quando a pessoa pede; desarquivar devolve à lista, apagar é de vez.
+//!
+//! Operações: `arquivadas_listar` → `[{id,t,proj,quando}]`; avisos `desarquivar {id}` e `apagar_arquivada {id}`.
+use crate::link::Link;
+use crate::lista::{ic, load, s, tr, ListPage};
+use dioxus::prelude::*;
+use serde_json::{json, Value};
+
+#[derive(Clone, PartialEq)]
+struct Arq {
+    id: String,
+    t: String,
+    proj: String,
+    quando: String,
+}
+
+pub fn sample() -> Value {
+    json!([
+        {"id":"a1","t":"Configurar Tailscale no notebook","proj":"Orion","quando":"agosto"},
+        {"id":"a2","t":"Exportar tabelas antes de vender o PC","proj":"Nortis","quando":"julho"}
+    ])
+}
+
+fn arqs_de(v: &Value) -> Vec<Arq> {
+    v.as_array().map(|a| a.iter().enumerate().map(|(i, c)| Arq { id: if s(c, "id").is_empty() { i.to_string() } else { s(c, "id") }, t: s(c, "t"), proj: s(c, "proj"), quando: s(c, "quando") }).collect()).unwrap_or_default()
+}
+
+#[component]
+pub fn Arquivadas(link: Signal<Link>, en: bool, on_desarquivar: EventHandler<(String, String)>) -> Element {
+    let mut lista = use_signal(Vec::<Arq>::new);
+    use_hook(|| {
+        spawn(async move {
+            let l = link.peek().clone();
+            lista.set(arqs_de(&load(l, "arquivadas_listar", sample).await));
+        });
+    });
+    let itens = lista.read().clone();
+    rsx! {
+        ListPage { title: tr(en, "Conversas arquivadas", "Archived chats").to_string(), desc: tr(en, "Só arquivam quando você pede. Desarquive para continuar ou apague de vez.", "They only archive when you ask. Unarchive to continue or delete for good.").to_string(), action: None,
+            if itens.is_empty() {
+                p { class: "pg-none", {tr(en, "Nenhuma conversa arquivada", "No archived chats")} }
+            } else {
+                div { class: "pg-rows",
+                    for a in itens.iter() {
+                        {
+                            let (i1, i2, t1) = (a.id.clone(), a.id.clone(), a.t.clone());
+                            rsx! {
+                                div { class: "pg-li", key: "{a.id}",
+                                    div { class: "pg-lx", div { class: "pg-lt", "{a.t}" } div { class: "pg-ld", "{a.proj} · {a.quando}" } }
+                                    div { class: "pg-lr",
+                                        button { class: "btn ghost sm", onclick: move |_| {
+                                            link.peek().notify("desarquivar", json!({"id": i1.clone()}));
+                                            lista.write().retain(|x| x.id != i1);
+                                            on_desarquivar.call((i1.clone(), t1.clone()));
+                                        }, {tr(en, "Desarquivar", "Unarchive")} }
+                                        button { class: "icon-btn", title: tr(en, "Apagar de vez", "Delete for good"), onclick: move |_| {
+                                            link.peek().notify("apagar_arquivada", json!({"id": i2.clone()}));
+                                            lista.write().retain(|x| x.id != i2);
+                                        }, {ic("trash")} }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exemplo_traz_duas() {
+        let a = arqs_de(&sample());
+        assert_eq!(a.len(), 2);
+        assert_eq!(a[1].proj, "Nortis");
+    }
+
+    #[test]
+    fn sem_id_usa_a_posicao() {
+        assert_eq!(arqs_de(&json!([{"t":"x"}]))[0].id, "0");
+    }
+}

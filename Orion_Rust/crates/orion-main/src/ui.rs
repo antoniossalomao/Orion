@@ -1,8 +1,12 @@
 //! Telas da janela principal em Dioxus, no desenho do instalador: ilha com Face ID no topo, entrada,
 //! início com o orbe, barra lateral (Projetos, depois Recentes) e chat com ferramentas em linhas planas.
 //! O estado e as regras ficam em [`crate::model`]; o que precisa do núcleo vai por [`crate::link::Link`].
+use crate::arquivadas::Arquivadas;
+use crate::conhecimento::Conhecimento;
 use crate::link::Link;
 use crate::work::{Approvals, Projects, Routines};
+use crate::maestro::Maestro;
+use crate::segundo_plano::SegundoPlano;
 use crate::model::{bold_spans, group_recents, parse_face_event, sendable, Conv, FaceEvent, FaceState, Failure, Message, Phase, Role};
 use dioxus::desktop::tao::window::Icon;
 use dioxus::desktop::{use_window, Config, LogicalSize, WindowBuilder};
@@ -18,6 +22,8 @@ use std::time::Duration;
 mod layers;
 
 const CSS: &str = include_str!("../assets/main.css");
+/// Estilos das páginas Segundo plano, Conhecimento, Arquivadas e Maestro (classes `pg-`, `bg-`, `cn-`, `mz-`).
+const CSS_FUNDO: &str = include_str!("../assets/fundo.css");
 pub const WINDOW_W: f64 = 1440.0;
 pub const WINDOW_H: f64 = 900.0;
 
@@ -50,7 +56,7 @@ pub fn run(launch: Launch) {
         .with_min_inner_size(LogicalSize::new(1000.0, 640.0))
         .with_window_icon(icon);
     // Base do orion-ui uma só vez, depois o CSS desta janela, o das telas Início/Memória (orion-inicio) e os canvas delas.
-    let head = orion_ui::head_html(&format!("{CSS}{}{}{}{}{}{}", crate::overlays::CSS, orion_island::CSS, crate::work::CSS, orion_inicio::CSS, orion_settings::ui::CSS, layers::CSS)) + &format!("<script>{}{}</script>", orion_inicio::CEU_JS, orion_inicio::MEMORIA_JS);
+    let head = orion_ui::head_html(&format!("{CSS}{CSS_FUNDO}{}{}{}{}{}{}", crate::overlays::CSS, orion_island::CSS, crate::work::CSS, orion_inicio::CSS, orion_settings::ui::CSS, layers::CSS)) + &format!("<script>{}{}</script>", orion_inicio::CEU_JS, orion_inicio::MEMORIA_JS);
     let cfg = Config::new()
         .with_window(window)
         .with_menu(None)
@@ -83,6 +89,11 @@ enum Page {
     Approvals,
     Projects,
     Routines,
+    /// Segundo plano (tarefas na nuvem e missões do Maestro).
+    Nuvem,
+    Conhecimento,
+    Arquivadas,
+    Maestro,
     /// Configurações (orion-settings) como página da janela.
     /// Página ainda não migrada: o principal abre a versão anterior.
     Soon(&'static str),
@@ -405,6 +416,10 @@ fn icon(name: &str) -> Element {
         "chevR" => "<path d='M9 6l6 6-6 6'/>",
         "chevD" => "<path d='M6 9l6 6 6-6'/>",
         "search" => "<circle cx='11' cy='11' r='6.5'/><path d='M16 16l4 4'/>",
+        "bolt" => "<path d='M13 3L5 13h6l-1 8 8-10h-6z'/>",
+        "cloud" => "<path d='M7 18a4 4 0 01-.6-7.96A5.5 5.5 0 0117 8.6 4.7 4.7 0 0117.5 18z'/>",
+        "book" => "<path d='M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3zM5 17a3 3 0 013-3h11'/>",
+        "archive" => "<rect x='3' y='5' width='18' height='4' rx='1.5'/><path d='M5 9v9a2 2 0 002 2h10a2 2 0 002-2V9M10 13h4'/>",
         "face" => "<path d='M4 8V6a2 2 0 012-2h2M16 4h2a2 2 0 012 2v2M20 16v2a2 2 0 01-2 2h-2M8 20H6a2 2 0 01-2-2v-2M9 9.5v1.5M15 9.5v1.5M12 9.5v3.5h-.8M9 16c1.7 1.2 4.3 1.2 6 0'/>",
         _ => "",
     };
@@ -425,7 +440,7 @@ fn App() -> Element {
     let init = &launch.init;
     let user = init["user"].as_str().unwrap_or("").to_string();
     let scene = launch.scene.clone();
-    let main_scene = matches!(scene.as_str(), "home" | "chat" | "collapsed" | "soon" | "memoria" | "configuracoes" | "aprovacoes" | "projetos" | "rotinas" | "voz" | "camera" | "paleta" | "captura" | "mini");
+    let main_scene = matches!(scene.as_str(), "home" | "chat" | "collapsed" | "soon" | "memoria" | "configuracoes" | "aprovacoes" | "projetos" | "rotinas" | "voz" | "camera" | "paleta" | "captura" | "mini" | "nuvem" | "conhecimento" | "arquivadas" | "maestro");
     let ctx = Ctx {
         link: use_signal(|| launch.link.clone()),
         en: launch.english,
@@ -436,6 +451,10 @@ fn App() -> Element {
         page: use_signal(|| match scene.as_str() {
             "chat" | "collapsed" | "paleta" | "mini" => Page::Chat,
             "memoria" => Page::Memory,
+            "nuvem" => Page::Nuvem,
+            "conhecimento" => Page::Conhecimento,
+            "arquivadas" => Page::Arquivadas,
+            "maestro" => Page::Maestro,
             "soon" => Page::Soon("aprovacoes"),
             "aprovacoes" => Page::Approvals,
             "projetos" => Page::Projects,
@@ -633,6 +652,13 @@ fn MainView(ctx: Ctx, ov: layers::Ov) -> Element {
                     Page::Approvals => rsx! { Approvals { link: ctx.link(), en: ctx.en, on_open_conv: move |(id, name): (String, String)| open_conv(ctx, id, name) } },
                     Page::Projects => rsx! { Projects { link: ctx.link(), en: ctx.en, on_open: move |_: String| {} } },
                     Page::Routines => rsx! { Routines { link: ctx.link(), en: ctx.en } },
+                    Page::Nuvem => rsx! { SegundoPlano { link: ctx.link, en: ctx.en } },
+                    Page::Conhecimento => rsx! { Conhecimento { link: ctx.link, en: ctx.en, on_grafo: move |()| { let mut p = ctx.page; p.set(Page::Memory); } } },
+                    Page::Arquivadas => rsx! { Arquivadas { link: ctx.link, en: ctx.en, on_desarquivar: move |(id, title): (String, String)| {
+                        let mut c = ctx.convs;
+                        c.write().push(Conv { id, title, day: "Mais antigos".into(), pinned: false });
+                    } } },
+                    Page::Maestro => rsx! { Maestro { link: ctx.link, en: ctx.en } },
                     Page::Soon(which) => rsx! { Soon { ctx, which } },
                 }
             }
@@ -667,6 +693,10 @@ fn Sidebar(ctx: Ctx, ov: layers::Ov) -> Element {
                 button { class: if page_now == Page::Approvals { "item on" } else { "item" }, onclick: move |_| page.set(Page::Approvals), {icon("shield")} span { {tr(en, "Aprovações", "Approvals")} } }
                 button { class: if page_now == Page::Projects { "item on" } else { "item" }, onclick: move |_| page.set(Page::Projects), {icon("folder")} span { {tr(en, "Projetos", "Projects")} } }
                 button { class: if page_now == Page::Routines { "item on" } else { "item" }, onclick: move |_| page.set(Page::Routines), {icon("clock")} span { {tr(en, "Rotinas", "Routines")} } }
+                button { class: if page_now == Page::Maestro { "item on" } else { "item" }, onclick: move |_| page.set(Page::Maestro), {icon("bolt")} span { "Maestro" } }
+                button { class: if page_now == Page::Nuvem { "item on" } else { "item" }, onclick: move |_| page.set(Page::Nuvem), {icon("cloud")} span { {tr(en, "Segundo plano", "Background")} } }
+                button { class: if page_now == Page::Conhecimento { "item on" } else { "item" }, onclick: move |_| page.set(Page::Conhecimento), {icon("book")} span { {tr(en, "Conhecimento", "Knowledge")} } }
+                button { class: if page_now == Page::Arquivadas { "item on" } else { "item" }, onclick: move |_| page.set(Page::Arquivadas), {icon("archive")} span { {tr(en, "Arquivadas", "Archived")} } }
             }
             div { class: "lists",
                 if !projects.is_empty() {
