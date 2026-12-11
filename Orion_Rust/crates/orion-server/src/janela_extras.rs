@@ -105,6 +105,11 @@ impl Janela {
             "maestro_cancelar" => self.api.post(&format!("/maestro/{}/cancelar", s(arg, "id")), json!({})).await.map(|_| Value::Null),
             "maestro_apagar" => self.api.delete(&format!("/maestro/{}", s(arg, "id"))).await.map(|_| Value::Null),
             "maestro_planejar" => self.api.post("/maestro", json!({"pedido":s(arg,"pedido")})).await.map(|_| Value::Null),
+            "camera_fechar" => {
+                self.api.camera_close();
+                Ok(Value::Null)
+            }
+            "visao_instalar" => Err("A instalação dos recursos de visão ainda é feita pelo Orion anterior (ORION_JANELA=iced).".into()),
             "abrir_url" => {
                 let u = s(arg, "url");
                 if u.starts_with("https://") {

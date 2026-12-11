@@ -7,6 +7,7 @@
 mod appmode;
 mod janela;
 mod janela_extras;
+mod ilha;
 mod camera_module;
 mod native_resources;
 mod diary;
@@ -783,6 +784,11 @@ fn main() {
             Err(_) => 1,
         };
         std::process::exit(code);
+    }
+    // Processo filho da ilha de desktop: só a interface, eventos e pedidos por JSON.
+    if std::env::var_os(orion_island::CHILD_ENV).is_some() {
+        orion_island::app::run();
+        std::process::exit(0);
     }
     // Processo filho da janela principal: só a interface (Dioxus), sem núcleo; o principal atende os pedidos.
     if std::env::var_os(orion_main::CHILD_ENV).is_some() {

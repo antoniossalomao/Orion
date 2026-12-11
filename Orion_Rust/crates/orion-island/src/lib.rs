@@ -10,6 +10,8 @@ pub mod link;
 pub mod model;
 pub mod ui;
 
+pub mod app;
+
 /// CSS dos componentes (prefixos `isl-`, `ih-`, `icam-`, `ivoz-`: não colide com as outras telas).
 pub const CSS: &str = include_str!("../assets/island.css");
 

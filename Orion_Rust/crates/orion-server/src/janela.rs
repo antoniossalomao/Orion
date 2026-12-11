@@ -25,12 +25,13 @@ pub struct Janela {
     /// Conflito do vault aberto: caminho do original → (proposta, sha256 do original mostrado).
     pub(crate) conflitos: parking_lot::Mutex<HashMap<String, (String, String)>>,
     /// Ids das tarefas da nuvem na ordem da última lista (os avisos chegam por posição).
+    logado: std::sync::atomic::AtomicBool,
     pub(crate) nuvem: parking_lot::Mutex<Vec<String>>,
 }
 
 impl Janela {
     pub fn new(api: Api, dados: PathBuf) -> Arc<Self> {
-        Arc::new(Self { api, dados, face: Default::default(), alias: Default::default(), conflitos: Default::default(), nuvem: Default::default() })
+        Arc::new(Self { api, dados, face: Default::default(), alias: Default::default(), conflitos: Default::default(), nuvem: Default::default(), logado: Default::default() })
     }
 
     /// Primeira linha enviada ao filho: usuário, idioma, Face ID e, se já entrou, conversas e projetos.
@@ -42,6 +43,7 @@ impl Janela {
         let language = Some(s(&perfil, "language")).filter(|l| !l.is_empty()).unwrap_or("pt-BR").to_string();
         // com o banco trancado a pessoa entra pela senha; senão vale o que o núcleo diz (token da máquina)
         let logged_in = !self.api.bloqueado() && self.api.health().await.is_ok() && self.api.auth_ok().await;
+        self.logado.store(logged_in, std::sync::atomic::Ordering::Relaxed);
         let (mut convs, mut projects) = (json!([]), json!([]));
         if logged_in {
             convs = self.convs().await.unwrap_or(json!([]));
@@ -91,6 +93,9 @@ impl Janela {
                 if ev["event"] != "searching" {
                     self.face.lock().take();
                 }
+                if ev["event"] == "logged_in" {
+                    self.logado.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
                 Ok(ev)
             }
             "face_cancelar" => {
@@ -110,7 +115,13 @@ impl Janela {
                 self.cfg_set(s(&arg, "key"), arg["value"].clone()).await;
                 Ok(Value::Null)
             }
-            "cfg_action" => self.cfg_action(s(&arg, "name")).await.map(Value::String),
+            "cfg_action" => {
+                let r = self.cfg_action(s(&arg, "name")).await.map(Value::String);
+                if s(&arg, "name") == "logout" {
+                    self.logado.store(false, std::sync::atomic::Ordering::Relaxed);
+                }
+                r
+            }
             "aprovacoes" => Ok(json!({"approvals": self.aprovacoes().await, "acts": []})),
             "projetos_cheio" => Ok(self.projetos_cheio().await),
             "rotinas" => Ok(self.rotinas().await),
@@ -132,6 +143,21 @@ impl Janela {
             },
             // páginas ainda não migradas e avisos sem efeito aqui (a janela mostra o aviso por conta própria)
         }
+    }
+
+    /// A pessoa está com a sessão aberta (entrou pela senha, por Face ID ou o núcleo já a aceitou).
+    pub fn logado(&self) -> bool {
+        self.logado.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Mensagem digitada na ilha: vai para uma conversa nova e devolve só o texto da resposta.
+    pub async fn enviar_da_ilha(&self, text: &str) -> Result<String, String> {
+        let r = self.enviar("novo-ilha", text).await?;
+        let t = s(&r, "text").to_string();
+        if t.is_empty() && !r["approval"].is_null() {
+            return Ok("Preciso da sua aprovação: abra o Orion.".into());
+        }
+        Ok(t)
     }
 
     // ---------- páginas de trabalho ----------
@@ -177,7 +203,10 @@ impl Janela {
         let (user, pw) = (s(arg, "user").to_string(), zeroize::Zeroizing::new(s(arg, "password").to_string()));
         let r = if self.api.bloqueado() { self.api.entrar_usuario(user, pw.to_string()).await } else { self.api.login(&user, &pw).await };
         match r? {
-            LoginResult::Ok => Ok(Value::Null),
+            LoginResult::Ok => {
+                self.logado.store(true, std::sync::atomic::Ordering::Relaxed);
+                Ok(Value::Null)
+            }
             LoginResult::TwoFactor(challenge) => Ok(json!({"challenge":challenge})),
         }
     }

@@ -22,6 +22,7 @@ orion-voice.workspace = true
 orion-app.workspace = true
 orion-onboarding = { path = "../orion-onboarding" }
 orion-main = { path = "../orion-main" }
+orion-island = { path = "../orion-island" }
 orion-updater.workspace = true
 sysinfo.workspace = true
 anyhow.workspace = true

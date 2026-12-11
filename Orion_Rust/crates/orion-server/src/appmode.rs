@@ -964,6 +964,7 @@ fn abrir_janela(api: orion_app::net::Api, runtime: &tokio::runtime::Runtime, dad
     if !fundo && !iced_pedido {
         let janela = crate::janela::Janela::new(api.clone(), dados);
         let init = runtime.block_on(janela.init());
+        let _ilha = crate::ilha::abrir(runtime.handle().clone(), janela.clone(), init["language"] == "en");
         match orion_main::host::run(init, runtime.handle().clone(), janela.handler()) {
             Ok(orion_main::host::Outcome::Closed) => return Ok(()),
             Ok(orion_main::host::Outcome::NeverOpened) => eprintln!("a janela nova não abriu; abrindo a anterior"),
