@@ -7244,6 +7244,7 @@ dependencies = [
  "orion-ai",
  "orion-app",
  "orion-core",
+ "orion-island",
  "orion-local",
  "orion-main",
  "orion-mcp",
