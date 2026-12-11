@@ -1,5 +1,5 @@
 //! `orion-main`: abre a janela principal sozinha, com dados de exemplo, para ver e capturar as telas.
-//! Uso: `orion-main [--screen=login|face-reading|face-success|face-error|home|chat|collapsed|soon] [--en]`.
+//! Uso: `orion-main [--screen=login|face-reading|face-success|face-error|home|chat|memoria|collapsed|soon] [--en]`.
 //! Sem `--preview` o processo é o filho do `orion.exe`.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -18,8 +18,8 @@ fn main() {
         return;
     }
     run(Launch {
-        init: json!({"user":"antonio","face_id":true,
-            "projects":["Orion","Vault","Obelyx"],
+        init: json!({"user":"antonio","name":"Antônio","face_id":true,
+            "projects":["Orion","Vault","Nortis"],
             "convs":[
                 {"id":"c1","title":"Janela principal em Dioxus","day":"Hoje","pinned":true},
                 {"id":"c2","title":"Resumo da semana no vault","day":"Hoje"},

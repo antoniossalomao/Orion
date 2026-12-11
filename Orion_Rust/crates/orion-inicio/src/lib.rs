@@ -1,0 +1,397 @@
+//! Telas Início (orbe/céu) e Memória (grafo do vault) em Dioxus, no visual compartilhado do `orion-ui`
+//! (preto quase puro, névoa azul leve, linhas finas, Geist, direção "A suave").
+//!
+//! São componentes de palco: ocupam a área de conteúdo e não trazem barra lateral nem barra de título,
+//! que ficam com a moldura do app. O grafo e a esfera são canvas 2D (`assets/memoria.js`, `assets/ceu.js`).
+mod icons;
+
+use dioxus::prelude::*;
+use icons::*;
+use serde_json::{json, Value};
+
+pub const CSS: &str = include_str!("../assets/inicio.css");
+pub const CEU_JS: &str = include_str!("../assets/ceu.js");
+pub const MEMORIA_JS: &str = include_str!("../assets/memoria.js");
+/// Snapshot do vault (nós, tipos, pastas, links) usado enquanto o servidor não entrega o grafo real.
+pub const VAULT_JSON: &str = include_str!("../../orion-app/assets/vault.json");
+/// Notas "lidas agora" no exemplo.
+pub const READ_NOTES: [&str; 5] = ["Orion", "Orion - Arquitetura", "Rust", "Orion - Estado e plano", "Ollama e LLM Local"];
+
+pub const TIPOS: [(&str, &str, &str); 7] = [
+    ("projeto", "Projetos", "#e9b467"),
+    ("area", "Áreas", "#d98f6a"),
+    ("conceito", "Conceitos", "#9fb2ea"),
+    ("pesquisa", "Pesquisas", "#82cfa6"),
+    ("recurso", "Recursos", "#a7abb6"),
+    ("conversa", "Conversas", "#e796bf"),
+    ("relatorio", "Relatórios", "#6a6e78"),
+];
+
+/// `<head>` das janelas desta crate: base do `orion-ui` + CSS das telas + scripts dos canvas.
+pub fn head_html() -> String {
+    format!("{}<style>{CSS}</style><script>{CEU_JS}{MEMORIA_JS}</script>", orion_ui::head_html(""))
+}
+
+pub fn greet(hour: u32) -> &'static str {
+    match hour {
+        5..=11 => "Bom dia",
+        12..=17 => "Boa tarde",
+        _ => "Boa noite",
+    }
+}
+
+/// Fundo do app: névoa azul leve e céu de estrelas esparsas, atrás do conteúdo.
+#[component]
+pub fn Fundo(children: Element) -> Element {
+    use_effect(|| {
+        document::eval("(async()=>{let c;while(!(c=document.getElementById('ceu')))await new Promise(r=>setTimeout(r,30));if(!c.dataset.on){c.dataset.on=1;OrionCeu(c);}})()");
+    });
+    rsx! { div { class: "oi", canvas { id: "ceu", class: "ceu" } {children} } }
+}
+
+// ---------------------------------------------------------------- Início
+
+#[derive(Props, Clone, PartialEq)]
+pub struct InicioProps {
+    /// Como o Orion chama a pessoa.
+    pub nome: String,
+    /// Hora local (0–23), para a saudação.
+    pub hora: u32,
+    /// Projetos recentes (até três aparecem).
+    pub projetos: Vec<String>,
+    #[props(default = "Orion".to_string())]
+    pub projeto_atual: String,
+    #[props(default = "Auto".to_string())]
+    pub modelo: String,
+    /// Texto enviado pelo composer (Enter ou botão).
+    #[props(default)]
+    pub on_enviar: EventHandler<String>,
+    #[props(default)]
+    pub on_abrir_projeto: EventHandler<String>,
+    /// Atalhos de texto: "Ler o briefing", "Resumir o vault"… preenchem o composer.
+    #[props(default)]
+    pub on_atalho: EventHandler<String>,
+    #[props(default)]
+    pub on_memoria: EventHandler<()>,
+}
+
+#[component]
+pub fn Inicio(props: InicioProps) -> Element {
+    let mut texto = use_signal(String::new);
+    use_effect(|| {
+        document::eval("(async()=>{let c;while(!(c=document.getElementById('esfera')))await new Promise(r=>setTimeout(r,30));if(!c.dataset.on){c.dataset.on=1;OrionEsfera(c);}})()");
+    });
+    let enviar = {
+        let h = props.on_enviar;
+        move || {
+            let t = texto.read().trim().to_string();
+            if !t.is_empty() {
+                h.call(t);
+                texto.set(String::new());
+            }
+        }
+    };
+    let (mut enviar_a, mut enviar_b) = (enviar, enviar);
+    let pronto = !texto.read().trim().is_empty();
+    rsx! {
+        div { class: "home",
+            div { class: "eyebrow", span { dangerous_inner_html: orion_ui::BELT_SVG } "Seu espaço com Orion" }
+            h1 { "{greet(props.hora)}, " i { "{props.nome}" } "." }
+            div { class: "sphere", canvas { id: "esfera" } }
+            div { class: "composer",
+                div { class: "box",
+                    textarea {
+                        rows: "2",
+                        placeholder: "Pergunte ou peça algo ao Orion. / para comandos, @ para citar uma nota",
+                        value: "{texto}",
+                        oninput: move |e| texto.set(e.value()),
+                        onkeydown: move |e| {
+                            if e.key() == Key::Enter && !e.modifiers().shift() {
+                                e.prevent_default();
+                                enviar_a();
+                            }
+                        },
+                    }
+                    div { class: "tools",
+                        button { class: "ic", aria_label: "Anexar", span { dangerous_inner_html: I_PLUS } }
+                        span { class: "gap" }
+                        button { class: "ic", aria_label: "Ditar", span { dangerous_inner_html: I_MIC } }
+                        button { class: "ic", aria_label: "Conversa por voz", span { dangerous_inner_html: I_WAVE } }
+                        button { class: if pronto { "ic send on" } else { "ic send" }, aria_label: "Enviar", onclick: move |_| enviar_b(), span { dangerous_inner_html: I_UP } }
+                    }
+                }
+                div { class: "pills",
+                    button { span { dangerous_inner_html: I_FOLDER } "{props.projeto_atual}" span { dangerous_inner_html: I_CHEV } }
+                    button { "{props.modelo}" span { dangerous_inner_html: I_CHEV } }
+                }
+            }
+            if !props.projetos.is_empty() {
+                div { class: "recent",
+                    span { "Projetos recentes" }
+                    for p in props.projetos.iter().take(3).cloned() {
+                        button { key: "{p}", class: "chip", onclick: { let h = props.on_abrir_projeto; let p = p.clone(); move |_| h.call(p.clone()) },
+                            span { dangerous_inner_html: I_FOLDER } "{p}"
+                        }
+                    }
+                }
+            }
+            div { class: "quick",
+                button { onclick: { let h = props.on_atalho; move |_| h.call("Ler o briefing da manhã".into()) }, "Ler o briefing da manhã" }
+                button { onclick: { let h = props.on_atalho; move |_| h.call("Resuma o que mudou no vault esta semana".into()) }, "Resumir o vault da semana" }
+                button { onclick: { let h = props.on_memoria; move |_| h.call(()) }, "Explorar a memória" }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Memória
+
+#[derive(Clone, PartialEq, Debug, Default)]
+struct Stats {
+    shown: u64,
+    total: u64,
+    links: u64,
+    dates: u64,
+    date: String,
+    first: String,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+struct Viz {
+    i: i64,
+    tipo: usize,
+    label: String,
+    folder: String,
+    date: String,
+    status: String,
+    tags: String,
+    deg: u64,
+    local: u64,
+    nb: Vec<(i64, String, usize)>,
+}
+
+fn s(v: &Value, k: &str) -> String {
+    v[k].as_str().unwrap_or("").to_string()
+}
+
+fn parse_viz(n: &Value) -> Option<Viz> {
+    if n.is_null() {
+        return None;
+    }
+    Some(Viz {
+        i: n["i"].as_i64()?,
+        tipo: n["tipo"].as_u64().unwrap_or(4) as usize,
+        label: s(n, "label"),
+        folder: s(n, "folder"),
+        date: s(n, "date"),
+        status: s(n, "status"),
+        tags: s(n, "tags"),
+        deg: n["deg"].as_u64().unwrap_or(0),
+        local: n["local"].as_u64().unwrap_or(0),
+        nb: n["nb"].as_array().map(|a| a.iter().map(|x| (x["i"].as_i64().unwrap_or(-1), s(x, "label"), x["tipo"].as_u64().unwrap_or(4) as usize)).collect()).unwrap_or_default(),
+    })
+}
+
+/// `2026-10-15` → `15/10/2026`.
+fn br_date(d: &str) -> String {
+    let p: Vec<&str> = d.split('-').collect();
+    if p.len() == 3 {
+        format!("{}/{}/{}", p[2], p[1], p[0])
+    } else {
+        d.to_string()
+    }
+}
+
+#[derive(Props, Clone, PartialEq)]
+pub struct MemoriaProps {
+    /// Grafo no formato do snapshot (`t`, `f`, `n`, `e`). Sem valor, usa o snapshot embutido.
+    #[props(default)]
+    pub vault: Option<String>,
+    #[props(default = READ_NOTES.iter().map(|s| s.to_string()).collect())]
+    pub lidas: Vec<String>,
+    /// Nota a selecionar ao abrir (por título).
+    #[props(default)]
+    pub selecionar: Option<String>,
+    /// "Abrir nota" no painel de detalhes: caminho `pasta/título.md`.
+    #[props(default)]
+    pub on_abrir_nota: EventHandler<String>,
+    /// Texto à direita do contador (ex.: "git pull às 09:41").
+    #[props(default)]
+    pub nota_sync: String,
+}
+
+#[component]
+pub fn Memoria(props: MemoriaProps) -> Element {
+    let mut filt = use_signal(|| [true, true, true, true, true, true, false]);
+    let mut q = use_signal(String::new);
+    let mut lidas_on = use_signal(|| false);
+    let mut cut = use_signal(|| 0u64);
+    let mut stats = use_signal(Stats::default);
+    let mut sel = use_signal(|| None::<Viz>);
+
+    let ev = use_hook(|| {
+        let data = props.vault.clone().unwrap_or_else(|| VAULT_JSON.to_string());
+        let lidas = serde_json::to_string(&props.lidas).unwrap_or_else(|_| "[]".into());
+        let inicial = props.selecionar.as_ref().map(|n| json!({"k":"selectByLabel","v":n}).to_string()).unwrap_or_else(|| "null".into());
+        document::eval(&format!(
+            "(async()=>{{let c;while(!(c=document.getElementById('grafo')))await new Promise(r=>setTimeout(r,30));\
+             const m=OrionMemoria(c,{data},{lidas},v=>dioxus.send(v));const ini={inicial};if(ini)m.cmd(ini);\
+             while(true){{const c2=await dioxus.recv();m.cmd(c2);}}}})()"
+        ))
+    });
+    let tx = ev;
+    let send = move |v: Value| {
+        let _ = tx.send(v);
+    };
+    let mut rx = ev;
+    use_future(move || async move {
+        while let Ok(v) = rx.recv::<Value>().await {
+            match v["k"].as_str() {
+                Some("stats") => {
+                    let mut st = stats.write();
+                    st.shown = v["shown"].as_u64().unwrap_or(0);
+                    st.total = v["total"].as_u64().unwrap_or(0);
+                    st.links = v["links"].as_u64().unwrap_or(0);
+                    st.dates = v["dates"].as_u64().unwrap_or(0);
+                    st.date = s(&v, "date");
+                    st.first = s(&v, "first");
+                    if *cut.peek() == 0 {
+                        cut.set(st.dates.saturating_sub(1));
+                    }
+                }
+                Some("sel") => sel.set(parse_viz(&v["node"])),
+                _ => {}
+            }
+        }
+    });
+
+    let st = stats.read().clone();
+    let cur = sel.read().clone();
+    rsx! {
+        div { class: "mem",
+            div { class: "top",
+                label { class: "search",
+                    span { dangerous_inner_html: I_SEARCH }
+                    input {
+                        placeholder: "Buscar notas, tags ou pastas",
+                        value: "{q}",
+                        oninput: move |e| { q.set(e.value()); send(json!({"k":"q","v":e.value()})); },
+                    }
+                }
+                for (i, (_, nome, cor)) in TIPOS.iter().enumerate() {
+                    button {
+                        key: "{i}",
+                        class: if filt.read()[i] { "flt" } else { "flt off" },
+                        style: "--c:{cor}",
+                        onclick: move |_| {
+                            let mut f = *filt.read();
+                            f[i] = !f[i];
+                            filt.set(f);
+                            send(json!({"k":"filt","v":f}));
+                        },
+                        i { class: "d" } "{nome}"
+                    }
+                }
+                button {
+                    class: if *lidas_on.read() { "flt on-read" } else { "flt" },
+                    onclick: move |_| { let v = !*lidas_on.read(); lidas_on.set(v); send(json!({"k":"read","v":v})); },
+                    span { dangerous_inner_html: I_EYE } "Lidas agora"
+                }
+                span { class: "count",
+                    "{st.shown} de {st.total} notas · {st.links} links"
+                    if !props.nota_sync.is_empty() { " · {props.nota_sync}" }
+                }
+            }
+            div { class: "stage2",
+                canvas { id: "grafo", class: "g" }
+                div { class: "legend",
+                    for (i, (_, _, cor)) in TIPOS.iter().enumerate() {
+                        span { key: "{i}", style: "--c:{cor}", i {} {["Projeto", "Área", "Conceito", "Pesquisa", "Recurso", "Conversa com IA", "Relatório"][i]} }
+                    }
+                }
+                div { class: "zoom",
+                    button { class: "ic", aria_label: "Aproximar", onclick: move |_| send(json!({"k":"zoom","v":1.25})), span { dangerous_inner_html: I_PLUS } }
+                    button { class: "ic", aria_label: "Afastar", onclick: move |_| send(json!({"k":"zoom","v":0.8})), span { dangerous_inner_html: I_MINUS } }
+                    button { class: "ic", aria_label: "Enquadrar", onclick: move |_| send(json!({"k":"fit"})), span { dangerous_inner_html: I_FIT } }
+                }
+                if let Some(n) = cur {
+                    div { class: "det",
+                        div { class: "tp", style: "--c:{TIPOS[n.tipo.min(6)].2}",
+                            i {} "{n.tipo_nome()}"
+                            button { aria_label: "Fechar", onclick: move |_| send(json!({"k":"select","v":-1})), span { dangerous_inner_html: I_X } }
+                        }
+                        h2 { "{n.label}" }
+                        dl {
+                            dt { "Pasta" } dd { "{n.folder}" }
+                            if !n.date.is_empty() { dt { "Data" } dd { "{br_date(&n.date)}" } }
+                            if !n.status.is_empty() { dt { "Status" } dd { "{n.status}" } }
+                            if !n.tags.is_empty() { dt { "Tags" } dd { "{n.tags}" } }
+                            dt { "Conexões" } dd { "{n.deg}" }
+                        }
+                        div { class: "acts",
+                            button { class: "btn ghost", onclick: { let h = props.on_abrir_nota; let p = format!("{}/{}.md", n.folder, n.label); move |_| h.call(p.clone()) }, "Abrir nota" }
+                            button { class: "btn ghost", onclick: move |_| send(json!({"k":"local"})),
+                                {match n.local { 0 => "Grafo local", 1 => "Local · 1 nível", _ => "Local · 2 níveis" }}
+                            }
+                        }
+                        if !n.nb.is_empty() {
+                            h3 { "Ligadas" }
+                            div { class: "nbs",
+                                for (j, nome, tipo) in n.nb.clone() {
+                                    button { key: "{j}", style: "--c:{TIPOS[tipo.min(6)].2}", onclick: move |_| send(json!({"k":"select","v":j})), i {} span { "{nome}" } }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            div { class: "time",
+                span { "{br_date(&st.first)}" }
+                input {
+                    r#type: "range",
+                    min: "0",
+                    max: "{st.dates.saturating_sub(1)}",
+                    value: "{cut}",
+                    oninput: move |e| {
+                        let v: u64 = e.value().parse().unwrap_or(0);
+                        cut.set(v);
+                        send(json!({"k":"cut","v":v}));
+                    },
+                }
+                span { "até {br_date(&st.date)}" }
+            }
+        }
+    }
+}
+
+impl Viz {
+    fn tipo_nome(&self) -> &'static str {
+        ["Projeto", "Área", "Conceito", "Pesquisa", "Recurso", "Conversa com IA", "Relatório"][self.tipo.min(6)]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saudacao_por_hora() {
+        assert_eq!(greet(3), "Boa noite");
+        assert_eq!(greet(9), "Bom dia");
+        assert_eq!(greet(15), "Boa tarde");
+        assert_eq!(greet(21), "Boa noite");
+    }
+
+    #[test]
+    fn data_brasileira() {
+        assert_eq!(br_date("2026-10-15"), "15/10/2026");
+        assert_eq!(br_date(""), "");
+    }
+
+    #[test]
+    fn snapshot_do_vault_valido() {
+        let v: Value = serde_json::from_str(VAULT_JSON).unwrap();
+        assert_eq!(v["t"].as_array().unwrap().len(), TIPOS.len());
+        assert!(v["n"].as_array().unwrap().len() > 100);
+    }
+}

@@ -2,16 +2,16 @@
 //! início com o orbe, barra lateral (Projetos, depois Recentes) e chat com ferramentas em linhas planas.
 //! O estado e as regras ficam em [`crate::model`]; o que precisa do núcleo vai por [`crate::link::Link`].
 use crate::link::Link;
-use crate::model::{bold_spans, greeting, group_recents, parse_face_event, sendable, Conv, FaceEvent, FaceState, Failure, Message, Phase, Role};
+use crate::model::{bold_spans, group_recents, parse_face_event, sendable, Conv, FaceEvent, FaceState, Failure, Message, Phase, Role};
 use dioxus::desktop::tao::window::Icon;
 use dioxus::desktop::{use_window, Config, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
+use orion_inicio::{Fundo, Inicio, Memoria};
 use orion_ui::{round_corners, TitleBar};
 use serde_json::{json, Value};
 use std::time::Duration;
 
 const CSS: &str = include_str!("../assets/main.css");
-const ORB_JS: &str = include_str!("../assets/orb.js");
 pub const WINDOW_W: f64 = 1180.0;
 pub const WINDOW_H: f64 = 760.0;
 
@@ -43,7 +43,8 @@ pub fn run(launch: Launch) {
         .with_inner_size(LogicalSize::new(WINDOW_W, WINDOW_H))
         .with_min_inner_size(LogicalSize::new(880.0, 600.0))
         .with_window_icon(icon);
-    let head = orion_ui::head_html(CSS) + &format!("<script>{ORB_JS}</script>");
+    // Base do orion-ui uma só vez, depois o CSS desta janela, o das telas Início/Memória (orion-inicio) e os canvas delas.
+    let head = orion_ui::head_html(&format!("{CSS}{}", orion_inicio::CSS)) + &format!("<script>{}{}</script>", orion_inicio::CEU_JS, orion_inicio::MEMORIA_JS);
     let cfg = Config::new()
         .with_window(window)
         .with_menu(None)
@@ -72,6 +73,7 @@ enum Screen {
 enum Page {
     Home,
     Chat,
+    Memory,
     /// Página ainda não migrada: o principal abre a versão anterior.
     Soon(&'static str),
 }
@@ -82,6 +84,8 @@ struct Ctx {
     link: Signal<Link>,
     en: bool,
     user: Signal<String>,
+    /// Como o Orion chama a pessoa (saudação).
+    name: Signal<String>,
     face_available: bool,
     screen: Signal<Screen>,
     page: Signal<Page>,
@@ -243,12 +247,18 @@ fn scroll_end() {
 }
 
 fn send(ctx: Ctx) {
-    let (mut draft, mut msgs, mut busy, mut page, mut active, mut title, mut convs) = (ctx.draft, ctx.msgs, ctx.busy, ctx.page, ctx.active, ctx.title, ctx.convs);
+    let mut draft = ctx.draft;
     let Some(text) = sendable(&draft.peek()) else { return };
+    draft.set(String::new());
+    send_text(ctx, text);
+}
+
+/// Envia `text` como mensagem nova (compositor do chat, do início e atalhos).
+fn send_text(ctx: Ctx, text: String) {
+    let (mut msgs, mut busy, mut page, mut active, mut title, mut convs) = (ctx.msgs, ctx.busy, ctx.page, ctx.active, ctx.title, ctx.convs);
     if *busy.peek() {
         return;
     }
-    draft.set(String::new());
     if active.peek().is_none() {
         let id = format!("novo-{}", convs.peek().len() + 1);
         let name: String = text.chars().take(40).collect();
@@ -322,16 +332,18 @@ fn App() -> Element {
     let init = &launch.init;
     let user = init["user"].as_str().unwrap_or("").to_string();
     let scene = launch.scene.clone();
-    let main_scene = matches!(scene.as_str(), "home" | "chat" | "collapsed" | "soon");
+    let main_scene = matches!(scene.as_str(), "home" | "chat" | "collapsed" | "soon" | "memoria");
     let ctx = Ctx {
         link: use_signal(|| launch.link.clone()),
         en: launch.english,
         user: use_signal(|| user),
+        name: use_signal(|| init["name"].as_str().filter(|n| !n.is_empty()).map(str::to_string).unwrap_or_else(|| init["user"].as_str().unwrap_or("").to_string())),
         face_available: init["face_id"].as_bool().unwrap_or(true),
         screen: use_signal(|| if main_scene { Screen::Main } else { Screen::Login }),
         page: use_signal(|| match scene.as_str() {
             "chat" | "collapsed" => Page::Chat,
-            "soon" => Page::Soon("memoria"),
+            "memoria" => Page::Memory,
+            "soon" => Page::Soon("aprovacoes"),
             _ => Page::Home,
         }),
         face: use_signal(|| match scene.as_str() {
@@ -487,7 +499,8 @@ fn MainView(ctx: Ctx) -> Element {
             Sidebar { ctx }
             div { class: "content",
                 match page {
-                    Page::Home => rsx! { Home { ctx } },
+                    Page::Home => rsx! { Fundo { Home { ctx } } },
+                    Page::Memory => rsx! { Fundo { Memoria { on_abrir_nota: move |path: String| ctx.link().notify("abrir_nota", json!({"path":path})) } } },
                     Page::Chat => rsx! { Chat { ctx } },
                     Page::Soon(which) => rsx! { Soon { ctx, which } },
                 }
@@ -509,6 +522,7 @@ fn Sidebar(ctx: Ctx) -> Element {
     let initial = user.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "O".into());
     let name = if user.is_empty() { tr(en, "Conta", "Account").to_string() } else { user };
     let soon = move |which: &'static str| go_soon(ctx, which);
+    let mut page = ctx.page;
     rsx! {
         aside { class: "side",
             div { class: "side-top",
@@ -517,7 +531,7 @@ fn Sidebar(ctx: Ctx) -> Element {
             }
             nav { class: "nav",
                 button { class: if page_now == Page::Home && active.is_none() { "item on" } else { "item" }, onclick: move |_| new_chat(ctx), {icon("plus")} span { {tr(en, "Nova conversa", "New chat")} } }
-                button { class: if page_now == Page::Soon("memoria") { "item on" } else { "item" }, onclick: move |_| soon("memoria"), {icon("graph")} span { {tr(en, "Memória", "Memory")} } }
+                button { class: if page_now == Page::Memory { "item on" } else { "item" }, onclick: move |_| page.set(Page::Memory), {icon("graph")} span { {tr(en, "Memória", "Memory")} } }
                 button { class: if page_now == Page::Soon("aprovacoes") { "item on" } else { "item" }, onclick: move |_| soon("aprovacoes"), {icon("shield")} span { {tr(en, "Aprovações", "Approvals")} } }
             }
             div { class: "lists",
@@ -565,37 +579,23 @@ fn day_label(en: bool, day: &str) -> String {
 
 #[component]
 fn Home(ctx: Ctx) -> Element {
-    let en = ctx.en;
     let hour = {
         use chrono::Timelike;
         chrono::Local::now().hour()
     };
-    let hi = greeting(hour, en);
-    let who = ctx.user.read().clone();
-    let mut draft = ctx.draft;
+    let mut page = ctx.page;
     let projects = ctx.projects.read().clone();
-    let quick = [
-        (tr(en, "Ler o briefing da manhã", "Read the morning briefing"), tr(en, "Leia o briefing da manhã", "Read the morning briefing")),
-        (tr(en, "Resumir o vault da semana", "Summarize this week's vault"), tr(en, "Resuma o que mudou no vault esta semana", "Summarize what changed in the vault this week")),
-    ];
+    let current = projects.first().cloned().unwrap_or_else(|| "Orion".to_string());
     rsx! {
-        div { class: "home",
-            canvas { id: "orb", class: "orb" }
-            h1 { class: "hi", "{hi}" if !who.is_empty() { ", {who}" } "." }
-            p { class: "sub", {tr(en, "Seu espaço com Orion", "Your space with Orion")} }
-            Composer { ctx }
-            div { class: "quick",
-                for (label, text) in quick {
-                    button { class: "chip", key: "{label}", onclick: move |_| draft.set(text.to_string()), "{label}" }
-                }
-                button { class: "chip", onclick: move |_| go_soon(ctx, "memoria"), {tr(en, "Explorar a memória", "Explore memory")} }
-            }
-            if !projects.is_empty() {
-                div { class: "recent",
-                    span { {tr(en, "Projetos recentes", "Recent projects")} }
-                    for p in projects.iter().take(3) { button { class: "chip dashed", key: "{p}", {icon("folder")} "{p}" } }
-                }
-            }
+        Inicio {
+            nome: ctx.name.read().clone(),
+            hora: hour,
+            projetos: projects,
+            projeto_atual: current,
+            on_enviar: move |t: String| send_text(ctx, t),
+            on_atalho: move |t: String| send_text(ctx, t),
+            on_abrir_projeto: move |p: String| ctx.link().notify("abrir_projeto", json!({"name":p})),
+            on_memoria: move |_| page.set(Page::Memory),
         }
     }
 }
@@ -608,7 +608,7 @@ fn Composer(ctx: Ctx) -> Element {
     let empty = sendable(&draft.read()).is_none();
     let value = draft.read().clone();
     rsx! {
-        div { class: "composer",
+        div { class: "cmp",
             textarea { class: "ta", rows: "1", value: "{value}", placeholder: tr(en, "Pergunte ou peça algo ao Orion", "Ask Orion anything"),
                 oninput: move |e| draft.set(e.value()),
                 onkeydown: move |e| if e.key() == Key::Enter && !e.modifiers().shift() { e.prevent_default(); send(ctx); } }
@@ -689,8 +689,6 @@ fn Bubble(ctx: Ctx, index: usize, m: Message) -> Element {
 fn Soon(ctx: Ctx, which: &'static str) -> Element {
     let en = ctx.en;
     let name = match (which, en) {
-        ("memoria", false) => "Memória",
-        ("memoria", true) => "Memory",
         ("aprovacoes", false) => "Aprovações",
         ("aprovacoes", true) => "Approvals",
         (_, false) => "Configurações",
