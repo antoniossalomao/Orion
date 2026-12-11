@@ -129,7 +129,7 @@
         return true;
       }
       // arestas
-      var ea = Math.min(0.13, 0.55 / Math.sqrt(links.length / 600 + 1));
+      var ea = Math.min(0.085, 0.4 / Math.sqrt(links.length / 600 + 1));
       ctx.lineWidth = 0.6; ctx.strokeStyle = 'rgba(150,164,214,' + (ea * (focus >= 0 || hasQ || S.read ? 0.45 : 1)).toFixed(3) + ')'; ctx.beginPath();
       for (var l = 0; l < links.length; l++) {
         var a = proj[links[l][0]], b = proj[links[l][1]]; if (!a.ok || !b.ok) continue;
@@ -150,7 +150,7 @@
       order.forEach(function (i) {
         var n = nodes[i], p = proj[i], on = lit(i), depth = (p.z - zmin) / zr, c = RGB[n.t];
         var tc = [c[0] + (150 - c[0]) * depth * 0.25 | 0, c[1] + (170 - c[1]) * depth * 0.25 | 0, c[2] + (230 - c[2]) * depth * 0.25 | 0];
-        var kr = S.k / S.k0, rr = n.r * p.s * S.k0 * 0.5 * (0.5 + 0.5 * Math.min(2.2, Math.sqrt(kr))) * Math.sqrt(kr > 1 ? kr : 1) * 1.15, isf = i === focus, br = 1 - 0.52 * depth;
+        var kr = S.k / S.k0, rr = n.r * p.s * S.k0 * 0.5 * (0.5 + 0.5 * Math.min(2.2, Math.sqrt(kr))) * Math.sqrt(kr > 1 ? kr : 1) * 1.9, isf = i === focus, br = 1 - 0.52 * depth;
         var star = n.t < 2 || n.hub || isf || (S.read && n.read);
         var col = 'rgba(' + tc[0] + ',' + tc[1] + ',' + tc[2] + ',';
         if (on && star) {
@@ -178,7 +178,7 @@
       var placed = []; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       labels.forEach(function (lb) {
         var n = nodes[lb.i], isf = lb.i === focus, big = isf || n.t < 2 || n.hub, max = isf ? 42 : 28;
-        var txt = n.label.length > max ? n.label.slice(0, max - 1) + '…' : n.label, fs = isf ? 12.5 : big ? 11.5 : 10.8;
+        var txt = n.label.length > max ? n.label.slice(0, max - 1) + '…' : n.label, fs = isf ? 13.5 : big ? 12.5 : 11.5;
         ctx.font = '400 ' + fs + 'px Geist, system-ui, sans-serif';
         var tw = ctx.measureText(txt).width, bx = [lb.x - tw / 2 - 6, lb.y - 1.5, lb.x + tw / 2 + 6, lb.y + fs + 5];
         if (bx[0] < 6 || bx[2] > W - 6 || bx[1] < 6 || bx[3] > H - 6) return;
@@ -187,7 +187,7 @@
         ctx.fillStyle = 'rgba(6,8,14,.72)'; ctx.beginPath();
         if (ctx.roundRect) ctx.roundRect(bx[0], bx[1], bx[2] - bx[0], bx[3] - bx[1], 7); else ctx.rect(bx[0], bx[1], bx[2] - bx[0], bx[3] - bx[1]);
         ctx.fill();
-        ctx.fillStyle = isf ? '#f3f5f8' : 'rgba(232,234,237,.88)'; ctx.fillText(txt, lb.x, (bx[1] + bx[3]) / 2 + 0.5);
+        ctx.fillStyle = isf ? '#f3f5f8' : 'rgba(240,242,245,.94)'; ctx.fillText(txt, lb.x, (bx[1] + bx[3]) / 2 + 0.5);
       });
     }
 

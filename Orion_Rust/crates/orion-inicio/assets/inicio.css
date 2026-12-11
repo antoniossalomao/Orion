@@ -44,11 +44,11 @@ html, body { background: #05060a; }
 /* ---- memória ---- */
 .mem { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .mem .top { display: flex; align-items: center; gap: 8px; padding: 14px 22px 10px; flex-wrap: wrap; }
-.search { display: flex; align-items: center; gap: 10px; width: 300px; height: 40px; padding: 0 14px; border: 1px solid rgba(255,255,255,.09); border-radius: 12px; background: rgba(255,255,255,.02); color: var(--mute); transition: border-color .2s; }
+.search { display: flex; align-items: center; gap: 10px; width: 240px; height: 40px; padding: 0 14px; border: 1px solid rgba(255,255,255,.09); border-radius: 12px; background: rgba(255,255,255,.02); color: var(--mute); transition: border-color .2s; }
 .search:focus-within { border-color: rgba(255,255,255,.22); }
 .search input { flex: 1; min-width: 0; background: none; border: 0; outline: none; font-size: 13.5px; color: var(--ink); user-select: text; }
 .search input::placeholder { color: var(--mute); }
-.flt { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 13px; border: 1px solid rgba(255,255,255,.09); border-radius: 99px; color: var(--ink2); font-size: 13px; transition: border-color .2s, color .2s, opacity .2s; }
+.flt { display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 11px; border: 1px solid rgba(255,255,255,.09); border-radius: 99px; color: var(--ink2); font-size: 13px; transition: border-color .2s, color .2s, opacity .2s; }
 .flt:hover { border-color: rgba(255,255,255,.2); }
 .flt .d { width: 7px; height: 7px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c); }
 .flt.off { color: var(--mute); border-style: dashed; border-color: rgba(255,255,255,.06); } .flt.off .d { opacity: .35; box-shadow: none; }

@@ -124,4 +124,6 @@ html, body, #main { height: 100%; }
 
 /* início e Memória (orion-inicio) dentro da área de conteúdo, não da janela inteira */
 .content .oi { width: 100%; height: 100%; flex: 1; }
-.mem .search { flex: none; width: 300px; } .mem .search input { padding: 0 0 0 28px; }
+.content .mem .search { flex: none; width: 180px; } .content .mem .top { flex-wrap: nowrap; } .content .mem .count { white-space: nowrap; } .content .mem .top { gap: 6px; padding: 14px 18px 10px; } .mem .search input { padding: 0 0 0 28px; }
+.content .mem .flt { white-space: nowrap; flex: none; }
+.content .mem .flt { padding: 0 9px; font-size: 12.5px; } .content .mem .count { font-size: 12px; }

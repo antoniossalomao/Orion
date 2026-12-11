@@ -310,6 +310,7 @@ pub fn Memoria(props: MemoriaProps) -> Element {
                     }
                 }
                 div { class: "zoom",
+                    button { class: "ic", aria_label: "Ajustes do grafo", span { dangerous_inner_html: I_GEAR } }
                     button { class: "ic", aria_label: "Aproximar", onclick: move |_| send(json!({"k":"zoom","v":1.25})), span { dangerous_inner_html: I_PLUS } }
                     button { class: "ic", aria_label: "Afastar", onclick: move |_| send(json!({"k":"zoom","v":0.8})), span { dangerous_inner_html: I_MINUS } }
                     button { class: "ic", aria_label: "Enquadrar", onclick: move |_| send(json!({"k":"fit"})), span { dangerous_inner_html: I_FIT } }
