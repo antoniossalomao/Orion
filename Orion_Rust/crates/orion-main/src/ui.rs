@@ -12,8 +12,8 @@ use serde_json::{json, Value};
 use std::time::Duration;
 
 const CSS: &str = include_str!("../assets/main.css");
-pub const WINDOW_W: f64 = 1180.0;
-pub const WINDOW_H: f64 = 760.0;
+pub const WINDOW_W: f64 = 1440.0;
+pub const WINDOW_H: f64 = 900.0;
 
 /// Intervalo entre os passos da leitura do Face ID, o mesmo do app anterior.
 const FACE_STEP: Duration = Duration::from_millis(250);
@@ -41,7 +41,7 @@ pub fn run(launch: Launch) {
         .with_decorations(false)
         .with_resizable(true)
         .with_inner_size(LogicalSize::new(WINDOW_W, WINDOW_H))
-        .with_min_inner_size(LogicalSize::new(880.0, 600.0))
+        .with_min_inner_size(LogicalSize::new(1000.0, 640.0))
         .with_window_icon(icon);
     // Base do orion-ui uma só vez, depois o CSS desta janela, o das telas Início/Memória (orion-inicio) e os canvas delas.
     let head = orion_ui::head_html(&format!("{CSS}{}", orion_inicio::CSS)) + &format!("<script>{}{}</script>", orion_inicio::CEU_JS, orion_inicio::MEMORIA_JS);
@@ -316,7 +316,7 @@ fn icon(name: &str) -> Element {
         _ => "",
     };
     let svg = format!("<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'>{inner}</svg>");
-    rsx! { span { class: "ic", dangerous_inner_html: svg } }
+    rsx! { span { class: "gi", dangerous_inner_html: svg } }
 }
 
 // ---------- componentes ----------
