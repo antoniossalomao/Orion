@@ -74,6 +74,7 @@ impl Janela {
             // a regra decide o tipo (tarefa, lembrete, gasto, nota ou link) e grava; nada vai à nuvem por aqui
             "captura" => self.api.post("/captura", json!({"texto":s(arg,"text")})).await.map(|v| json!({"aviso":s(&v,"aviso")})),
             "nota" => self.nota(s(arg, "path")).await,
+            "salvar_nota" => self.salvar_nota(s(arg, "path"), s(arg, "text")).await,
             "conflito" => self.conflito().await,
             "conflito_salvar" => self.conflito_salvar(s(arg, "path"), s(arg, "text")).await,
             "conflito_descartar" => {
@@ -104,7 +105,6 @@ impl Janela {
             "maestro_aprovar" => self.api.post(&format!("/maestro/{}/aprovar", s(arg, "id")), json!({})).await.map(|_| Value::Null),
             "maestro_cancelar" => self.api.post(&format!("/maestro/{}/cancelar", s(arg, "id")), json!({})).await.map(|_| Value::Null),
             "maestro_apagar" => self.api.delete(&format!("/maestro/{}", s(arg, "id"))).await.map(|_| Value::Null),
-            "maestro_planejar" => self.api.post("/maestro", json!({"pedido":s(arg,"pedido")})).await.map(|_| Value::Null),
             "camera_fechar" => {
                 self.api.camera_close();
                 Ok(Value::Null)
@@ -139,15 +139,40 @@ impl Janela {
         Ok(json!({"tarefas":tarefas,"missoes":missoes,"itens":[]}))
     }
 
-    /// Lê a nota do vault pelo caminho relativo (só dentro do vault, sem `..`).
-    async fn nota(&self, path: &str) -> Result<Value, String> {
+    /// Caminho de nota dentro do vault: relativo, sem `..`, `.md` e fora das pastas ocultas (`.git`, `.obsidian`).
+    async fn caminho_nota(&self, path: &str) -> Result<std::path::PathBuf, String> {
         let st = self.api.get("/vault/status").await?;
-        let raiz = std::path::PathBuf::from(s(&st, "path"));
         let rel = std::path::Path::new(path);
-        if path.is_empty() || rel.is_absolute() || rel.components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
+        let ok = !path.is_empty()
+            && path.ends_with(".md")
+            && !rel.is_absolute()
+            && rel.components().all(|c| matches!(c, std::path::Component::Normal(p) if !p.to_string_lossy().starts_with('.')));
+        if !ok {
             return Err("Caminho de nota inválido.".into());
         }
-        let text = tokio::fs::read_to_string(raiz.join(rel)).await.map_err(|_| "Não achei essa nota no vault.".to_string())?;
+        Ok(std::path::PathBuf::from(s(&st, "path")).join(rel))
+    }
+
+    /// Grava uma nota que já existe (nunca cria nem sai do vault) e recusa texto com segredo (REGRAS.md: o vault não guarda chaves).
+    async fn salvar_nota(&self, path: &str, text: &str) -> Result<Value, String> {
+        let alvo = self.caminho_nota(path).await?;
+        if text.chars().count() > 500_000 {
+            return Err("Nota grande demais.".into());
+        }
+        orion_vault::SecretScanner::scan(text).map_err(|_| "A nota parece conter uma chave ou senha: tire-a antes de salvar.".to_string())?;
+        if !tokio::fs::metadata(&alvo).await.map(|m| m.is_file()).unwrap_or(false) {
+            return Err("Essa nota não existe no vault.".into());
+        }
+        let tmp = alvo.with_extension("md.orion-tmp");
+        tokio::fs::write(&tmp, text).await.map_err(|e| e.to_string())?;
+        tokio::fs::rename(&tmp, &alvo).await.map_err(|e| e.to_string())?;
+        Ok(Value::Null)
+    }
+
+    /// Lê a nota do vault pelo caminho relativo (só dentro do vault, sem `..`).
+    async fn nota(&self, path: &str) -> Result<Value, String> {
+        let alvo = self.caminho_nota(path).await?;
+        let text = tokio::fs::read_to_string(alvo).await.map_err(|_| "Não achei essa nota no vault.".to_string())?;
         Ok(json!({"path":path,"text":text}))
     }
 

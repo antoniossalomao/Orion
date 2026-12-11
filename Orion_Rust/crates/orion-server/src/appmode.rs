@@ -957,18 +957,49 @@ pub fn run(mut s: Settings, fundo: bool) -> anyhow::Result<i32> {
 }
 
 /// Abre a janela principal: Dioxus (processo filho; o núcleo daqui atende os pedidos) ou, como reserva, a interface em iced.
-/// Fica com a iced quando o Orion abre escondido na bandeja (`fundo`: a bandeja e a ilha ainda moram nela), com
-/// `ORION_JANELA=iced` e quando a janela nova nem chega a abrir (WebView2 ausente).
+/// Dioxus é o padrão, inclusive em segundo plano (bandeja e atalhos em `segundo_plano`); a iced só com
+/// `ORION_JANELA=iced` ou quando a janela nova nem chega a abrir (WebView2 ausente).
 fn abrir_janela(api: orion_app::net::Api, runtime: &tokio::runtime::Runtime, dados: std::path::PathBuf, fundo: bool) -> anyhow::Result<()> {
+    use crate::segundo_plano::{iniciar, Despacho};
     let iced_pedido = std::env::var("ORION_JANELA").is_ok_and(|v| v.eq_ignore_ascii_case("iced"));
-    if !fundo && !iced_pedido {
+    if !iced_pedido {
         let janela = crate::janela::Janela::new(api.clone(), dados);
-        let init = runtime.block_on(janela.init());
-        let _ilha = crate::ilha::abrir(runtime.handle().clone(), janela.clone(), init["language"] == "en");
-        match orion_main::host::run(init, runtime.handle().clone(), janela.handler()) {
-            Ok(orion_main::host::Outcome::Closed) => return Ok(()),
-            Ok(orion_main::host::Outcome::NeverOpened) => eprintln!("a janela nova não abriu; abrindo a anterior"),
-            Err(e) => eprintln!("erro: {e}; abrindo a anterior"),
+        let desp = Despacho::novo();
+        let bandeja = iniciar(api.clone(), runtime.handle().clone(), desp.clone());
+        let mut init = runtime.block_on(janela.init());
+        let _ilha = crate::ilha::abrir(runtime.handle().clone(), janela.clone(), init["language"] == "en", desp.clone());
+        // aberto com o Windows: começa escondido na bandeja (sem bandeja não haveria como reabrir)
+        let mut espera = fundo && bandeja;
+        let mut pendente: Option<serde_json::Value> = None;
+        loop {
+            if espera {
+                let ev = desp.acordar_rx.lock().unwrap().recv();
+                match ev {
+                    Ok(ev) if ev["nome"] == "sair" => return Ok(()),
+                    Ok(ev) => pendente = Some(ev),
+                    Err(_) => return Ok(()),
+                }
+                init = runtime.block_on(janela.init());
+            }
+            let (tx, rx) = std::sync::mpsc::channel();
+            if let Some(ev) = pendente.take() {
+                let _ = tx.send(ev);
+            }
+            desp.definir_ativa(Some(tx));
+            let r = orion_main::host::run_with(init.clone(), runtime.handle().clone(), janela.handler(), Some(rx));
+            desp.definir_ativa(None);
+            match r {
+                Ok(orion_main::host::Outcome::Closed) => {
+                    if bandeja && !desp.saindo() {
+                        espera = true;
+                        continue;
+                    }
+                    return Ok(());
+                }
+                Ok(orion_main::host::Outcome::NeverOpened) => eprintln!("a janela nova não abriu; abrindo a anterior"),
+                Err(e) => eprintln!("erro: {e}; abrindo a anterior"),
+            }
+            break;
         }
     }
     orion_app::run::run_ui(Some(api), None, fundo).map_err(anyhow::Error::from)

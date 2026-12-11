@@ -205,3 +205,44 @@ impl Drop for NativeShell {
         }
     }
 }
+
+/// Bandeja e atalhos globais numa thread própria, com o laço de mensagens do Windows que eles exigem
+/// (na janela em iced era o iced que fornecia). As ações chegam pelo canal devolvido; a bandeja vive enquanto o
+/// canal existir. Devolve o erro se um atalho obrigatório já estiver em uso.
+pub fn spawn_shell(labels: [String; 6], combos: [String; 4]) -> anyhow::Result<std::sync::mpsc::Receiver<DesktopAction>> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{DispatchMessageW, PeekMessageW, TranslateMessage, MSG, PM_REMOVE};
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), String>>();
+    std::thread::spawn(move || {
+        let l: [&str; 6] = std::array::from_fn(|i| labels[i].as_str());
+        let c: [&str; 4] = std::array::from_fn(|i| combos[i].as_str());
+        let shell = match NativeShell::new_with_bindings(l, c) {
+            Ok(s) => {
+                let _ = ready_tx.send(Ok(()));
+                s
+            }
+            Err(e) => {
+                let _ = ready_tx.send(Err(e.to_string()));
+                return;
+            }
+        };
+        loop {
+            // SAFETY: MSG é um struct de dados simples; as três chamadas só leem e despacham a fila desta thread.
+            unsafe {
+                let mut msg: MSG = std::mem::zeroed();
+                while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+                    TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            }
+            for a in shell.poll() {
+                if tx.send(a).is_err() {
+                    return;
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    });
+    ready_rx.recv().map_err(|_| anyhow::anyhow!("a bandeja não iniciou"))?.map_err(|e| anyhow::anyhow!(e))?;
+    Ok(rx)
+}

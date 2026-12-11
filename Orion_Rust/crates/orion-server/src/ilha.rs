@@ -33,7 +33,7 @@ pub fn estado(status: &str, streaming: bool, answer: Option<&str>, notice: Optio
 }
 
 /// Abre a ilha. Fora do Windows ela não faz sentido (sem leitura do foco da área de trabalho): devolve `None`.
-pub fn abrir(rt: tokio::runtime::Handle, janela: Arc<Janela>, english: bool) -> Option<Ilha> {
+pub fn abrir(rt: tokio::runtime::Handle, janela: Arc<Janela>, english: bool, desp: Arc<crate::segundo_plano::Despacho>) -> Option<Ilha> {
     if !cfg!(windows) || std::env::var("ORION_ILHA").is_ok_and(|v| v == "0") {
         return None;
     }
@@ -44,7 +44,7 @@ pub fn abrir(rt: tokio::runtime::Handle, janela: Arc<Janela>, english: bool) -> 
     mandar(&saida, json!({"init":{"english":english,"shortcut":"Ctrl Alt Espaço"}}));
     // pedidos da ilha
     {
-        let (saida, janela, rt) = (saida.clone(), janela.clone(), rt.clone());
+        let (saida, janela, rt, desp) = (saida.clone(), janela.clone(), rt.clone(), desp.clone());
         std::thread::spawn(move || {
             for line in std::io::BufReader::new(stdout).lines().map_while(Result::ok) {
                 let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
@@ -65,6 +65,7 @@ pub fn abrir(rt: tokio::runtime::Handle, janela: Arc<Janela>, english: bool) -> 
                         });
                     }
                     // sem janela principal para trazer à frente a partir daqui; microfone e voz ao vivo ainda são do iced
+                    "abrir" => desp.avisar("mostrar"),
                     "mic" | "live" | "parar" => mandar(&saida, estado("", false, None, Some("Voz na ilha ainda não está ligada nesta versão."))),
                     _ => {}
                 }

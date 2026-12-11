@@ -23,6 +23,11 @@ pub enum Outcome {
 /// Abre a janela e só volta quando ela fecha. Bloqueia a thread que chama; os pedidos rodam em `rt`.
 /// `init` é a primeira linha (usuário, idioma, Face ID, conversas, projetos e valores das Configurações).
 pub fn run(init: Value, rt: tokio::runtime::Handle, handler: Handler) -> Result<Outcome, String> {
+    run_with(init, rt, handler, None)
+}
+
+/// Como [`run`], mas também empurra para a janela os avisos de `events` (atalhos, bandeja, ilha).
+pub fn run_with(init: Value, rt: tokio::runtime::Handle, handler: Handler, events: Option<std::sync::mpsc::Receiver<Value>>) -> Result<Outcome, String> {
     let exe = std::env::current_exe().map_err(|e| format!("não foi possível localizar o Orion: {e}"))?;
     let mut child = Command::new(exe)
         .env(crate::CHILD_ENV, "1")
@@ -37,6 +42,17 @@ pub fn run(init: Value, rt: tokio::runtime::Handle, handler: Handler) -> Result<
         let mut w = stdin.lock().unwrap();
         let _ = writeln!(w, "{}", json!({"init": init}));
         let _ = w.flush();
+    }
+    if let Some(rx) = events {
+        let stdin = stdin.clone();
+        std::thread::spawn(move || {
+            while let Ok(ev) = rx.recv() {
+                let mut w = stdin.lock().unwrap();
+                if writeln!(w, "{ev}").and_then(|()| w.flush()).is_err() {
+                    break;
+                }
+            }
+        });
     }
     let mut talked = false;
     for line in std::io::BufReader::new(stdout).lines().map_while(Result::ok) {

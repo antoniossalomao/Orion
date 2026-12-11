@@ -1,0 +1,110 @@
+//! Segundo plano da janela Dioxus: bandeja, atalhos globais, palavra de ativação e outra instância.
+//! Fecha a janela e o Orion continua na bandeja; um atalho ou clique reabre. Só no Windows (fora dele, fechar encerra).
+//! A bandeja roda numa thread própria com o laço de mensagens que os atalhos exigem (`orion_platform::spawn_shell`).
+use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Mutex};
+
+/// Leva avisos à janela aberta ou, com ela fechada, acorda o laço que a reabre.
+pub struct Despacho {
+    ativa: Mutex<Option<Sender<Value>>>,
+    acordar_tx: Sender<Value>,
+    pub acordar_rx: Mutex<Receiver<Value>>,
+    sair: AtomicBool,
+}
+
+impl Despacho {
+    pub fn novo() -> Arc<Self> {
+        let (tx, rx) = channel();
+        Arc::new(Self { ativa: Mutex::new(None), acordar_tx: tx, acordar_rx: Mutex::new(rx), sair: AtomicBool::new(false) })
+    }
+
+    /// `nome`: `mostrar`, `mini`, `captura`, `painel` ou `sair`.
+    pub fn avisar(&self, nome: &str) {
+        if nome == "sair" {
+            self.sair.store(true, Ordering::Relaxed);
+        }
+        let ev = json!({"ev":"acao","nome":nome});
+        if let Some(tx) = self.ativa.lock().unwrap().as_ref() {
+            if tx.send(ev.clone()).is_ok() {
+                return;
+            }
+        }
+        let _ = self.acordar_tx.send(ev);
+    }
+
+    pub fn definir_ativa(&self, tx: Option<Sender<Value>>) {
+        *self.ativa.lock().unwrap() = tx;
+    }
+
+    pub fn saindo(&self) -> bool {
+        self.sair.load(Ordering::Relaxed)
+    }
+}
+
+/// Liga bandeja, atalhos e o pulso de ativação. Devolve `false` quando não há bandeja (fora do Windows ou atalho em uso).
+pub fn iniciar(api: orion_app::net::Api, rt: tokio::runtime::Handle, d: Arc<Despacho>) -> bool {
+    #[cfg(windows)]
+    {
+        let combos = orion_app::keys::GLOBAL.map(|a| orion_app::keys::effective(a.id));
+        let t = orion_app::i18n::text;
+        let labels = [t("Abrir mini barra"), t("Captura rápida"), t("Isso?"), t("Orçamento e rotinas"), t("Pânico — cortar tudo"), t("Sair do Orion")].map(|s| s.to_string());
+        let rx = match orion_platform::spawn_shell(labels, [combos[0].to_string(), combos[1].to_string(), combos[2].to_string(), combos[3].to_string()]) {
+            Ok(rx) => rx,
+            Err(e) => {
+                eprintln!("bandeja indisponível: {e}");
+                return false;
+            }
+        };
+        std::thread::spawn(move || loop {
+            while let Ok(a) = rx.try_recv() {
+                use orion_platform::DesktopAction as A;
+                match a {
+                    A::MiniBar => d.avisar("mini"),
+                    A::QuickCapture => d.avisar("captura"),
+                    A::Isso => d.avisar("mostrar"),
+                    A::Budget => d.avisar("painel"),
+                    A::Panic => {
+                        let api = api.clone();
+                        rt.spawn(async move {
+                            let _ = api.panico();
+                        });
+                    }
+                    A::Exit => d.avisar("sair"),
+                }
+            }
+            match api.acordar() {
+                Some(orion_app::net::Acordar::Voz) => d.avisar("mini"),
+                Some(orion_app::net::Acordar::Janela) => d.avisar("mostrar"),
+                None => {}
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        });
+        true
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (api, rt, d);
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn aviso_vai_a_janela_aberta_ou_acorda_o_laco() {
+        let d = Despacho::novo();
+        d.avisar("mostrar");
+        assert_eq!(d.acordar_rx.lock().unwrap().try_recv().unwrap()["nome"], "mostrar");
+        let (tx, rx) = channel();
+        d.definir_ativa(Some(tx));
+        d.avisar("captura");
+        assert_eq!(rx.try_recv().unwrap()["nome"], "captura");
+        assert!(d.acordar_rx.lock().unwrap().try_recv().is_err());
+        d.avisar("sair");
+        assert!(d.saindo());
+    }
+}

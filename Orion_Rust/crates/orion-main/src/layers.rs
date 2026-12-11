@@ -93,6 +93,27 @@ pub fn on_key(ctx: Ctx, ov: Ov, e: &KeyboardEvent) -> bool {
     false
 }
 
+/// Aviso do principal (atalho global, bandeja ou ilha): `captura`, `mini`, `mostrar`.
+pub fn on_action(ctx: Ctx, ov: Ov, nome: &str) {
+    let window = dioxus::desktop::window();
+    if nome == "sair" {
+        window.close();
+        return;
+    }
+    window.set_visible(true);
+    window.set_minimized(false);
+    window.set_focus();
+    match nome {
+        "captura" => open_capture(ov),
+        "mini" if !*ov.mini.peek() => toggle_mini(ctx, ov),
+        "painel" => {
+            let mut open = ctx.cfg_open;
+            open.set(true);
+        }
+        _ => {}
+    }
+}
+
 fn close_all(ov: Ov) {
     let (mut p, mut c) = (ov.pal_open, ov.qcap_open);
     p.set(false);

@@ -7241,6 +7241,7 @@ dependencies = [
  "clap 4.6.10",
  "futures",
  "iced",
+ "image",
  "orion-ai",
  "orion-app",
  "orion-core",
