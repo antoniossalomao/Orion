@@ -8,6 +8,7 @@
 
 pub mod link;
 pub mod model;
+pub mod overlays;
 pub mod ui;
 pub mod work;
 

@@ -1,0 +1,110 @@
+//! Protocolo da ilha (processo filho) com o processo principal: uma linha JSON por mensagem.
+//!
+//! Principal → ilha: `{"init":{…}}` na primeira linha (`english`, `shortcut`) e depois eventos
+//! `{"ev":"logged","value":bool}`, `{"ev":"context","desktop":bool,"locked":bool}`, `{"ev":"focus","value":bool}`,
+//! `{"ev":"wake"}`, `{"ev":"collapse"}` e `{"ev":"state",…}` (ver [`State`]).
+//! Ilha → principal: `{"op":"enviar","arg":{"text":"…"}}`, `mic`, `live`, `parar` e `abrir` (janela principal).
+use crate::model::Event;
+use serde_json::{json, Value};
+use std::io::{BufRead, Write};
+use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
+
+/// O que a ilha mostra do núcleo: estado da voz, a última resposta e os anexos do compositor.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct State {
+    pub status: String,
+    /// Microfone ou voz ao vivo ligados.
+    pub active: bool,
+    pub streaming: bool,
+    pub mic: bool,
+    pub live: bool,
+    pub answer: Option<String>,
+    pub notice: Option<String>,
+    pub attached: Vec<String>,
+}
+
+impl State {
+    pub fn from_json(v: &Value) -> Self {
+        let text = |k: &str| v[k].as_str().filter(|s| !s.is_empty()).map(String::from);
+        let flag = |k: &str| v[k].as_bool().unwrap_or(false);
+        Self {
+            status: v["status"].as_str().unwrap_or("").into(),
+            active: flag("active"),
+            streaming: flag("streaming"),
+            mic: flag("mic"),
+            live: flag("live"),
+            answer: text("answer"),
+            notice: text("notice"),
+            attached: v["attached"].as_array().map(|a| a.iter().filter_map(|s| s.as_str().map(String::from)).collect()).unwrap_or_default(),
+        }
+    }
+}
+
+/// Mensagem do principal já interpretada.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Incoming {
+    Desk(Event),
+    State(State),
+}
+
+pub fn parse_incoming(line: &str) -> Option<Incoming> {
+    let v: Value = serde_json::from_str(line.trim()).ok()?;
+    Some(match v["ev"].as_str()? {
+        "logged" => Incoming::Desk(Event::Logged(v["value"].as_bool()?)),
+        "context" => Incoming::Desk(Event::Context { desktop: v["desktop"].as_bool()?, locked: v["locked"].as_bool()? }),
+        "focus" => Incoming::Desk(Event::Focus(v["value"].as_bool()?)),
+        "wake" => Incoming::Desk(Event::Wake),
+        "collapse" => Incoming::Desk(Event::Collapse),
+        "state" => Incoming::State(State::from_json(&v)),
+        _ => return None,
+    })
+}
+
+/// Pedido da ilha ao principal (não espera resposta: o estado volta em `state`).
+pub fn notify(op: &str, arg: Value) {
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(out, "{}", json!({"id":0,"op":op,"arg":arg}));
+    let _ = out.flush();
+}
+
+/// Lê a linha `init` e passa a entregar as mensagens seguintes por um canal.
+pub fn connect() -> Result<(Value, UnboundedReceiver<Incoming>), String> {
+    let stdin = std::io::stdin();
+    let mut first = String::new();
+    stdin.lock().read_line(&mut first).map_err(|e| e.to_string())?;
+    let init: Value = serde_json::from_str(first.trim()).map_err(|e| e.to_string())?;
+    let init = init.get("init").cloned().ok_or("falta a linha init")?;
+    let (tx, rx) = unbounded_channel();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+            if let Some(m) = parse_incoming(&line) {
+                if tx.send(m).is_err() {
+                    break;
+                }
+            }
+        }
+    });
+    Ok((init, rx))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn eventos_do_principal() {
+        assert_eq!(parse_incoming(r#"{"ev":"wake"}"#), Some(Incoming::Desk(Event::Wake)));
+        assert_eq!(parse_incoming(r#"{"ev":"context","desktop":false,"locked":true}"#), Some(Incoming::Desk(Event::Context { desktop: false, locked: true })));
+        assert_eq!(parse_incoming(r#"{"ev":"logged","value":true}"#), Some(Incoming::Desk(Event::Logged(true))));
+        assert!(parse_incoming(r#"{"ev":"nada"}"#).is_none());
+        assert!(parse_incoming("lixo").is_none());
+    }
+
+    #[test]
+    fn estado_com_campos_ausentes() {
+        let Some(Incoming::State(s)) = parse_incoming(r#"{"ev":"state","status":"Pensando…","streaming":true,"attached":["a.md"]}"#) else { panic!() };
+        assert!(s.streaming && !s.active);
+        assert_eq!(s.attached, vec!["a.md"]);
+        assert_eq!(s.answer, None);
+    }
+}

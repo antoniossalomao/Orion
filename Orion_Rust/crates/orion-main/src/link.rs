@@ -120,6 +120,23 @@ impl Link {
                     _ => json!({"event":"logged_in"}),
                 }
             }
+            "face_preview" => {
+                // quadro de exemplo; a confiança sobe enquanto lê
+                let n = self.face_steps.load(Ordering::Relaxed);
+                let mut f = json!({"w":640,"h":480,"face":[0.36,0.2,0.28,0.5],"cpu":4.0,"accel":"directml","infer_ms":4.0});
+                if n > 0 {
+                    f["confidence"] = json!(0.5 + 0.1 * n.min(4) as f64);
+                }
+                f
+            }
+            "overlay_estado" => match std::env::var("ORION_PREVIEW_OVERLAY").as_deref() {
+                Ok("voz") => json!({"voice":{"status":"speaking","reply":"Claro, vamos começar pelo vault.","level":0.5}}),
+                Ok("camera") => {
+                    let hand: Vec<Value> = orion_island::model::sample_frame(None, true).hand.unwrap_or_default().iter().map(|p| json!(p)).collect();
+                    json!({"camera":{"gesture":"OPEN PALM","frame":{"w":640,"h":480,"face":[0.36,0.2,0.28,0.5],"hand":hand,"cpu":2.0,"accel":"directml","infer_ms":4.0}}})
+                }
+                _ => json!({"voice":null,"camera":null}),
+            },
             "enviar" => {
                 sleep(Duration::from_millis(900)).await;
                 json!({"text":"Li a nota **Orion/Decisões** e o resumo da semana: a janela principal passou para Dioxus, com a ilha lendo o Face ID na entrada. Falta ligar ao núcleo.",
