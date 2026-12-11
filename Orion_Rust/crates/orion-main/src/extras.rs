@@ -56,6 +56,7 @@ pub struct Extras {
 impl Extras {
     pub fn new(scene: &str) -> Self {
         let scene = scene.to_string();
+        let preview = !scene.is_empty();
         Self {
             menu: use_signal({
                 let s = scene.clone();
@@ -81,7 +82,7 @@ impl Extras {
             renaming: use_signal(|| None),
             closed: use_signal(|| ["orion/crates/orion-ai", "orion/crates/orion-ui"].iter().map(|s| s.to_string()).collect()),
             term: use_signal(Vec::new),
-            data: use_signal(CtxData::sample),
+            data: use_signal(move || if preview { CtxData::sample() } else { CtxData::default() }),
         }
     }
 
@@ -614,11 +615,12 @@ pub fn Host(ex: Extras, link: Link, active: Signal<Option<String>>) -> Element {
     let res = use_resource(move || {
         let l = l_ctx.clone();
         let id = active.read().clone().unwrap_or_default();
-        async move { l.call("contexto", json!({"conv":id})).await.unwrap_or(Value::Null) }
+        async move { l.call("contexto", json!({"conv":id})).await.ok() }
     });
     use_effect(move || {
         let v = res.read().clone();
-        if let Some(v) = v {
+        // sem resposta do núcleo, o painel fica como está (vazio na janela real, exemplo na prévia)
+        if let Some(Some(v)) = v {
             let mut data = ex.data;
             data.set(CtxData::from_json(&v));
         }

@@ -1,5 +1,5 @@
 //! Regras sem interface do editor de notas, do painel de contexto do chat e do conflito do vault.
-//! O que vem do núcleo chega em JSON (ver `link.rs`); sem núcleo, [`CtxData::sample`] e [`Note::sample`] dão dados de exemplo.
+//! O que vem do núcleo chega em JSON (ver `link.rs`); só as cenas de prévia usam [`CtxData::sample`] e [`Note::sample`].
 
 use serde_json::Value;
 use std::collections::HashSet;
@@ -290,7 +290,7 @@ pub struct Github {
     pub pr: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CtxData {
     pub project: String,
     pub branch: String,
@@ -360,9 +360,10 @@ impl CtxData {
         }
     }
 
-    /// Resposta do núcleo a `contexto {conv}`; sem dados, usa o exemplo. Campos ausentes ficam com o valor de exemplo.
+    /// Resposta do núcleo a `contexto {conv}`. Campo ausente fica vazio: o painel nunca mostra o exemplo
+    /// como se fosse a conversa real (o exemplo é só das cenas de prévia).
     pub fn from_json(v: &Value) -> Self {
-        let mut d = Self::sample();
+        let mut d = Self::default();
         if !v.is_object() {
             return d;
         }
@@ -510,14 +511,16 @@ mod tests {
     }
 
     #[test]
-    fn contexto_do_nucleo_substitui_so_o_que_veio() {
+    fn contexto_do_nucleo_nunca_mistura_o_exemplo() {
         let d = CtxData::from_json(&json!({"branch":"main","used_pct":250,"diff":[{"file":"a.rs","lines":["+ x","- y","  z"]}],"github":null}));
         assert_eq!(d.branch, "main");
         assert_eq!(d.used_pct, 100);
         assert_eq!((d.plus, d.minus), (1, 1));
         assert!(d.github.is_none());
-        assert_eq!(d.project, "Orion", "campo ausente fica com o exemplo");
-        assert_eq!(CtxData::from_json(&Value::Null), CtxData::sample());
+        assert_eq!(d.project, "", "campo ausente fica vazio");
+        // o servidor não manda `github`: não pode aparecer o repositório de exemplo
+        assert!(CtxData::from_json(&json!({"project":"Orion"})).github.is_none());
+        assert_eq!(CtxData::from_json(&Value::Null), CtxData::default());
     }
 
     #[test]

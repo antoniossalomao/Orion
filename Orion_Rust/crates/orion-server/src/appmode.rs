@@ -1222,6 +1222,36 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// O turno vai para a conversa pedida, mesmo que outra tenha sido ativada no meio.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn chat_vai_para_a_sessao_pedida() {
+        let Ok(gw) = std::env::var("ORION_TEST_GATEWAY") else { return };
+        let _vez = VEZ.lock().await;
+        let dir = std::env::temp_dir().join(format!("orion-appmode-sessao-{}", std::process::id()));
+        std::env::set_var("ORION_DATA_DIR", &dir);
+        std::env::set_var("ORION_GATEWAY_URL", gw);
+        std::env::set_var("ORION_GATEWAY_MODEL", "mock");
+        let mut s = Settings::load().expect("config");
+        s.admin_token = token_aleatorio();
+        let token = s.admin_token.clone();
+        let st = crate::estado::montar(s).await.expect("estado");
+        let api = Api::local(interno_de_teste(st, &dir), token);
+        let a = api.post("/sessoes", json!({})).await.unwrap()["sessao_id"].as_str().unwrap().to_string();
+        let b = api.post("/sessoes", json!({})).await.unwrap()["sessao_id"].as_str().unwrap().to_string();
+        api.post("/sessoes/ativar", json!({"sessao_id": b})).await.unwrap();
+        let mut ev = Box::pin(api.stream("/chat", json!({"texto": "oi, Orion", "canal": "web", "sessao_id": a})));
+        while let Some(e) = ev.next().await {
+            if let Chat::Error(e) = e {
+                panic!("erro no chat: {e}");
+            }
+        }
+        let ha = api.get(&format!("/historico?sessao={a}&limite=10")).await.unwrap();
+        let hb = api.get(&format!("/historico?sessao={b}&limite=10")).await.unwrap();
+        assert_eq!(ha["mensagens"].as_array().map_or(0, Vec::len), 2, "{ha}");
+        assert_eq!(hb["mensagens"].as_array().map_or(0, Vec::len), 0, "{hb}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     /// Aprovação ponta a ponta sem rede: o modelo pede `escrever_arquivo`, o app aprova, o turno retoma
     /// e o arquivo existe. Precisa do mock com `MOCK_PATH=/tmp/orion-teste-aprovado.txt`.
     #[tokio::test(flavor = "multi_thread")]

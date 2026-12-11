@@ -255,7 +255,7 @@ impl Janela {
         Ok(json!({"messages": map_historico(&v)}))
     }
 
-    /// Garante a conversa real (cria quando a interface ainda tem `novo-N`) e a deixa ativa: `/chat` fala com a ativa.
+    /// Garante a conversa real (cria quando a interface ainda tem `novo-N`). O `/chat` recebe o id e ativa a sessão na mesma chamada.
     async fn conversa_real(&self, conv: &str) -> Result<String, String> {
         let conhecida = self.alias.lock().get(conv).cloned();
         let id = match conhecida {
@@ -273,13 +273,12 @@ impl Janela {
             }
             None => conv.to_string(),
         };
-        let _ = self.api.post("/sessoes/ativar", json!({"sessao_id": id})).await;
         Ok(id)
     }
 
     async fn enviar(&self, conv: &str, text: &str) -> Result<Value, String> {
         let id = self.conversa_real(conv).await?;
-        let body = json!({"texto": text, "canal": "web", "anexos": [], "imagens": []});
+        let body = json!({"texto": text, "canal": "web", "anexos": [], "imagens": [], "sessao_id": id});
         let r = consumir(&self.api, "/chat", body).await?;
         Ok(r.json(&id))
     }
