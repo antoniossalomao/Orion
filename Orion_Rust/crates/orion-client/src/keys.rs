@@ -3,8 +3,6 @@
 //! conflito (F01.22); a escala e as teclas fixas (Enter, Esc, setas) aparecem na tela como reservadas,
 //! geradas da lista `RESERVED`.
 
-use crate::app::Msg;
-use iced::keyboard::{key::Named, Event, Key, Modifiers};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -252,78 +250,5 @@ fn load() {
         if custom(a.id) && all_actions().any(|o| o.id != a.id && effective(o.id).eq_ignore_ascii_case(&effective(a.id))) {
             put(a.id, None);
         }
-    }
-}
-
-/// Combinação no formato `Ctrl+Shift+O`; `None` para teclas soltas de modificador ou sem Ctrl/Alt (evita roubar a digitação).
-pub fn combo_of(key: Key<&str>, m: Modifiers) -> Option<String> {
-    let name = match key {
-        Key::Character(c) => c.to_uppercase(),
-        Key::Named(Named::Space) => "Space".into(),
-        Key::Named(Named::Escape) => "Esc".into(),
-        Key::Named(Named::Enter) => "Enter".into(),
-        Key::Named(Named::ArrowUp) => "ArrowUp".into(),
-        Key::Named(Named::ArrowDown) => "ArrowDown".into(),
-        Key::Named(n) => format!("{n:?}"),
-        _ => return None,
-    };
-    let mut out = String::new();
-    if m.command() {
-        out.push_str("Ctrl+");
-    }
-    if m.alt() {
-        out.push_str("Alt+");
-    }
-    if m.shift() {
-        out.push_str("Shift+");
-    }
-    out.push_str(&name);
-    Some(out)
-}
-
-fn msg_of(id: &str) -> Option<Msg> {
-    Some(match id {
-        "palette" => Msg::PalOpen,
-        "new_chat" => Msg::NewChat,
-        "sidebar" => Msg::Collapse,
-        "settings" => Msg::OpenSettings(None),
-        _ => return None,
-    })
-}
-
-/// Assinatura usada só enquanto um atalho é capturado (`App.short_edit`): a próxima tecla vira o atalho; Esc cancela.
-pub fn map_capture(ev: Event) -> Option<Msg> {
-    let Event::KeyPressed { key, modifiers, .. } = ev else { return None };
-    if matches!(key.as_ref(), Key::Named(Named::Shift | Named::Control | Named::Alt | Named::Super)) {
-        return None;
-    }
-    Some(match combo_of(key.as_ref(), modifiers) {
-        Some(c) if c != "Esc" => Msg::ShortcutCaptured(c),
-        _ => Msg::ShortcutCancel,
-    })
-}
-
-pub fn map(ev: Event) -> Option<Msg> {
-    let Event::KeyPressed { key, modifiers, .. } = ev else { return None };
-    let combo = combo_of(key.as_ref(), modifiers);
-    if let Some(c) = combo.as_deref() {
-        if let Some(a) = ACTIONS.iter().find(|a| effective(a.id).eq_ignore_ascii_case(c)) {
-            return msg_of(a.id);
-        }
-    }
-    // Ctrl + e Ctrl − andam um degrau na escala (§3); `=` é o `+` sem Shift.
-    if let Some(c) = combo.as_deref() {
-        if ZOOM_IN.contains(&c) {
-            return Some(Msg::ZoomStep(1));
-        }
-        if ZOOM_OUT.contains(&c) {
-            return Some(Msg::ZoomStep(-1));
-        }
-    }
-    match key.as_ref() {
-        Key::Named(Named::Escape) => Some(Msg::Esc),
-        Key::Named(Named::ArrowDown) => Some(Msg::PalMove(1)),
-        Key::Named(Named::ArrowUp) => Some(Msg::PalMove(-1)),
-        _ => None,
     }
 }

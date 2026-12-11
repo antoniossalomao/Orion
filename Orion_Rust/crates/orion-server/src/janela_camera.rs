@@ -2,7 +2,7 @@
 //! O núcleo entrega pixels RGBA; a interface recebe um JPEG em `data:` URL (leve para a ponte JSON).
 use crate::janela::Janela;
 use base64::Engine;
-use orion_app::net::{CameraSnapshot, FacePreview};
+use orion_client::net::{CameraSnapshot, FacePreview};
 use serde_json::{json, Value};
 
 fn jpeg_url(w: u32, h: u32, rgba: &[u8]) -> Option<String> {

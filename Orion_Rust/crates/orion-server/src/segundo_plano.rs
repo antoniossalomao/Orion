@@ -4,7 +4,8 @@
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::{Arc, Mutex};
+use parking_lot::Mutex;
+use std::sync::Arc;
 
 /// Leva avisos à janela aberta ou, com ela fechada, acorda o laço que a reabre.
 pub struct Despacho {
@@ -26,7 +27,7 @@ impl Despacho {
             self.sair.store(true, Ordering::Relaxed);
         }
         let ev = json!({"ev":"acao","nome":nome});
-        if let Some(tx) = self.ativa.lock().unwrap().as_ref() {
+        if let Some(tx) = self.ativa.lock().as_ref() {
             if tx.send(ev.clone()).is_ok() {
                 return;
             }
@@ -35,7 +36,7 @@ impl Despacho {
     }
 
     pub fn definir_ativa(&self, tx: Option<Sender<Value>>) {
-        *self.ativa.lock().unwrap() = tx;
+        *self.ativa.lock() = tx;
     }
 
     pub fn saindo(&self) -> bool {
@@ -44,11 +45,13 @@ impl Despacho {
 }
 
 /// Liga bandeja, atalhos e o pulso de ativação. Devolve `false` quando não há bandeja (fora do Windows ou atalho em uso).
-pub fn iniciar(api: orion_app::net::Api, rt: tokio::runtime::Handle, d: Arc<Despacho>) -> bool {
+pub fn iniciar(api: orion_client::net::Api, rt: tokio::runtime::Handle, d: Arc<Despacho>) -> bool {
     #[cfg(windows)]
     {
-        let combos = orion_app::keys::GLOBAL.map(|a| orion_app::keys::effective(a.id));
-        let t = orion_app::i18n::text;
+        // atalhos personalizados (atalhos.txt) valem também nos globais
+        orion_client::keys::enable_persistence();
+        let combos = orion_client::keys::GLOBAL.map(|a| orion_client::keys::effective(a.id));
+        let t = orion_client::i18n::text;
         let labels = [t("Abrir mini barra"), t("Captura rápida"), t("Isso?"), t("Orçamento e rotinas"), t("Pânico — cortar tudo"), t("Sair do Orion")].map(|s| s.to_string());
         let rx = match orion_platform::spawn_shell(labels, [combos[0].to_string(), combos[1].to_string(), combos[2].to_string(), combos[3].to_string()]) {
             Ok(rx) => rx,
@@ -75,8 +78,8 @@ pub fn iniciar(api: orion_app::net::Api, rt: tokio::runtime::Handle, d: Arc<Desp
                 }
             }
             match api.acordar() {
-                Some(orion_app::net::Acordar::Voz) => d.avisar("mini"),
-                Some(orion_app::net::Acordar::Janela) => d.avisar("mostrar"),
+                Some(orion_client::net::Acordar::Voz) => d.avisar("mini"),
+                Some(orion_client::net::Acordar::Janela) => d.avisar("mostrar"),
                 None => {}
             }
             std::thread::sleep(std::time::Duration::from_millis(250));
@@ -98,12 +101,12 @@ mod tests {
     fn aviso_vai_a_janela_aberta_ou_acorda_o_laco() {
         let d = Despacho::novo();
         d.avisar("mostrar");
-        assert_eq!(d.acordar_rx.lock().unwrap().try_recv().unwrap()["nome"], "mostrar");
+        assert_eq!(d.acordar_rx.lock().try_recv().unwrap()["nome"], "mostrar");
         let (tx, rx) = channel();
         d.definir_ativa(Some(tx));
         d.avisar("captura");
         assert_eq!(rx.try_recv().unwrap()["nome"], "captura");
-        assert!(d.acordar_rx.lock().unwrap().try_recv().is_err());
+        assert!(d.acordar_rx.lock().try_recv().is_err());
         d.avisar("sair");
         assert!(d.saindo());
     }

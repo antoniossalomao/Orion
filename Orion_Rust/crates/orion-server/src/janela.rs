@@ -1,11 +1,11 @@
 //! Janela principal em Dioxus (`orion-main`): o núcleo daqui atende os pedidos da interface, que roda num
 //! processo filho e fala por linhas JSON em stdin/stdout (protocolo em `orion_main::link`).
 //!
-//! Tudo passa por `orion_app::net::Api`, o mesmo caminho da interface anterior (iced): entrada com senha,
+//! Tudo passa por `orion_client::net::Api`, o mesmo caminho da interface anterior (iced): entrada com senha,
 //! segundo fator e Face ID, conversas, chat com ferramentas e aprovações, e os valores das Configurações.
 //! Nada aqui abre porta ou rede: as rotas são chamadas dentro do processo.
 use futures::StreamExt;
-use orion_app::net::{Api, Chat, FaceEvent, FaceFailure, FaceHint, LoginResult};
+use orion_client::net::{Api, Chat, FaceEvent, FaceFailure, FaceHint, LoginResult};
 use orion_main::host::Handler;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
@@ -199,10 +199,15 @@ impl Janela {
     async fn decisoes(&self) -> Value {
         let v = self.api.get("/painel").await.unwrap_or(Value::Null);
         Value::Array(
-            orion_app::live::map_decisions(&v)
+            orion_client::live::map_decisions(&v)
                 .into_iter()
                 .enumerate()
-                .map(|(i, a)| json!({"id":format!("d{i}"),"when":a.when,"text":a.text,"kind":a.kind,"label":a.label,"undoable":a.undoable,"undone":a.undone}))
+                .map(|(i, mut a)| {
+                    a["id"] = json!(format!("d{i}"));
+                    a["undoable"] = json!(false);
+                    a["undone"] = json!(false);
+                    a
+                })
                 .collect(),
         )
     }
@@ -342,7 +347,7 @@ impl Janela {
     fn cfg_guardar(&self, key: &str, value: Value) {
         let mut m = self.cfg_ler();
         m.insert(key.to_string(), value);
-        let _ = orion_app::uiprefs::write_atomic(&self.cfg_path(), &Value::Object(m).to_string());
+        let _ = orion_client::uiprefs::write_atomic(&self.cfg_path(), &Value::Object(m).to_string());
     }
 
     /// Valores atuais para a página de Configurações: o que o núcleo sabe vale sobre o que ficou guardado aqui.
@@ -374,14 +379,14 @@ impl Janela {
                 v.insert((*key).into(), json!(src[campo].as_bool().unwrap_or(false)));
             }
         }
-        let (scale, compact) = orion_app::uiprefs::load();
-        if let Some(i) = scale.and_then(|s| orion_app::uiprefs::SCALES.iter().position(|x| *x == s)) {
+        let (scale, compact) = orion_client::uiprefs::load();
+        if let Some(i) = scale.and_then(|s| orion_client::uiprefs::SCALES.iter().position(|x| *x == s)) {
             v.insert("scale".into(), json!(i));
         }
         if let Some(c) = compact {
             v.insert("density".into(), json!(usize::from(c)));
         }
-        v.insert("sys.boot".into(), json!(orion_app::onboarding::autostart()));
+        v.insert("sys.boot".into(), json!(orion_client::onboarding::autostart()));
         Value::Object(v)
     }
 
@@ -391,13 +396,13 @@ impl Janela {
         let efeito: Result<(), String> = match plano_cfg(key) {
             Plano::Idioma => self.api.post("/config/language", json!({"language": if pick == 1 { "en" } else { "pt-BR" }})).await.map(|_| ()),
             Plano::Escala => {
-                let compact = orion_app::uiprefs::load().1.unwrap_or(false);
-                let scale = orion_app::uiprefs::SCALES.get(pick).copied().unwrap_or(100);
-                orion_app::uiprefs::save(scale, compact).map_err(|e| e.to_string())
+                let compact = orion_client::uiprefs::load().1.unwrap_or(false);
+                let scale = orion_client::uiprefs::SCALES.get(pick).copied().unwrap_or(100);
+                orion_client::uiprefs::save(scale, compact).map_err(|e| e.to_string())
             }
             Plano::Densidade => {
-                let scale = orion_app::uiprefs::load().0.unwrap_or(100);
-                orion_app::uiprefs::save(scale, pick == 1).map_err(|e| e.to_string())
+                let scale = orion_client::uiprefs::load().0.unwrap_or(100);
+                orion_client::uiprefs::save(scale, pick == 1).map_err(|e| e.to_string())
             }
             Plano::Ferramenta(i) => self.ferramenta(i, on).await,
             // o modo autônomo só liga com a senha ou o Face ID (REGRAS.md): aqui só desliga
@@ -420,7 +425,7 @@ impl Janela {
                 }
             }
             Plano::Fonte(campo) => self.api.put("/config/sources", json!({(campo): on})).await.map(|_| ()),
-            Plano::Inicio => orion_app::onboarding::set_autostart(on),
+            Plano::Inicio => orion_client::onboarding::set_autostart(on),
             Plano::Local => Ok(()),
         };
         match efeito {
@@ -565,9 +570,9 @@ fn map_sessoes(v: &Value, now: f64) -> Value {
         .iter()
         .filter(|x| !x["arquivada"].as_bool().unwrap_or(false))
         .map(|x| {
-            let last = orion_app::live::iso_to_secs(s(x, "ultima_atividade")).unwrap_or(0.0);
+            let last = orion_client::live::iso_to_secs(s(x, "ultima_atividade")).unwrap_or(0.0);
             let titulo = Some(s(x, "titulo")).filter(|t| !t.is_empty()).unwrap_or("Conversa sem título");
-            (last, json!({"id":s(x,"sessao_id"),"title":titulo,"day":orion_app::live::day_group(last, now),"pinned":x["favorita"].as_bool().unwrap_or(false)}))
+            (last, json!({"id":s(x,"sessao_id"),"title":titulo,"day":orion_client::live::day_group(last, now),"pinned":x["favorita"].as_bool().unwrap_or(false)}))
         })
         .collect();
     itens.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
@@ -709,7 +714,7 @@ mod tests {
             {"sessao_id":"a","titulo":"Antiga","ultima_atividade":"2026-01-01T10:00:00+00:00","favorita":false},
             {"sessao_id":"b","titulo":"","ultima_atividade":"2026-12-10T10:00:00+00:00","favorita":true},
             {"sessao_id":"c","titulo":"Arquivada","ultima_atividade":"2026-12-11T10:00:00+00:00","arquivada":true}]});
-        let now = orion_app::live::iso_to_secs("2026-12-10T12:00:00+00:00").unwrap();
+        let now = orion_client::live::iso_to_secs("2026-12-10T12:00:00+00:00").unwrap();
         let l = map_sessoes(&v, now);
         let ids: Vec<&str> = l.as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
         assert_eq!(ids, ["b", "a"]);

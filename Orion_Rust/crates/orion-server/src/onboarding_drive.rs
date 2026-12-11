@@ -34,18 +34,18 @@ pub async fn connect(body: Value) -> anyhow::Result<Value> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        orion_app::onboarding::system_command("rundll32.exe")
+        orion_client::onboarding::system_command("rundll32.exe")
             .creation_flags(0x08000000)
             .args(["url.dll,FileProtocolHandler", &url])
             .spawn()?;
     }
     #[cfg(target_os = "linux")]
     {
-        orion_app::onboarding::system_command("xdg-open").arg(&url).spawn()?;
+        orion_client::onboarding::system_command("xdg-open").arg(&url).spawn()?;
     }
     #[cfg(target_os = "macos")]
     {
-        orion_app::onboarding::system_command("open").arg(&url).spawn()?;
+        orion_client::onboarding::system_command("open").arg(&url).spawn()?;
     }
     let code = tokio::time::timeout(std::time::Duration::from_secs(180), async {
         loop {

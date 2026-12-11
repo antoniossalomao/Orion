@@ -2,7 +2,7 @@
 //! como documento (6 MB), imagem (10 MB) ou áudio (20 MB) e a janela recebe só `{id,name,kind}`.
 //! A classe vem da extensão, mas o núcleo confere de novo pela assinatura dos bytes (REGRAS.md: conteúdo externo é dado).
 use crate::janela::s;
-use orion_app::net::Api;
+use orion_client::net::Api;
 use serde_json::{json, Value};
 
 /// Classe e limite de tamanho pela extensão.
@@ -43,7 +43,7 @@ fn ler(path: &std::path::Path) -> Result<(String, Vec<u8>, &'static str), String
 /// Abre o seletor, envia o arquivo e espera o núcleo terminar de extrair. Cancelado no seletor: `null`.
 pub async fn anexar(api: &Api, projeto: Option<String>) -> Result<Value, String> {
     let lido = tokio::task::spawn_blocking(|| -> Result<Option<(String, Vec<u8>, &'static str)>, String> {
-        let Some(path) = orion_app::onboarding::choose(orion_app::onboarding::Field::Attachment)? else { return Ok(None) };
+        let Some(path) = orion_client::onboarding::choose(orion_client::onboarding::Field::Attachment)? else { return Ok(None) };
         ler(std::path::Path::new(&path)).map(Some)
     })
     .await
@@ -66,7 +66,7 @@ pub async fn anexar(api: &Api, projeto: Option<String>) -> Result<Value, String>
                 return Err("A transcrição de áudio não está configurada. Ligue o Whisper local ou defina a chave de transcrição.".into());
             }
             let pergunta = format!("Este áudio vai sair do seu computador e será enviado a {} para ser transcrito. Enviar?", s(&modo, "provedor"));
-            let aceitou = tokio::task::spawn_blocking(move || orion_app::onboarding::confirm(&pergunta)).await.map_err(|e| e.to_string())?;
+            let aceitou = tokio::task::spawn_blocking(move || orion_client::onboarding::confirm(&pergunta)).await.map_err(|e| e.to_string())?;
             if !aceitou {
                 return Ok(Value::Null);
             }

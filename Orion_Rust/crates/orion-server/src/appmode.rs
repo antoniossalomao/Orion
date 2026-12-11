@@ -5,7 +5,7 @@ use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request};
 use futures::{future::BoxFuture, StreamExt};
-use orion_app::net::{CameraSnapshot, Corpo, FaceEvent, FaceFailure, FaceHint, FacePreview, Local, Resposta};
+use orion_client::net::{CameraSnapshot, Corpo, FaceEvent, FaceFailure, FaceHint, FacePreview, Local, Resposta};
 use orion_core::config::Settings;
 use std::time::Duration;
 use tower::ServiceExt;
@@ -236,15 +236,15 @@ impl Local for Interno {
                 .get_all(header::SET_COOKIE)
                 .iter()
                 .filter_map(|v| v.to_str().ok())
-                .find(|c| c.starts_with(orion_app::net::COOKIE))
+                .find(|c| c.starts_with(orion_client::net::COOKIE))
                 .map(String::from);
             let corpo: Corpo = resp.into_body().into_data_stream().map(|c| c.map(|b| b.to_vec()).map_err(|e| e.to_string())).boxed();
             Ok(Resposta { status, set_cookie, corpo })
         })
     }
 
-    fn acordar(&self) -> Option<orion_app::net::Acordar> {
-        use orion_app::net::Acordar;
+    fn acordar(&self) -> Option<orion_client::net::Acordar> {
+        use orion_client::net::Acordar;
         // outra instância pediu para mostrar a janela: deixa um arquivo, sem socket nem porta
         if self.mostrar.exists() && std::fs::remove_file(&self.mostrar).is_ok() {
             return Some(Acordar::Janela);
@@ -262,7 +262,7 @@ impl Local for Interno {
         }
     }
 
-    fn entrar(&self, senha: String) -> BoxFuture<'static, Result<orion_app::net::LoginResult, String>> {
+    fn entrar(&self, senha: String) -> BoxFuture<'static, Result<orion_client::net::LoginResult, String>> {
         let (cfg, slot, rt) = (self.settings.clone(), self.nucleo.clone(), self.rt.clone());
         Box::pin(async move {
             rt.spawn(async move {
@@ -329,11 +329,11 @@ impl Local for Interno {
                         tokio::time::sleep(Duration::from_secs(300)).await;
                         NATIVE_PENDING.lock().remove(&expires);
                     });
-                    return Ok(orion_app::net::LoginResult::TwoFactor(id));
+                    return Ok(orion_client::net::LoginResult::TwoFactor(id));
                 }
                 crate::onboarding::unlock(&cfg, &senha).map_err(|_| "senha do banco incorreta".to_string())?;
                 abrir_slot(slot, cfg).await?;
-                Ok(orion_app::net::LoginResult::Ok)
+                Ok(orion_client::net::LoginResult::Ok)
             })
             .await
             .map_err(|_| "falha ao abrir o Orion".to_string())?
@@ -364,7 +364,7 @@ impl Local for Interno {
         })
     }
     fn progress(&self) -> Option<String> { BOOT_PROGRESS.lock().clone() }
-    fn entrar_usuario(&self, usuario: String, senha: String) -> BoxFuture<'static, Result<orion_app::net::LoginResult, String>> {
+    fn entrar_usuario(&self, usuario: String, senha: String) -> BoxFuture<'static, Result<orion_client::net::LoginResult, String>> {
         let expected = orion_core::onboarding::Profile::load(&self.settings.data_dir).ok().flatten().map(|p| p.user).unwrap_or_else(|| self.settings.auth_user.clone());
         if usuario != expected { return Box::pin(async { Err("Usuário ou senha incorretos.".into()) }); }
         self.entrar(senha)
@@ -573,7 +573,7 @@ impl Local for Interno {
                 }?;
                 let enrollment = preview.enrollment.map(|p| {
                     use orion_core::faceid::EnrollmentHint as H;
-                    use orion_app::net::{FaceEnrollment, FaceEnrollmentHint as U};
+                    use orion_client::net::{FaceEnrollment, FaceEnrollmentHint as U};
                     FaceEnrollment { accepted: p.accepted, total: p.total, hint: match p.hint {
                         H::WarmingUp => U::WarmingUp,
                         H::NoFace => U::NoFace,
@@ -912,14 +912,12 @@ pub fn run(mut s: Settings, fundo: bool) -> anyhow::Result<i32> {
             });
         }));
     }
-    let api = orion_app::net::Api::local(local, token);
+    let api = orion_client::net::Api::local(local, token);
     let _ = std::fs::remove_file(&mostrar);
     // banco cifrado e trancado: mesmo no início com o Windows a janela abre já na tela de senha
     let fundo = fundo && !trancado && !primeiro_uso;
     // Atualização que ficou guardada (o fechamento anterior não chegou a trocar): troca já; vale na próxima abertura.
     instalar_atualizacao_guardada("na abertura");
-    // a esfera de presença reage ao som que o Orion fala (mesmo processo, sem rede)
-    orion_voice::level::on_level(orion_app::presence::publish);
     // Primeiro uso: a interface (Dioxus) roda num processo filho; o núcleo daqui atende os pedidos dela.
     let primeiro = api.primeiro_uso().filter(|_| primeiro_uso);
     let r = match primeiro {
@@ -956,64 +954,60 @@ pub fn run(mut s: Settings, fundo: bool) -> anyhow::Result<i32> {
     Ok(0)
 }
 
-/// Abre a janela principal: Dioxus (processo filho; o núcleo daqui atende os pedidos) ou, como reserva, a interface em iced.
-/// Dioxus é o padrão, inclusive em segundo plano (bandeja e atalhos em `segundo_plano`); a iced só com
-/// `ORION_JANELA=iced` ou quando a janela nova nem chega a abrir (WebView2 ausente).
-fn abrir_janela(api: orion_app::net::Api, runtime: &tokio::runtime::Runtime, dados: std::path::PathBuf, fundo: bool) -> anyhow::Result<()> {
+/// Abre a janela principal (Dioxus, processo filho; o núcleo daqui atende os pedidos), inclusive em segundo
+/// plano (bandeja e atalhos em `segundo_plano`). Sem o WebView2 a janela não abre: o Orion avisa e encerra.
+fn abrir_janela(api: orion_client::net::Api, runtime: &tokio::runtime::Runtime, dados: std::path::PathBuf, fundo: bool) -> anyhow::Result<()> {
     use crate::segundo_plano::{iniciar, Despacho};
-    let iced_pedido = std::env::var("ORION_JANELA").is_ok_and(|v| v.eq_ignore_ascii_case("iced"));
-    if !iced_pedido {
-        let janela = crate::janela::Janela::new(api.clone(), dados.clone());
-        let desp = Despacho::novo();
-        let bandeja = iniciar(api.clone(), runtime.handle().clone(), desp.clone());
-        let mut init = runtime.block_on(janela.init());
-        let _ilha = crate::ilha::abrir(runtime.handle().clone(), janela.clone(), init["language"] == "en", desp.clone(), &dados);
-        // aberto com o Windows: começa escondido na bandeja (sem bandeja não haveria como reabrir)
-        let mut espera = fundo && bandeja;
-        let mut pendente: Option<serde_json::Value> = None;
-        loop {
-            if espera {
-                let ev = desp.acordar_rx.lock().unwrap().recv();
-                match ev {
-                    Ok(ev) if ev["nome"] == "sair" => return Ok(()),
-                    Ok(ev) => pendente = Some(ev),
-                    Err(_) => return Ok(()),
-                }
-                init = runtime.block_on(janela.init());
+    let janela = crate::janela::Janela::new(api.clone(), dados.clone());
+    let desp = Despacho::novo();
+    let bandeja = iniciar(api.clone(), runtime.handle().clone(), desp.clone());
+    let mut init = runtime.block_on(janela.init());
+    let _ilha = crate::ilha::abrir(runtime.handle().clone(), janela.clone(), init["language"] == "en", desp.clone(), &dados);
+    // aberto com o Windows: começa escondido na bandeja (sem bandeja não haveria como reabrir)
+    let mut espera = fundo && bandeja;
+    let mut pendente: Option<serde_json::Value> = None;
+    loop {
+        if espera {
+            let ev = desp.acordar_rx.lock().recv();
+            match ev {
+                Ok(ev) if ev["nome"] == "sair" => return Ok(()),
+                Ok(ev) => pendente = Some(ev),
+                Err(_) => return Ok(()),
             }
-            let (tx, rx) = std::sync::mpsc::channel();
-            if let Some(ev) = pendente.take() {
-                let _ = tx.send(ev);
-            }
-            janela.ligar_eventos(Some(tx.clone()));
-            desp.definir_ativa(Some(tx));
-            // com a ilha de desktop, o Face ID sai da janela e vai para a ilha
-            init["desk_island"] = serde_json::json!(_ilha.is_some());
-            init["island_hidden"] = serde_json::json!(crate::ilha::oculta(&dados));
-            let r = orion_main::host::run_with(init.clone(), runtime.handle().clone(), crate::ilha::com_ilha(janela.handler(), dados.clone()), Some(rx));
-            desp.definir_ativa(None);
-            crate::ilha::janela_fechada();
-            janela.ligar_eventos(None);
-            match r {
-                Ok(orion_main::host::Outcome::Closed) => {
-                    if bandeja && !desp.saindo() {
-                        espera = true;
-                        continue;
-                    }
-                    return Ok(());
-                }
-                Ok(orion_main::host::Outcome::NeverOpened) => eprintln!("a janela nova não abriu; abrindo a anterior"),
-                Err(e) => eprintln!("erro: {e}; abrindo a anterior"),
-            }
-            break;
+            init = runtime.block_on(janela.init());
         }
+        let (tx, rx) = std::sync::mpsc::channel();
+        if let Some(ev) = pendente.take() {
+            let _ = tx.send(ev);
+        }
+        janela.ligar_eventos(Some(tx.clone()));
+        desp.definir_ativa(Some(tx));
+        // com a ilha de desktop, o Face ID sai da janela e vai para a ilha
+        init["desk_island"] = serde_json::json!(_ilha.is_some());
+        init["island_hidden"] = serde_json::json!(crate::ilha::oculta(&dados));
+        let r = orion_main::host::run_with(init.clone(), runtime.handle().clone(), crate::ilha::com_ilha(janela.handler(), dados.clone()), Some(rx));
+        desp.definir_ativa(None);
+        crate::ilha::janela_fechada();
+        janela.ligar_eventos(None);
+        let motivo = match r {
+            Ok(orion_main::host::Outcome::Closed) => {
+                if bandeja && !desp.saindo() {
+                    espera = true;
+                    continue;
+                }
+                return Ok(());
+            }
+            Ok(orion_main::host::Outcome::NeverOpened) => "A janela do Orion não abriu. Instale o Microsoft Edge WebView2 Runtime e abra o Orion de novo.".to_string(),
+            Err(e) => format!("A janela do Orion não abriu: {e}"),
+        };
+        orion_client::onboarding::alert(&motivo);
+        anyhow::bail!(motivo);
     }
-    orion_app::run::run_ui(Some(api), None, fundo).map_err(anyhow::Error::from)
 }
 
 /// Pedidos da interface do primeiro uso (processo filho) atendidos com o núcleo deste processo.
-fn primeiro_uso_handler(api: orion_app::net::Api) -> orion_onboarding::host::Handler {
-    use orion_app::onboarding::{choose, open_link, set_autostart, Field};
+fn primeiro_uso_handler(api: orion_client::net::Api) -> orion_onboarding::host::Handler {
+    use orion_client::onboarding::{choose, open_link, set_autostart, Field};
     std::sync::Arc::new(move |op: String, arg: serde_json::Value| {
         let api = api.clone();
         Box::pin(async move {
@@ -1041,7 +1035,7 @@ fn primeiro_uso_handler(api: orion_app::net::Api) -> orion_onboarding::host::Han
                 "imprimir" => {
                     let code = zeroize::Zeroizing::new(text(&arg["code"]));
                     let english = arg["english"].as_bool();
-                    orion_app::recovery::print(&code, english).map(|()| serde_json::Value::Null)
+                    orion_client::recovery::print(&code, english).map(|()| serde_json::Value::Null)
                 }
                 "autostart" => set_autostart(arg.as_bool().unwrap_or(false)).map(|()| serde_json::Value::Null),
                 _ => Ok(serde_json::Value::Null),
@@ -1122,12 +1116,12 @@ mod tests {
     /// A interface do primeiro uso (Dioxus) tem a própria lista de provedores: tem de ser a mesma do app.
     #[test]
     fn provedores_do_primeiro_uso_batem_com_os_do_app() {
-        assert_eq!(orion_onboarding::form::PROVIDERS, orion_app::onboarding::PROVIDERS);
+        assert_eq!(orion_onboarding::form::PROVIDERS, orion_client::onboarding::PROVIDERS);
     }
 
     use super::*;
     use futures::StreamExt;
-    use orion_app::net::{Api, Chat};
+    use orion_client::net::{Api, Chat};
     use serde_json::json;
 
     fn interno_de_teste(st: crate::estado::Estado, dir: &std::path::Path) -> std::sync::Arc<Interno> {
@@ -1345,7 +1339,7 @@ mod tests {
         let next = Api::local(next, s.admin_token.clone());
         assert!(next.bloqueado());
         assert!(next.entrar("errada".into()).await.is_err());
-        assert!(matches!(next.entrar("senha-de-teste-123".into()).await.unwrap(), orion_app::net::LoginResult::Ok));
+        assert!(matches!(next.entrar("senha-de-teste-123".into()).await.unwrap(), orion_client::net::LoginResult::Ok));
     }
 
     /// A janela em Dioxus entra pela senha, lista conversas e guarda escolhas das Configurações no núcleo de verdade.
