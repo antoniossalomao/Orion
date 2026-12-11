@@ -9,6 +9,7 @@ mod janela;
 mod janela_extras;
 mod janela_canvas;
 mod janela_camera;
+mod janela_voz;
 mod ilha;
 mod segundo_plano;
 mod camera_module;

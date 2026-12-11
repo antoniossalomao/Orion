@@ -323,10 +323,35 @@ fn QuickCapture(ctx: Ctx, ov: Ov) -> Element {
     }
 }
 
+/// Microfone da mini-janela: ligado grava; desligado transcreve e põe o texto no campo (a pessoa revisa e envia).
+fn record(ctx: Ctx, ov: Ov, on: bool) {
+    let mut mic = ov.mic;
+    let (link, en, mut draft) = (ctx.link(), ctx.en, ctx.draft);
+    mic.set(on);
+    dioxus::core::spawn_forever(async move {
+        match link.call("voz_gravar", json!({"on":on})).await {
+            Ok(v) if !on => {
+                let text = v["text"].as_str().unwrap_or("").trim().to_string();
+                if text.is_empty() {
+                    ov.toast(tr(en, "Não ouvi nada.", "I heard nothing.").to_string());
+                } else {
+                    let now = draft.peek().clone();
+                    draft.set(if now.trim().is_empty() { text } else { format!("{} {}", now.trim_end(), text) });
+                }
+            }
+            Ok(_) => {}
+            Err(e) => {
+                mic.set(false);
+                ov.toast(e);
+            }
+        }
+    });
+}
+
 #[component]
 fn MiniWindow(ctx: Ctx, ov: Ov) -> Element {
     let en = ctx.en;
-    let mut mic = ov.mic;
+    let mic = ov.mic;
     let (mut draft, busy) = (ctx.draft, *ctx.busy.read());
     let listening = *mic.read();
     let value = draft.read().clone();
@@ -355,7 +380,7 @@ fn MiniWindow(ctx: Ctx, ov: Ov) -> Element {
             }
             div { class: "ov-ctl",
                 button { class: if listening { "icon-btn on" } else { "icon-btn" }, title: tr(en, "Falar (clique para gravar)", "Speak (click to record)"), aria_label: tr(en, "Falar", "Speak"),
-                    onclick: move |_| { let on = !*mic.peek(); mic.set(on); ctx.link().notify("voz_gravar", json!({"on":on})); }, {ico("mic")} }
+                    onclick: move |_| record(ctx, ov, !*mic.peek()), {ico("mic")} }
                 button { class: "icon-btn", title: tr(en, "Voz ao vivo", "Live voice"), aria_label: tr(en, "Voz ao vivo", "Live voice"),
                     onclick: move |_| ctx.link().notify("voz_ao_vivo", Value::Null), {ico("wave")} }
                 span { class: "ov-hint", { if listening { tr(en, "Microfone em uso", "Microphone in use") } else { tr(en, "Clique no microfone para falar", "Click the microphone to speak") } } }

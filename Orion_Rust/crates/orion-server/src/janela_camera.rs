@@ -37,7 +37,7 @@ impl Janela {
         }
     }
 
-    /// Camada de câmera: só há painel enquanto o módulo de câmera está aberto no núcleo (a voz ao vivo ainda não entra aqui).
+    /// Camada de câmera: só há painel enquanto o módulo de câmera está aberto no núcleo e a conversa por voz ao vivo.
     pub(crate) async fn overlay_estado(&self) -> Value {
         let camera = match self.api.camera_poll().await {
             Some(c) => {
@@ -51,6 +51,6 @@ impl Janela {
                 Value::Null
             }
         };
-        json!({"voice":null,"camera":camera})
+        json!({"voice":crate::janela_voz::pilula(&self.audio().await),"camera":camera})
     }
 }

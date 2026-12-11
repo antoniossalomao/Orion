@@ -27,7 +27,7 @@ fn mandar(saida: &Saida, v: Value) {
     let _ = w.flush();
 }
 
-/// Estado mostrado pela ilha: só texto da resposta e aviso; sem voz ao vivo por enquanto.
+/// Estado mostrado pela ilha: texto da resposta e aviso; o estado do microfone vem de [`crate::janela_voz::estado_ilha`].
 pub fn estado(status: &str, streaming: bool, answer: Option<&str>, notice: Option<&str>) -> Value {
     json!({"ev":"state","status":status,"streaming":streaming,"answer":answer,"notice":notice,"active":false,"mic":false,"live":false,"attached":[]})
 }
@@ -64,11 +64,66 @@ pub fn abrir(rt: tokio::runtime::Handle, janela: Arc<Janela>, english: bool, des
                             });
                         });
                     }
-                    // sem janela principal para trazer à frente a partir daqui; microfone e voz ao vivo ainda são do iced
                     "abrir" => desp.avisar("mostrar"),
-                    "mic" | "live" | "parar" => mandar(&saida, estado("", false, None, Some("Voz na ilha ainda não está ligada nesta versão."))),
+                    // microfone: clique grava, outro clique transcreve e envia como se fosse digitado
+                    "mic" => {
+                        rt.spawn(async move {
+                            if janela.audio_ativo().await == Some(false) {
+                                match janela.voz_gravar(false).await {
+                                    Ok(r) => {
+                                        let text = r["text"].as_str().unwrap_or("").trim().to_string();
+                                        if text.is_empty() {
+                                            return mandar(&saida, estado("", false, None, Some("Não ouvi nada.")));
+                                        }
+                                        mandar(&saida, estado("Pensando…", true, None, None));
+                                        mandar(&saida, match janela.enviar_da_ilha(&text).await {
+                                            Ok(t) => estado("Pronto", false, Some(&t), None),
+                                            Err(e) => estado("", false, None, Some(&e)),
+                                        });
+                                    }
+                                    Err(e) => mandar(&saida, estado("", false, None, Some(&e))),
+                                }
+                            } else if let Err(e) = janela.voz_gravar(true).await {
+                                mandar(&saida, estado("", false, None, Some(&e)));
+                            }
+                        });
+                    }
+                    "live" => {
+                        rt.spawn(async move {
+                            if let Err(e) = janela.voz_ao_vivo().await {
+                                mandar(&saida, estado("", false, None, Some(&e)));
+                            }
+                        });
+                    }
+                    "parar" => {
+                        rt.spawn(async move {
+                            let _ = janela.voz_parar().await;
+                        });
+                    }
                     _ => {}
                 }
+            }
+        });
+    }
+    // estado do microfone e da voz ao vivo, a cada 500 ms (só manda quando muda)
+    {
+        let (saida, janela) = (saida.clone(), janela.clone());
+        rt.spawn(async move {
+            let mut ultimo = Value::Null;
+            loop {
+                if janela.logado() {
+                    let a = janela.audio().await;
+                    let e = crate::janela_voz::estado_ilha(&a);
+                    let chave = json!([e["status"], e["mic"], e["live"], e["notice"], e["answer"]]);
+                    if chave != ultimo {
+                        // não apaga a resposta de uma pergunta digitada quando o áudio está parado
+                        if e["active"] == true || ultimo[1] == true || ultimo[2] == true {
+                            mandar(&saida, e);
+                        }
+                        ultimo = chave;
+                    }
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
             }
         });
     }
