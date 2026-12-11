@@ -130,3 +130,4 @@ html, body, #main { height: 100%; }
 .content .mem .flt { white-space: nowrap; flex: none; }
 .content .mem .flt { padding: 0 9px; font-size: 12.5px; } .content .mem .count { font-size: 12px; }
 .setwrap { height: 100%; min-height: 0; background: var(--bg); }
+.login .lgd { display: block; width: 30px; height: 30px; margin: 0 auto 10px; } .login .lgd svg { display: block; width: 30px; height: 30px; }
