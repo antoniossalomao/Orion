@@ -62,8 +62,8 @@
       for (i = 0; i < N; i++) {
         var m = nodes[i], r = Math.sqrt(m.x * m.x + m.y * m.y + m.z * m.z) + 0.01;
         // preenche uma esfera: hubs no miolo, notas soltas na borda
-        var want = R * (m.deg > 20 ? 0.3 : 1.0) * (0.55 + 0.45 * hash(m.label + 'r'));
-        var pull = (r - want) / r * 0.16 * Math.max(S.alpha, 0.3);
+        var want = R * (m.deg > 20 ? 0.4 * (0.6 + 0.4 * hash(m.label + "r")) : 0.68 + 0.32 * hash(m.label + "r"));
+        var pull = (r - want) / r * 0.22 * Math.max(S.alpha, 0.3);
         m.vx -= m.x * pull; m.vy -= m.y * pull; m.vz -= m.z * pull;
         var sp = Math.hypot(m.vx, m.vy, m.vz); if (sp > 14) { m.vx *= 14 / sp; m.vy *= 14 / sp; m.vz *= 14 / sp; }
         m.x += m.vx; m.y += m.vy; m.z += m.vz; m.vx *= 0.82; m.vy *= 0.82; m.vz *= 0.82;
