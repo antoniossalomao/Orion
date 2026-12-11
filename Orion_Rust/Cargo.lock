@@ -7152,6 +7152,7 @@ dependencies = [
  "chrono",
  "dioxus",
  "orion-inicio",
+ "orion-settings",
  "orion-sky",
  "orion-ui",
  "serde_json",

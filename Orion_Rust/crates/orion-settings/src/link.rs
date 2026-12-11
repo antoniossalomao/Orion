@@ -9,12 +9,21 @@ use std::io::{BufRead, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+/// Ponte para quem hospeda as Configurações: avisar valor e pedir ação (bloqueia, rodar fora da thread de interface).
+#[derive(Clone)]
+pub struct Bridge {
+    pub set: Arc<dyn Fn(&str, Value) + Send + Sync>,
+    pub action: Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>,
+}
+
 type Pending = Arc<Mutex<HashMap<u64, std::sync::mpsc::Sender<Result<Value, String>>>>>;
 
 /// Cliente da janela. Em `preview` (sem processo principal) aceita tudo e responde com um aviso de exemplo.
 #[derive(Clone)]
 pub struct Link {
     preview: bool,
+    /// Quando a janela principal hospeda as Configurações, os pedidos passam por ela em vez do stdin/stdout.
+    bridge: Option<Bridge>,
     next: Arc<AtomicU64>,
     pending: Pending,
 }
@@ -49,11 +58,16 @@ impl Link {
             // principal fechou o canal: os pedidos pendentes falham
             reader.lock().unwrap().clear();
         });
-        Ok((Self { preview: false, next: Default::default(), pending }, values))
+        Ok((Self { preview: false, bridge: None, next: Default::default(), pending }, values))
     }
 
     pub fn preview() -> Self {
-        Self { preview: true, next: Default::default(), pending: Default::default() }
+        Self { preview: true, bridge: None, next: Default::default(), pending: Default::default() }
+    }
+
+    /// Link que repassa tudo a `bridge` (janela principal).
+    pub fn hosted(bridge: Bridge) -> Self {
+        Self { preview: false, bridge: Some(bridge), next: Default::default(), pending: Default::default() }
     }
 
     fn send(&self, line: Value) -> bool {
@@ -63,13 +77,18 @@ impl Link {
 
     /// Avisa que um valor mudou. Não espera resposta.
     pub fn set(&self, key: &str, value: Value) {
-        if !self.preview {
+        if let Some(b) = &self.bridge {
+            (b.set)(key, value);
+        } else if !self.preview {
             self.send(json!({"id":0,"op":"set","arg":{"key":key,"value":value}}));
         }
     }
 
     /// Pede uma ação ao principal e devolve o aviso para mostrar. Bloqueia a thread que chama.
     pub fn action(&self, name: &str) -> Result<String, String> {
+        if let Some(b) = &self.bridge {
+            return (b.action)(name);
+        }
         if self.preview {
             return Ok("Pronto (exemplo)".into());
         }

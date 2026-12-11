@@ -129,3 +129,4 @@ html, body, #main { height: 100%; }
 .content .mem .search { flex: none; width: 180px; } .content .mem .top { flex-wrap: nowrap; } .content .mem .count { white-space: nowrap; } .content .mem .top { gap: 6px; padding: 14px 18px 10px; } .mem .search input { padding: 0 0 0 28px; }
 .content .mem .flt { white-space: nowrap; flex: none; }
 .content .mem .flt { padding: 0 9px; font-size: 12.5px; } .content .mem .count { font-size: 12px; }
+.setwrap { height: 100%; min-height: 0; background: var(--bg); }

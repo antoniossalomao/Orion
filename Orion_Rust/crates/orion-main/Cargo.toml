@@ -16,6 +16,7 @@ path = "src/main.rs"
 [dependencies]
 orion-ui = { path = "../orion-ui" }
 orion-inicio = { path = "../orion-inicio" }
+orion-settings = { path = "../orion-settings" }
 orion-sky.workspace = true
 dioxus = { version = "0.7", default-features = false, features = ["desktop", "macro", "hooks", "signals", "html", "launch", "document"] }
 serde_json.workspace = true
