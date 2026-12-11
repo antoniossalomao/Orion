@@ -34,7 +34,9 @@ impl Detector for OpenWakeWord {
 
 /// Palavra "Orion" por Whisper local (modelo `base` quantizado): sem treino, tolera variações de pronúncia.
 pub fn whisper_wake(model: &Path, gpu: bool) -> Result<crate::wake_whisper::WhisperWake, String> {
-    anyhow::ensure!(model.is_file(), "modelo Whisper da palavra ausente").map_err(|e| e.to_string())?;
+    if !model.is_file() {
+        return Err("modelo Whisper da palavra ausente".to_string());
+    }
     let whisper = Arc::new(orion_voice::LocalWhisper::load(model, gpu).map_err(|e| e.to_string())?);
     Ok(crate::wake_whisper::WhisperWake::new(Arc::new(move |pcm| whisper.transcribe_short(pcm).ok())))
 }
