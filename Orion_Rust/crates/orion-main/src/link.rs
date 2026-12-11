@@ -72,6 +72,11 @@ impl Link {
         Self { preview: true, next: Default::default(), face_steps: Default::default(), pending: Default::default() }
     }
 
+    /// `true` sem processo principal: as telas usam os dados de exemplo delas.
+    pub fn is_preview(&self) -> bool {
+        self.preview
+    }
+
     /// Envia o pedido e espera a resposta.
     pub async fn call(&self, op: &str, arg: Value) -> Result<Value, String> {
         if self.preview {

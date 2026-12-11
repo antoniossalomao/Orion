@@ -8,10 +8,15 @@
 //! - [`ui`]: ilha com Face ID, entrada, início, barra lateral e chat
 
 pub mod host;
+pub mod arquivadas;
+pub mod conhecimento;
 pub mod link;
+pub mod lista;
+pub mod maestro;
 pub mod model;
 pub mod overlays;
 pub mod palette;
+pub mod segundo_plano;
 pub mod ui;
 pub mod work;
 
