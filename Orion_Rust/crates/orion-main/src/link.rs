@@ -13,6 +13,7 @@
 //! - `aprovar {id,allow}` → `null` se negou; se aprovou, a continuação `{text,tools,approval}`.
 //! - `cfg_set {key,value}` (aviso) e `cfg_action {name}` → texto do aviso: Configurações.
 //! - `abrir {page}`, `abrir_nota {path}`, `abrir_projeto {name}`, `fechar` (avisos).
+//! - `buscar_notas {q}` → `[{title,folder,path}]` (paleta); `captura {kind,line,text}`: grava a linha em `00 Inbox` (ainda sem o núcleo: só na prévia).
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
@@ -150,6 +151,15 @@ impl Link {
             "aprovar" if arg["allow"].as_bool() == Some(true) => {
                 sleep(Duration::from_millis(600)).await;
                 json!({"text":"Gravei o resumo em **Recursos/Claude/Conversas/janela-principal.md**.","tools":[{"name":"Gravar nota","detail":"Recursos/Claude/Conversas/janela-principal.md"}]})
+            }
+            "buscar_notas" => {
+                let q = arg["q"].as_str().unwrap_or("").to_lowercase();
+                let todas = [("Decisões da interface", "01 Projetos/Orion"), ("Orion - Arquitetura", "01 Projetos/Orion"), ("Resumo da semana", "Recursos/Claude/Conversas")];
+                json!(todas.iter().filter(|(t, _)| t.to_lowercase().contains(&q)).map(|(t, f)| json!({"title":t,"folder":f,"path":format!("{f}/{t}.md")})).collect::<Vec<_>>())
+            }
+            "captura" => {
+                sleep(Duration::from_millis(150)).await;
+                Value::Null
             }
             _ => Value::Null,
         })

@@ -11,6 +11,7 @@ pub mod host;
 pub mod link;
 pub mod model;
 pub mod overlays;
+pub mod palette;
 pub mod ui;
 pub mod work;
 

@@ -14,6 +14,9 @@ use orion_ui::{round_corners, SkyPane, TitleBar};
 use serde_json::{json, Value};
 use std::time::Duration;
 
+#[path = "layers.rs"]
+mod layers;
+
 const CSS: &str = include_str!("../assets/main.css");
 pub const WINDOW_W: f64 = 1440.0;
 pub const WINDOW_H: f64 = 900.0;
@@ -47,7 +50,7 @@ pub fn run(launch: Launch) {
         .with_min_inner_size(LogicalSize::new(1000.0, 640.0))
         .with_window_icon(icon);
     // Base do orion-ui uma só vez, depois o CSS desta janela, o das telas Início/Memória (orion-inicio) e os canvas delas.
-    let head = orion_ui::head_html(&format!("{CSS}{}{}{}{}{}", crate::overlays::CSS, orion_island::CSS, crate::work::CSS, orion_inicio::CSS, orion_settings::ui::CSS)) + &format!("<script>{}{}</script>", orion_inicio::CEU_JS, orion_inicio::MEMORIA_JS);
+    let head = orion_ui::head_html(&format!("{CSS}{}{}{}{}{}{}", crate::overlays::CSS, orion_island::CSS, crate::work::CSS, orion_inicio::CSS, orion_settings::ui::CSS, layers::CSS)) + &format!("<script>{}{}</script>", orion_inicio::CEU_JS, orion_inicio::MEMORIA_JS);
     let cfg = Config::new()
         .with_window(window)
         .with_menu(None)
@@ -401,6 +404,7 @@ fn icon(name: &str) -> Element {
         "clock" => "<circle cx='12' cy='12' r='8'/><path d='M12 8v4l3 2'/>",
         "chevR" => "<path d='M9 6l6 6-6 6'/>",
         "chevD" => "<path d='M6 9l6 6 6-6'/>",
+        "search" => "<circle cx='11' cy='11' r='6.5'/><path d='M16 16l4 4'/>",
         "face" => "<path d='M4 8V6a2 2 0 012-2h2M16 4h2a2 2 0 012 2v2M20 16v2a2 2 0 01-2 2h-2M8 20H6a2 2 0 01-2-2v-2M9 9.5v1.5M15 9.5v1.5M12 9.5v3.5h-.8M9 16c1.7 1.2 4.3 1.2 6 0'/>",
         _ => "",
     };
@@ -421,7 +425,7 @@ fn App() -> Element {
     let init = &launch.init;
     let user = init["user"].as_str().unwrap_or("").to_string();
     let scene = launch.scene.clone();
-    let main_scene = matches!(scene.as_str(), "home" | "chat" | "collapsed" | "soon" | "memoria" | "configuracoes" | "aprovacoes" | "projetos" | "rotinas" | "voz" | "camera");
+    let main_scene = matches!(scene.as_str(), "home" | "chat" | "collapsed" | "soon" | "memoria" | "configuracoes" | "aprovacoes" | "projetos" | "rotinas" | "voz" | "camera" | "paleta" | "captura" | "mini");
     let ctx = Ctx {
         link: use_signal(|| launch.link.clone()),
         en: launch.english,
@@ -430,7 +434,7 @@ fn App() -> Element {
         face_available: init["face_id"].as_bool().unwrap_or(true),
         screen: use_signal(|| if main_scene || init["logged_in"].as_bool() == Some(true) { Screen::Main } else { Screen::Login }),
         page: use_signal(|| match scene.as_str() {
-            "chat" | "collapsed" => Page::Chat,
+            "chat" | "collapsed" | "paleta" | "mini" => Page::Chat,
             "memoria" => Page::Memory,
             "soon" => Page::Soon("aprovacoes"),
             "aprovacoes" => Page::Approvals,
@@ -450,9 +454,9 @@ fn App() -> Element {
         challenge: use_signal(|| None),
         projects: use_signal(|| strings_from(&init["projects"])),
         convs: use_signal(|| convs_from(&init["convs"])),
-        active: use_signal(|| matches!(scene.as_str(), "chat" | "collapsed").then(|| "c1".to_string())),
-        title: use_signal(|| if matches!(scene.as_str(), "chat" | "collapsed") { "Janela principal em Dioxus".to_string() } else { String::new() }),
-        msgs: use_signal(|| if matches!(scene.as_str(), "chat" | "collapsed") { sample_chat() } else { vec![] }),
+        active: use_signal(|| matches!(scene.as_str(), "chat" | "collapsed" | "paleta" | "mini").then(|| "c1".to_string())),
+        title: use_signal(|| if matches!(scene.as_str(), "chat" | "collapsed" | "paleta" | "mini") { "Janela principal em Dioxus".to_string() } else { String::new() }),
+        msgs: use_signal(|| if matches!(scene.as_str(), "chat" | "collapsed" | "paleta" | "mini") { sample_chat() } else { vec![] }),
         busy: use_signal(|| false),
         draft: use_signal(String::new),
         collapsed: use_signal(|| scene == "collapsed"),
@@ -461,6 +465,7 @@ fn App() -> Element {
     if scene.starts_with("face-") && FACE_HUD.peek().is_none() {
         *FACE_HUD.write() = Some(sample_frame(Some(if scene == "face-error" { 0.31 } else if scene == "face-success" { 0.97 } else { 0.624 }), false));
     }
+    let ov = layers::use_ov(&scene);
     let close_link = ctx.link();
     let w = window.clone();
     let screen = *ctx.screen.read();
@@ -468,6 +473,9 @@ fn App() -> Element {
     rsx! {
         div { class: "app", tabindex: "0",
             onkeydown: move |e| {
+                if *ctx.screen.peek() == Screen::Main && layers::on_key(ctx, ov, &e) {
+                    return;
+                }
                 if e.modifiers().ctrl() && e.key() == Key::Character("b".into()) {
                     let c = *ctx.collapsed.peek();
                     let mut s = ctx.collapsed;
@@ -480,9 +488,10 @@ fn App() -> Element {
                 crate::overlays::Overlays { link: ctx.link(), en: ctx.en }
                 match screen {
                     Screen::Login => rsx! { Login { ctx } },
-                    Screen::Main => rsx! { MainView { ctx } },
+                    Screen::Main => rsx! { MainView { ctx, ov } },
                 }
             }
+            if screen == Screen::Main { layers::Layers { ctx, ov } }
         }
     }
 }
@@ -609,13 +618,13 @@ fn Login(ctx: Ctx) -> Element {
 const PONTOS: &str = r##"<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><circle cx="5" cy="14" r="2" fill="#eef2ff"/><circle cx="11" cy="16.5" r="2.4" fill="#eef2ff"/><circle cx="18" cy="19" r="2" fill="#eef2ff"/></svg>"##;
 
 #[component]
-fn MainView(ctx: Ctx) -> Element {
+fn MainView(ctx: Ctx, ov: layers::Ov) -> Element {
     let collapsed = *ctx.collapsed.read();
     let class = if collapsed { "main collapsed" } else { "main" };
     let page = ctx.page.read().clone();
     rsx! {
         div { class: "{class}",
-            Sidebar { ctx }
+            Sidebar { ctx, ov }
             div { class: "content",
                 match page {
                     Page::Home => rsx! { Fundo { Home { ctx } } },
@@ -633,7 +642,7 @@ fn MainView(ctx: Ctx) -> Element {
 }
 
 #[component]
-fn Sidebar(ctx: Ctx) -> Element {
+fn Sidebar(ctx: Ctx, ov: layers::Ov) -> Element {
     let en = ctx.en;
     let mut collapsed = ctx.collapsed;
     let page_now = ctx.page.read().clone();
@@ -652,6 +661,7 @@ fn Sidebar(ctx: Ctx) -> Element {
                     onclick: move |_| { let c = *collapsed.peek(); collapsed.set(!c); }, {icon("panel")} }
             }
             nav { class: "nav",
+                button { class: "item", onclick: move |_| layers::toggle_palette(ov), {icon("search")} span { {tr(en, "Buscar", "Search")} } kbd { class: "ov-kbd", "Ctrl K" } }
                 button { class: if page_now == Page::Home && active.is_none() { "item on" } else { "item" }, onclick: move |_| new_chat(ctx), {icon("plus")} span { {tr(en, "Nova conversa", "New chat")} } }
                 button { class: if page_now == Page::Memory { "item on" } else { "item" }, onclick: move |_| page.set(Page::Memory), {icon("graph")} span { {tr(en, "Memória", "Memory")} } }
                 button { class: if page_now == Page::Approvals { "item on" } else { "item" }, onclick: move |_| page.set(Page::Approvals), {icon("shield")} span { {tr(en, "Aprovações", "Approvals")} } }
