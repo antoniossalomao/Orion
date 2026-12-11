@@ -1,11 +1,11 @@
 //! Janela principal em Dioxus (`orion-main`): o núcleo daqui atende os pedidos da interface, que roda num
 //! processo filho e fala por linhas JSON em stdin/stdout (protocolo em `orion_main::link`).
 //!
-//! Tudo passa por `orion_app::net::Api`, o mesmo caminho da interface anterior (iced): entrada com senha,
+//! Tudo passa por `orion_client::net::Api`, o mesmo caminho da interface anterior (iced): entrada com senha,
 //! segundo fator e Face ID, conversas, chat com ferramentas e aprovações, e os valores das Configurações.
 //! Nada aqui abre porta ou rede: as rotas são chamadas dentro do processo.
 use futures::StreamExt;
-use orion_app::net::{Api, Chat, FaceEvent, FaceFailure, FaceHint, LoginResult};
+use orion_client::net::{Api, Chat, FaceEvent, FaceFailure, FaceHint, LoginResult};
 use orion_main::host::Handler;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
@@ -31,12 +31,25 @@ pub struct Janela {
     pub(crate) canvas_atual: parking_lot::Mutex<String>,
     /// Último gesto lido da câmera, mostrado no painel enquanto ela estiver aberta.
     pub(crate) gesto: parking_lot::Mutex<Option<String>>,
+    /// Avisos para a janela aberta (texto da resposta em fluxo). Sem janela, nada é enviado.
+    eventos: parking_lot::Mutex<Option<std::sync::mpsc::Sender<Value>>>,
     pub(crate) nuvem: parking_lot::Mutex<Vec<String>>,
 }
 
 impl Janela {
     pub fn new(api: Api, dados: PathBuf) -> Arc<Self> {
-        Arc::new(Self { api, dados, face: Default::default(), alias: Default::default(), conflitos: Default::default(), nuvem: Default::default(), gesto: Default::default(), canvas_ids: Default::default(), canvas_atual: Default::default(), logado: Default::default() })
+        Arc::new(Self { api, dados, face: Default::default(), alias: Default::default(), conflitos: Default::default(), nuvem: Default::default(), gesto: Default::default(), canvas_ids: Default::default(), canvas_atual: Default::default(), logado: Default::default(), eventos: Default::default() })
+    }
+
+    /// Liga (ou desliga, com `None`) o canal dos avisos para a janela que está aberta.
+    pub fn ligar_eventos(&self, tx: Option<std::sync::mpsc::Sender<Value>>) {
+        *self.eventos.lock() = tx;
+    }
+
+    fn avisar(&self, ev: Value) {
+        if let Some(tx) = self.eventos.lock().as_ref() {
+            let _ = tx.send(ev);
+        }
     }
 
     /// Primeira linha enviada ao filho: usuário, idioma, Face ID e, se já entrou, conversas e projetos.
@@ -119,7 +132,9 @@ impl Janela {
             "convs" => self.convs().await,
             "projetos" => self.projetos().await,
             "conversa" => self.conversa(s(&arg, "id")).await,
-            "enviar" => self.enviar(s(&arg, "conv"), s(&arg, "text")).await,
+            "enviar" => self.enviar(s(&arg, "conv"), s(&arg, "text"), &ids(&arg, "attachments"), &ids(&arg, "images")).await,
+            "permitir_privado" => self.permitir_privado(s(&arg, "conv"), s(&arg, "text")).await,
+            "anexar" => crate::janela_anexos::anexar(&self.api, self.projeto_da(s(&arg, "conv")).await).await,
             "aprovar" => self.aprovar(s(&arg, "id"), arg["allow"].as_bool().unwrap_or(false)).await,
             "cfg_values" => Ok(self.cfg_values().await),
             "cfg_set" => {
@@ -165,7 +180,7 @@ impl Janela {
 
     /// Mensagem digitada na ilha: vai para uma conversa nova e devolve só o texto da resposta.
     pub async fn enviar_da_ilha(&self, text: &str) -> Result<String, String> {
-        let r = self.enviar("novo-ilha", text).await?;
+        let r = self.enviar("novo-ilha", text, &[], &[]).await?;
         let t = s(&r, "text").to_string();
         if t.is_empty() && !r["approval"].is_null() {
             return Ok("Preciso da sua aprovação: abra o Orion.".into());
@@ -184,10 +199,15 @@ impl Janela {
     async fn decisoes(&self) -> Value {
         let v = self.api.get("/painel").await.unwrap_or(Value::Null);
         Value::Array(
-            orion_app::live::map_decisions(&v)
+            orion_client::live::map_decisions(&v)
                 .into_iter()
                 .enumerate()
-                .map(|(i, a)| json!({"id":format!("d{i}"),"when":a.when,"text":a.text,"kind":a.kind,"label":a.label,"undoable":a.undoable,"undone":a.undone}))
+                .map(|(i, mut a)| {
+                    a["id"] = json!(format!("d{i}"));
+                    a["undoable"] = json!(false);
+                    a["undone"] = json!(false);
+                    a
+                })
                 .collect(),
         )
     }
@@ -255,7 +275,7 @@ impl Janela {
         Ok(json!({"messages": map_historico(&v)}))
     }
 
-    /// Garante a conversa real (cria quando a interface ainda tem `novo-N`) e a deixa ativa: `/chat` fala com a ativa.
+    /// Garante a conversa real (cria quando a interface ainda tem `novo-N`). O `/chat` recebe o id e ativa a sessão na mesma chamada.
     async fn conversa_real(&self, conv: &str) -> Result<String, String> {
         let conhecida = self.alias.lock().get(conv).cloned();
         let id = match conhecida {
@@ -273,15 +293,36 @@ impl Janela {
             }
             None => conv.to_string(),
         };
-        let _ = self.api.post("/sessoes/ativar", json!({"sessao_id": id})).await;
         Ok(id)
     }
 
-    async fn enviar(&self, conv: &str, text: &str) -> Result<Value, String> {
+    async fn enviar(&self, conv: &str, text: &str, anexos: &[String], imagens: &[String]) -> Result<Value, String> {
         let id = self.conversa_real(conv).await?;
-        let body = json!({"texto": text, "canal": "web", "anexos": [], "imagens": []});
-        let r = consumir(&self.api, "/chat", body).await?;
+        let body = json!({"texto": text, "canal": "web", "anexos": anexos, "imagens": imagens, "sessao_id": id});
+        let ui = conv.to_string();
+        let r = consumir(&self.api, "/chat", body, &|t| self.avisar(json!({"ev":"chat_delta","conv":ui,"text":t}))).await?;
         Ok(r.json(&id))
+    }
+
+    /// Confirmação da pessoa para mandar a conversa privada a um provedor que treina (REGRAS.md: nada vai
+    /// a Google ou Mistral sem ela). Vale só para o próximo turno desta conversa, que é reenviado aqui.
+    async fn permitir_privado(&self, conv: &str, text: &str) -> Result<Value, String> {
+        if text.trim().is_empty() {
+            return Err("Nada para reenviar.".into());
+        }
+        let id = self.conversa_real(conv).await?;
+        self.api.post(&format!("/sessoes/{id}/permitir-envio-privado"), json!({})).await?;
+        self.enviar(&id, text, &[], &[]).await
+    }
+
+    /// Projeto da conversa (os documentos anexados ficam no projeto dela). Conversa nova não tem projeto.
+    async fn projeto_da(&self, conv: &str) -> Option<String> {
+        let id = self.alias.lock().get(conv).cloned().unwrap_or_else(|| conv.to_string());
+        if id.is_empty() || id.starts_with("novo-") {
+            return None;
+        }
+        let v = self.api.get("/sessoes?limite=100").await.ok()?;
+        arr(&v, "sessoes").iter().find(|x| s(x, "sessao_id") == id).and_then(|x| x["project_id"].as_str()).map(str::to_string)
     }
 
     async fn aprovar(&self, id: &str, allow: bool) -> Result<Value, String> {
@@ -289,7 +330,7 @@ impl Janela {
         if !allow {
             return Ok(Value::Null);
         }
-        let r = consumir(&self.api, &format!("/approvals/{id}/resume"), json!({"canal": "web"})).await?;
+        let r = consumir(&self.api, &format!("/approvals/{id}/resume"), json!({"canal": "web"}), &|t| self.avisar(json!({"ev":"chat_delta","conv":"","text":t}))).await?;
         Ok(r.json(""))
     }
 
@@ -306,7 +347,7 @@ impl Janela {
     fn cfg_guardar(&self, key: &str, value: Value) {
         let mut m = self.cfg_ler();
         m.insert(key.to_string(), value);
-        let _ = orion_app::uiprefs::write_atomic(&self.cfg_path(), &Value::Object(m).to_string());
+        let _ = orion_client::uiprefs::write_atomic(&self.cfg_path(), &Value::Object(m).to_string());
     }
 
     /// Valores atuais para a página de Configurações: o que o núcleo sabe vale sobre o que ficou guardado aqui.
@@ -338,14 +379,14 @@ impl Janela {
                 v.insert((*key).into(), json!(src[campo].as_bool().unwrap_or(false)));
             }
         }
-        let (scale, compact) = orion_app::uiprefs::load();
-        if let Some(i) = scale.and_then(|s| orion_app::uiprefs::SCALES.iter().position(|x| *x == s)) {
+        let (scale, compact) = orion_client::uiprefs::load();
+        if let Some(i) = scale.and_then(|s| orion_client::uiprefs::SCALES.iter().position(|x| *x == s)) {
             v.insert("scale".into(), json!(i));
         }
         if let Some(c) = compact {
             v.insert("density".into(), json!(usize::from(c)));
         }
-        v.insert("sys.boot".into(), json!(orion_app::onboarding::autostart()));
+        v.insert("sys.boot".into(), json!(orion_client::onboarding::autostart()));
         Value::Object(v)
     }
 
@@ -355,13 +396,13 @@ impl Janela {
         let efeito: Result<(), String> = match plano_cfg(key) {
             Plano::Idioma => self.api.post("/config/language", json!({"language": if pick == 1 { "en" } else { "pt-BR" }})).await.map(|_| ()),
             Plano::Escala => {
-                let compact = orion_app::uiprefs::load().1.unwrap_or(false);
-                let scale = orion_app::uiprefs::SCALES.get(pick).copied().unwrap_or(100);
-                orion_app::uiprefs::save(scale, compact).map_err(|e| e.to_string())
+                let compact = orion_client::uiprefs::load().1.unwrap_or(false);
+                let scale = orion_client::uiprefs::SCALES.get(pick).copied().unwrap_or(100);
+                orion_client::uiprefs::save(scale, compact).map_err(|e| e.to_string())
             }
             Plano::Densidade => {
-                let scale = orion_app::uiprefs::load().0.unwrap_or(100);
-                orion_app::uiprefs::save(scale, pick == 1).map_err(|e| e.to_string())
+                let scale = orion_client::uiprefs::load().0.unwrap_or(100);
+                orion_client::uiprefs::save(scale, pick == 1).map_err(|e| e.to_string())
             }
             Plano::Ferramenta(i) => self.ferramenta(i, on).await,
             // o modo autônomo só liga com a senha ou o Face ID (REGRAS.md): aqui só desliga
@@ -384,7 +425,7 @@ impl Janela {
                 }
             }
             Plano::Fonte(campo) => self.api.put("/config/sources", json!({(campo): on})).await.map(|_| ()),
-            Plano::Inicio => orion_app::onboarding::set_autostart(on),
+            Plano::Inicio => orion_client::onboarding::set_autostart(on),
             Plano::Local => Ok(()),
         };
         match efeito {
@@ -441,6 +482,15 @@ impl Janela {
 
 pub(crate) fn s<'a>(v: &'a Value, k: &str) -> &'a str {
     v.get(k).and_then(Value::as_str).unwrap_or("")
+}
+
+/// Lista de ids (texto) em `arg[k]`; o resto é ignorado e o núcleo confere cada um de novo.
+fn ids(v: &Value, k: &str) -> Vec<String> {
+    v[k].as_array().map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default()
+}
+
+fn arr<'a>(v: &'a Value, k: &str) -> &'a [Value] {
+    v[k].as_array().map_or(&[], Vec::as_slice)
 }
 
 fn now_secs() -> f64 {
@@ -520,9 +570,9 @@ fn map_sessoes(v: &Value, now: f64) -> Value {
         .iter()
         .filter(|x| !x["arquivada"].as_bool().unwrap_or(false))
         .map(|x| {
-            let last = orion_app::live::iso_to_secs(s(x, "ultima_atividade")).unwrap_or(0.0);
+            let last = orion_client::live::iso_to_secs(s(x, "ultima_atividade")).unwrap_or(0.0);
             let titulo = Some(s(x, "titulo")).filter(|t| !t.is_empty()).unwrap_or("Conversa sem título");
-            (last, json!({"id":s(x,"sessao_id"),"title":titulo,"day":orion_app::live::day_group(last, now),"pinned":x["favorita"].as_bool().unwrap_or(false)}))
+            (last, json!({"id":s(x,"sessao_id"),"title":titulo,"day":orion_client::live::day_group(last, now),"pinned":x["favorita"].as_bool().unwrap_or(false)}))
         })
         .collect();
     itens.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
@@ -570,11 +620,13 @@ struct Reunido {
     text: String,
     tools: Vec<(String, Value)>,
     approval: Option<Value>,
+    /// O núcleo parou o turno: só há provedores que treinam e o conteúdo é privado.
+    private_confirm: bool,
 }
 
 impl Reunido {
     fn json(&self, conv: &str) -> Value {
-        json!({"conv":conv,"text":self.text,"tools":self.tools.iter().map(|t| t.1.clone()).collect::<Vec<_>>(),"approval":self.approval})
+        json!({"conv":conv,"text":self.text,"tools":self.tools.iter().map(|t| t.1.clone()).collect::<Vec<_>>(),"approval":self.approval,"private_confirm":self.private_confirm})
     }
 
     fn tool(&mut self, v: &Value) {
@@ -612,14 +664,18 @@ fn humanizar(nome: &str) -> String {
     }
 }
 
-/// Lê o fluxo até o fim e junta texto, ferramentas e aprovação pendente. Erro do núcleo sem resposta vira `Err`.
-async fn consumir(api: &Api, path: &str, body: Value) -> Result<Reunido, String> {
+/// Lê o fluxo até o fim e junta texto, ferramentas e aprovação pendente; cada pedaço de texto também vai a
+/// `delta` (a janela mostra a resposta em fluxo). Erro do núcleo sem resposta vira `Err`.
+async fn consumir(api: &Api, path: &str, body: Value, delta: &(dyn Fn(&str) + Send + Sync)) -> Result<Reunido, String> {
     let mut r = Reunido::default();
     let mut erro: Option<String> = None;
     let mut stream = Box::pin(api.stream(path, body));
     while let Some(ev) = stream.next().await {
         match ev {
-            Chat::Text(t) => r.text.push_str(&t),
+            Chat::Text(t) => {
+                delta(&t);
+                r.text.push_str(&t);
+            }
             Chat::Model(_) => {}
             Chat::Tool(v) => r.tool(&v),
             Chat::Approval { id, tool, reason, args, .. } => {
@@ -628,16 +684,12 @@ async fn consumir(api: &Api, path: &str, body: Value) -> Result<Reunido, String>
                     a["id"] = json!(id);
                 }
             }
+            Chat::Error(e) if e == "confirmar_envio_privado" => r.private_confirm = true,
             Chat::Error(e) => erro = Some(e),
             Chat::Done { .. } => break,
         }
     }
     if let Some(e) = erro {
-        let e = if e == "confirmar_envio_privado" {
-            "Para responder, o Orion enviaria esta conversa a um provedor de fora (Google ou Mistral). Confirme o envio na janela anterior (ORION_JANELA=iced).".to_string()
-        } else {
-            e
-        };
         if r.text.is_empty() && r.tools.is_empty() && r.approval.is_none() {
             return Err(e);
         }
@@ -662,7 +714,7 @@ mod tests {
             {"sessao_id":"a","titulo":"Antiga","ultima_atividade":"2026-01-01T10:00:00+00:00","favorita":false},
             {"sessao_id":"b","titulo":"","ultima_atividade":"2026-12-10T10:00:00+00:00","favorita":true},
             {"sessao_id":"c","titulo":"Arquivada","ultima_atividade":"2026-12-11T10:00:00+00:00","arquivada":true}]});
-        let now = orion_app::live::iso_to_secs("2026-12-10T12:00:00+00:00").unwrap();
+        let now = orion_client::live::iso_to_secs("2026-12-10T12:00:00+00:00").unwrap();
         let l = map_sessoes(&v, now);
         let ids: Vec<&str> = l.as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
         assert_eq!(ids, ["b", "a"]);

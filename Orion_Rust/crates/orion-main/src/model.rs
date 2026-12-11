@@ -251,22 +251,60 @@ pub struct Approval {
     pub decision: Option<bool>,
 }
 
+/// Pedido de confirmação do núcleo: só há provedores que treinam e o conteúdo é privado.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrivateAsk {
+    /// Texto do pedido, reenviado se a pessoa confirmar.
+    pub text: String,
+    pub decision: Option<bool>,
+}
+
+/// Arquivo já enviado ao núcleo, esperando o próximo pedido (`kind`: `documento`, `imagem` ou `audio`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Attachment {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+}
+
+impl Attachment {
+    /// Resposta de `anexar`: `{id,name,kind}`; `null` (seletor cancelado) ou sem id não vira anexo.
+    pub fn from_json(v: &Value) -> Option<Self> {
+        let id = v["id"].as_str().filter(|i| !i.is_empty())?;
+        Some(Self { id: id.into(), name: v["name"].as_str().unwrap_or("").into(), kind: v["kind"].as_str().unwrap_or("documento").into() })
+    }
+}
+
+/// Separa os ids dos anexos em documentos/áudios e imagens, como o `/chat` espera.
+pub fn split_attachments(a: &[Attachment]) -> (Vec<String>, Vec<String>) {
+    let (img, docs): (Vec<&Attachment>, Vec<&Attachment>) = a.iter().partition(|x| x.kind == "imagem");
+    (docs.into_iter().map(|x| x.id.clone()).collect(), img.into_iter().map(|x| x.id.clone()).collect())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Message {
     pub role: Role,
     pub text: String,
     pub tools: Vec<Tool>,
     pub approval: Option<Approval>,
+    pub private: Option<PrivateAsk>,
 }
 
 impl Message {
     pub fn user(text: &str) -> Self {
-        Self { role: Role::User, text: text.to_string(), tools: vec![], approval: None }
+        Self { role: Role::User, text: text.to_string(), tools: vec![], approval: None, private: None }
     }
 
-    /// Resposta do núcleo a `enviar`: `{"text":"…","tools":[{"name","detail"}],"approval":{"id","title","detail"}}`.
-    pub fn from_reply(v: &Value) -> Self {
-        Self { role: Role::Assistant, ..Self::from_json(v) }
+    /// Resposta do núcleo a `enviar`: `{"text":"…","tools":[{"name","detail"}],"approval":{"id","title","detail"},"private_confirm":bool}`.
+    /// `asked` é o pedido da pessoa, guardado para reenviar se ela confirmar o envio privado.
+    pub fn from_reply(v: &Value, asked: &str) -> Self {
+        let private = (v["private_confirm"].as_bool() == Some(true)).then(|| PrivateAsk { text: asked.to_string(), decision: None });
+        Self { role: Role::Assistant, private, ..Self::from_json(v) }
+    }
+
+    /// Mensagem de erro do lado da janela (sem ferramentas nem aprovação).
+    pub fn error(text: String) -> Self {
+        Self { role: Role::Assistant, text, tools: vec![], approval: None, private: None }
     }
 
     /// Mensagem do histórico: como a resposta, com `"role":"user"` para as do usuário.
@@ -282,7 +320,7 @@ impl Message {
             decision: None,
         });
         let role = if v["role"].as_str() == Some("user") { Role::User } else { Role::Assistant };
-        Self { role, text: v["text"].as_str().unwrap_or("").into(), tools, approval }
+        Self { role, text: v["text"].as_str().unwrap_or("").into(), tools, approval, private: None }
     }
 }
 
@@ -387,12 +425,26 @@ mod tests {
 
     #[test]
     fn resposta_do_chat_com_ferramenta_e_aprovacao() {
-        let m = Message::from_reply(&json!({"text":"Feito.","tools":[{"name":"vault.ler","detail":"Memória/Orion.md"}],"approval":{"id":"a1","title":"Gravar nota","detail":"Memória/Orion.md"}}));
+        let m = Message::from_reply(&json!({"text":"Feito.","tools":[{"name":"vault.ler","detail":"Memória/Orion.md"}],"approval":{"id":"a1","title":"Gravar nota","detail":"Memória/Orion.md"}}), "oi");
         assert_eq!(m.role, Role::Assistant);
         assert_eq!(m.tools.len(), 1);
         assert_eq!(m.approval.as_ref().unwrap().decision, None);
-        let vazio = Message::from_reply(&json!({"text":"Oi"}));
-        assert!(vazio.tools.is_empty() && vazio.approval.is_none());
+        let vazio = Message::from_reply(&json!({"text":"Oi"}), "oi");
+        assert!(vazio.tools.is_empty() && vazio.approval.is_none() && vazio.private.is_none());
+    }
+
+    #[test]
+    fn envio_privado_guarda_o_pedido_para_reenviar() {
+        let m = Message::from_reply(&json!({"text":"","private_confirm":true}), "resuma meu exame");
+        assert_eq!(m.private, Some(PrivateAsk { text: "resuma meu exame".into(), decision: None }));
+    }
+
+    #[test]
+    fn anexos_separam_imagens_dos_documentos() {
+        assert!(Attachment::from_json(&Value::Null).is_none());
+        assert!(Attachment::from_json(&json!({"id":""})).is_none());
+        let a = [Attachment::from_json(&json!({"id":"d1","name":"a.pdf","kind":"documento"})).unwrap(), Attachment::from_json(&json!({"id":"i1","name":"b.png","kind":"imagem"})).unwrap(), Attachment::from_json(&json!({"id":"s1","name":"c.mp3","kind":"audio"})).unwrap()];
+        assert_eq!(split_attachments(&a), (vec!["d1".to_string(), "s1".to_string()], vec!["i1".to_string()]));
     }
 
     #[test]

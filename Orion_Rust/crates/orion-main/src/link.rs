@@ -15,18 +15,15 @@
 //! - `abrir {page}`, `abrir_nota {path}`, `abrir_projeto {name}`, `fechar` (avisos).
 //! - `buscar_notas {q}` → `[{title,folder,path}]` (paleta); `captura {kind,line,text}`: grava a linha em `00 Inbox` (ainda sem o núcleo: só na prévia).
 use serde_json::{json, Value};
-use std::collections::HashMap;
-use std::io::{BufRead, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
-use tokio::sync::oneshot;
+use std::sync::Arc;
 
 /// Avisos que o principal manda sem pedido (atalhos globais, bandeja, ilha): `{"ev":"acao","nome":…}`.
 /// Guardados até a interface se inscrever em [`events`].
-static EVENTS: std::sync::Mutex<(Option<tokio::sync::mpsc::UnboundedSender<Value>>, Vec<Value>)> = std::sync::Mutex::new((None, Vec::new()));
+static EVENTS: parking_lot::Mutex<(Option<tokio::sync::mpsc::UnboundedSender<Value>>, Vec<Value>)> = parking_lot::Mutex::new((None, Vec::new()));
 
 fn push_event(v: Value) {
-    let mut g = EVENTS.lock().unwrap();
+    let mut g = EVENTS.lock();
     match &g.0 {
         Some(tx) if tx.send(v.clone()).is_ok() => {}
         _ => g.1.push(v),
@@ -36,7 +33,7 @@ fn push_event(v: Value) {
 /// Fila dos avisos do principal (só uma interface escuta).
 pub fn events() -> tokio::sync::mpsc::UnboundedReceiver<Value> {
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-    let mut g = EVENTS.lock().unwrap();
+    let mut g = EVENTS.lock();
     for v in g.1.drain(..) {
         let _ = tx.send(v);
     }
@@ -44,59 +41,31 @@ pub fn events() -> tokio::sync::mpsc::UnboundedReceiver<Value> {
     rx
 }
 
-type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>>;
-
 /// Cliente da interface. Em `Preview` (sem processo principal) responde com dados de exemplo.
 #[derive(Clone)]
 pub struct Link {
     preview: bool,
-    next: Arc<AtomicU64>,
     /// Passos de `face_passo` desde o último `face_iniciar` (só na prévia).
     face_steps: Arc<AtomicU64>,
-    pending: Pending,
+    ch: orion_ui::ipc::Channel,
 }
 
 impl PartialEq for Link {
     fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.pending, &other.pending)
+        self.preview == other.preview && Arc::ptr_eq(&self.face_steps, &other.face_steps) && self.ch == other.ch
     }
 }
 
 impl Link {
     /// Lê a linha `init` do principal e passa a atender as respostas numa thread própria.
     pub fn connect() -> Result<(Self, Value), String> {
-        let stdin = std::io::stdin();
-        let mut first = String::new();
-        stdin.lock().read_line(&mut first).map_err(|e| e.to_string())?;
-        let init: Value = serde_json::from_str(first.trim()).map_err(|e| e.to_string())?;
-        let defaults = init.get("init").cloned().ok_or("falta a linha init")?;
-        let pending: Pending = Default::default();
-        let reader = pending.clone();
-        std::thread::spawn(move || {
-            for line in std::io::stdin().lock().lines().map_while(Result::ok) {
-                let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
-                if v.get("ev").is_some() {
-                    push_event(v);
-                    continue;
-                }
-                let Some(id) = v["id"].as_u64() else { continue };
-                let result = match v.get("err").and_then(Value::as_str) {
-                    Some(e) => Err(e.to_string()),
-                    None => Ok(v.get("ok").cloned().unwrap_or(Value::Null)),
-                };
-                if let Some(tx) = reader.lock().unwrap().remove(&id) {
-                    let _ = tx.send(result);
-                }
-            }
-            // principal fechou o canal: nada mais responde, então os pedidos pendentes falham
-            reader.lock().unwrap().clear();
-        });
-        Ok((Self { preview: false, next: Default::default(), face_steps: Default::default(), pending }, defaults))
+        let (ch, defaults) = orion_ui::ipc::Channel::connect(push_event)?;
+        Ok((Self { preview: false, face_steps: Default::default(), ch }, defaults))
     }
 
     /// Sem processo principal: responde com dados de exemplo (Face ID lê e entra; `ORION_PREVIEW_FACE=falha` recusa).
     pub fn preview() -> Self {
-        Self { preview: true, next: Default::default(), face_steps: Default::default(), pending: Default::default() }
+        Self { preview: true, face_steps: Default::default(), ch: Default::default() }
     }
 
     /// `true` sem processo principal: as telas usam os dados de exemplo delas.
@@ -109,18 +78,7 @@ impl Link {
         if self.preview {
             return self.sample(op, arg).await;
         }
-        let id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
-        let (tx, rx) = oneshot::channel();
-        self.pending.lock().unwrap().insert(id, tx);
-        let line = json!({"id":id,"op":op,"arg":arg}).to_string();
-        {
-            let mut out = std::io::stdout().lock();
-            if writeln!(out, "{line}").and_then(|()| out.flush()).is_err() {
-                self.pending.lock().unwrap().remove(&id);
-                return Err("O Orion principal não respondeu.".into());
-            }
-        }
-        rx.await.map_err(|_| "O Orion principal não respondeu.".to_string())?
+        self.ch.call(op, arg).await
     }
 
     /// Avisa o principal sem esperar resposta.
@@ -128,9 +86,7 @@ impl Link {
         if self.preview {
             return;
         }
-        let mut out = std::io::stdout().lock();
-        let _ = writeln!(out, "{}", json!({"id":0,"op":op,"arg":arg}));
-        let _ = out.flush();
+        self.ch.notify(op, arg);
     }
 
     async fn sample(&self, op: &str, arg: Value) -> Result<Value, String> {

@@ -6,6 +6,7 @@
 
 mod appmode;
 mod janela;
+mod janela_anexos;
 mod janela_extras;
 mod janela_canvas;
 mod janela_camera;

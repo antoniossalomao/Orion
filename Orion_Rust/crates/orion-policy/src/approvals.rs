@@ -15,7 +15,7 @@ use serde::Serialize;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
-use std::sync::Mutex;
+use parking_lot::Mutex;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -121,7 +121,7 @@ impl ApprovalStore {
         binding: &str,
     ) -> Approval {
         let h = hash_call(tool, args);
-        let mut items = self.items.lock().unwrap();
+        let mut items = self.items.lock();
         for a in items.values_mut() {
             self.expire(a);
             if a.session_id == session_id
@@ -159,7 +159,7 @@ impl ApprovalStore {
         channel: &str,
         actor: &str,
     ) -> Result<Approval, DecideError> {
-        let mut items = self.items.lock().unwrap();
+        let mut items = self.items.lock();
         let a = items
             .get_mut(approval_id)
             .ok_or_else(|| DecideError::NotFound(approval_id.into()))?;
@@ -176,7 +176,7 @@ impl ApprovalStore {
     /// `true` uma única vez se há aprovação válida para exatamente esta chamada.
     pub fn consume(&self, session_id: &str, tool: &str, args: &Map<String, Value>, binding: &str) -> bool {
         let h = hash_call(tool, args);
-        let mut items = self.items.lock().unwrap();
+        let mut items = self.items.lock();
         for a in items.values_mut() {
             self.expire(a);
             if a.session_id == session_id
@@ -192,7 +192,7 @@ impl ApprovalStore {
     }
 
     pub fn pending(&self, session_id: Option<&str>, include_approved: bool) -> Vec<Approval> {
-        let mut items = self.items.lock().unwrap();
+        let mut items = self.items.lock();
         let mut out: Vec<Approval> = items
             .values_mut()
             .filter_map(|a| {
@@ -207,7 +207,7 @@ impl ApprovalStore {
 
     /// Pendentes ou aprovadas ainda não consumidas não podem desaparecer do contexto.
     pub fn unresolved(&self, session_id: &str) -> bool {
-        let mut items = self.items.lock().unwrap();
+        let mut items = self.items.lock();
         items.values_mut().any(|a| {
             if a.session_id != session_id {
                 return false;
@@ -219,7 +219,7 @@ impl ApprovalStore {
 
     /// Editar ou esquecer um fato invalida decisões pendentes sobre o conteúdo anterior.
     pub fn invalidate_fact(&self, fact_id: i64) {
-        let mut items = self.items.lock().unwrap();
+        let mut items = self.items.lock();
         for a in items.values_mut() {
             if (a.tool == "editar_fato" || a.tool == "esquecer_fato")
                 && a.args.get("id").and_then(Value::as_i64) == Some(fact_id)
@@ -231,7 +231,7 @@ impl ApprovalStore {
     }
 
     pub fn invalidate_tools(&self, names: &HashSet<String>) {
-        let mut items = self.items.lock().unwrap();
+        let mut items = self.items.lock();
         for a in items.values_mut() {
             if names.contains(&a.tool) && matches!(a.status, Status::Pending | Status::Approved) {
                 a.status = Status::Denied;
@@ -241,7 +241,7 @@ impl ApprovalStore {
     }
 
     pub fn invalidate_binding(&self, binding: &str) {
-        let mut items = self.items.lock().unwrap();
+        let mut items = self.items.lock();
         for a in items.values_mut() {
             if a.binding.contains(binding) && matches!(a.status, Status::Pending | Status::Approved) {
                 a.status = Status::Denied;
@@ -251,7 +251,7 @@ impl ApprovalStore {
     }
 
     pub fn get(&self, approval_id: &str) -> Option<Approval> {
-        let mut items = self.items.lock().unwrap();
+        let mut items = self.items.lock();
         let a = items.get_mut(approval_id)?;
         self.expire(a);
         Some(a.clone())

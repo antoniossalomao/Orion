@@ -109,8 +109,11 @@ pub async fn explicar(_: Admin, State(st): State<Estado>, Json(c): Json<Value>) 
         st.memory.meta_set(CHAVE_AVISO, Some("1"))?;
     }
     let n = dados.len();
+    // a saída fica registrada antes de acontecer; sem auditoria, nada sai do computador
+    st.ops
+        .audit_add(&json!({"tool": "ponte_explicar", "action": "allow", "risk": "egress", "reason": format!("imagem de {n} bytes ao provedor de visão")}))
+        .map_err(|_| ApiError::new(503, "auditoria indisponível: a imagem não foi enviada"))?;
     let texto = tokio::task::spawn_blocking(move || vision.describe(&dados, mime, &pergunta)).await.map_err(|e| anyhow::anyhow!(e))?.map_err(|e| ApiError::new(502, e.to_string()))?;
-    let _ = st.ops.audit_add(&json!({"tool": "ponte_explicar", "action": "allow", "risk": "egress", "reason": format!("imagem de {n} bytes ao provedor de visão")}));
     Ok(Json(json!({"texto": texto})))
 }
 

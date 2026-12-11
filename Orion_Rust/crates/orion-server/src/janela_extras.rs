@@ -150,7 +150,18 @@ impl Janela {
         if !ok {
             return Err("Caminho de nota inválido.".into());
         }
-        Ok(std::path::PathBuf::from(s(&st, "path")).join(rel))
+        let raiz = std::path::PathBuf::from(s(&st, "path"));
+        if !raiz.is_absolute() {
+            return Err("O vault não está configurado.".into());
+        }
+        let alvo = raiz.join(rel);
+        // atalho (symlink) dentro do vault não leva a nota para fora dele
+        if let (Ok(r), Ok(a)) = (std::fs::canonicalize(&raiz), std::fs::canonicalize(&alvo)) {
+            if !a.starts_with(&r) {
+                return Err("Caminho de nota inválido.".into());
+            }
+        }
+        Ok(alvo)
     }
 
     /// Grava uma nota que já existe (nunca cria nem sai do vault) e recusa texto com segredo (REGRAS.md: o vault não guarda chaves).

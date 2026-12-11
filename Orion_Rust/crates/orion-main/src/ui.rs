@@ -8,7 +8,7 @@ use crate::link::Link;
 use crate::work::{Approvals, Projects, Routines};
 use crate::maestro::Maestro;
 use crate::segundo_plano::SegundoPlano;
-use crate::model::{bold_spans, group_recents, parse_face_event, sendable, Conv, FaceEvent, FaceState, Failure, Message, Phase, Role};
+use crate::model::{bold_spans, group_recents, parse_face_event, sendable, split_attachments, Attachment, Conv, FaceEvent, FaceState, Failure, Message, Phase, Role};
 use dioxus::desktop::tao::window::Icon;
 use dioxus::desktop::{use_window, Config, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
@@ -123,6 +123,12 @@ struct Ctx {
     title: Signal<String>,
     msgs: Signal<Vec<Message>>,
     busy: Signal<bool>,
+    /// Texto da resposta chegando em fluxo (`chat_delta`); vazio fora de um turno.
+    live: Signal<String>,
+    /// Anexos enviados ao núcleo e esperando o próximo pedido.
+    attachments: Signal<Vec<Attachment>>,
+    /// Escolhendo ou enviando um anexo.
+    attaching: Signal<bool>,
     draft: Signal<String>,
     collapsed: Signal<bool>,
     /// Configurações abertas em modal no meio da janela.
@@ -354,21 +360,80 @@ fn send_text(ctx: Ctx, text: String) {
     busy.set(true);
     scroll_end();
     let (link, conv, en) = (ctx.link(), active.peek().clone().unwrap_or_default(), ctx.en);
+    let mut live = ctx.live;
+    live.set(String::new());
+    let mut attachments = ctx.attachments;
+    let (docs, images) = split_attachments(&attachments.peek());
+    attachments.set(Vec::new());
     dioxus::core::spawn_forever(async move {
-        let reply = match link.call("enviar", json!({"conv":conv,"text":text})).await {
+        let reply = match link.call("enviar", json!({"conv":conv,"text":text,"attachments":docs,"images":images})).await {
             Ok(v) => {
                 // conversa nova: o núcleo devolve o id real, que passa a valer nos próximos pedidos
                 if let Some(real) = v["conv"].as_str().filter(|r| !r.is_empty() && Some(*r) != active.peek().as_deref()) {
                     active.set(Some(real.to_string()));
                 }
-                Message::from_reply(&v)
+                Message::from_reply(&v, &text)
             }
-            Err(e) => Message { role: Role::Assistant, text: format!("{} {e}", tr(en, "Não consegui responder:", "I couldn't answer:")), tools: vec![], approval: None },
+            Err(e) => Message::error(format!("{} {e}", tr(en, "Não consegui responder:", "I couldn't answer:"))),
         };
         msgs.write().push(reply);
+        live.set(String::new());
         busy.set(false);
         scroll_end();
         refresh_convs(ctx);
+    });
+}
+
+/// Abre o seletor no processo principal e guarda o anexo até o próximo pedido.
+fn attach(ctx: Ctx) {
+    let mut attaching = ctx.attaching;
+    if *attaching.peek() {
+        return;
+    }
+    attaching.set(true);
+    let (link, conv, en, mut msgs) = (ctx.link(), ctx.active.peek().clone().unwrap_or_default(), ctx.en, ctx.msgs);
+    dioxus::core::spawn_forever(async move {
+        match link.call("anexar", json!({"conv":conv})).await {
+            Ok(v) => {
+                if let Some(a) = Attachment::from_json(&v) {
+                    let mut files = ctx.attachments;
+                    files.write().push(a);
+                }
+            }
+            Err(e) => msgs.write().push(Message::error(format!("{} {e}", tr(en, "Não consegui anexar:", "I couldn't attach:")))),
+        }
+        attaching.set(false);
+    });
+}
+
+/// Resposta ao pedido de envio privado: só reenvia com o sim da pessoa (REGRAS.md: nada vai a quem treina sem confirmação).
+fn decide_private(ctx: Ctx, index: usize, allow: bool) {
+    let (mut msgs, mut busy) = (ctx.msgs, ctx.busy);
+    let text = {
+        let mut m = msgs.write();
+        let Some(p) = m.get_mut(index).and_then(|m| m.private.as_mut()) else { return };
+        if p.decision.is_some() {
+            return;
+        }
+        p.decision = Some(allow);
+        p.text.clone()
+    };
+    if !allow || *busy.peek() {
+        return;
+    }
+    busy.set(true);
+    let mut live = ctx.live;
+    live.set(String::new());
+    let (link, conv, en) = (ctx.link(), ctx.active.peek().clone().unwrap_or_default(), ctx.en);
+    dioxus::core::spawn_forever(async move {
+        let reply = match link.call("permitir_privado", json!({"conv":conv,"text":text})).await {
+            Ok(v) => Message::from_reply(&v, &text),
+            Err(e) => Message::error(format!("{} {e}", tr(en, "Não consegui enviar:", "I couldn't send:"))),
+        };
+        msgs.write().push(reply);
+        live.set(String::new());
+        busy.set(false);
+        scroll_end();
     });
 }
 
@@ -390,11 +455,13 @@ fn decide(ctx: Ctx, index: usize, allow: bool) {
     dioxus::core::spawn_forever(async move {
         match link.call("aprovar", json!({"id":id,"allow":allow})).await {
             // aprovada: o núcleo retoma a conversa e devolve o que veio depois
-            Ok(v) if allow && v.is_object() => msgs.write().push(Message::from_reply(&v)),
+            Ok(v) if allow && v.is_object() => msgs.write().push(Message::from_reply(&v, "")),
             Ok(_) => {}
-            Err(e) => msgs.write().push(Message { role: Role::Assistant, text: format!("{} {e}", tr(en, "Não consegui aplicar a decisão:", "I couldn't apply the decision:")), tools: vec![], approval: None }),
+            Err(e) => msgs.write().push(Message::error(format!("{} {e}", tr(en, "Não consegui aplicar a decisão:", "I couldn't apply the decision:")))),
         }
         if allow {
+            let mut live = ctx.live;
+            live.set(String::new());
             busy.set(false);
             scroll_end();
         }
@@ -481,6 +548,9 @@ fn App() -> Element {
         title: use_signal(|| if chat_scene { "Janela principal em Dioxus".to_string() } else { String::new() }),
         msgs: use_signal(|| if chat_scene { sample_chat() } else { vec![] }),
         busy: use_signal(|| false),
+        live: use_signal(String::new),
+        attachments: use_signal(Vec::new),
+        attaching: use_signal(|| false),
         draft: use_signal(String::new),
         collapsed: use_signal(|| scene == "collapsed"),
         cfg_open: use_signal(|| scene == "configuracoes"),
@@ -497,6 +567,11 @@ fn App() -> Element {
         while let Some(v) = rx.recv().await {
             if v["ev"] == "acao" {
                 layers::on_action(ctx, ov, v["nome"].as_str().unwrap_or(""));
+            } else if v["ev"] == "chat_delta" && *ctx.busy.peek() {
+                // resposta em fluxo: só o turno em andamento desta janela
+                let mut live = ctx.live;
+                live.write().push_str(v["text"].as_str().unwrap_or(""));
+                scroll_end();
             }
         }
     });
@@ -545,6 +620,7 @@ fn sample_chat() -> Vec<Message> {
                 crate::model::Tool { name: "Buscar no vault".into(), detail: "“decisões da interface”".into(), done: true },
             ],
             approval: Some(crate::model::Approval { id: "ap-1".into(), title: "Criar o crate orion-main".into(), detail: "Orion_Rust/crates/orion-main/".into(), decision: None }),
+            private: None,
         },
     ]
 }
@@ -811,8 +887,22 @@ fn Composer(ctx: Ctx) -> Element {
     let busy = *ctx.busy.read();
     let empty = sendable(&draft.read()).is_none();
     let value = draft.read().clone();
+    let files = ctx.attachments.read().clone();
+    let attaching = *ctx.attaching.read();
     rsx! {
+        if !files.is_empty() {
+            div { class: "chips",
+                for (i, f) in files.iter().enumerate() {
+                    span { class: "chip", key: "{f.id}", title: "{f.kind}",
+                        "{f.name}"
+                        button { class: "chip-x", aria_label: tr(en, "Tirar anexo", "Remove attachment"), onclick: move |_| { let mut a = ctx.attachments; a.write().remove(i); }, {icon("x")} }
+                    }
+                }
+            }
+        }
         div { class: "cmp",
+            button { class: "att", disabled: busy || attaching || files.len() >= 8, aria_label: tr(en, "Anexar arquivo", "Attach file"), title: tr(en, "Anexar arquivo", "Attach file"),
+                onclick: move |_| attach(ctx), {icon("plus")} }
             textarea { class: "ta", rows: "1", value: "{value}", placeholder: tr(en, "Pergunte ou peça algo ao Orion", "Ask Orion anything"),
                 oninput: move |e| draft.set(e.value()),
                 onkeydown: move |e| if e.key() == Key::Enter && !e.modifiers().shift() { e.prevent_default(); send(ctx); } }
@@ -827,6 +917,7 @@ fn Chat(ctx: Ctx) -> Element {
     let en = ctx.en;
     let busy = *ctx.busy.read();
     let msgs = ctx.msgs.read().clone();
+    let live = ctx.live.read().clone();
     rsx! {
         div { class: "chat",
             ChatHead { ex: ctx.ex, link: ctx.link(), en, convs: ctx.convs, active: ctx.active, title: ctx.title, on_home: move |()| new_chat(ctx) }
@@ -834,6 +925,9 @@ fn Chat(ctx: Ctx) -> Element {
                 div { class: "col",
                     for (i, m) in msgs.iter().enumerate() {
                         Bubble { key: "{i}", ctx, index: i, m: m.clone() }
+                    }
+                    if busy && !live.is_empty() {
+                        div { class: "mrow bot", div { class: "txt", for (bold, t) in bold_spans(&live) { if bold { b { "{t}" } } else { "{t}" } } } }
                     }
                     if busy { div { class: "typing", i {} i {} i {} } }
                 }
@@ -882,6 +976,24 @@ fn Bubble(ctx: Ctx, index: usize, m: Message) -> Element {
                         },
                         Some(true) => rsx! { span { class: "res ok", {icon("check")} {tr(en, "Aprovado", "Approved")} } },
                         Some(false) => rsx! { span { class: "res no", {icon("x")} {tr(en, "Negado", "Denied")} } },
+                    }
+                }
+            }
+            if let Some(p) = m.private.clone() {
+                div { class: "appr",
+                    div { class: "at",
+                        b { {tr(en, "Só há provedores que treinam com os dados.", "Only providers that train on your data are available.")} }
+                        small { {tr(en, "Este conteúdo é privado. Enviar mesmo assim?", "This content is private. Send anyway?")} }
+                    }
+                    match p.decision {
+                        None => rsx! {
+                            div { class: "ab",
+                                button { class: "btn quiet", onclick: move |_| decide_private(ctx, index, false), {tr(en, "Cancelar", "Cancel")} }
+                                button { class: "btn primary sm", onclick: move |_| decide_private(ctx, index, true), {tr(en, "Enviar mesmo assim", "Send anyway")} }
+                            }
+                        },
+                        Some(true) => rsx! { span { class: "res ok", {icon("check")} {tr(en, "Enviado", "Sent")} } },
+                        Some(false) => rsx! { span { class: "res no", {icon("x")} {tr(en, "Cancelado", "Cancelled")} } },
                     }
                 }
             }

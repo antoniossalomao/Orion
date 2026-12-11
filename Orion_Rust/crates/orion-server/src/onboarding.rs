@@ -39,7 +39,7 @@ fn autostart_on() -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        return orion_app::onboarding::system_command("reg.exe")
+        return orion_client::onboarding::system_command("reg.exe")
             .creation_flags(0x08000000)
             .args(["query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "Orion"])
             .output()

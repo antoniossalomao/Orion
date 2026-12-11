@@ -21,7 +21,7 @@
 
 | Princípio | Imposto em | Prova |
 |---|---|---|
-| **autorização única, local e revogável.** O consentimento do primeiro uso e as Configurações autenticadas controlam a disponibilidade de computador/web e a dispensa de confirmações, com efeito imediato. O padrão segue sem consentimento; restauração não importa concessão. | `orion-core/src/tool_permissions.rs`, `orion-policy/src/engine.rs`, `orion-server/src/estado.rs`, `orion-server/src/rotas/geral.rs`, `orion-app/src/views/settings.rs` | Suíte existente de política, onboarding e app; verificação manual dos fluxos de concessão/revogação (testes novos pausados pela ADR 0007). |
+| **autorização única, local e revogável.** O consentimento do primeiro uso e as Configurações autenticadas controlam a disponibilidade de computador/web e a dispensa de confirmações, com efeito imediato. O padrão segue sem consentimento; restauração não importa concessão. | `orion-core/src/tool_permissions.rs`, `orion-policy/src/engine.rs`, `orion-server/src/estado.rs`, `orion-server/src/rotas/geral.rs`, `orion-settings/src/` | Suíte existente de política, onboarding e app; verificação manual dos fluxos de concessão/revogação (testes novos pausados pela ADR 0007). |
 
 | Princípio | Imposto em | Prova |
 |---|---|---|
@@ -64,8 +64,8 @@
 | **voz por clique é canal do agente; aprovar nunca é por voz.** Voz por clique é canal do agente, não atalho: passa pela memória, pela política e pelo audit. **Aprovar nunca é por voz**, e dizer "aprovado" não faz nada. Desligada por padrão. | `orion-voice/src/`, `orion-core/src/agent.rs` | `orion-voice/tests/` |
 | **voz e foto não ganham poder novo.** Voz e foto não ganham poder novo: a fala transcrita é mostrada antes da resposta; a foto vale só para o turno em que chegou; aprovar continua só por botão. | `orion-core/src/channels/telegram.rs`, `orion-ai/src/transcribe.rs` | `orion-core/tests/` |
 | **voz ao vivo só conversa, sem ferramentas nem memória.** Voz ao vivo só conversa: sem ferramentas, sem memória e sem acesso ao computador. Opt-in, com duração máxima e registro de início e fim. | `orion-voice/src/`, `orion-ai/src/gateway.rs` | `orion-voice/tests/` |
-| **palavra de ativação só abre o microfone; detecção local.** A palavra de ativação só abre o microfone, e a detecção nunca sai do computador. Teto de ativações por hora, pausa pelo painel, resfriamento depois de cada turno; audit sem áudio nem texto. Desligada por padrão. | `orion-voice/src/wake.rs` | `orion-voice/tests/` |
-| **palmas só abrem; nunca aprovam nem executam.** Palmas só abrem; nunca aprovam nem executam. A única exceção é acionar uma rotina que você concedeu. Duas palmas em 150 a 700 ms disparam; o áudio só existe no quadro atual; teto por hora; respeita pausa, pânico e não perturbe. | `orion-voice/src/clap.rs` | `orion-voice/tests/` |
+| **palavra de ativação só abre o microfone; detecção local.** A palavra de ativação só abre o microfone, e a detecção nunca sai do computador. Teto de ativações por hora, pausa pelo painel, resfriamento depois de cada turno; audit sem áudio nem texto. Ligada por padrão desde 10/12/2026 (decisão do Antônio em 11/12/2026); desliga em Configurações > Voz. | `orion-voice/src/wake.rs`, `orion-core/src/config.rs` | `orion-voice/tests/` |
+| **palmas só abrem; nunca aprovam nem executam.** Palmas só abrem; nunca aprovam nem executam. A única exceção é acionar uma rotina que você concedeu. Duas palmas em 150 a 700 ms disparam; o áudio só existe no quadro atual; teto por hora; respeita pausa, pânico e não perturbe. Ligadas por padrão, como a palavra de ativação; desligam em Configurações > Voz. | `orion-voice/src/clap.rs` | `orion-voice/tests/` |
 | **ponte de desktop só abre e cola o que você aprovou.** A ponte de desktop só abre a janela, lê quando você aperta a tecla e cola o que você aprovou. Não executa nada por conta própria. Seu token vale só para a ponte. Pânico derruba a ponte. | `orion-platform/src/`, `orion-core/src/auth.rs` | `orion-platform/tests/` |
 
 ## Captura, tela e dados pessoais
@@ -120,7 +120,7 @@
 | Princípio | Imposto em | Prova |
 |---|---|---|
 | **SQL parametrizado e exceções específicas.** SQL só parametrizado via `rusqlite`; identificadores vêm de constantes; erros são tipados com `thiserror`/`anyhow` sem silenciamento indevido. | `orion-store/src/` | `cargo test -p orion-store` |
-| **CI verde para mergear.** Nenhum PR entra na `main` sem os checks `Testes (Windows)` e `cargo deny e audit` verdes (workflow `rust-windows.yml`, roda em todo PR que mexe em `Orion_Rust/`). Exige a regra de branch protegida na `main` (#111) com esses checks obrigatórios. Falha de CI se corrige ou se explica no PR; nunca se pula nem se desativa o teste. | `.github/workflows/rust-windows.yml`, `Orion_Rust/deny.toml` | o próprio workflow |
+| **compila no Windows para mergear.** Nenhum PR que mexe em `Orion_Rust/` entra na `main` sem o check `Compila no Windows (PR)` verde: só `cargo check --locked --workspace --all-targets`, o mais leve possível (decisão de 11/12/2026). Os testes rodam à mão (`cargo test --workspace`) antes de pedir o merge; `cargo deny check` também é manual. | `.github/workflows/pr-check.yml` | o próprio workflow |
 
 ## Vida pessoal e visão (E10 e E11)
 

@@ -6,7 +6,7 @@
 //! vídeo nunca espera por eles. A janela só pede o último resultado; nada vai a disco nem sai do
 //! computador.
 
-use orion_app::net::{CameraSnapshot, DetectedObject};
+use orion_client::net::{CameraSnapshot, DetectedObject};
 use orion_core::camera::{CameraStream, FrameSource, GrayFrame};
 use orion_core::hand_gestures::{self, GestureEngine, HandModels};
 use parking_lot::Mutex;

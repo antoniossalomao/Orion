@@ -3,9 +3,7 @@
 # aqui para não quebrar a compilação em Linux/macOS.
 [alias]
 verificar = "check --locked --workspace"
-app = "run -p orion-app"
-snap = "run -p orion-app --features snap --bin orion-snap --"
-dev = "run -p orion-app --features dev"
+app = "run -p orion-server --bin orion"
 
 [net]
 retry = 3

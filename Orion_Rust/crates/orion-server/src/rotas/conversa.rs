@@ -413,6 +413,10 @@ pub struct Mensagem {
     /// sem cair na API. Modelo e esforço são chaves; os argumentos reais vêm do código.
     #[serde(default)]
     assinatura: Option<Assinatura>,
+    /// Conversa do turno. Com ela, o pedido ativa e usa essa sessão na mesma chamada, sem depender de
+    /// uma ativação anterior que outra janela pode ter trocado no meio.
+    #[serde(default)]
+    sessao_id: Option<String>,
 }
 
 #[derive(Deserialize, Clone)]
@@ -572,7 +576,18 @@ pub async fn chat(_: Admin, State(st): State<Estado>, Json(mut c): Json<Mensagem
     for id in &c.imagens {
         conferir(id, SESSAO_ID, "imagem")?;
     }
-    let s = st.memory.active_session(&c.canal)?;
+    let s = match &c.sessao_id {
+        Some(id) => {
+            conferir(id, SESSAO_ID, "sessao_id")?;
+            match st.memory.activate_session(&c.canal, id) {
+                Ok(s) => s,
+                Err(orion_store::StoreError::NotFound(_)) => return erro(404, "sessão inexistente neste canal"),
+                Err(orion_store::StoreError::Invalid(m)) => return erro(409, m),
+                Err(e) => return Err(e.into()),
+            }
+        }
+        None => st.memory.active_session(&c.canal)?,
+    };
     // O prompt só é expandido no escopo selecionado e continua um pedido normal,
     // sujeito à política (REGRAS.md: skill é texto, não código).
     c.texto = st.memory.expand_prompt_command(s.project_id.as_deref(),&c.texto)?;

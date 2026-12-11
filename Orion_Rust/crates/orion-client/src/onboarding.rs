@@ -154,6 +154,19 @@ pub fn confirm(text: &str) -> bool {
     }
 }
 
+/// Aviso nativo com um botão OK (fora do Windows vai só para o terminal).
+pub fn alert(text: &str) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let text = text.replace('\'', "''");
+        let script = format!("Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.MessageBox]::Show('{text}','Orion','OK','Warning') | Out-Null");
+        let _ = system_command("powershell.exe").creation_flags(0x08000000).args(["-NoProfile", "-STA", "-Command", &script]).output();
+    }
+    #[cfg(not(windows))]
+    eprintln!("{text}");
+}
+
 pub fn choose(field: Field) -> Result<Option<String>, String> {
     #[cfg(windows)]
     {
@@ -185,16 +198,5 @@ pub fn choose(field: Field) -> Result<Option<String>, String> {
     {
         let _ = field;
         Err("Digite o caminho completo. O seletor nativo está disponível no Windows.".into())
-    }
-}
-
-impl crate::app::App {
-    pub fn sync_profile(&mut self) {
-        if let Some(p) = self.api.as_ref().and_then(|a| a.perfil()) {
-            self.p.call = p["name"].as_str().unwrap_or("").into();
-            self.p.name = self.p.call.clone();
-            self.p.english = p["language"] == "en";
-            self.user = p["user"].as_str().unwrap_or("").into();
-        }
     }
 }

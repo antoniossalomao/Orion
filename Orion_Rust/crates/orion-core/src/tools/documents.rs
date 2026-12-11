@@ -36,7 +36,7 @@ fn texto_docx(caminho: &Path) -> anyhow::Result<String> {
                 _ => {}
             },
             Event::Empty(e) if e.name().as_ref() == b"w:tab" => linha.push('\t'),
-            Event::Text(t) if no_texto => linha.push_str(&t.unescape()?),
+            ev @ (Event::Text(_) | Event::GeneralRef(_)) if no_texto => linha.push_str(&super::ooxml::texto(&ev)?.unwrap_or_default()),
             Event::End(e) => match e.name().as_ref() {
                 b"w:t" => no_texto = false,
                 b"w:p" if em_tabela == 0 => partes.push(std::mem::take(&mut linha)),

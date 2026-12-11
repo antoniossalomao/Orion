@@ -13,7 +13,7 @@ pub const CSS: &str = include_str!("../assets/inicio.css");
 pub const CEU_JS: &str = include_str!("../assets/ceu.js");
 pub const MEMORIA_JS: &str = include_str!("../assets/memoria.js");
 /// Snapshot do vault (nós, tipos, pastas, links) usado enquanto o servidor não entrega o grafo real.
-pub const VAULT_JSON: &str = include_str!("../../orion-app/assets/vault.json");
+pub const VAULT_JSON: &str = include_str!("../assets/vault.json");
 /// Notas "lidas agora" no exemplo.
 pub const READ_NOTES: [&str; 5] = ["Orion", "Orion - Arquitetura", "Rust", "Orion - Estado e plano", "Ollama e LLM Local"];
 

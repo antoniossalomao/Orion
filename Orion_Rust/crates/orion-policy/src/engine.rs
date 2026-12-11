@@ -14,7 +14,8 @@ use crate::shell::classify_command;
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::sync::{Arc, RwLock};
+use parking_lot::RwLock;
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -166,7 +167,7 @@ impl PolicyEngine {
     }
 
     pub fn with_tools(self, tools: HashMap<String, ToolSpec>) -> Self {
-        *self.tools.write().unwrap() = tools;
+        *self.tools.write() = tools;
         self
     }
 
@@ -181,25 +182,25 @@ impl PolicyEngine {
     }
 
     pub fn spec(&self, name: &str) -> Option<ToolSpec> {
-        self.tools.read().unwrap().get(name).cloned()
+        self.tools.read().get(name).cloned()
     }
 
     pub fn tool_names(&self) -> Vec<String> {
-        self.tools.read().unwrap().keys().cloned().collect()
+        self.tools.read().keys().cloned().collect()
     }
 
     /// Só o primeiro uso e as Configurações autenticadas publicam esta concessão.
     /// Não é ferramenta do modelo (REGRAS.md: autorização única, local e revogável).
     pub fn configure_access(&self, without_confirmation: bool, disabled_tools: HashSet<String>) {
-        *self.access.write().unwrap() = ToolAccess { without_confirmation, disabled_tools };
+        *self.access.write() = ToolAccess { without_confirmation, disabled_tools };
     }
 
     pub fn tool_enabled(&self, name: &str) -> bool {
-        !self.access.read().unwrap().disabled_tools.contains(name)
+        !self.access.read().disabled_tools.contains(name)
     }
 
     pub fn without_confirmation(&self) -> bool {
-        self.access.read().unwrap().without_confirmation
+        self.access.read().without_confirmation
     }
 
     pub fn evaluate(&self, call: &ToolCall, ctx: &Context) -> Decision {
@@ -217,7 +218,7 @@ impl PolicyEngine {
     /// Registra uma ferramenta que só existe em tempo de execução (as de servidores MCP).
     /// Não sobrescreve uma já registrada: um servidor não troca a classe de risco de ninguém.
     pub fn register_tool(&self, spec: ToolSpec, rate: Option<(u32, u64)>) -> Result<(), String> {
-        let mut tools = self.tools.write().unwrap();
+        let mut tools = self.tools.write();
         if tools.contains_key(&spec.name) {
             return Err(format!("ferramenta já registrada: {}", spec.name));
         }
@@ -230,7 +231,7 @@ impl PolicyEngine {
 
     /// Remove uma ferramenta registrada em tempo de execução (servidor MCP desligado).
     pub fn unregister_tool(&self, name: &str) {
-        self.tools.write().unwrap().remove(name);
+        self.tools.write().remove(name);
     }
 
     /// O orquestrador chama depois de executar: ferramenta que devolve conteúdo externo

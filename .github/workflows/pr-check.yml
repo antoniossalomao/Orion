@@ -1,0 +1,36 @@
+name: Compila no Windows (PR)
+# Checagem mínima de PR, o mais leve possível (decisão de 11/12/2026): só `cargo check` no Windows, sem
+# testes, sem Vulkan e sem SQLCipher. Pega erro de compilação do código `cfg(windows)` antes do merge.
+# Os testes rodam à mão (`cargo test --workspace`).
+on:
+  pull_request:
+    paths:
+      - "Orion_Rust/**"
+      - ".github/workflows/pr-check.yml"
+concurrency:
+  group: pr-check-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: Orion_Rust
+    env:
+      LIBCLANG_PATH: C:\Program Files\LLVM\bin
+      # Alvo curto: evita caminhos longos no MSBuild.
+      CARGO_TARGET_DIR: C:\t
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: Orion_Rust -> C:/t
+          key: pr-check
+          cache-on-failure: true
+      - name: cargo check
+        run: cargo check --locked --workspace --all-targets

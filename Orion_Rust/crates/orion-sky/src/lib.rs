@@ -19,6 +19,7 @@ fn ease_in_out_cubic(p: f32) -> f32 {
         1.0 - (u * u * u) * 0.5
     }
 }
+#[cfg(feature = "iced")]
 use iced::widget::image as iced_image;
 use image::{Rgba, RgbaImage};
 use std::f32::consts::PI;
@@ -522,6 +523,7 @@ impl OrionSky {
     }
 
     /// Gera o `Handle` de imagem RGBA 468×564 para exibição direta via `iced::widget::image`.
+    #[cfg(feature = "iced")]
     pub fn render_image_handle(&self) -> iced_image::Handle {
         let (w, h) = self.size;
         iced_image::Handle::from_rgba(w, h, self.render_raw_rgba(w, h))
