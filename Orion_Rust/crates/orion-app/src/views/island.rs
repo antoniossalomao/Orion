@@ -228,7 +228,7 @@ pub fn view(app: &App) -> El<'_> {
         .center_y(Length::Fixed(h))
         .clip(true)
         .style(move |_| container::Style {
-            background: Some(t::ISLAND_BG.into()),
+            background: Some(t::NOTCH.into()),
             border: Border { color: border_color, width: 1.0, radius: radius.into() },
             shadow: Shadow { color: base.color, offset: base.offset, blur_radius: base.blur_radius },
             ..Default::default()

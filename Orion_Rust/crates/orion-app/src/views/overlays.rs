@@ -114,7 +114,7 @@ pub fn palette(app: &App) -> El<'_> {
         );
     }
     let body = scrollable(container(list).padding(t::SP_15)).direction(scrollable::Direction::Vertical(thin_bar())).style(thin_scroll).height(Length::Shrink);
-    let boxed = container(column![head, hline(), container(body).max_height(372.0)]).width(Length::Fixed(600.0f32.min(app.win.width - 32.0))).clip(true).style(|_| container::Style { background: Some(t::RAISE.into()), border: Border { color: t::LINE2, width: 1.0, radius: t::R_PANEL.into() }, shadow: shadow(), ..Default::default() });
+    let boxed = container(column![head, hline(), container(body).max_height(372.0)]).width(Length::Fixed(600.0f32.min(app.win.width - 32.0))).clip(true).style(|_| container::Style { background: Some(t::RAISE.into()), border: Border { color: t::LINE, width: 1.0, radius: t::R_PANEL.into() }, shadow: shadow(), ..Default::default() });
     scrim_box(boxed.into(), app.win.height * 0.14, t::SCRIM, Msg::PalClose)
 }
 
@@ -141,13 +141,13 @@ pub fn quick_capture(app: &App) -> El<'_> {
         CapKind::Nota => 3,
     };
     let foot = container(row![seg(&kinds, cur, Msg::QcapKind), grow(), tx(crate::i18n::text("Vai para "), 12.0, t::FG3), txf("00 Inbox", 12.0, t::FG3, t::MONO), tx(" · Ctrl + Alt + O", 12.0, t::FG3)].spacing(t::SP_15).align_y(Vertical::Center)).padding(pad(t::SP_2, t::SP_3, t::SP_2, t::SP_3));
-    let boxed = container(column![head, hline(), foot]).width(Length::Fixed(620.0f32.min(app.win.width - 32.0))).clip(true).style(|_| container::Style { background: Some(t::RAISE.into()), border: Border { color: t::LINE2, width: 1.0, radius: t::R_PANEL.into() }, shadow: shadow(), ..Default::default() });
+    let boxed = container(column![head, hline(), foot]).width(Length::Fixed(620.0f32.min(app.win.width - 32.0))).clip(true).style(|_| container::Style { background: Some(t::RAISE.into()), border: Border { color: t::LINE, width: 1.0, radius: t::R_PANEL.into() }, shadow: shadow(), ..Default::default() });
     scrim_box(boxed.into(), app.win.height * 0.22, t::VEIL_LIGHT, Msg::QcapClose)
 }
 
 /// Caixa central de pedido de senha (autônomo, cadastro do Face ID).
 pub fn password_modal<'a>(app: &App, corpo: El<'a>, fechar: Msg) -> El<'a> {
-    let boxed = container(corpo).padding(pad(t::SP_45, t::SP_45, t::SP_45, t::SP_45)).width(Length::Fixed(440.0f32.min(app.win.width - 32.0))).style(|_| container::Style { background: Some(t::RAISE.into()), border: Border { color: t::LINE2, width: 1.0, radius: t::R_PANEL.into() }, shadow: shadow(), ..Default::default() });
+    let boxed = container(corpo).padding(pad(t::SP_45, t::SP_45, t::SP_45, t::SP_45)).width(Length::Fixed(440.0f32.min(app.win.width - 32.0))).style(|_| container::Style { background: Some(t::RAISE.into()), border: Border { color: t::LINE, width: 1.0, radius: t::R_PANEL.into() }, shadow: shadow(), ..Default::default() });
     scrim_box(boxed.into(), app.win.height * 0.22, t::VEIL_MID, fechar)
 }
 
@@ -194,7 +194,7 @@ pub fn isso(app: &App) -> El<'_> {
         ask = ask.push(txf(crate::i18n::text("É o painel de RAM do Orion: 296 MB em uso, com o índice vetorial em mmap ocupando a maior parte. Nada fora do normal."), 15.0, t::FG, t::UI_MED).line_height(iced::widget::text::LineHeight::Relative(1.55)));
     }
     ask = ask.push(row![grow(), btn(crate::i18n::text("Fechar"), Kind::Ghost, true, None, Some(Msg::IssoClose)), btn(crate::i18n::text("Levar para o chat"), Kind::Normal, true, None, Some(Msg::Toast(crate::i18n::text("Captura anexada a uma conversa nova (simulado)").into())))].spacing(t::SP_15));
-    let ask_box = container(ask).width(Length::Fixed(420.0f32.min(w - 32.0))).padding(t::SP_25).style(|_| container::Style { background: Some(t::RAISE.into()), border: Border { color: t::LINE2, width: 1.0, radius: t::R_PANEL.into() }, shadow: shadow(), ..Default::default() });
+    let ask_box = container(ask).width(Length::Fixed(420.0f32.min(w - 32.0))).padding(t::SP_25).style(|_| container::Style { background: Some(t::RAISE.into()), border: Border { color: t::LINE, width: 1.0, radius: t::R_PANEL.into() }, shadow: shadow(), ..Default::default() });
     let ask_pos = container(ask_box).padding(pad((y + sh + 10.0).min(h - 170.0), 0.0, 0.0, x.min(w - 436.0)));
     let base = container(sp_w(0.0)).width(Length::Fill).height(Length::Fill).style(|_| container::Style { background: Some(t::VEIL_STRONG.into()), ..Default::default() });
     opaque(stack![base, around, sel_pos, hint, ask_pos])
@@ -205,7 +205,7 @@ pub fn island(app: &App) -> El<'_> {
     let pill = container(row![iced::widget::canvas(crate::presence::Sphere { engine: &app.presence }).width(36).height(36), tx(status, 13.0, t::FG2), tip(ib("close", Some(Msg::Live), false), crate::i18n::text("Parar de ouvir"))].spacing(t::SP_3).align_y(Vertical::Center))
         .height(Length::Fixed(44.0))
         .padding(pad(0.0, t::SP_2, 0.0, t::SP_25))
-        .style(|_| container::Style { background: Some(t::ISLAND_BG.into()), border: Border { color: t::LINE2, width: 1.0, radius: t::R_PILL.into() }, shadow: shadow(), ..Default::default() });
+        .style(|_| container::Style { background: Some(t::NOTCH.into()), border: Border { color: t::LINE2, width: 1.0, radius: t::R_PILL.into() }, shadow: shadow(), ..Default::default() });
     container(pill).width(Length::Fill).center_x(Length::Fill).padding(pad(t::SP_25, 0.0, 0.0, 0.0)).into()
 }
 
