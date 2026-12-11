@@ -16,17 +16,21 @@ use std::sync::Arc;
 const CFG_FILE: &str = "janela-config.json";
 
 pub struct Janela {
-    api: Api,
+    pub(crate) api: Api,
     dados: PathBuf,
     /// Leitura de Face ID em andamento (para cancelar sem a interface repetir o id).
     face: parking_lot::Mutex<Option<String>>,
     /// Conversa nova da interface (`novo-N`) → id real criado pelo núcleo.
-    alias: parking_lot::Mutex<HashMap<String, String>>,
+    pub(crate) alias: parking_lot::Mutex<HashMap<String, String>>,
+    /// Conflito do vault aberto: caminho do original → (proposta, sha256 do original mostrado).
+    pub(crate) conflitos: parking_lot::Mutex<HashMap<String, (String, String)>>,
+    /// Ids das tarefas da nuvem na ordem da última lista (os avisos chegam por posição).
+    pub(crate) nuvem: parking_lot::Mutex<Vec<String>>,
 }
 
 impl Janela {
     pub fn new(api: Api, dados: PathBuf) -> Arc<Self> {
-        Arc::new(Self { api, dados, face: Default::default(), alias: Default::default() })
+        Arc::new(Self { api, dados, face: Default::default(), alias: Default::default(), conflitos: Default::default(), nuvem: Default::default() })
     }
 
     /// Primeira linha enviada ao filho: usuário, idioma, Face ID e, se já entrou, conversas e projetos.
@@ -122,8 +126,11 @@ impl Janela {
                 self.api.post(&format!("/rotinas/{}/{acao}", s(&arg, "id")), json!({})).await.map(|_| Value::Null)
             }
             "rotina_criar" => Err("Crie rotinas pela conversa: peça ao Orion e aprove o arquivo.".into()),
+            other => match self.extra(other, &arg).await {
+                Some(r) => r,
+                None => Ok(Value::Null),
+            },
             // páginas ainda não migradas e avisos sem efeito aqui (a janela mostra o aviso por conta própria)
-            _ => Ok(Value::Null),
         }
     }
 
@@ -378,7 +385,7 @@ impl Janela {
 
 // ---------- mapeamentos puros (testáveis) ----------
 
-fn s<'a>(v: &'a Value, k: &str) -> &'a str {
+pub(crate) fn s<'a>(v: &'a Value, k: &str) -> &'a str {
     v.get(k).and_then(Value::as_str).unwrap_or("")
 }
 

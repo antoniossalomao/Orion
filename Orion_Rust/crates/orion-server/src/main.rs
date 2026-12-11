@@ -6,6 +6,7 @@
 
 mod appmode;
 mod janela;
+mod janela_extras;
 mod camera_module;
 mod native_resources;
 mod diary;
