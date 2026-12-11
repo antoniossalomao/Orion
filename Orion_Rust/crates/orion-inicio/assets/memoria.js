@@ -34,12 +34,14 @@
     var dates = Array.from(new Set(nodes.map(function (n) { return n.date; }).filter(Boolean))).sort();
 
     var S = { filt: [true, true, true, true, true, false, false].map(function (_, i) { return i < 6; }), q: '', read: false, cut: dates.length - 1,
-      k0: 1, sel: -1, hov: -1, local: null, k: 1, px: 0, py: 0, rot: 0.55, pitch: 0.42, spin: !reduce, alpha: 1, dirty: true, drag: null, mx: 0, my: 0 };
+      F: { c: 0.5, r: 0.5, l: 0.5, d: 0.5 }, k0: 1, sel: -1, hov: -1, local: null, k: 1, px: 0, py: 0, rot: 0.55, pitch: 0.42, spin: !reduce, alpha: 1, dirty: true, drag: null, mx: 0, my: 0 };
     S.filt[6] = false;
 
     // ---- forças (repulsão limitada por grade, molas dos links, gravidade esférica) ----
     function step() {
-      var R = 210, cell = 110, grid = {}, i, j;
+      // Forças ajustáveis (mesmos controles do Memória original; 0,5 em todos = comportamento padrão).
+      var chg = 4 * Math.pow(20, S.F.r) / 18, distS = (25 + S.F.d * 135) / 92.5, linkS = (0.05 + S.F.l * 0.95) / 0.525;
+      var R = 210 * Math.max(0.55, Math.min(1.7, Math.pow(chg, 0.3))) * (1.25 - 0.5 * S.F.c), cell = 110, grid = {}, i, j;
       for (i = 0; i < N; i++) { var n = nodes[i]; var key = ((n.x / cell) | 0) + ',' + ((n.y / cell) | 0) + ',' + ((n.z / cell) | 0); (grid[key] = grid[key] || []).push(i); }
       for (i = 0; i < N; i++) {
         var p = nodes[i], cx = Math.floor(p.x / cell), cy = Math.floor(p.y / cell), cz = Math.floor(p.z / cell);
@@ -49,14 +51,14 @@
             j = g[q]; if (j <= i) continue;
             var o = nodes[j], ex = p.x - o.x, ey = p.y - o.y, ez = p.z - o.z, d2 = ex * ex + ey * ey + ez * ez + 40;
             if (d2 > cell * cell) continue;
-            var f = Math.min(7, 2600 / d2) * S.alpha, d = Math.sqrt(d2); ex /= d; ey /= d; ez /= d;
+            var f = Math.min(7, 2600 * chg / d2) * S.alpha, d = Math.sqrt(d2); ex /= d; ey /= d; ez /= d;
             p.vx += ex * f; p.vy += ey * f; p.vz += ez * f; o.vx -= ex * f; o.vy -= ey * f; o.vz -= ez * f;
           }
         }
       }
       for (i = 0; i < links.length; i++) {
         var A = nodes[links[i][0]], B = nodes[links[i][1]], ux = B.x - A.x, uy = B.y - A.y, uz = B.z - A.z, dl = Math.sqrt(ux * ux + uy * uy + uz * uz) + 0.01;
-        var k = (dl - 46) / dl * 0.035 * S.alpha; ux *= k; uy *= k; uz *= k;
+        var k = (dl - 46 * distS) / dl * 0.035 * linkS * S.alpha; ux *= k; uy *= k; uz *= k;
         A.vx += ux; A.vy += uy; A.vz += uz; B.vx -= ux; B.vy -= uy; B.vz -= uz;
       }
       for (i = 0; i < N; i++) {
@@ -243,6 +245,8 @@
         case 'read': S.read = !!c.v; break;
         case 'zoom': S.k = Math.max(0.2, Math.min(6, S.k * c.v)); break;
         case 'fit': fit(); break;
+        case 'force': S.F[c.i] = c.v; S.alpha = 1; break;
+        case 'forceReset': S.F = { c: 0.5, r: 0.5, l: 0.5, d: 0.5 }; S.alpha = 1; break;
         case 'cut': S.cut = Math.max(0, Math.min(dates.length - 1, c.v | 0)); if (S.sel >= 0 && !visible(S.sel)) { S.sel = -1; S.local = null; emitSel(); } stats(); break;
         case 'select': S.sel = c.v; S.local = null; if (c.v >= 0) centre(c.v); emitSel(); break;
         case 'local': if (S.sel >= 0) { var d = S.local && S.local.c === S.sel ? S.local.d : 0; S.local = d === 0 ? { c: S.sel, d: 1 } : d === 1 ? { c: S.sel, d: 2 } : null; emitSel(); stats(); } break;
