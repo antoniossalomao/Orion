@@ -113,6 +113,9 @@ impl Janela {
             }
             "face_preview" => Ok(self.face_preview(s(&arg, "session")).await),
             "overlay_estado" => Ok(self.overlay_estado().await),
+            "voz_gravar" => self.voz_gravar(arg["on"].as_bool().unwrap_or(false)).await,
+            "voz_ao_vivo" => self.voz_ao_vivo().await,
+            "voz_parar" => self.voz_parar().await,
             "convs" => self.convs().await,
             "projetos" => self.projetos().await,
             "conversa" => self.conversa(s(&arg, "id")).await,

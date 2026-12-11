@@ -174,6 +174,7 @@ impl Link {
                 }
                 _ => json!({"voice":null,"camera":null}),
             },
+            "voz_gravar" => json!({"text": if arg["on"].as_bool().unwrap_or(false) { "" } else { "Texto ditado de exemplo." }}),
             "enviar" => {
                 sleep(Duration::from_millis(900)).await;
                 json!({"text":"Li a nota **Orion/Decisões** e o resumo da semana: a janela principal passou para Dioxus, com a ilha lendo o Face ID na entrada. Falta ligar ao núcleo.",
