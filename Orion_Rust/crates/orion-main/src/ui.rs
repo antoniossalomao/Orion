@@ -7,7 +7,7 @@ use dioxus::desktop::tao::window::Icon;
 use dioxus::desktop::{use_window, Config, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
 use orion_inicio::{Fundo, Inicio, Memoria};
-use orion_ui::{round_corners, TitleBar};
+use orion_ui::{round_corners, SkyPane, TitleBar};
 use serde_json::{json, Value};
 use std::time::Duration;
 
@@ -459,24 +459,11 @@ fn Login(ctx: Ctx) -> Element {
     rsx! {
         div { class: "login",
             div { class: "lp", aria_hidden: "true",
-                div { class: "haze" }
-                svg { class: "const", view_box: "0 0 975 1200", xmlns: "http://www.w3.org/2000/svg",
-                    for (i, (x, y, r)) in POEIRA.iter().enumerate() {
-                        circle { key: "{i}", cx: "{x}", cy: "{y}", r: "{r}", fill: "#cfd8ff", opacity: if i % 3 == 0 { ".55" } else { ".28" } }
-                    }
-                    path { d: "M360 446L577 477M360 446L419 668M577 477L510 640M419 668L464 655L510 640M419 668L345 862M510 640L564 879",
-                        stroke: "#9fb6ff", stroke_opacity: ".55", stroke_width: "1.6", fill: "none", stroke_linecap: "round" }
-                    for (i, (x, y, r, c)) in ESTRELAS.iter().enumerate() {
-                        circle { key: "s{i}", cx: "{x}", cy: "{y}", r: "{r * 3.4}", fill: "{c}", opacity: ".13" }
-                        circle { cx: "{x}", cy: "{y}", r: "{r}", fill: "{c}" }
-                    }
-                }
-                div { class: "wm", span { class: "dots", dangerous_inner_html: PONTOS }, b { "Orion" } }
-                div { class: "ver", "v", {env!("CARGO_PKG_VERSION")} }
+                SkyPane { by: tr(en, "por", "by"), counter: format!("v{}", env!("CARGO_PKG_VERSION")), star: String::new() }
             }
             div { class: "rp",
                 div { class: "card",
-                    span { class: "dots big", dangerous_inner_html: PONTOS }
+                    span { class: "lgd", dangerous_inner_html: PONTOS }
                     h1 { {tr(en, "Bem-vindo de volta", "Welcome back")} }
                     div { class: "fld",
                         label { class: "label", {tr(en, "Usuário", "User")} }
@@ -500,17 +487,12 @@ fn Login(ctx: Ctx) -> Element {
                     }
                 }
                 p { class: "cap", {tr(en, "Tudo fica neste computador", "Everything stays on this computer")} }
-                div { class: "foot2", {tr(en, "por", "by")} " " b { "OBELYX" } }
             }
         }
     }
 }
 
 const PONTOS: &str = r##"<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><circle cx="5" cy="14" r="2" fill="#eef2ff"/><circle cx="11" cy="16.5" r="2.4" fill="#eef2ff"/><circle cx="18" cy="19" r="2" fill="#eef2ff"/></svg>"##;
-/// Estrelas da constelação: x, y, raio, cor.
-const ESTRELAS: [(f32, f32, f32, &str); 7] = [(360., 446., 4.5, "#ffc98a"), (577., 477., 3.6, "#eef2ff"), (419., 668., 3.8, "#eef2ff"), (464., 655., 3.6, "#eef2ff"), (510., 640., 3.8, "#eef2ff"), (345., 862., 4.2, "#eef2ff"), (564., 879., 4.2, "#eef2ff")];
-/// Estrelas de fundo esparsas, fixas (sem sorteio, para a tela não mudar a cada abertura).
-const POEIRA: [(u16, u16, f32); 40] = [(117, 128, 1.4), (148, 319, 1.2), (553, 230, 1.3), (696, 252, 1.5), (714, 350, 1.4), (888, 438, 1.3), (906, 497, 1.2), (678, 494, 1.3), (130, 541, 1.2), (306, 604, 1.1), (372, 718, 1.3), (232, 781, 1.2), (176, 945, 1.4), (52, 1077, 1.5), (380, 1022, 1.4), (583, 968, 1.2), (630, 1084, 1.4), (875, 1054, 1.5), (919, 922, 1.4), (749, 709, 1.2), (865, 584, 1.2), (36, 1004, 1.3), (110, 668, 1.1), (452, 408, 1.2), (400, 478, 1.1), (768, 237, 1.1), (809, 291, 1.3), (941, 611, 1.4), (264, 872, 1.2), (320, 884, 1.1), (503, 767, 1.2), (655, 745, 1.3), (700, 1018, 1.2), (462, 1095, 1.2), (190, 410, 1.1), (60, 230, 1.2), (440, 130, 1.1), (820, 130, 1.3), (30, 700, 1.1), (600, 560, 1.2)];
 
 #[component]
 fn MainView(ctx: Ctx) -> Element {
