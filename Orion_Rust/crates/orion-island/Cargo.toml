@@ -1,0 +1,25 @@
+[package]
+name = "orion-island"
+description = "Ilha de desktop, HUD da câmera e voz ao vivo em Dioxus"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "orion_island"
+path = "src/lib.rs"
+
+[[bin]]
+name = "orion-island"
+path = "src/main.rs"
+
+[dependencies]
+orion-ui = { path = "../orion-ui" }
+orion-sky.workspace = true
+dioxus = { version = "0.7", default-features = false, features = ["desktop", "macro", "hooks", "signals", "html", "launch", "document"] }
+serde_json.workspace = true
+tokio.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+orion-platform = { path = "../orion-platform" }

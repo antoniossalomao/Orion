@@ -2,11 +2,14 @@
 //! início com o orbe, barra lateral (Projetos, depois Recentes) e chat com ferramentas em linhas planas.
 //! O estado e as regras ficam em [`crate::model`]; o que precisa do núcleo vai por [`crate::link::Link`].
 use crate::link::Link;
+use crate::work::{Approvals, Projects, Routines};
 use crate::model::{bold_spans, group_recents, parse_face_event, sendable, Conv, FaceEvent, FaceState, Failure, Message, Phase, Role};
 use dioxus::desktop::tao::window::Icon;
 use dioxus::desktop::{use_window, Config, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
 use orion_inicio::{Fundo, Inicio, Memoria};
+use orion_island::model::{face_telemetry, sample_frame, Frame, Tone};
+use orion_island::ui::{Hud, FACE_HUD};
 use orion_ui::{round_corners, SkyPane, TitleBar};
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -44,7 +47,7 @@ pub fn run(launch: Launch) {
         .with_min_inner_size(LogicalSize::new(1000.0, 640.0))
         .with_window_icon(icon);
     // Base do orion-ui uma só vez, depois o CSS desta janela, o das telas Início/Memória (orion-inicio) e os canvas delas.
-    let head = orion_ui::head_html(&format!("{CSS}{}{}", orion_inicio::CSS, orion_settings::ui::CSS)) + &format!("<script>{}{}</script>", orion_inicio::CEU_JS, orion_inicio::MEMORIA_JS);
+    let head = orion_ui::head_html(&format!("{CSS}{}{}{}{}{}", crate::overlays::CSS, orion_island::CSS, crate::work::CSS, orion_inicio::CSS, orion_settings::ui::CSS)) + &format!("<script>{}{}</script>", orion_inicio::CEU_JS, orion_inicio::MEMORIA_JS);
     let cfg = Config::new()
         .with_window(window)
         .with_menu(None)
@@ -74,6 +77,9 @@ enum Page {
     Home,
     Chat,
     Memory,
+    Approvals,
+    Projects,
+    Routines,
     /// Configurações (orion-settings) como página da janela.
     /// Página ainda não migrada: o principal abre a versão anterior.
     Soon(&'static str),
@@ -138,6 +144,7 @@ fn strings_from(v: &Value) -> Vec<String> {
 fn face_start(ctx: Ctx) {
     let mut face = ctx.face;
     let Some(generation) = face.write().begin() else { return };
+    *FACE_HUD.write() = None;
     let link = ctx.link();
     let mut screen = ctx.screen;
     dioxus::core::spawn_forever(async move {
@@ -164,6 +171,10 @@ fn face_start(ctx: Ctx) {
                 if f.generation != generation || !f.busy() {
                     return; // cancelada ou trocada por outra leitura
                 }
+            }
+            // quadro para o HUD sob a ilha (o núcleo pode não ter câmera ainda: sem quadro, sem HUD)
+            if let Ok(v) = link.call("face_preview", json!({"session":session})).await {
+                *FACE_HUD.write() = v.is_object().then(|| Frame::from_json(&v));
             }
             let ev = link.call("face_passo", json!({"session":session})).await.map(|v| parse_face_event(&v)).unwrap_or_else(|e| FaceEvent::Failed(Failure::Other(e)));
             if !face.write().apply(generation, ev) {
@@ -290,6 +301,7 @@ fn open_conv(ctx: Ctx, id: String, name: String) {
 }
 
 /// Página ainda não migrada: avisa o principal (que abre a anterior) e mostra o aviso na janela.
+#[allow(dead_code)]
 fn go_soon(ctx: Ctx, which: &'static str) {
     let mut page = ctx.page;
     ctx.link().notify("abrir", json!({"page":which}));
@@ -386,6 +398,7 @@ fn icon(name: &str) -> Element {
         "stop" => "<rect x='7' y='7' width='10' height='10' rx='2'/>",
         "check" => "<path d='M5 12.5l4.5 4.5L19 7.5'/>",
         "x" => "<path d='M6 6l12 12M18 6L6 18'/>",
+        "clock" => "<circle cx='12' cy='12' r='8'/><path d='M12 8v4l3 2'/>",
         "chevR" => "<path d='M9 6l6 6-6 6'/>",
         "chevD" => "<path d='M6 9l6 6 6-6'/>",
         "face" => "<path d='M4 8V6a2 2 0 012-2h2M16 4h2a2 2 0 012 2v2M20 16v2a2 2 0 01-2 2h-2M8 20H6a2 2 0 01-2-2v-2M9 9.5v1.5M15 9.5v1.5M12 9.5v3.5h-.8M9 16c1.7 1.2 4.3 1.2 6 0'/>",
@@ -408,7 +421,7 @@ fn App() -> Element {
     let init = &launch.init;
     let user = init["user"].as_str().unwrap_or("").to_string();
     let scene = launch.scene.clone();
-    let main_scene = matches!(scene.as_str(), "home" | "chat" | "collapsed" | "soon" | "memoria" | "configuracoes");
+    let main_scene = matches!(scene.as_str(), "home" | "chat" | "collapsed" | "soon" | "memoria" | "configuracoes" | "aprovacoes" | "projetos" | "rotinas" | "voz" | "camera");
     let ctx = Ctx {
         link: use_signal(|| launch.link.clone()),
         en: launch.english,
@@ -420,6 +433,9 @@ fn App() -> Element {
             "chat" | "collapsed" => Page::Chat,
             "memoria" => Page::Memory,
             "soon" => Page::Soon("aprovacoes"),
+            "aprovacoes" => Page::Approvals,
+            "projetos" => Page::Projects,
+            "rotinas" => Page::Routines,
             _ => Page::Home,
         }),
         face: use_signal(|| match scene.as_str() {
@@ -442,6 +458,9 @@ fn App() -> Element {
         collapsed: use_signal(|| scene == "collapsed"),
         cfg_open: use_signal(|| scene == "configuracoes"),
     };
+    if scene.starts_with("face-") && FACE_HUD.peek().is_none() {
+        *FACE_HUD.write() = Some(sample_frame(Some(if scene == "face-error" { 0.31 } else if scene == "face-success" { 0.97 } else { 0.624 }), false));
+    }
     let close_link = ctx.link();
     let w = window.clone();
     let screen = *ctx.screen.read();
@@ -458,6 +477,7 @@ fn App() -> Element {
             TitleBar { title: "Orion".to_string(), version, on_close: move |_| { close_link.notify("fechar", Value::Null); w.close(); } }
             div { class: "root",
                 Island { ctx }
+                crate::overlays::Overlays { link: ctx.link(), en: ctx.en }
                 match screen {
                     Screen::Login => rsx! { Login { ctx } },
                     Screen::Main => rsx! { MainView { ctx } },
@@ -506,7 +526,18 @@ fn Island(ctx: Ctx) -> Element {
         _ => "face",
     };
     let phase = st.phase;
+    // HUD da câmera logo abaixo da ilha enquanto o rosto é lido (e no brilho de sucesso)
+    let hud = FACE_HUD.read().clone().filter(|_| phase != Phase::Standby);
+    let tone = match phase {
+        Phase::Success => Tone::Ok,
+        Phase::Error => Tone::Danger,
+        _ => Tone::Acc,
+    };
+    let tag = (phase == Phase::Success && !who.is_empty()).then(|| format!("[{}]", who.to_uppercase()));
     rsx! {
+        if let Some(frame) = hud {
+            div { class: "mhud", Hud { telemetry: face_telemetry(&frame, tone), frame, tone, tag, width: 360.0 } }
+        }
         div { class: "{class}", role: "button", aria_label: "Face ID",
             onclick: move |_| match phase {
                 Phase::Standby => face_start(ctx),
@@ -590,6 +621,9 @@ fn MainView(ctx: Ctx) -> Element {
                     Page::Home => rsx! { Fundo { Home { ctx } } },
                     Page::Memory => rsx! { Fundo { Memoria { on_abrir_nota: move |path: String| ctx.link().notify("abrir_nota", json!({"path":path})) } } },
                     Page::Chat => rsx! { Chat { ctx } },
+                    Page::Approvals => rsx! { Approvals { link: ctx.link(), en: ctx.en, on_open_conv: move |(id, name): (String, String)| open_conv(ctx, id, name) } },
+                    Page::Projects => rsx! { Projects { link: ctx.link(), en: ctx.en, on_open: move |_: String| {} } },
+                    Page::Routines => rsx! { Routines { link: ctx.link(), en: ctx.en } },
                     Page::Soon(which) => rsx! { Soon { ctx, which } },
                 }
             }
@@ -610,7 +644,6 @@ fn Sidebar(ctx: Ctx) -> Element {
     let user = ctx.user.read().clone();
     let initial = user.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "O".into());
     let name = if user.is_empty() { tr(en, "Conta", "Account").to_string() } else { user };
-    let soon = move |which: &'static str| go_soon(ctx, which);
     let mut page = ctx.page;
     rsx! {
         aside { class: "side",
@@ -621,7 +654,9 @@ fn Sidebar(ctx: Ctx) -> Element {
             nav { class: "nav",
                 button { class: if page_now == Page::Home && active.is_none() { "item on" } else { "item" }, onclick: move |_| new_chat(ctx), {icon("plus")} span { {tr(en, "Nova conversa", "New chat")} } }
                 button { class: if page_now == Page::Memory { "item on" } else { "item" }, onclick: move |_| page.set(Page::Memory), {icon("graph")} span { {tr(en, "Memória", "Memory")} } }
-                button { class: if page_now == Page::Soon("aprovacoes") { "item on" } else { "item" }, onclick: move |_| soon("aprovacoes"), {icon("shield")} span { {tr(en, "Aprovações", "Approvals")} } }
+                button { class: if page_now == Page::Approvals { "item on" } else { "item" }, onclick: move |_| page.set(Page::Approvals), {icon("shield")} span { {tr(en, "Aprovações", "Approvals")} } }
+                button { class: if page_now == Page::Projects { "item on" } else { "item" }, onclick: move |_| page.set(Page::Projects), {icon("folder")} span { {tr(en, "Projetos", "Projects")} } }
+                button { class: if page_now == Page::Routines { "item on" } else { "item" }, onclick: move |_| page.set(Page::Routines), {icon("clock")} span { {tr(en, "Rotinas", "Routines")} } }
             }
             div { class: "lists",
                 if !projects.is_empty() {

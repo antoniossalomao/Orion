@@ -1,5 +1,5 @@
 //! `orion-main`: abre a janela principal sozinha, com dados de exemplo, para ver e capturar as telas.
-//! Uso: `orion-main [--screen=login|face-reading|face-success|face-error|home|chat|memoria|configuracoes|collapsed|soon] [--en]`.
+//! Uso: `orion-main [--screen=login|face-reading|face-success|face-error|home|chat|memoria|configuracoes|collapsed|soon|aprovacoes|projetos|rotinas] [--en]`.
 //! Sem `--preview` o processo é o filho do `orion.exe`.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -16,6 +16,10 @@ fn main() {
             std::process::exit(1);
         }
         return;
+    }
+    // cenas de captura das camadas: o principal de exemplo responde `overlay_estado` conforme esta variável
+    if matches!(scene.as_str(), "voz" | "camera") {
+        std::env::set_var("ORION_PREVIEW_OVERLAY", &scene);
     }
     run(Launch {
         init: json!({"user":"antonio","name":"Antônio","face_id":true,
