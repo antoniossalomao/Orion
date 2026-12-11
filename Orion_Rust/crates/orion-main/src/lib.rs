@@ -9,6 +9,7 @@
 pub mod link;
 pub mod model;
 pub mod ui;
+pub mod work;
 
 /// Variável de ambiente que faz o `orion.exe` abrir só esta interface (processo filho da janela principal).
 pub const CHILD_ENV: &str = "ORION_JANELA_UI";
