@@ -174,6 +174,6 @@ pub fn frame<'a>(hud: Hud<'_>) -> El<'a> {
         .width(Length::Fixed(width))
         .height(Length::Fixed(h))
         .clip(true)
-        .style(|_| container::Style { background: Some(t::ISLAND_BG.into()), border: Border { color: t::LINE2, width: 1.0, radius: t::R_CARD.into() }, shadow: shadow(), ..Default::default() })
+        .style(|_| container::Style { background: Some(t::NOTCH.into()), border: Border { color: t::LINE2, width: 1.0, radius: t::R_CARD.into() }, shadow: shadow(), ..Default::default() })
         .into()
 }

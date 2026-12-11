@@ -33,9 +33,9 @@ impl canvas::Program<Msg> for Brilho {
         let geometry = state.0.draw(renderer, b.size(), |f| {
         let (w, h) = (b.width, b.height);
         let blobs: [(f32, f32, f32, iced::Color, f32); 3] = if self.lado == 0 {
-            [(0.28, 0.24, 0.50, t::OBELYX, 0.055), (0.55, 0.88, 0.58, t::ACCENT, 0.07), (0.45, 0.52, 0.48, t::ACCENT, 0.05)]
+            [(0.28, 0.24, 0.50, t::ATMOS, 0.03), (0.55, 0.88, 0.58, t::ATMOS, 0.035), (0.45, 0.52, 0.48, t::ATMOS, 0.02)]
         } else {
-            [(0.92, 0.08, 0.70, t::ACCENT, 0.08), (0.10, 0.95, 0.55, t::OBELYX, 0.04), (0.55, 0.45, 0.50, t::ACCENT, 0.03)]
+            [(0.92, 0.08, 0.70, t::ATMOS, 0.035), (0.10, 0.95, 0.55, t::ATMOS, 0.02), (0.55, 0.45, 0.50, t::ATMOS, 0.015)]
         };
         for (n, (x, y, r, c, a)) in blobs.into_iter().enumerate() {
             let k = n as f32 * 1.7;
@@ -136,13 +136,12 @@ pub fn view(app: &App) -> El<'_> {
         .on_press(Msg::Login)
         .style(move |_, st| {
             let hov = matches!(st, iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed);
-            let k = if hov { 1.06 } else { 1.0 };
-            let a = t::lighten(t::PRIMARY, k);
+            let a = if hov { t::lighten(t::ACCENT, 1.18) } else { t::ACCENT };
             iced::widget::button::Style {
-                background: Some(degrade(a, t::mix(t::ACCENT, 0.9), 100.0)),
+                background: Some(a.into()),
                 text_color: t::PRIMARY_INK,
-                border: Border { radius: t::R_CARD.into(), ..Default::default() },
-                shadow: iced::Shadow { color: t::alpha(t::ACCENT, if hov { 0.22 } else { 0.10 }), offset: iced::Vector::new(0.0, 4.0), blur_radius: 16.0 },
+                border: Border { radius: t::R_CTRL.into(), ..Default::default() },
+                shadow: Default::default(),
                 snap: true,
             }
         });
@@ -165,9 +164,8 @@ pub fn view(app: &App) -> El<'_> {
         .padding(pad(t::SP_8, t::SP_7, t::SP_6, t::SP_7))
         .width(Length::Fixed(380.0))
         .style(|_| container::Style {
-            background: Some(degrade(t::alpha(iced::Color::WHITE, 0.035), t::alpha(iced::Color::WHITE, 0.012), 160.0)),
-            border: Border { color: t::alpha(iced::Color::WHITE, 0.05), width: 1.0, radius: t::R_PANEL.into() },
-            shadow: iced::Shadow { color: t::alpha(iced::Color::BLACK, 0.25), offset: iced::Vector::new(0.0, 16.0), blur_radius: 40.0 },
+            background: Some(t::RAISE.into()),
+            border: Border { color: t::LINE, width: 1.0, radius: t::R_PANEL.into() },
             ..Default::default()
         });
     let rodape = txf(if app.db_locked { crate::i18n::text("Sua senha protege o Orion e suas cópias de segurança") } else { crate::i18n::text("Tudo fica neste computador") }, 12.0, t::FG2, t::UI);

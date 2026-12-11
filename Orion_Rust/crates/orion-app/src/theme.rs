@@ -26,12 +26,12 @@ pub fn mix(c: Color, p: f32) -> Color {
 }
 
 // Grafite escuro neutro: o fundo azul-acinzentado foi trocado por grafite quase preto (pedido do Antônio, 09/12/2026).
-pub const BG: Color = rgb(0x0e, 0x0e, 0x10);
-pub const SIDE: Color = rgb(0x0b, 0x0b, 0x0d);
-pub const RAISE: Color = rgb(0x16, 0x16, 0x19);
-pub const RAISE2: Color = rgb(0x1d, 0x1d, 0x21);
-pub const SEL: Color = rgb(0x26, 0x26, 0x2b);
-pub const HOVER: Color = rgb(0x1a, 0x1a, 0x1e);
+pub const BG: Color = rgb(0x0a, 0x0b, 0x0d);
+pub const SIDE: Color = rgb(0x09, 0x0a, 0x0c);
+pub const RAISE: Color = rgb(0x11, 0x13, 0x16);
+pub const RAISE2: Color = rgb(0x15, 0x18, 0x1b);
+pub const SEL: Color = rgb(0x1a, 0x1d, 0x22);
+pub const HOVER: Color = rgb(0x13, 0x16, 0x19);
 pub const LINE: Color = rgba(255, 255, 255, 0.065);
 pub const LINE2: Color = rgba(255, 255, 255, 0.11);
 pub const LINE3: Color = rgba(255, 255, 255, 0.20);
@@ -83,10 +83,10 @@ pub const FG3: Color = rgb(0x8e, 0x8f, 0x96);
 pub const FG4: Color = rgb(0x4e, 0x4f, 0x55);
 pub const PRIMARY: Color = rgb(0x4c, 0xc0, 0xd6);
 pub const PRIMARY_INK: Color = rgb(0x06, 0x1a, 0x20);
-pub const ACCENT: Color = rgb(0x2b, 0x9a, 0xb0);
-pub const ACCENT_SOFT: Color = rgba(43, 154, 176, 0.14);
+pub const ACCENT: Color = rgb(0x4a, 0x8c, 0x99);
+pub const ACCENT_SOFT: Color = rgba(74, 140, 153, 0.12);
 /// Destaque da marca Obelyx (petróleo vivo): acento da marca (mesmo tom de `ACCENT`) para destaques no lugar do âmbar.
-pub const OBELYX: Color = rgb(0x2b, 0x9a, 0xb0);
+pub const OBELYX: Color = rgb(0x4a, 0x8c, 0x99);
 pub const SIGNAL: Color = rgb(0xe9, 0xb4, 0x67);
 pub const SIGNAL_SOFT: Color = rgba(233, 180, 103, 0.11);
 pub const OK: Color = rgb(0x74, 0xcf, 0xae);
@@ -101,6 +101,8 @@ pub const CAM_DOT: Color = rgb(0xff, 0x4d, 0x5e);
 pub const TERM_BG: Color = rgb(0x0b, 0x0c, 0x0d);
 pub const TERM_FG: Color = rgb(0xcf, 0xd2, 0xd8);
 pub const ISLAND_BG: Color = rgb(0x0b, 0x0c, 0x10);
+/// Preto puro: a ilha funde com a borda da tela, como um notch.
+pub const NOTCH: Color = rgb(0x00, 0x00, 0x00);
 pub const GRAPH_ARESTA: Color = rgb(0x9a, 0xa3, 0xc0);
 /// Céu do grafo: centro do degradê (a borda é `ISLAND_BG`), fundo do rótulo e a névoa azul da distância.
 pub const GRAPH_SKY_CORE: Color = rgb(0x15, 0x19, 0x2a);
@@ -118,7 +120,7 @@ pub const VEIL_STRONG: Color = rgba(0, 0, 0, 0.45);
 pub const VEIL_CAPTION: Color = rgba(0, 0, 0, 0.78);
 pub const ON_VEIL: Color = rgb(0xff, 0xff, 0xff);
 /// Fim do degradê do painel do login (tom dentro do mesmo neutro de `SIDE`).
-pub const LOGIN_PANEL: Color = rgb(19, 20, 24);
+pub const LOGIN_PANEL: Color = rgb(14, 16, 19);
 
 /// Cores por tipo de nota (§4.2), na ordem de `TIPOS`.
 pub const N_PROJETO: Color = rgb(0xe9, 0xb4, 0x67);

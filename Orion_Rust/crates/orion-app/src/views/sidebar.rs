@@ -97,7 +97,7 @@ pub fn view(app: &App) -> El<'_> {
     // Como no Claude: primeiro os projetos (cada um abre e mostra suas conversas), depois os recentes.
     let mut list = column![].spacing(0);
     let head = |label: &'static str, msg: Option<Msg>| -> El<'_> {
-        let l = tx(crate::i18n::text(label), 11.5, t::FG3);
+        let l = txf(crate::i18n::text(label).to_uppercase(), 11.0, t::FG3, t::UI_MED);
         match msg {
             Some(m) => button(l).padding(pad(t::SP_45, t::SP_25, t::SP_1, t::SP_25)).on_press(m).style(|_, _| button::Style { text_color: t::FG3, ..Default::default() }).into(),
             None => container(l).padding(pad(t::SP_45, t::SP_25, t::SP_1, t::SP_25)).into(),

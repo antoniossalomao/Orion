@@ -69,7 +69,7 @@ impl canvas::Program<Msg> for Shape {
             p.move_to(pts[2]);
             for q in &pts[3..] { p.line_to(*q); }
         });
-        frame.fill(&body, t::ISLAND_BG);
+        frame.fill(&body, t::NOTCH);
         frame.stroke(&edge, canvas::Stroke::default().with_color(Color::from_rgba(1.0, 1.0, 1.0, 0.08)).with_width(1.0));
         vec![frame.into_geometry()]
     }

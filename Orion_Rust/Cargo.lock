@@ -7261,6 +7261,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "orion-settings"
+version = "0.1.0"
+dependencies = [
+ "dioxus",
+ "orion-ui",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "orion-setup"
 version = "0.1.0"
 dependencies = [

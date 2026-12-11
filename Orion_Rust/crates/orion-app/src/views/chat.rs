@@ -72,7 +72,7 @@ pub fn view(app: &App) -> El<'_> {
         .center_y(Length::Fill)
         .into()
     } else {
-        let mut col = column![].spacing(t::SP_8).width(Length::Fixed(content_w));
+        let mut col = column![].spacing(t::SP_9).width(Length::Fixed(content_w));
         if let Some(p) = c.pin.clone() {
             col = col.push(dashed(container(row![icon("pin", 16.0, t::FG3), tx(crate::i18n::formatted("Fixado: {p}", format!("Fixado: {p}")), 12.5, t::FG2)].spacing(t::SP_2).align_y(Vertical::Center)).width(Length::Fill).padding(pad(t::SP_2, t::SP_3, t::SP_2, t::SP_3)), 10.0, t::LINE2));
         }
@@ -124,8 +124,7 @@ pub fn view(app: &App) -> El<'_> {
         tail = tail.push(
             container(row![dot_el(t::SIGNAL, 6.0), tx(b.clone(), 12.5, t::FG2), grow(), icon("close", 14.0, t::FG3)].spacing(t::SP_2).align_y(Vertical::Center))
                 .width(Length::Fill)
-                .padding(pad(t::SP_15, t::SP_3, t::SP_15, t::SP_3))
-                .style(surface(Some(t::RAISE), Some(t::LINE), 9.0)),
+                .padding(pad(t::SP_15, t::SP_1, t::SP_15, t::SP_1)),
         );
     }
     if app.private_confirm.is_some() {
@@ -147,7 +146,7 @@ pub fn view(app: &App) -> El<'_> {
 }
 
 fn user_msg<'a>(app: &'a App, mi: usize, s: String, content_w: f32) -> El<'a> {
-    let bubble = container(txf(s.clone(), 15.0, t::FG, t::UI)).padding(pad(t::SP_25, t::SP_4, t::SP_25, t::SP_4)).max_width(content_w * 0.8).style(surface(Some(t::RAISE2), None, t::RADIUS_MAX));
+    let bubble = container(txf(s.clone(), 15.0, t::FG, t::UI)).padding(pad(t::SP_25, t::SP_4, t::SP_25, t::SP_4)).max_width(content_w * 0.8).style(surface(Some(t::RAISE), None, t::RADIUS_MAX));
     let show = app.hover == Some((2, mi));
     let acts: El = if show {
         if app.is_live() {
@@ -193,7 +192,7 @@ fn orion_msg<'a>(app: &'a App, ci: usize, mi: usize, o: &'a OrionMsg, is_last: b
             let mut list = column![].spacing(t::SP_1);
             for tl in &o.tools {
                 let (glyph, cor): (&str, iced::Color) = match tl.time.as_str() {
-                    "ok" => ("check", t::OK),
+                    "ok" => ("check", t::FG4),
                     "falhou" | "negada" => ("close", t::DANGER),
                     _ => ("clock", t::FG3),
                 };
@@ -318,8 +317,7 @@ fn approval<'a>(a: &'a crate::data::Approval, ci: usize, mi: usize) -> El<'a> {
             container(row![dot_el(if ok { t::OK } else { t::FG3 }, 6.0), tx(m.clone(), 13.0, t::FG2)].spacing(t::SP_2).align_y(Vertical::Center))
                 .width(Length::Fill)
                 .max_width(640.0)
-                .padding(pad(t::SP_25, t::SP_3, t::SP_25, t::SP_3))
-                .style(surface(None, Some(t::LINE), 14.0))
+                .padding(pad(t::SP_1, 0.0, t::SP_1, 0.0))
                 .into()
         }
     }
