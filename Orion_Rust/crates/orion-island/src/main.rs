@@ -83,7 +83,7 @@ fn layout(w: &DesktopContext, mode: Mode) {
     #[cfg(windows)]
     {
         use dioxus::desktop::tao::platform::windows::WindowExtWindows;
-        orion_platform::style_island_window(w.hwnd() as isize, mode.bottom_radius().round() as i32, orion_island::model::SHOULDER as i32, mode == Mode::Expanded);
+        orion_platform::style_island_window(w.hwnd(), mode.bottom_radius().round() as i32, orion_island::model::SHOULDER as i32, mode == Mode::Expanded);
     }
 }
 
