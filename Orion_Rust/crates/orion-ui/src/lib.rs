@@ -4,6 +4,8 @@
 //! a janela sem moldura de 960×600 e os componentes comuns: barra de título, painel do céu com o
 //! selo "por OBELYX", barra de etapas e rodapé.
 
+pub mod ipc;
+
 use dioxus::desktop::tao::window::Icon;
 use dioxus::desktop::{use_window, Config, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;

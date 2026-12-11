@@ -7052,6 +7052,7 @@ dependencies = [
  "orion-settings",
  "orion-sky",
  "orion-ui",
+ "parking_lot",
  "serde_json",
  "tokio",
 ]
@@ -7249,6 +7250,9 @@ version = "0.1.0"
 dependencies = [
  "dioxus",
  "orion-sky",
+ "parking_lot",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
