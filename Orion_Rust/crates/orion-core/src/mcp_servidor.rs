@@ -91,7 +91,10 @@ impl Consultas {
 
     fn entrada(&self, nome: &str, detalhe: Value, cliente: &str) -> Result<(), String> {
         conferir(&self.memory, self.token.as_deref()).map_err(|e| e.0)?;
-        let _ = self.ops.audit_add(&json!({"tool": format!("mcp_servidor_{nome}"), "action": "allow", "risk": "read", "reason": format!("cliente={}", cliente.chars().take(60).collect::<String>()), "args": detalhe}));
+        // sem registro na auditoria, a consulta não acontece
+        self.ops
+            .audit_add(&json!({"tool": format!("mcp_servidor_{nome}"), "action": "allow", "risk": "read", "reason": format!("cliente={}", cliente.chars().take(60).collect::<String>()), "args": detalhe}))
+            .map_err(|_| "auditoria indisponível".to_string())?;
         Ok(())
     }
 
@@ -176,7 +179,9 @@ impl Handler for Consultas {
             let Ok(txt) = std::fs::read_to_string(&arquivo) else { return Ok("A skill estilo-antonio não está ativa: rode `orion estilo` e depois `--ativar`.".into()) };
             let (_, corpo) = crate::skills::frontmatter(&txt);
             let cliente = if ctx.client_name.is_empty() { "?" } else { ctx.client_name.as_str() };
-            let _ = self.ops.audit_add(&json!({"tool": "mcp_servidor_prompt_estilo", "action": "allow", "risk": "read", "reason": format!("cliente={cliente}")}));
+            self.ops
+                .audit_add(&json!({"tool": "mcp_servidor_prompt_estilo", "action": "allow", "risk": "read", "reason": format!("cliente={cliente}")}))
+                .map_err(|_| RpcError::new(-32603, "auditoria indisponível".to_string()))?;
             Ok(corpo.trim().to_string())
         })
     }

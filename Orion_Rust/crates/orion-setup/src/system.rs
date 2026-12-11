@@ -448,6 +448,8 @@ enum Undo {
 pub struct InstallPlan {
     pub root_override: Option<PathBuf>,
     pub created_paths: Vec<PathBuf>,
+    /// Arquivos que já existiam e foram sobrescritos: o `rollback` devolve o conteúdo anterior.
+    restores: Vec<(PathBuf, Vec<u8>)>,
     registrar: Arc<dyn Registrar>,
     undo: Vec<Undo>,
     /// Thumbprint do certificado criado neste plano, para o `rollback` retirá-lo.
@@ -468,7 +470,7 @@ impl InstallPlan {
     }
 
     pub fn with_registrar(root_override: Option<PathBuf>, registrar: Arc<dyn Registrar>) -> Self {
-        Self { root_override, created_paths: Vec::new(), registrar, undo: Vec::new(), identity_thumbprint: None }
+        Self { root_override, created_paths: Vec::new(), restores: Vec::new(), registrar, undo: Vec::new(), identity_thumbprint: None }
     }
 
     fn real(&self) -> bool {
@@ -749,9 +751,13 @@ impl InstallPlan {
                     "public_key": if CHAVE_PUBLICA.trim().is_empty() { serde_json::Value::Null } else { serde_json::json!(CHAVE_PUBLICA.trim()) },
                 });
                 std::fs::create_dir_all(&data_dir).map_err(|e| format!("falha ao criar {}: {e}", data_dir.display()))?;
+                let anterior = std::fs::read(&updater).ok();
                 let existia = self.write_replace(&updater, &serde_json::to_vec_pretty(&payload).unwrap_or_default())
                     .map_err(|e| format!("falha ao gravar preferências de atualização: {e}"))?;
-                if !existia { self.created_paths.push(updater); }
+                match anterior {
+                    Some(bytes) if existia => self.restores.push((updater, bytes)),
+                    _ => self.created_paths.push(updater),
+                }
                 let tarefa = match self.registrar.install_update_task(&choices.app_dir.join("orion.exe")) {
                     Ok(()) => {
                         self.undo.push(Undo::UpdateTask);
@@ -783,6 +789,10 @@ impl InstallPlan {
             } else if path.is_dir() {
                 let _ = std::fs::remove_dir(&path);
             }
+        }
+        // o que já existia volta como estava (preferências de atualização de uma instalação anterior)
+        while let Some((path, bytes)) = self.restores.pop() {
+            let _ = self.write_replace(&path, &bytes);
         }
     }
 }
@@ -916,7 +926,7 @@ mod tests {
         plan.execute_step(4, &choices).unwrap();
         assert_ne!(std::fs::read(data.join("update.json")).unwrap(), b"config antiga");
         plan.rollback();
-        assert!(data.join("update.json").exists());
+        assert_eq!(std::fs::read(data.join("update.json")).unwrap(), b"config antiga", "o rollback devolve a configuração anterior");
         assert_eq!(std::fs::read(data.join("orion.db")).unwrap(), b"dados do dono");
     }
 

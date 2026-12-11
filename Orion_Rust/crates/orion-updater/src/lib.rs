@@ -370,6 +370,10 @@ fn anotar_novidades(app_dir: &Path, feed: &Feed) -> Result<()> {
 /// Versão cujas notas o usuário já viu, guardada na pasta do usuário: a pasta do app (Program Files, criada pelo
 /// SYSTEM) pode não deixar o usuário apagar `whats-new.json`.
 pub fn seen_marker() -> Option<PathBuf> {
+    // nos testes, um marcador por execução: não lê nem grava o "já vi" da pessoa e não vaza entre rodadas
+    if cfg!(test) {
+        return Some(std::env::temp_dir().join(format!("orion-teste-{}", std::process::id())).join("whats-new-seen.txt"));
+    }
     let base = std::env::var_os("APPDATA").or_else(|| std::env::var_os("HOME"))?;
     Some(PathBuf::from(base).join("Orion").join("whats-new-seen.txt"))
 }

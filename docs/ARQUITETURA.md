@@ -79,7 +79,8 @@ O front HTML/CSS/JS antigo (`Orion_Core/Front_end_Orion/`) e a rota `/ui` foram 
 
 ## 6. Interface
 
-- **Agora:** a interface é o `orion-app` (iced), rodando dentro de `orion.exe` com o núcleo no mesmo processo; a UI chama as rotas por `Api::local`, sem socket. Mini barra, bandeja e atalhos globais (Ctrl+Alt+Espaço, Ctrl+Alt+P) vêm de `orion-platform`. Os launchers pywebview antigos foram removidos.
+- **Agora (11/12/2026):** a interface é a janela em Dioxus (`orion-main`, processo filho do `orion.exe`), que fala por linhas JSON em stdin/stdout (`orion_ui::ipc`); o núcleo atende no mesmo processo do `orion.exe` por `orion_client::net::Api::local`, sem socket. A janela em iced (`orion-app`) foi apagada; sem o WebView2 o Orion avisa e encerra. Bandeja e atalhos globais vêm de `orion-platform`.
+- **Senha da janela:** a janela chama o núcleo com o token de admin gerado a cada abertura, dentro do processo. A tela de senha só protege a janela quando o banco está cifrado (SQLCipher trancado); sem cifra, a janela abre direto. Decisão do Antônio em 11/12/2026: fica assim.
 - **Decisão:** só desktop, sem versão para celular. O celular fica no Telegram.
 - **Destino:** iced (Rust), tema único Grafite escuro, consolidado em [ORION_MELHORIAS_PRE_V1.md](ORION.md#melhorias-pre-v1). As três opções antigas de tema estão superadas; Painel e Fontes ficam exclusivamente em Configurações, Resultados foi cortado da navegação (acesso via `/resultados`) e o renderer de grafo 3D wgpu é meta pós-v1 ([ORION_MELHORIAS_POS_V1.md](ORION.md#melhorias-pos-v1)). A experiência atual da v1 usa canvas 2D do iced com layout orgânico multiescala.
 
@@ -106,7 +107,7 @@ O alvo está atingido na estrutura: núcleo, API e UI em Rust, um executável, s
 | `orion-llama` | Worker llama-cpp-2 (Vulkan) separado | Vulkan ainda sem build final validado; CPU real comprovada no CI |
 
 | `orion-vault` | Detecção/parser/scanner/busca em cache/Git e API explícita | Sem gravação automática, comparação de conflitos no chat ou índice incremental local completo |
-| `orion-app` | Interface iced, `orion-snap`, bandeja/mini barra, cliente `Api` (HTTP ou local), i18n Fluent pt-BR/en | Grafo 2D (3D wgpu pendente); testes de uso no Windows relataram problemas no R1, sem aceite final |
+| `orion-client` | Cliente `Api` (HTTP ou local), i18n Fluent pt-BR/en, atalhos, preferências da janela, seletores nativos e folha de recuperação; sem biblioteca de interface | Substitui as partes do `orion-app` (iced, apagado em 11/12/2026) que o núcleo usava |
 | `orion-updater` | Feed minisign + SHA-256, `baixar_release`, `.bak`, rollback (`orion update`) | Falta chave, feed publicado e rollback automático |
 | `orion-testkit` | HTTP/embedder/relógio de teste | Somente dev-dependency |
 
@@ -144,7 +145,7 @@ Equivalências de plataforma (Windows | macOS): início automático (registro ou
 
 ### Correções R1 da interface e do chat (23/10/2026)
 
-`orion-app::i18n` resolve rótulos do produto em catálogos Fluent pt-BR/en. Mensagens dinâmicas usam argumentos; nomes e conteúdo de arquivos, projetos e conversas permanecem originais. A preferência vem do perfil antes do login; `POST /config/language` exige autenticação e grava apenas o idioma por troca atômica do arquivo de perfil. Contas legadas sem perfil usam `interface.json`, sem recriar o primeiro uso.
+`orion-client::i18n` resolve rótulos do produto em catálogos Fluent pt-BR/en. Mensagens dinâmicas usam argumentos; nomes e conteúdo de arquivos, projetos e conversas permanecem originais. A preferência vem do perfil antes do login; `POST /config/language` exige autenticação e grava apenas o idioma por troca atômica do arquivo de perfil. Contas legadas sem perfil usam `interface.json`, sem recriar o primeiro uso.
 
 O app escolhe wgpu para GPU real e tiny-skia sem MSAA para adaptador de CPU. Assinaturas de animação só rodam durante transições/stream e param sem foco; a consulta da bandeja só emite eventos úteis. Geometrias e blocos de Markdown/LaTeX/Mermaid têm caches limitados, o layout do grafo roda fora da thread da UI e sensores medem as alturas das mensagens.
 
@@ -184,7 +185,7 @@ O workflow manual `windows-app-completo.yml` empacota `Orion Setup.exe` e `app/`
 
 O registro inicial inclui ferramentas de computador/web sem executá-las. `PolicyEngine::configure_access` controla os grupos negados e a dispensa de cartões; `Agent` filtra os esquemas, revalida a disponibilidade ao executar e informa o consentimento efetivo no contexto de sistema, sem editar a persona. Dispensa vale após verificações de classe, escopo, revisão e limite e antes da auditoria final. Jobs só de leitura não usam a concessão para dispensar confirmação de leitura sensível. Auto-modificação continua exigindo aprovação específica, e pânico permanece no agente. Não há saída nova de rede: apenas autorização das ferramentas existentes; voz/câmera/captura contínua não são ativadas.
 
-`orion-app::onboarding` mantém o rascunho em memória, com segredos ocultos no Debug e campos secretos limpos ao concluir ou fechar o formulário. A ligação `Local` oferece bootstrap/configuração/testes exclusivamente no processo; nenhuma rota HTTP pública de criação de conta foi adicionada. `orion-server::onboarding` prepara banco/login/chaves/perfil antes de montar o núcleo e publica o marcador por último. `orion-core::onboarding::Profile` contém apenas preferências; nome e idioma entram como dados delimitados no contexto.
+`orion-client::onboarding` mantém o rascunho em memória, com segredos ocultos no Debug e campos secretos limpos ao concluir ou fechar o formulário. A ligação `Local` oferece bootstrap/configuração/testes exclusivamente no processo; nenhuma rota HTTP pública de criação de conta foi adicionada. `orion-server::onboarding` prepara banco/login/chaves/perfil antes de montar o núcleo e publica o marcador por último. `orion-core::onboarding::Profile` contém apenas preferências; nome e idioma entram como dados delimitados no contexto.
 
 Segredos usam o backend `windows-native` do keyring (Credential Manager). Hello usa UserConsentVerifier e a credencial local no cofre, com consentimento explícito no onboarding. A entrada por senha pode exigir Telegram antes de montar o núcleo, sem depender de um gateway configurado.
 

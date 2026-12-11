@@ -7,7 +7,8 @@ use crate::Clock;
 use regex::Regex;
 use serde_json::{Map, Value};
 use std::collections::{HashMap, VecDeque};
-use std::sync::{LazyLock, Mutex};
+use parking_lot::Mutex;
+use std::sync::LazyLock;
 
 pub const MASCARA: &str = "***";
 
@@ -147,14 +148,14 @@ impl RateLimiter {
     }
 
     pub fn set_limit(&self, ferramenta: &str, limite: (u32, u64)) {
-        self.limites.lock().unwrap().insert(ferramenta.into(), limite);
+        self.limites.lock().insert(ferramenta.into(), limite);
     }
 
     /// Registra a chamada e devolve `None`, ou o motivo se estourou o limite.
     pub fn check(&self, ferramenta: &str) -> Option<String> {
-        let (maximo, janela) = *self.limites.lock().unwrap().get(ferramenta)?;
+        let (maximo, janela) = *self.limites.lock().get(ferramenta)?;
         let agora = (self.clock)();
-        let mut janelas = self.janelas.lock().unwrap();
+        let mut janelas = self.janelas.lock();
         let fila = janelas.entry(ferramenta.into()).or_default();
         while fila.front().is_some_and(|t| agora - t > janela as f64) {
             fila.pop_front();

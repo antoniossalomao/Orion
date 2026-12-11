@@ -14,7 +14,7 @@ orion-policy = { path = "crates/orion-policy" }
 orion-store = { path = "crates/orion-store" }
 orion-mcp = { path = "crates/orion-mcp" }
 orion-vault = { path = "crates/orion-vault" }
-rusqlite = { version = "0.32", features = ["bundled", "backup"] }
+rusqlite = { version = "0.44", features = ["bundled", "backup", "fallible_uint"] }
 parking_lot = "0.12"
 tokio = { version = "1", features = ["full"] }
 uuid = { version = "1", features = ["v4"] }
@@ -48,7 +48,7 @@ dom_smoothie = "0.18"
 chromiumoxide = { version = "0.9", default-features = false }
 htmd = { version = "0.5", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate"] }
-quick-xml = "0.36"
+quick-xml = "0.41"
 pdf-extract = "0.7"
 printpdf = "0.7"
 csv = "1"

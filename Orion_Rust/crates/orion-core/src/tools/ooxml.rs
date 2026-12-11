@@ -13,7 +13,22 @@ fn ler(z: &mut zip::ZipArchive<std::fs::File>, nome: &str) -> Option<String> {
 }
 
 fn attr(e: &quick_xml::events::BytesStart, nome: &[u8]) -> Option<String> {
-    e.attributes().flatten().find(|a| a.key.as_ref() == nome).and_then(|a| a.unescape_value().ok().map(|v| v.into_owned()))
+    e.attributes().flatten().find(|a| a.key.as_ref() == nome).and_then(|a| a.normalized_value(quick_xml::XmlVersion::Implicit1_0).ok().map(|v| v.into_owned()))
+}
+
+/// Texto de um evento de conteúdo: `Text` traz o texto puro e `GeneralRef` traz a entidade
+/// (`&amp;`, `&#233;`). Entidade desconhecida fica de fora: DTD de documento não é aplicado.
+pub fn texto(ev: &quick_xml::events::Event) -> anyhow::Result<Option<String>> {
+    use quick_xml::events::Event;
+    Ok(match ev {
+        Event::Text(t) => Some(t.xml10_content()?.into_owned()),
+        Event::CData(c) => Some(c.decode()?.into_owned()),
+        Event::GeneralRef(r) => match r.resolve_char_ref()? {
+            Some(ch) => Some(ch.to_string()),
+            None => quick_xml::escape::resolve_predefined_entity(&r.decode()?).map(str::to_string),
+        },
+        _ => None,
+    })
 }
 
 /// Coluna (0, 1, ...) da referência `B3`.
@@ -32,7 +47,7 @@ pub fn ler_xlsx(caminho: &Path, max_planilhas: usize, max_linhas: usize) -> anyh
             match r.read_event()? {
                 Event::Start(e) if e.name().as_ref() == b"t" => no_t = true,
                 Event::End(e) if e.name().as_ref() == b"t" => no_t = false,
-                Event::Text(t) if no_t => atual.push_str(&t.unescape()?),
+                ev @ (Event::Text(_) | Event::GeneralRef(_)) if no_t => atual.push_str(&texto(&ev)?.unwrap_or_default()),
                 Event::End(e) if e.name().as_ref() == b"si" => compartilhadas.push(std::mem::take(&mut atual)),
                 Event::Eof => break,
                 _ => {}
@@ -86,7 +101,7 @@ pub fn ler_xlsx(caminho: &Path, max_planilhas: usize, max_linhas: usize) -> anyh
                     valor.clear();
                 }
                 Event::Start(e) if matches!(e.name().as_ref(), b"v" | b"t") => lendo = true,
-                Event::Text(t) if lendo => valor.push_str(&t.unescape()?),
+                ev @ (Event::Text(_) | Event::GeneralRef(_)) if lendo => valor.push_str(&texto(&ev)?.unwrap_or_default()),
                 Event::End(e) if matches!(e.name().as_ref(), b"v" | b"t") => lendo = false,
                 Event::End(e) if e.name().as_ref() == b"c" => {
                     let texto = match tipo.as_str() {
@@ -156,4 +171,22 @@ pub fn gravar_xlsx(caminho: &Path, nome: &str, linhas: &[Vec<String>]) -> anyhow
     }
     z.finish()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn texto_junta_entidades_e_referencias_numericas() {
+        let mut r = quick_xml::Reader::from_str("<t>Caf&#233; &amp; p&#xE3;o &lt;3 &desconhecida;</t>");
+        let mut s = String::new();
+        loop {
+            match r.read_event().unwrap() {
+                quick_xml::events::Event::Eof => break,
+                ev => s.push_str(&texto(&ev).unwrap().unwrap_or_default()),
+            }
+        }
+        assert_eq!(s, "Café & pão <3 ");
+    }
 }

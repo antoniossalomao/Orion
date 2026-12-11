@@ -583,6 +583,48 @@ fn alguma_cli() -> bool {
     ["claude", "codex", "agy"].iter().any(|c| orion_ai::delegate::which(c).is_some())
 }
 
+/// Configuração dos trabalhos periódicos a partir das preferências.
+fn jobs_config(settings: &Settings) -> anyhow::Result<orion_core::jobs::JobsConfig> {
+    Ok(orion_core::jobs::JobsConfig {
+        backup_dir: if orion_core::onboarding::Profile::load(&settings.data_dir)?.is_some() { None } else { settings.backup_dir.clone() },
+        backup_keep: settings.backup_keep,
+        vault_dir: settings.vault_dir.clone(),
+        // `~/...` e `..` resolvidos como no guarda de caminhos, senão o índice não casaria com o bloqueio
+        blocked_roots: settings.blocked_roots.iter().map(|p| std::path::PathBuf::from(orion_policy::paths::norm(&p.to_string_lossy()))).collect(),
+        audit_days: settings.audit_retention_days,
+        briefing_at: settings.briefing_at.clone(),
+        gateway_down_min: settings.gateway_down_min,
+        clipboard_days: settings.clipboard_days as i64,
+        command_history: settings.command_history,
+        water_every_min: settings.water_every_min,
+        bedtime_at: settings.bedtime_at.clone(),
+        ..Default::default()
+    })
+}
+
+/// F06.12: com o diário do vault ligado, o resumo do dia vira nota em Memória/Diário e o da semana também.
+/// A chave é lida a cada gravação: desligar o diário nas Configurações vale na hora.
+fn com_relatorios_no_vault(j: orion_core::jobs::JobRunner, vault: std::path::PathBuf, diario: &Arc<std::sync::atomic::AtomicBool>) -> orion_core::jobs::JobRunner {
+    let ligado = diario.clone();
+    let vault_semanal = vault.clone();
+    j.com_diario_vault(Arc::new(move |dia: chrono::NaiveDate, md: &str| {
+        if !ligado.load(std::sync::atomic::Ordering::Relaxed) {
+            return Ok(());
+        }
+        let mgr = orion_vault::VaultManager::new(Some(vault.clone()))?;
+        mgr.save_daily_report(&dia.to_string(), "23:59", None, md)?;
+        Ok(())
+    }))
+    .com_semanal_vault(
+        Arc::new(move |segunda: chrono::NaiveDate, md: &str| {
+            let mgr = orion_vault::VaultManager::new(Some(vault_semanal.clone()))?;
+            mgr.save_weekly_report(&segunda.to_string(), "08:00", md)?;
+            Ok(())
+        }),
+        diario.clone(),
+    )
+}
+
 /// Sobe tudo. Recusa subir exposto na rede sem login ou com a senha de fábrica
 /// (REGRAS.md: acesso de fora só com login).
 pub async fn montar(settings:Settings)->anyhow::Result<Estado>{montar_with_runtime(settings,false).await}
@@ -1045,23 +1087,8 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         _ => None,
     };
     let jobs = if settings.jobs_enabled {
-        use orion_core::jobs::{JobRunner, JobsConfig};
-        let cfg = JobsConfig {
-            backup_dir: if orion_core::onboarding::Profile::load(&settings.data_dir)?.is_some(){None}else{settings.backup_dir.clone()},
-            backup_keep: settings.backup_keep,
-            vault_dir: settings.vault_dir.clone(),
-            // `~/...` e `..` resolvidos como no guarda de caminhos, senão o índice não casaria com o bloqueio
-            blocked_roots: settings.blocked_roots.iter().map(|p| std::path::PathBuf::from(orion_policy::paths::norm(&p.to_string_lossy()))).collect(),
-            audit_days: settings.audit_retention_days,
-            briefing_at: settings.briefing_at.clone(),
-            gateway_down_min: settings.gateway_down_min,
-            clipboard_days: settings.clipboard_days as i64,
-            command_history: settings.command_history,
-            water_every_min: settings.water_every_min,
-            bedtime_at: settings.bedtime_at.clone(),
-            ..Default::default()
-        };
-        let mut j = JobRunner::new(memory.clone(), ops.clone(), cfg)
+        use orion_core::jobs::JobRunner;
+        let mut j = JobRunner::new(memory.clone(), ops.clone(), jobs_config(&settings)?)
             .map_err(|e| anyhow::anyhow!(e))?
             .com_custos(custos.clone())
             .com_modos(modos.clone())
@@ -1085,26 +1112,7 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         // F06.12: com o diário do vault ligado (ORION_VAULT_DIARIO), o resumo do dia vira nota em Memória/Diário
         // a chave é lida a cada gravação: desligar o diário nas Configurações vale na hora
         if let Some(vault) = settings.vault_dir.clone() {
-            let ligado = live.diary.clone();
-            let vault_semanal = vault.clone();
-            j = j.com_diario_vault(Arc::new(move |dia: chrono::NaiveDate, md: &str| {
-                if !ligado.load(std::sync::atomic::Ordering::Relaxed) {
-                    return Ok(());
-                }
-                let mgr = orion_vault::VaultManager::new(Some(vault.clone()))?;
-                mgr.save_daily_report(&dia.to_string(), "23:59", None, md)?;
-                Ok(())
-            }));
-            let ligado = live.diary.clone();
-            let vault = vault_semanal;
-            j = j.com_semanal_vault(
-                Arc::new(move |segunda: chrono::NaiveDate, md: &str| {
-                    let mgr = orion_vault::VaultManager::new(Some(vault.clone()))?;
-                    mgr.save_weekly_report(&segunda.to_string(), "08:00", md)?;
-                    Ok(())
-                }),
-                ligado,
-            );
+            j = com_relatorios_no_vault(j, vault, &live.diary);
         }
         if let Some(gw) = &gateway {
             if settings.consolidate {

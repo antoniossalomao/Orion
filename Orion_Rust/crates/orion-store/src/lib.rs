@@ -448,7 +448,7 @@ pub fn sql_to_json(v: rusqlite::types::ValueRef<'_>) -> Value {
 /// Linhas como objetos JSON, na ordem das colunas.
 pub fn query_maps(c: &Connection, sql: &str, params: &[&dyn rusqlite::ToSql]) -> Result<Vec<Map<String, Value>>> {
     let mut st = c.prepare(sql)?;
-    let nomes: Vec<String> = st.column_names().iter().map(|s| s.to_string()).collect();
+    let nomes: Vec<String> = st.column_names().map(|s| s.to_string()).collect();
     let mut rows = st.query(params)?;
     let mut out = vec![];
     while let Some(r) = rows.next()? {
