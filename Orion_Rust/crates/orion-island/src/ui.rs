@@ -1,8 +1,8 @@
 //! Componentes Dioxus: ilha de desktop (cápsula, desktop e painel), HUD da câmera, painel do módulo
 //! de câmera e pílula da voz ao vivo. Estado e regras ficam em [`crate::model`]; o que vem do núcleo
 //! chega por props e o que a pessoa faz sai por `EventHandler`.
-use crate::link::State;
-use crate::model::{self, chain_points, corners_path, face_rect, hand_rect, Frame, Mode, Tone, FINGERTIPS, HAND_CHAINS, SHOULDER};
+use crate::link::{FaceView, State};
+use crate::model::{self, chain_points, corners_path, face_rect, hand_rect, FacePhase, Frame, Mode, Tone, FINGERTIPS, HAND_CHAINS, SHOULDER};
 use dioxus::prelude::*;
 
 /// Último quadro do Face ID para o HUD sob a ilha da janela principal (`None` = sem HUD).
@@ -27,6 +27,8 @@ fn svg_icon(name: &str) -> &'static str {
         "close" => r#"<path d="M6 6l12 12M18 6 6 18"/>"#,
         "file" => r#"<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/>"#,
         "stop" => r#"<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/>"#,
+        "face" => r#"<path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M9 9.5v1.5M15 9.5v1.5M12 9.5v3.5h-.8M9 16c1.7 1.2 4.3 1.2 6 0"/>"#,
+        "check" => r#"<path d="M5 12.5l4.5 4.5L19 7.5"/>"#,
         _ => "",
     }
 }
@@ -67,12 +69,16 @@ pub enum DeskAct {
     Mic,
     Live,
     Stop,
+    /// Toque na ilha do Face ID: começa (pílula) ou cancela (lendo) a leitura na janela principal.
+    Face,
 }
 
 #[derive(Clone, PartialEq)]
 pub struct DeskData {
     pub mode: Mode,
     pub state: State,
+    /// Face ID mostrado no lugar da ilha de repouso (`Mode::Face`).
+    pub face: Option<FaceView>,
     /// Atalho de chamar, já formatado (ex.: `Ctrl Alt Espaço`).
     pub shortcut: String,
     pub en: bool,
@@ -90,7 +96,7 @@ pub fn focus_composer() {
 /// O corpo cresce por transição de CSS; os ombros côncavos fundem a ilha à borda da tela.
 #[component]
 pub fn DeskIsland(data: DeskData, on_act: EventHandler<DeskAct>) -> Element {
-    let DeskData { mode, state, shortcut, en } = data;
+    let DeskData { mode, state, face, shortcut, en } = data;
     let (w, h) = mode.size();
     let radius = mode.bottom_radius();
     let mut draft = use_signal(String::new);
@@ -110,6 +116,30 @@ pub fn DeskIsland(data: DeskData, on_act: EventHandler<DeskAct>) -> Element {
         }
     };
     let body = match mode {
+        Mode::Face(phase) => {
+            let FaceView { title, sub, .. } = face.unwrap_or(FaceView { phase, title: "Face ID".into(), sub: String::new() });
+            let glyph = match phase {
+                FacePhase::Success => "check",
+                FacePhase::Error => "close",
+                _ => "face",
+            };
+            let tappable = matches!(phase, FacePhase::Standby | FacePhase::Reading);
+            let tip = if phase == FacePhase::Reading { tr(en, "Cancelar a leitura", "Cancel") } else { tr(en, "Entrar com o Face ID", "Sign in with Face ID") };
+            rsx! {
+                button { class: "isl-hit isl-face", disabled: !tappable, title: tip, aria_label: "Face ID", onclick: move |_| on_act.call(DeskAct::Face),
+                    span { class: "isl-fg",
+                        if phase == FacePhase::Reading {
+                            svg { class: "isl-ring", view_box: "0 0 40 40", circle { cx: "20", cy: "20", r: "17" } }
+                        }
+                        Ico { name: glyph }
+                    }
+                    span { class: "isl-who", key: "{title}{sub}",
+                        b { "{title}" }
+                        if !sub.is_empty() { small { "{sub}" } }
+                    }
+                }
+            }
+        }
         Mode::Compact => rsx! {
             button { class: "isl-hit isl-row", onclick: move |_| on_act.call(DeskAct::Wake), Belt {} span { class: "isl-grow" } Bars { active } }
         },

@@ -489,6 +489,8 @@ fn App() -> Element {
     if scene.starts_with("face-") && FACE_HUD.peek().is_none() {
         *FACE_HUD.write() = Some(sample_frame(Some(if scene == "face-error" { 0.31 } else if scene == "face-success" { 0.97 } else { 0.624 }), false));
     }
+    use_hook(|| crate::ilha::init(init));
+    crate::ilha::use_focus_report(ctx.link());
     let ov = layers::use_ov(&scene);
     use_future(move || async move {
         let mut rx = crate::link::events();
@@ -550,6 +552,22 @@ fn sample_chat() -> Vec<Message> {
 #[component]
 fn Island(ctx: Ctx) -> Element {
     let en = ctx.en;
+    // com a ilha de desktop aberta, a verificação vai para ela (crate::ilha); aqui fica só o HUD da câmera
+    let sent = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<Option<(Phase, String, String)>>)));
+    use_effect(move || {
+        let st = ctx.face.read().clone();
+        let login = *ctx.screen.read() == Screen::Login;
+        let who = ctx.user.read().clone();
+        if !crate::ilha::active() {
+            return;
+        }
+        let view = crate::ilha::face_view(&st, login, ctx.face_available, &who, en);
+        if sent.borrow().as_ref() != Some(&view) {
+            crate::ilha::report_face(&ctx.link.peek(), view.as_ref());
+            *sent.borrow_mut() = Some(view);
+        }
+    });
+    let desk = crate::ilha::active();
     let st = ctx.face.read().clone();
     // No login a ilha mostra o Face ID (se cadastrado); no resto só aparece durante uma leitura.
     let visible = *ctx.screen.read() == Screen::Login && ctx.face_available || st.phase != Phase::Standby;
@@ -558,12 +576,7 @@ fn Island(ctx: Ctx) -> Element {
     }
     let class = format!("island {}", st.phase.class());
     let who = ctx.user.read().clone();
-    let (label, sub) = match st.phase {
-        Phase::Standby => (tr(en, "Face ID", "Face ID").to_string(), String::new()),
-        Phase::Reading => (tr(en, "Face ID", "Face ID").to_string(), st.hint.text(en).to_string()),
-        Phase::Success => (if who.is_empty() { tr(en, "Pronto", "Done").to_string() } else { format!("{} {who}", tr(en, "Olá,", "Hi,")) }, tr(en, "Rosto reconhecido", "Face recognized").to_string()),
-        Phase::Error => (tr(en, "Não deu certo", "Didn't work").to_string(), st.failure.as_ref().map(|f| f.message(en)).unwrap_or_default()),
-    };
+    let (label, sub) = st.texts(&who, en);
     let glyph = match st.phase {
         Phase::Success => "check",
         Phase::Error => "x",
@@ -578,6 +591,13 @@ fn Island(ctx: Ctx) -> Element {
         _ => Tone::Acc,
     };
     let tag = (phase == Phase::Success && !who.is_empty()).then(|| format!("[{}]", who.to_uppercase()));
+    if desk {
+        return rsx! {
+            if let Some(frame) = hud {
+                div { class: "mhud", Hud { telemetry: face_telemetry(&frame, tone), frame, tone, tag, width: 360.0 } }
+            }
+        };
+    }
     rsx! {
         if let Some(frame) = hud {
             div { class: "mhud", Hud { telemetry: face_telemetry(&frame, tone), frame, tone, tag, width: 360.0 } }

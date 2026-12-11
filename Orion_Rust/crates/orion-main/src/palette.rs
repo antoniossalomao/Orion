@@ -17,6 +17,8 @@ pub enum Pick {
     GoApprovals,
     GoProjects,
     GoRoutines,
+    /// Ocultar ou mostrar a ilha de desktop (só existe com ela aberta).
+    ToggleIsland,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -93,6 +95,22 @@ pub fn items(query: &str, convs: &[Conv], notes: &[NoteHit], en: bool) -> Vec<It
         }
     }
     out
+}
+
+/// Ação da paleta para a ilha de desktop: "Ocultar a ilha" ou, já oculta, "Mostrar a ilha".
+/// Some com a busca que não casa, como as outras ações.
+pub fn island_item(query: &str, hidden: bool, en: bool) -> Option<Item> {
+    let q = query.trim().to_lowercase();
+    let q = q.trim_start_matches('>').trim();
+    let title = match (hidden, en) {
+        (false, false) => "Ocultar a ilha",
+        (false, true) => "Hide the island",
+        (true, false) => "Mostrar a ilha",
+        (true, true) => "Show the island",
+    };
+    let group = if en { "Action" } else { "Ação" };
+    let hay = format!("{title} {group} {}", if en { "dynamic island" } else { "dynamic island ilha" }).to_lowercase();
+    (q.is_empty() || hay.contains(q)).then(|| Item { icon: "out", title: title.into(), group: group.into(), pick: Pick::ToggleIsland })
 }
 
 /// Move a seleção por `delta` com volta nas pontas; lista vazia fica em 0.
@@ -219,6 +237,14 @@ mod tests {
     fn conversas_param_em_seis() {
         let convs: Vec<_> = (0..10).map(|i| conv(&i.to_string(), "Chat")).collect();
         assert_eq!(items("", &convs, &[], false).iter().filter(|i| matches!(i.pick, Pick::Conv { .. })).count(), 6);
+    }
+
+    #[test]
+    fn acao_da_ilha_alterna_o_nome_e_respeita_a_busca() {
+        assert_eq!(island_item("", false, false).map(|i| i.title), Some("Ocultar a ilha".into()));
+        assert_eq!(island_item(">ilha", true, false).map(|i| i.title), Some("Mostrar a ilha".into()));
+        assert_eq!(island_item("island", false, true).map(|i| i.pick), Some(Pick::ToggleIsland));
+        assert!(island_item("memória", false, false).is_none());
     }
 
     #[test]

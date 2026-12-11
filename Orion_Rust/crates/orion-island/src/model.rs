@@ -17,6 +17,31 @@ pub enum Mode {
     Compact,
     Desktop,
     Expanded,
+    /// Verificação do Face ID da janela principal: aparece mesmo antes do login e com o Orion em foco.
+    Face(FacePhase),
+}
+
+/// Fase do Face ID mostrada na ilha; quem conduz a leitura é a janela principal
+/// (REGRAS.md: o Face ID é opt-in e a senha continua como alternativa).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FacePhase {
+    /// Pílula discreta na entrada: tocar começa a leitura.
+    Standby,
+    Reading,
+    Success,
+    Error,
+}
+
+impl FacePhase {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "standby" => Some(Self::Standby),
+            "reading" => Some(Self::Reading),
+            "success" => Some(Self::Success),
+            "error" => Some(Self::Error),
+            _ => None,
+        }
+    }
 }
 
 impl Mode {
@@ -26,6 +51,10 @@ impl Mode {
             Self::Compact => (156.0, 36.0),
             Self::Desktop => (344.0, 60.0),
             Self::Expanded => (496.0, 264.0),
+            Self::Face(FacePhase::Standby) => (156.0, 36.0),
+            Self::Face(FacePhase::Reading) => (344.0, 64.0),
+            Self::Face(FacePhase::Success) => (320.0, 64.0),
+            Self::Face(FacePhase::Error) => (372.0, 72.0),
         }
     }
 
@@ -38,8 +67,8 @@ impl Mode {
     /// Raio dos cantos de baixo, suave e proporcional à altura.
     pub fn bottom_radius(self) -> f64 {
         match self {
-            Self::Compact => 16.0,
-            Self::Desktop => 24.0,
+            Self::Compact | Self::Face(FacePhase::Standby) => 16.0,
+            Self::Desktop | Self::Face(_) => 24.0,
             Self::Expanded => 28.0,
         }
     }
@@ -49,6 +78,10 @@ impl Mode {
             Self::Compact => "compact",
             Self::Desktop => "desktop",
             Self::Expanded => "expanded",
+            Self::Face(FacePhase::Standby) => "face standby",
+            Self::Face(FacePhase::Reading) => "face reading",
+            Self::Face(FacePhase::Success) => "face success",
+            Self::Face(FacePhase::Error) => "face error",
         }
     }
 
@@ -57,7 +90,7 @@ impl Mode {
             "compact" | "compacta" => Some(Self::Compact),
             "desktop" => Some(Self::Desktop),
             "expanded" | "expandida" => Some(Self::Expanded),
-            _ => None,
+            _ => s.strip_prefix("face-").and_then(FacePhase::parse).map(Self::Face),
         }
     }
 }
@@ -88,6 +121,12 @@ pub enum Event {
     Settle(u64, bool),
     /// A sessão do Orion abriu (`true`) ou fechou.
     Logged(bool),
+    /// Face ID da janela principal: fase atual ou `None` quando não há verificação na tela.
+    Face(Option<FacePhase>),
+    /// A janela principal do Orion está em primeiro plano: a ilha some (o Face ID continua aparecendo).
+    MainFocus(bool),
+    /// Ocultada pela pessoa (paleta: "Ocultar a ilha"); o Face ID continua aparecendo.
+    Hidden(bool),
 }
 
 /// O que a janela precisa fazer depois de um evento.
@@ -111,12 +150,15 @@ pub struct Desk {
     pub locked: bool,
     pub logged: bool,
     pub shown: bool,
+    pub face: Option<FacePhase>,
+    pub main_focus: bool,
+    pub hidden: bool,
     wake_generation: u64,
 }
 
 impl Default for Desk {
     fn default() -> Self {
-        Self { mode: Mode::Desktop, desktop: true, focused: false, locked: false, logged: false, shown: false, wake_generation: 0 }
+        Self { mode: Mode::Desktop, desktop: true, focused: false, locked: false, logged: false, shown: false, face: None, main_focus: false, hidden: false, wake_generation: 0 }
     }
 }
 
@@ -130,9 +172,10 @@ impl Desk {
         }
     }
 
-    /// A ilha só existe com sessão aberta e a tela desbloqueada.
+    /// Com a tela bloqueada nunca aparece. Verificando o Face ID, sempre aparece; fora disso, só com
+    /// sessão aberta, o Orion fora de foco e a ilha não ocultada.
     pub fn visible(&self) -> bool {
-        self.logged && !self.locked
+        !self.locked && (self.face.is_some() || self.logged && !self.main_focus && !self.hidden)
     }
 
     pub fn apply(&mut self, ev: Event) -> Effect {
@@ -159,8 +202,11 @@ impl Desk {
                     self.mode = self.rest();
                 }
             }
+            Event::Face(f) => self.face = f,
+            Event::MainFocus(f) => self.main_focus = f,
+            Event::Hidden(h) => self.hidden = h,
             Event::Wake => {
-                if self.locked {
+                if self.locked || self.face.is_some() {
                     return fx;
                 }
                 if !self.logged {
@@ -186,6 +232,15 @@ impl Desk {
                     }
                 }
             }
+        }
+        // o Face ID manda no formato; sem ele volta ao repouso
+        match self.face {
+            Some(p) => {
+                self.focused = false;
+                self.mode = Mode::Face(p);
+            }
+            None if matches!(self.mode, Mode::Face(_)) => self.mode = if self.logged { self.rest() } else { Mode::Compact },
+            None => {}
         }
         let show = self.visible();
         if show != self.shown {
@@ -513,6 +568,44 @@ mod tests {
         d.apply(Event::Context { desktop: true, locked: true });
         assert_eq!(d.apply(Event::Wake), Effect::default());
         assert_ne!(d.mode, Mode::Expanded);
+    }
+
+    #[test]
+    fn face_id_aparece_antes_do_login_e_com_o_orion_em_foco() {
+        let mut d = Desk::default();
+        d.apply(Event::MainFocus(true));
+        assert_eq!(d.apply(Event::Face(Some(FacePhase::Standby))).visibility, Some(true));
+        assert_eq!(d.mode, Mode::Face(FacePhase::Standby));
+        d.apply(Event::Face(Some(FacePhase::Reading)));
+        assert_eq!(d.mode, Mode::Face(FacePhase::Reading));
+        assert_eq!(d.apply(Event::Wake), Effect::default(), "lendo, tocar não abre o painel");
+        d.apply(Event::Logged(true));
+        assert_eq!(d.mode, Mode::Face(FacePhase::Reading), "o Face ID manda no formato até terminar");
+        assert_eq!(d.apply(Event::Face(None)).visibility, Some(false), "com o Orion em foco, some ao terminar");
+        assert_eq!(d.mode, Mode::Desktop);
+        d.apply(Event::Context { desktop: true, locked: true });
+        d.apply(Event::Face(Some(FacePhase::Standby)));
+        assert!(!d.visible(), "tela bloqueada nunca mostra");
+    }
+
+    #[test]
+    fn foco_no_orion_e_ocultar_escondem_a_ilha() {
+        let mut d = logged();
+        assert_eq!(d.apply(Event::MainFocus(true)).visibility, Some(false));
+        assert_eq!(d.apply(Event::MainFocus(false)).visibility, Some(true));
+        assert_eq!(d.apply(Event::Hidden(true)).visibility, Some(false));
+        d.apply(Event::Face(Some(FacePhase::Error)));
+        assert!(d.visible(), "ocultada, a verificação do Face ID ainda aparece");
+        d.apply(Event::Face(None));
+        assert!(!d.visible());
+        assert_eq!(d.apply(Event::Hidden(false)).visibility, Some(true));
+    }
+
+    #[test]
+    fn formas_do_face_id() {
+        assert_eq!(Mode::parse("face-reading"), Some(Mode::Face(FacePhase::Reading)));
+        assert_eq!(Mode::Face(FacePhase::Standby).size(), Mode::Compact.size());
+        assert_eq!(Mode::Face(FacePhase::Error).key(), "face error");
     }
 
     #[test]

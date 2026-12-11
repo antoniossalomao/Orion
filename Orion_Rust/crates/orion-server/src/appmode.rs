@@ -963,11 +963,11 @@ fn abrir_janela(api: orion_app::net::Api, runtime: &tokio::runtime::Runtime, dad
     use crate::segundo_plano::{iniciar, Despacho};
     let iced_pedido = std::env::var("ORION_JANELA").is_ok_and(|v| v.eq_ignore_ascii_case("iced"));
     if !iced_pedido {
-        let janela = crate::janela::Janela::new(api.clone(), dados);
+        let janela = crate::janela::Janela::new(api.clone(), dados.clone());
         let desp = Despacho::novo();
         let bandeja = iniciar(api.clone(), runtime.handle().clone(), desp.clone());
         let mut init = runtime.block_on(janela.init());
-        let _ilha = crate::ilha::abrir(runtime.handle().clone(), janela.clone(), init["language"] == "en", desp.clone());
+        let _ilha = crate::ilha::abrir(runtime.handle().clone(), janela.clone(), init["language"] == "en", desp.clone(), &dados);
         // aberto com o Windows: começa escondido na bandeja (sem bandeja não haveria como reabrir)
         let mut espera = fundo && bandeja;
         let mut pendente: Option<serde_json::Value> = None;
@@ -986,8 +986,12 @@ fn abrir_janela(api: orion_app::net::Api, runtime: &tokio::runtime::Runtime, dad
                 let _ = tx.send(ev);
             }
             desp.definir_ativa(Some(tx));
-            let r = orion_main::host::run_with(init.clone(), runtime.handle().clone(), janela.handler(), Some(rx));
+            // com a ilha de desktop, o Face ID sai da janela e vai para a ilha
+            init["desk_island"] = serde_json::json!(_ilha.is_some());
+            init["island_hidden"] = serde_json::json!(crate::ilha::oculta(&dados));
+            let r = orion_main::host::run_with(init.clone(), runtime.handle().clone(), crate::ilha::com_ilha(janela.handler(), dados.clone()), Some(rx));
             desp.definir_ativa(None);
+            crate::ilha::janela_fechada();
             match r {
                 Ok(orion_main::host::Outcome::Closed) => {
                     if bandeja && !desp.saindo() {

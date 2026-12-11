@@ -1,13 +1,73 @@
 //! Ilha de desktop como processo filho do `orion.exe` (Windows). O principal manda eventos
-//! (`logged`, `context`, `state`) e atende os pedidos dela (`enviar`, `abrir`, `mic`, `live`, `parar`).
+//! (`logged`, `context`, `state`, `face`, `main_focus`, `hidden`) e atende os pedidos dela
+//! (`enviar`, `abrir`, `mic`, `live`, `parar`, `face`).
 //! Protocolo em `orion_island::link`. A ilha só pede; quem envia ao modelo é o núcleo (REGRAS.md).
+//!
+//! A janela principal conversa com a ilha por aqui ([`com_ilha`]): manda o Face ID que está na tela
+//! (`ilha_face`), se está em primeiro plano (`ilha_foco`) e o comando da paleta (`ilha_ocultar`).
 use crate::janela::Janela;
+use orion_main::host::Handler;
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 type Saida = Arc<Mutex<std::process::ChildStdin>>;
+
+/// Entrada da ilha aberta (para a janela principal mandar o Face ID e o foco sem passar pelo `Janela`).
+static ATIVA: Mutex<Option<Saida>> = Mutex::new(None);
+
+/// Preferência "ocultar a ilha", guardada na pasta de dados (sem segredo).
+const ARQUIVO: &str = "ilha.json";
+
+/// A pessoa ocultou a ilha pela paleta?
+pub fn oculta(dados: &Path) -> bool {
+    std::fs::read_to_string(dados.join(ARQUIVO)).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v["oculta"].as_bool()).unwrap_or(false)
+}
+
+fn guardar_oculta(dados: &Path, valor: bool) -> Result<(), String> {
+    std::fs::write(dados.join(ARQUIVO), json!({"oculta":valor}).to_string()).map_err(|e| format!("não foi possível guardar a preferência da ilha: {e}"))
+}
+
+/// Manda um evento à ilha, se ela estiver aberta.
+fn avisar(v: Value) {
+    if let Some(saida) = ATIVA.lock().unwrap().as_ref() {
+        mandar(saida, v);
+    }
+}
+
+/// A janela principal fechou (fica na bandeja): a ilha volta a aparecer e larga o Face ID.
+pub fn janela_fechada() {
+    avisar(json!({"ev":"main_focus","value":false}));
+    avisar(json!({"ev":"face","face":null}));
+}
+
+/// Atende os pedidos da janela principal que são da ilha e passa os outros adiante.
+pub fn com_ilha(proximo: Handler, dados: PathBuf) -> Handler {
+    Arc::new(move |op: String, arg: Value| {
+        let r: Result<Value, String> = match op.as_str() {
+            "ilha_face" => {
+                // só a fase e os dois textos da ilha; o quadro da câmera fica na janela principal
+                let face = arg.get("phase").and_then(Value::as_str).map(|p| json!({"phase":p,"title":crate::janela::s(&arg, "title"),"sub":crate::janela::s(&arg, "sub")}));
+                avisar(json!({"ev":"face","face":face}));
+                Ok(Value::Null)
+            }
+            "ilha_foco" => {
+                avisar(json!({"ev":"main_focus","value":arg["value"].as_bool().unwrap_or(false)}));
+                Ok(Value::Null)
+            }
+            "ilha_ocultar" => {
+                let valor = arg["value"].as_bool().unwrap_or(!oculta(&dados));
+                let r = guardar_oculta(&dados, valor);
+                avisar(json!({"ev":"hidden","value":valor}));
+                r.map(|()| json!({"hidden":valor}))
+            }
+            _ => return proximo(op, arg),
+        };
+        Box::pin(async move { r })
+    })
+}
 
 /// Mantém o filho vivo; ao sair da janela principal a ilha também fecha.
 pub struct Ilha {
@@ -16,6 +76,7 @@ pub struct Ilha {
 
 impl Drop for Ilha {
     fn drop(&mut self) {
+        ATIVA.lock().unwrap().take();
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
@@ -33,7 +94,7 @@ pub fn estado(status: &str, streaming: bool, answer: Option<&str>, notice: Optio
 }
 
 /// Abre a ilha. Fora do Windows ela não faz sentido (sem leitura do foco da área de trabalho): devolve `None`.
-pub fn abrir(rt: tokio::runtime::Handle, janela: Arc<Janela>, english: bool, desp: Arc<crate::segundo_plano::Despacho>) -> Option<Ilha> {
+pub fn abrir(rt: tokio::runtime::Handle, janela: Arc<Janela>, english: bool, desp: Arc<crate::segundo_plano::Despacho>, dados: &Path) -> Option<Ilha> {
     if !cfg!(windows) || std::env::var("ORION_ILHA").is_ok_and(|v| v == "0") {
         return None;
     }
@@ -42,6 +103,10 @@ pub fn abrir(rt: tokio::runtime::Handle, janela: Arc<Janela>, english: bool, des
     let saida: Saida = Arc::new(Mutex::new(child.stdin.take()?));
     let stdout = child.stdout.take()?;
     mandar(&saida, json!({"init":{"english":english,"shortcut":"Ctrl Alt Espaço"}}));
+    if oculta(dados) {
+        mandar(&saida, json!({"ev":"hidden","value":true}));
+    }
+    *ATIVA.lock().unwrap() = Some(saida.clone());
     // pedidos da ilha
     {
         let (saida, janela, rt, desp) = (saida.clone(), janela.clone(), rt.clone(), desp.clone());
@@ -65,6 +130,8 @@ pub fn abrir(rt: tokio::runtime::Handle, janela: Arc<Janela>, english: bool, des
                         });
                     }
                     "abrir" => desp.avisar("mostrar"),
+                    // toque no Face ID da ilha: a janela principal começa ou cancela a leitura
+                    "face" => desp.avisar("face"),
                     // microfone: clique grava, outro clique transcreve e envia como se fosse digitado
                     "mic" => {
                         rt.spawn(async move {

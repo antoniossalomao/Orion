@@ -19,6 +19,15 @@ Pedido do Antônio: a janela principal passa para Dioxus, no mesmo visual do ins
 - **Fase 3:** Memória, páginas ainda marcadas "em migração" (Aprovações, Projetos, Rotinas, Nuvem, Conhecimento, Arquivadas, Maestro), editor, paleta, captura rápida, menus, mini-janela, ilha de desktop, HUD da câmera, voz ao vivo e conflito do vault, cada uma em sua thread; a iced sai quando todas migrarem.
 - **Validação:** `cargo test -p orion-main` (11 testes: fases do Face ID, grupos de recentes, protocolo, mensagens) e, no `orion-server`, `cargo test -p orion-server janela` (entrada pela senha, conversas, configurações e, com `ORION_TEST_GATEWAY` apontando para `scripts/mock_llm.py` com `MOCK_PATH=/tmp/orion-janela-aprovado.txt`, chat e aprovação ponta a ponta contra o núcleo real). Prints e fluxo completo em Xvfb/WebKitGTK; sem aceite no WebView2 do Windows.
 
+## Face ID na ilha de desktop — 11/12/2026
+
+Pedido do Antônio: a barrinha de verificação do Face ID, que ficava no topo da janela principal, aparece na Dynamic Island; a ilha some com o Orion em foco; e há um comando para ocultá-la.
+
+- **Face ID na ilha:** com a ilha de desktop aberta (Windows, sem `ORION_ILHA=0`), a janela principal manda ao principal o Face ID da tela (`ilha_face`: pílula na entrada, lendo, sucesso, erro) e o principal repassa à ilha (`{"ev":"face"}`). A ilha vira `Mode::Face` e aparece mesmo antes do login e com o Orion em foco; tocar nela começa ou cancela a leitura na janela (`face` → ação `face`). A leitura continua na janela principal, com o HUD da câmera nela; a senha segue como alternativa. Sem ilha de desktop, a pílula continua no topo da janela.
+- **Oculta com o Orion em foco:** a janela avisa quando ganha ou perde o foco (`ilha_foco`); ao fechar para a bandeja, a ilha volta.
+- **Comando:** Ctrl K › "Ocultar a ilha" / "Mostrar a ilha". Fica guardado em `ilha.json` na pasta de dados. Oculta, a verificação do Face ID ainda aparece.
+- **Validação:** testes de `orion-island` e `orion-main` passam no Linux, com testes novos das regras (`Desk`, protocolo, paleta e texto do Face ID). Falta o aceite no Windows real (foco, DPI e câmera).
+
 ## Dynamic Island no desktop — 18/11/2026
 
 Pedido do Antônio: transformar a mini barra em uma ilha persistente no topo do Windows, seguindo as referências visuais enviadas.
