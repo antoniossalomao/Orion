@@ -110,6 +110,14 @@ pub fn on_action(ctx: Ctx, ov: Ov, nome: &str) {
             let mut open = ctx.cfg_open;
             open.set(true);
         }
+        // toque no Face ID da ilha de desktop: começa (na entrada) ou cancela a leitura
+        "face" => {
+            if ctx.face.peek().busy() {
+                face_cancel(ctx);
+            } else if *ctx.screen.peek() == Screen::Login && ctx.face_available {
+                face_start(ctx);
+            }
+        }
         _ => {}
     }
 }
@@ -178,6 +186,14 @@ fn run_pick(ctx: Ctx, ov: Ov, pick: Pick) {
         Pick::GoApprovals => page.set(Page::Approvals),
         Pick::GoProjects => page.set(Page::Projects),
         Pick::GoRoutines => page.set(Page::Routines),
+        Pick::ToggleIsland => {
+            let en = ctx.en;
+            crate::ilha::toggle(ctx.link(), move |r| match r {
+                Ok(true) => ov.toast(tr(en, "Ilha oculta. Ctrl K › Mostrar a ilha traz de volta.", "Island hidden. Ctrl K › Show the island brings it back.").into()),
+                Ok(false) => ov.toast(tr(en, "Ilha de volta", "Island is back").into()),
+                Err(e) => ov.toast(e),
+            });
+        }
     }
 }
 
@@ -246,7 +262,10 @@ fn Palette(ctx: Ctx, ov: Ov) -> Element {
         }
     });
     let hits = notes.read().clone().unwrap_or_default();
-    let items = palette::items(&query, &ctx.convs.read(), &hits, en);
+    let mut items = palette::items(&query, &ctx.convs.read(), &hits, en);
+    if let Some(item) = crate::ilha::DESK.read().and_then(|hidden| palette::island_item(&query, hidden, en)) {
+        items.push(item);
+    }
     let len = items.len();
     let cur = (*sel.read()).min(len.saturating_sub(1));
     use_effect(move || {

@@ -7,9 +7,11 @@
 //! - [`link`]: protocolo e cliente; sem processo principal responde com dados de exemplo
 //! - [`notes`]/[`extras`]: editor de notas, menus, painel de contexto do chat e conflito do vault
 //! - [`ui`]: ilha com Face ID, entrada, início, barra lateral e chat
+//! - [`ilha`]: com a ilha de desktop aberta, o Face ID vai para ela, que some com o Orion em foco
 
 pub mod host;
 pub mod arquivadas;
+pub mod ilha;
 pub mod conhecimento;
 pub mod extras;
 pub mod link;

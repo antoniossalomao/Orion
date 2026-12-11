@@ -2,9 +2,12 @@
 //!
 //! Principal → ilha: `{"init":{…}}` na primeira linha (`english`, `shortcut`) e depois eventos
 //! `{"ev":"logged","value":bool}`, `{"ev":"context","desktop":bool,"locked":bool}`, `{"ev":"focus","value":bool}`,
-//! `{"ev":"wake"}`, `{"ev":"collapse"}` e `{"ev":"state",…}` (ver [`State`]).
-//! Ilha → principal: `{"op":"enviar","arg":{"text":"…"}}`, `mic`, `live`, `parar` e `abrir` (janela principal).
-use crate::model::Event;
+//! `{"ev":"wake"}`, `{"ev":"collapse"}`, `{"ev":"state",…}` (ver [`State`]),
+//! `{"ev":"face","face":{"phase":"reading","title":"…","sub":"…"}|null}` (ver [`FaceView`]),
+//! `{"ev":"main_focus","value":bool}` (janela principal em primeiro plano) e `{"ev":"hidden","value":bool}`.
+//! Ilha → principal: `{"op":"enviar","arg":{"text":"…"}}`, `mic`, `live`, `parar`, `abrir` (janela principal)
+//! e `face` (toque na ilha do Face ID: começa ou cancela a leitura na janela principal).
+use crate::model::{Event, FacePhase};
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
@@ -40,11 +43,26 @@ impl State {
     }
 }
 
+/// O Face ID como a janela principal o mostra: fase e textos já no idioma da pessoa.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FaceView {
+    pub phase: FacePhase,
+    pub title: String,
+    pub sub: String,
+}
+
+impl FaceView {
+    pub fn from_json(v: &Value) -> Option<Self> {
+        Some(Self { phase: FacePhase::parse(v["phase"].as_str()?)?, title: v["title"].as_str().unwrap_or("Face ID").into(), sub: v["sub"].as_str().unwrap_or("").into() })
+    }
+}
+
 /// Mensagem do principal já interpretada.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Incoming {
     Desk(Event),
     State(State),
+    Face(Option<FaceView>),
 }
 
 pub fn parse_incoming(line: &str) -> Option<Incoming> {
@@ -56,6 +74,9 @@ pub fn parse_incoming(line: &str) -> Option<Incoming> {
         "wake" => Incoming::Desk(Event::Wake),
         "collapse" => Incoming::Desk(Event::Collapse),
         "state" => Incoming::State(State::from_json(&v)),
+        "face" => Incoming::Face(FaceView::from_json(&v["face"])),
+        "main_focus" => Incoming::Desk(Event::MainFocus(v["value"].as_bool()?)),
+        "hidden" => Incoming::Desk(Event::Hidden(v["value"].as_bool()?)),
         _ => return None,
     })
 }
@@ -96,6 +117,13 @@ mod tests {
         assert_eq!(parse_incoming(r#"{"ev":"wake"}"#), Some(Incoming::Desk(Event::Wake)));
         assert_eq!(parse_incoming(r#"{"ev":"context","desktop":false,"locked":true}"#), Some(Incoming::Desk(Event::Context { desktop: false, locked: true })));
         assert_eq!(parse_incoming(r#"{"ev":"logged","value":true}"#), Some(Incoming::Desk(Event::Logged(true))));
+        assert_eq!(parse_incoming(r#"{"ev":"main_focus","value":true}"#), Some(Incoming::Desk(Event::MainFocus(true))));
+        assert_eq!(parse_incoming(r#"{"ev":"hidden","value":false}"#), Some(Incoming::Desk(Event::Hidden(false))));
+        assert_eq!(
+            parse_incoming(r#"{"ev":"face","face":{"phase":"reading","title":"Face ID","sub":"Olhe para a câmera"}}"#),
+            Some(Incoming::Face(Some(FaceView { phase: FacePhase::Reading, title: "Face ID".into(), sub: "Olhe para a câmera".into() })))
+        );
+        assert_eq!(parse_incoming(r#"{"ev":"face","face":null}"#), Some(Incoming::Face(None)));
         assert!(parse_incoming(r#"{"ev":"nada"}"#).is_none());
         assert!(parse_incoming("lixo").is_none());
     }

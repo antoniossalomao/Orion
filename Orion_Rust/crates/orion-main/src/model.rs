@@ -167,6 +167,17 @@ impl FaceState {
         true
     }
 
+    /// Título e linha de baixo da ilha (pt-BR ou en); `who` é o usuário, para a saudação do sucesso.
+    pub fn texts(&self, who: &str, en: bool) -> (String, String) {
+        let t = |pt: &str, e: &str| if en { e.to_string() } else { pt.to_string() };
+        match self.phase {
+            Phase::Standby => ("Face ID".into(), String::new()),
+            Phase::Reading => ("Face ID".into(), self.hint.text(en).to_string()),
+            Phase::Success => (if who.is_empty() { t("Pronto", "Done") } else { format!("{} {who}", t("Olá,", "Hi,")) }, t("Rosto reconhecido", "Face recognized")),
+            Phase::Error => (t("Não deu certo", "Didn't work"), self.failure.as_ref().map(|f| f.message(en)).unwrap_or_default()),
+        }
+    }
+
     /// Fim do brilho de sucesso: a ilha volta à pílula (e some fora da entrada) quando a janela segue para a Home.
     pub fn finish(&mut self) {
         if self.phase == Phase::Success {
