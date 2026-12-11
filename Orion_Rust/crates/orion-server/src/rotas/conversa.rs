@@ -295,10 +295,6 @@ pub struct PedidoEditado {
     /// Assinatura escolhida no seletor: a nova versão roda pela mesma CLI, nunca cai na API.
     #[serde(default)]
     assinatura: Option<Assinatura>,
-    /// Conversa do turno. Com ela, o pedido ativa e usa essa sessão na mesma chamada, sem depender de
-    /// uma ativação anterior que outra janela pode ter trocado no meio.
-    #[serde(default)]
-    sessao_id: Option<String>,
 }
 
 /// Reescreve um pedido como nova versão e refaz o turno (E3.5).
@@ -417,6 +413,10 @@ pub struct Mensagem {
     /// sem cair na API. Modelo e esforço são chaves; os argumentos reais vêm do código.
     #[serde(default)]
     assinatura: Option<Assinatura>,
+    /// Conversa do turno. Com ela, o pedido ativa e usa essa sessão na mesma chamada, sem depender de
+    /// uma ativação anterior que outra janela pode ter trocado no meio.
+    #[serde(default)]
+    sessao_id: Option<String>,
 }
 
 #[derive(Deserialize, Clone)]

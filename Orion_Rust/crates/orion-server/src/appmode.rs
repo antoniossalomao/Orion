@@ -985,6 +985,7 @@ fn abrir_janela(api: orion_app::net::Api, runtime: &tokio::runtime::Runtime, dad
             if let Some(ev) = pendente.take() {
                 let _ = tx.send(ev);
             }
+            janela.ligar_eventos(Some(tx.clone()));
             desp.definir_ativa(Some(tx));
             // com a ilha de desktop, o Face ID sai da janela e vai para a ilha
             init["desk_island"] = serde_json::json!(_ilha.is_some());
@@ -992,6 +993,7 @@ fn abrir_janela(api: orion_app::net::Api, runtime: &tokio::runtime::Runtime, dad
             let r = orion_main::host::run_with(init.clone(), runtime.handle().clone(), crate::ilha::com_ilha(janela.handler(), dados.clone()), Some(rx));
             desp.definir_ativa(None);
             crate::ilha::janela_fechada();
+            janela.ligar_eventos(None);
             match r {
                 Ok(orion_main::host::Outcome::Closed) => {
                     if bandeja && !desp.saindo() {
