@@ -10,8 +10,8 @@ use icons::*;
 use serde_json::{json, Value};
 
 pub const CSS: &str = include_str!("../assets/inicio.css");
-const CEU_JS: &str = include_str!("../assets/ceu.js");
-const MEMORIA_JS: &str = include_str!("../assets/memoria.js");
+pub const CEU_JS: &str = include_str!("../assets/ceu.js");
+pub const MEMORIA_JS: &str = include_str!("../assets/memoria.js");
 /// Snapshot do vault (nós, tipos, pastas, links) usado enquanto o servidor não entrega o grafo real.
 pub const VAULT_JSON: &str = include_str!("../../orion-app/assets/vault.json");
 /// Notas "lidas agora" no exemplo.
