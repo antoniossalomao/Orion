@@ -1,5 +1,5 @@
 //! `orion-main`: abre a janela principal sozinha, com dados de exemplo, para ver e capturar as telas.
-//! Uso: `orion-main [--screen=login|face-reading|face-success|face-error|home|chat|memoria|configuracoes|collapsed|soon|aprovacoes|projetos|rotinas|paleta|captura|mini|nuvem|conhecimento|arquivadas|maestro] [--en]`.
+//! Uso: `orion-main [--screen=login|face-reading|face-success|face-error|home|chat|memoria|configuracoes|collapsed|soon|aprovacoes|projetos|rotinas|paleta|captura|mini|nuvem|conhecimento|arquivadas|maestro|ctx|ctx-arquivos|ctx-diff|ctx-terminal|ctx-artefatos|menu-modelo|menu-conversa|menu-conta|editor|conflito] [--en]`.
 //! Sem `--preview` o processo é o filho do `orion.exe`.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
