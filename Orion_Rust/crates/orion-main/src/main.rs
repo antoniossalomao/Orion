@@ -17,6 +17,10 @@ fn main() {
         }
         return;
     }
+    // cenas de captura das camadas: o principal de exemplo responde `overlay_estado` conforme esta variável
+    if matches!(scene.as_str(), "voz" | "camera") {
+        std::env::set_var("ORION_PREVIEW_OVERLAY", &scene);
+    }
     run(Launch {
         init: json!({"user":"antonio","name":"Antônio","face_id":true,
             "projects":["Orion","Vault","Nortis"],

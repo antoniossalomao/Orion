@@ -8,6 +8,8 @@ use dioxus::desktop::tao::window::Icon;
 use dioxus::desktop::{use_window, Config, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
 use orion_inicio::{Fundo, Inicio, Memoria};
+use orion_island::model::{face_telemetry, sample_frame, Frame, Tone};
+use orion_island::ui::{Hud, FACE_HUD};
 use orion_ui::{round_corners, SkyPane, TitleBar};
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -45,7 +47,7 @@ pub fn run(launch: Launch) {
         .with_min_inner_size(LogicalSize::new(1000.0, 640.0))
         .with_window_icon(icon);
     // Base do orion-ui uma só vez, depois o CSS desta janela, o das telas Início/Memória (orion-inicio) e os canvas delas.
-    let head = orion_ui::head_html(&format!("{CSS}{}{}{}", crate::work::CSS, orion_inicio::CSS, orion_settings::ui::CSS)) + &format!("<script>{}{}</script>", orion_inicio::CEU_JS, orion_inicio::MEMORIA_JS);
+    let head = orion_ui::head_html(&format!("{CSS}{}{}{}{}{}", crate::overlays::CSS, orion_island::CSS, crate::work::CSS, orion_inicio::CSS, orion_settings::ui::CSS)) + &format!("<script>{}{}</script>", orion_inicio::CEU_JS, orion_inicio::MEMORIA_JS);
     let cfg = Config::new()
         .with_window(window)
         .with_menu(None)
@@ -140,6 +142,7 @@ fn strings_from(v: &Value) -> Vec<String> {
 fn face_start(ctx: Ctx) {
     let mut face = ctx.face;
     let Some(generation) = face.write().begin() else { return };
+    *FACE_HUD.write() = None;
     let link = ctx.link();
     let mut screen = ctx.screen;
     dioxus::core::spawn_forever(async move {
@@ -159,6 +162,10 @@ fn face_start(ctx: Ctx) {
                 if f.generation != generation || !f.busy() {
                     return; // cancelada ou trocada por outra leitura
                 }
+            }
+            // quadro para o HUD sob a ilha (o núcleo pode não ter câmera ainda: sem quadro, sem HUD)
+            if let Ok(v) = link.call("face_preview", json!({"session":session})).await {
+                *FACE_HUD.write() = v.is_object().then(|| Frame::from_json(&v));
             }
             let ev = link.call("face_passo", json!({"session":session})).await.map(|v| parse_face_event(&v)).unwrap_or_else(|e| FaceEvent::Failed(Failure::Other(e)));
             if !face.write().apply(generation, ev) {
@@ -341,7 +348,7 @@ fn App() -> Element {
     let init = &launch.init;
     let user = init["user"].as_str().unwrap_or("").to_string();
     let scene = launch.scene.clone();
-    let main_scene = matches!(scene.as_str(), "home" | "chat" | "collapsed" | "soon" | "memoria" | "configuracoes" | "aprovacoes" | "projetos" | "rotinas");
+    let main_scene = matches!(scene.as_str(), "home" | "chat" | "collapsed" | "soon" | "memoria" | "configuracoes" | "aprovacoes" | "projetos" | "rotinas" | "voz" | "camera");
     let ctx = Ctx {
         link: use_signal(|| launch.link.clone()),
         en: launch.english,
@@ -377,6 +384,9 @@ fn App() -> Element {
         collapsed: use_signal(|| scene == "collapsed"),
         cfg_open: use_signal(|| scene == "configuracoes"),
     };
+    if scene.starts_with("face-") && FACE_HUD.peek().is_none() {
+        *FACE_HUD.write() = Some(sample_frame(Some(if scene == "face-error" { 0.31 } else if scene == "face-success" { 0.97 } else { 0.624 }), false));
+    }
     let close_link = ctx.link();
     let w = window.clone();
     let screen = *ctx.screen.read();
@@ -393,6 +403,7 @@ fn App() -> Element {
             TitleBar { title: "Orion".to_string(), version, on_close: move |_| { close_link.notify("fechar", Value::Null); w.close(); } }
             div { class: "root",
                 Island { ctx }
+                crate::overlays::Overlays { link: ctx.link(), en: ctx.en }
                 match screen {
                     Screen::Login => rsx! { Login { ctx } },
                     Screen::Main => rsx! { MainView { ctx } },
@@ -441,7 +452,18 @@ fn Island(ctx: Ctx) -> Element {
         _ => "face",
     };
     let phase = st.phase;
+    // HUD da câmera logo abaixo da ilha enquanto o rosto é lido (e no brilho de sucesso)
+    let hud = FACE_HUD.read().clone().filter(|_| phase != Phase::Standby);
+    let tone = match phase {
+        Phase::Success => Tone::Ok,
+        Phase::Error => Tone::Danger,
+        _ => Tone::Acc,
+    };
+    let tag = (phase == Phase::Success && !who.is_empty()).then(|| format!("[{}]", who.to_uppercase()));
     rsx! {
+        if let Some(frame) = hud {
+            div { class: "mhud", Hud { telemetry: face_telemetry(&frame, tone), frame, tone, tag, width: 360.0 } }
+        }
         div { class: "{class}", role: "button", aria_label: "Face ID",
             onclick: move |_| match phase {
                 Phase::Standby => face_start(ctx),

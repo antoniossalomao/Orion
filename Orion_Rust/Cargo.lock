@@ -7118,6 +7118,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "orion-island"
+version = "0.1.0"
+dependencies = [
+ "dioxus",
+ "orion-platform",
+ "orion-sky",
+ "orion-ui",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "orion-llama"
 version = "0.1.0"
 dependencies = [
@@ -7152,6 +7164,7 @@ dependencies = [
  "chrono",
  "dioxus",
  "orion-inicio",
+ "orion-island",
  "orion-settings",
  "orion-sky",
  "orion-ui",

@@ -1,0 +1,230 @@
+//! `orion-island`: ilha de desktop em Dioxus. Sem `--preview` e com `ORION_ILHA_UI` é o filho do `orion.exe`
+//! (janela transparente no topo da tela, JSON por linha em stdin/stdout, ver [`orion_island::link`]).
+//! Uso da prévia: `orion-island --screen=desktop|compact|expanded|resposta|hud-lendo|hud-ok|hud-falha|hud-cadastro|camera|voz [--en]`.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+use dioxus::desktop::{use_window, Config, DesktopContext, LogicalPosition, LogicalSize, WindowBuilder};
+use dioxus::prelude::*;
+use orion_island::link::{self, Incoming, State};
+use orion_island::model::{self, Desk, Event, Mode, Tone, MORPH_MS, SETTLE_MS};
+use orion_island::ui::{CameraPanel, DeskAct, DeskData, DeskIsland, Hud, VoicePill};
+use serde_json::json;
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
+
+type Inbox = Arc<Mutex<Option<UnboundedReceiver<Incoming>>>>;
+
+#[derive(Clone)]
+struct Launch {
+    /// Prévia (`--screen=`) em vez do filho do principal.
+    scene: Option<String>,
+    inbox: Inbox,
+    english: bool,
+    shortcut: String,
+}
+
+impl PartialEq for Launch {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.inbox, &other.inbox) && self.scene == other.scene
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let preview = args.iter().any(|a| a == "--preview" || a.starts_with("--screen="));
+    let scene = args.iter().find_map(|a| a.strip_prefix("--screen=")).map(String::from);
+    let mut launch = Launch { scene: scene.clone(), inbox: Default::default(), english: args.iter().any(|a| a == "--en"), shortcut: "Ctrl Alt Espaço".into() };
+    let child = !preview && std::env::var_os(orion_island::CHILD_ENV).is_some();
+    if child {
+        match link::connect() {
+            Ok((init, rx)) => {
+                launch.english = init["english"].as_bool().unwrap_or(false);
+                if let Some(s) = init["shortcut"].as_str() {
+                    launch.shortcut = s.into();
+                }
+                *launch.inbox.lock().unwrap() = Some(rx);
+            }
+            Err(e) => return eprintln!("orion-island: {e}"),
+        }
+    }
+    let (w, h) = if child { Mode::Desktop.size() } else { (960.0, 460.0) };
+    let mut window = WindowBuilder::new().with_title("Orion").with_decorations(false).with_resizable(false).with_inner_size(LogicalSize::new(w, h));
+    if child {
+        window = window.with_transparent(true).with_always_on_top(true).with_visible(false);
+    }
+    let backdrop = if child { "html,body{background:transparent!important}" } else { PREVIEW_CSS };
+    let head = orion_ui::head_html(&format!("{}{backdrop}", orion_island::CSS));
+    let cfg = Config::new()
+        .with_window(window)
+        .with_menu(None)
+        .with_disable_context_menu(true)
+        .with_background_color(if child { (0, 0, 0, 0) } else { (10, 11, 13, 255) })
+        .with_data_directory(std::env::temp_dir().join("orion-island-webview"))
+        .with_custom_head(head);
+    dioxus::LaunchBuilder::desktop().with_cfg(cfg).with_context(launch).launch(App);
+}
+
+/// Fundo de área de trabalho só na prévia, para ver a ilha sobre algo (a janela real é transparente).
+const PREVIEW_CSS: &str = ".pv{position:absolute;inset:0;display:flex;justify-content:center;align-items:flex-start;background:radial-gradient(900px 500px at 85% 100%,rgba(105,84,200,.55),transparent 60%),linear-gradient(135deg,#102a76,#1f3f99 55%,#3a3a98)}\
+.pv.dark{align-items:center;background:radial-gradient(900px 480px at 100% 0,rgba(74,140,153,.08),transparent 60%),#0a0b0d}.pv.top{align-items:flex-start;padding-top:28px}";
+
+/// Tamanho e posição da janela da ilha: colada na borda superior, centrada no monitor.
+fn layout(w: &DesktopContext, mode: Mode) {
+    let (ww, hh) = mode.size();
+    w.set_inner_size(LogicalSize::new(ww, hh));
+    if let Some(m) = w.current_monitor() {
+        let scale = m.scale_factor();
+        let (size, pos) = (m.size().to_logical::<f64>(scale), m.position().to_logical::<f64>(scale));
+        w.set_outer_position(LogicalPosition::new(pos.x + (size.width - ww) / 2.0, pos.y));
+    }
+    #[cfg(windows)]
+    {
+        use dioxus::desktop::tao::platform::windows::WindowExtWindows;
+        orion_platform::style_island_window(w.hwnd() as isize, mode.bottom_radius().round() as i32, orion_island::model::SHOULDER as i32, mode == Mode::Expanded);
+    }
+}
+
+#[component]
+fn App() -> Element {
+    let launch = use_context::<Launch>();
+    match launch.scene.clone() {
+        Some(scene) => rsx! { Preview { scene, en: launch.english, shortcut: launch.shortcut } },
+        None => rsx! { Desktop { launch } },
+    }
+}
+
+/// Ilha real: o principal manda eventos e estado; a ilha pede ações de volta.
+#[component]
+fn Desktop(launch: Launch) -> Element {
+    let window = use_window();
+    let mut mode = use_signal(|| Mode::Desktop);
+    let mut state = use_signal(State::default);
+    let (tx, rx_cell) = use_hook(|| {
+        let (tx, rx) = unbounded_channel::<Event>();
+        (tx, Rc::new(RefCell::new(Some(rx))))
+    });
+    {
+        let (tx, rx_cell, window) = (tx.clone(), rx_cell.clone(), window.clone());
+        use_future(move || {
+            let (tx, rx_cell, window) = (tx.clone(), rx_cell.clone(), window.clone());
+            async move {
+                let Some(mut rx) = rx_cell.borrow_mut().take() else { return };
+                let mut desk = Desk::default();
+                while let Some(ev) = rx.recv().await {
+                    let before = desk.mode;
+                    let fx = desk.apply(ev);
+                    if let Some(show) = fx.visibility {
+                        if show {
+                            layout(&window, desk.mode);
+                        }
+                        window.set_visible(show);
+                    }
+                    if fx.show_main {
+                        link::notify("abrir", json!({}));
+                    }
+                    if let Some(g) = fx.settle {
+                        let (tx, window) = (tx.clone(), window.clone());
+                        spawn(async move {
+                            tokio::time::sleep(Duration::from_millis(SETTLE_MS)).await;
+                            let _ = tx.send(Event::Settle(g, window.is_focused()));
+                        });
+                    }
+                    if desk.mode != before {
+                        mode.set(desk.mode);
+                        if desk.mode == Mode::Expanded {
+                            layout(&window, desk.mode);
+                        } else {
+                            // primeiro o corpo encolhe pela transição, depois a janela
+                            let window = window.clone();
+                            let target = desk.mode;
+                            spawn(async move {
+                                tokio::time::sleep(Duration::from_millis(MORPH_MS + 20)).await;
+                                if *mode.peek() == target {
+                                    layout(&window, target);
+                                }
+                            });
+                        }
+                    }
+                    if fx.focus {
+                        orion_island::ui::focus_composer();
+                    }
+                }
+            }
+        });
+    }
+    {
+        let tx = tx.clone();
+        use_future(move || {
+            let (tx, inbox) = (tx.clone(), launch.inbox.clone());
+            async move {
+                let Some(mut rx) = inbox.lock().unwrap().take() else { return };
+                while let Some(m) = rx.recv().await {
+                    match m {
+                        Incoming::Desk(ev) => {
+                            let _ = tx.send(ev);
+                        }
+                        Incoming::State(s) => state.set(s),
+                    }
+                }
+            }
+        });
+    }
+    let data = DeskData { mode: mode(), state: state(), shortcut: launch_shortcut(), en: use_context::<Launch>().english };
+    let esc_tx = tx.clone();
+    rsx! {
+        div { tabindex: "0", onkeydown: move |e| if e.key() == Key::Escape { let _ = esc_tx.send(Event::Collapse); },
+            DeskIsland { data, on_act: move |a: DeskAct| match a {
+                DeskAct::Wake => { let _ = tx.send(Event::Wake); }
+                DeskAct::Collapse => { let _ = tx.send(Event::Collapse); }
+                DeskAct::OpenMain => link::notify("abrir", json!({})),
+                DeskAct::Send(text) => link::notify("enviar", json!({"text": text})),
+                DeskAct::Mic => link::notify("mic", json!({})),
+                DeskAct::Live => link::notify("live", json!({})),
+                DeskAct::Stop => link::notify("parar", json!({})),
+            } }
+        }
+    }
+}
+
+fn launch_shortcut() -> String {
+    use_context::<Launch>().shortcut
+}
+
+// ---------------------------------------------------------------- prévia (cenas de captura)
+
+#[component]
+fn Preview(scene: String, en: bool, shortcut: String) -> Element {
+    let noop = move |_| {};
+    let hud = |tone: Tone, conf: Option<f32>, tag: Option<&str>| {
+        let f = model::sample_frame(conf, false);
+        let tel = model::face_telemetry(&f, tone);
+        rsx! { div { class: "pv dark", Hud { frame: f, tone, telemetry: tel, tag: tag.map(String::from), width: 500.0 } } }
+    };
+    match scene.as_str() {
+        "desktop" | "compact" | "expanded" | "resposta" => {
+            let mode = if scene == "resposta" { Mode::Expanded } else { Mode::parse(&scene).unwrap_or(Mode::Desktop) };
+            let mut state = State { status: "Estou por aqui".into(), ..Default::default() };
+            if scene == "resposta" {
+                state.answer = Some("Organizei o dia em três blocos: manhã para o Orion, tarde para o vault, fim do dia para revisar a memória.".into());
+            }
+            rsx! { div { class: "pv", DeskIsland { data: DeskData { mode, state, shortcut, en }, on_act: move |_: DeskAct| {} } } }
+        }
+        "hud-lendo" => hud(Tone::Acc, Some(0.624), None),
+        "hud-ok" => hud(Tone::Ok, Some(0.97), Some("[ANTONIO]")),
+        "hud-falha" => hud(Tone::Danger, Some(0.31), None),
+        "hud-cadastro" => hud(Tone::Acc, None, None),
+        "camera" => rsx! { div { class: "pv dark", style: "align-items:flex-end;justify-content:flex-end;padding:24px",
+            CameraPanel { frame: Some(model::sample_frame(None, true)), error: None, gesture: Some("OPEN PALM".to_string()), en, on_close: noop, on_install: noop } } },
+        "camera-sem-visao" => {
+            let mut f = model::sample_frame(None, false);
+            f.note = Some("Faltam os recursos de visão · gestos e objetos parados".into());
+            f.accel = None;
+            rsx! { div { class: "pv dark", style: "align-items:flex-end;justify-content:flex-end;padding:24px", CameraPanel { frame: Some(f), error: None, gesture: None, en, on_close: noop, on_install: noop } } }
+        }
+        "voz" => rsx! { div { class: "pv dark top", VoicePill { status: "speaking".to_string(), reply: Some("Claro, vamos começar pelo vault.".to_string()), transcript: None, level: 0.5, en, on_close: noop } } },
+        _ => rsx! { div { class: "pv dark", "cena desconhecida: {scene}" } },
+    }
+}
