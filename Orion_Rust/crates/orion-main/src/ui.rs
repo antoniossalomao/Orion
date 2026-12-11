@@ -75,7 +75,6 @@ enum Page {
     Chat,
     Memory,
     /// Configurações (orion-settings) como página da janela.
-    Settings,
     /// Página ainda não migrada: o principal abre a versão anterior.
     Soon(&'static str),
 }
@@ -103,6 +102,8 @@ struct Ctx {
     busy: Signal<bool>,
     draft: Signal<String>,
     collapsed: Signal<bool>,
+    /// Configurações abertas em modal no meio da janela.
+    cfg_open: Signal<bool>,
 }
 
 impl Ctx {
@@ -345,7 +346,6 @@ fn App() -> Element {
         page: use_signal(|| match scene.as_str() {
             "chat" | "collapsed" => Page::Chat,
             "memoria" => Page::Memory,
-            "configuracoes" => Page::Settings,
             "soon" => Page::Soon("aprovacoes"),
             _ => Page::Home,
         }),
@@ -366,6 +366,7 @@ fn App() -> Element {
         busy: use_signal(|| false),
         draft: use_signal(String::new),
         collapsed: use_signal(|| scene == "collapsed"),
+        cfg_open: use_signal(|| scene == "configuracoes"),
     };
     let close_link = ctx.link();
     let w = window.clone();
@@ -510,10 +511,10 @@ fn MainView(ctx: Ctx) -> Element {
                     Page::Home => rsx! { Fundo { Home { ctx } } },
                     Page::Memory => rsx! { Fundo { Memoria { on_abrir_nota: move |path: String| ctx.link().notify("abrir_nota", json!({"path":path})) } } },
                     Page::Chat => rsx! { Chat { ctx } },
-                    Page::Settings => rsx! { SettingsHost { ctx } },
                     Page::Soon(which) => rsx! { Soon { ctx, which } },
                 }
             }
+            if *ctx.cfg_open.read() { SettingsHost { ctx } }
         }
     }
 }
@@ -568,7 +569,7 @@ fn Sidebar(ctx: Ctx) -> Element {
             div { class: "side-foot",
                 div { class: "me", span { class: "av", "{initial}" } span { class: "nm", "{name}" } }
                 button { class: "icon-btn", aria_label: tr(en, "Configurações", "Settings"), title: tr(en, "Configurações (Ctrl ,)", "Settings (Ctrl ,)"),
-                    onclick: move |_| page.set(Page::Settings), {icon("tune")} }
+                    onclick: move |_| ctx.cfg_open.set(true), {icon("tune")} }
             }
         }
     }
@@ -699,7 +700,7 @@ fn Bubble(ctx: Ctx, index: usize, m: Message) -> Element {
 #[component]
 fn SettingsHost(ctx: Ctx) -> Element {
     let launch = use_context::<Launch>();
-    let mut page = ctx.page;
+    let mut open = ctx.cfg_open;
     let link = ctx.link();
     let (l_set, l_act) = (link.clone(), link);
     let bridge = orion_settings::link::Bridge {
@@ -714,8 +715,10 @@ fn SettingsHost(ctx: Ctx) -> Element {
         _ => json!({"values":{"name":ctx.name.read().clone(),"call":ctx.name.read().clone(),"tools.0":true,"auto":false}}),
     };
     rsx! {
-        div { class: "setwrap",
-            orion_settings::ui::SettingsPane { init, link: orion_settings::link::Link::hosted(bridge), page: None, on_escape: move |()| page.set(Page::Home) }
+        div { class: "scrim", onclick: move |_| open.set(false),
+            div { class: "setwrap", role: "dialog", aria_modal: "true", onclick: move |e| e.stop_propagation(),
+                orion_settings::ui::SettingsPane { init, link: orion_settings::link::Link::hosted(bridge), page: None, on_escape: move |()| open.set(false) }
+            }
         }
     }
 }
