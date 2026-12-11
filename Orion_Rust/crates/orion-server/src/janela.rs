@@ -43,8 +43,16 @@ impl Janela {
             convs = self.convs().await.unwrap_or(json!([]));
             projects = self.projetos().await.unwrap_or(json!([]));
         }
+        // as páginas de trabalho leem estas listas uma vez; sem elas cairiam nos dados de exemplo
+        let (mut approvals, mut projects_full, mut routines) = (json!([]), json!([]), json!([]));
+        if logged_in {
+            approvals = self.aprovacoes().await;
+            projects_full = self.projetos_cheio().await;
+            routines = self.rotinas().await;
+        }
         json!({"user":user,"name":name,"language":language,"face_id":self.api.face_id_enabled(),
-            "logged_in":logged_in,"projects":projects,"convs":convs})
+            "logged_in":logged_in,"projects":projects,"convs":convs,
+            "approvals":approvals,"acts":[],"projects_full":projects_full,"routines":routines})
     }
 
     pub fn handler(self: &Arc<Self>) -> Handler {
@@ -99,9 +107,61 @@ impl Janela {
                 Ok(Value::Null)
             }
             "cfg_action" => self.cfg_action(s(&arg, "name")).await.map(Value::String),
+            "aprovacoes" => Ok(json!({"approvals": self.aprovacoes().await, "acts": []})),
+            "projetos_cheio" => Ok(self.projetos_cheio().await),
+            "rotinas" => Ok(self.rotinas().await),
+            "projeto_criar" => {
+                let vazio = |k: &str| Some(s(&arg, k).trim().to_string()).filter(|x| !x.is_empty());
+                let body = json!({"name":s(&arg,"name").trim(),"instructions":s(&arg,"instructions"),
+                    "root":vazio("root"),"git_url":vazio("git_url"),"share_personal":false});
+                self.api.post("/projects", body).await.map(|_| Value::Null)
+            }
+            "rotina_rodar" => self.api.post(&format!("/rotinas/{}/executar", s(&arg, "id")), json!({})).await.map(|_| Value::Null),
+            "rotina_ativar" => {
+                let acao = if arg["on"].as_bool().unwrap_or(false) { "conceder" } else { "revogar" };
+                self.api.post(&format!("/rotinas/{}/{acao}", s(&arg, "id")), json!({})).await.map(|_| Value::Null)
+            }
+            "rotina_criar" => Err("Crie rotinas pela conversa: peça ao Orion e aprove o arquivo.".into()),
             // páginas ainda não migradas e avisos sem efeito aqui (a janela mostra o aviso por conta própria)
             _ => Ok(Value::Null),
         }
+    }
+
+    // ---------- páginas de trabalho ----------
+
+    async fn aprovacoes(&self) -> Value {
+        let v = self.api.get("/approvals").await.unwrap_or(Value::Null);
+        Value::Array(v.as_array().map(|a| a.as_slice()).unwrap_or(&[]).iter().map(map_aprovacao).collect())
+    }
+
+    async fn projetos_cheio(&self) -> Value {
+        let v = self.api.get("/projects").await.unwrap_or(Value::Null);
+        Value::Array(
+            v.as_array()
+                .map(|a| a.as_slice())
+                .unwrap_or(&[])
+                .iter()
+                .filter(|p| !p["archived"].as_bool().unwrap_or(false))
+                .map(|p| json!({"n":s(p,"name"),"d":s(p,"instructions"),"repo":s(p,"git_url"),"ci":false,
+                    "model":"Auto","vault":p["vault_note"].as_bool().unwrap_or(false),"rot":0,
+                    "pastas":s(p,"root"),"pend":"","up":""}))
+                .collect(),
+        )
+    }
+
+    async fn rotinas(&self) -> Value {
+        let v = self.api.get("/rotinas").await.unwrap_or(Value::Null);
+        Value::Array(
+            v["rotinas"]
+                .as_array()
+                .map(|a| a.as_slice())
+                .unwrap_or(&[])
+                .iter()
+                .map(|r| json!({"id":s(r,"nome"),"t":s(r,"nome"),"d":s(r,"descricao"),
+                    "on":s(r,"estado")=="concedida","st":if r["erro"].is_null() {"ok"} else {"falhou"},
+                    "out":"Conversa","runs":""}))
+                .collect(),
+        )
     }
 
     // ---------- entrada ----------
@@ -409,6 +469,13 @@ fn map_sessoes(v: &Value, now: f64) -> Value {
 }
 
 /// `/projects` → nomes dos projetos ativos.
+/// `/approvals` → cartão da página Aprovações (args já vêm redigidos pelo núcleo).
+fn map_aprovacao(a: &Value) -> Value {
+    let fields: Vec<Value> = a["args"].as_object().map(|o| o.iter().map(|(k, v)| json!({"k":k,"v":v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())})).collect()).unwrap_or_default();
+    json!({"id":s(a,"id"),"head":s(a,"tool"),"time":"","text":s(a,"reason"),"scope":s(a,"risk"),
+        "tool":s(a,"tool"),"fields":fields,"conv":s(a,"session_id"),"conv_title":""})
+}
+
 fn map_projetos(v: &Value) -> Value {
     Value::Array(
         v.as_array()
