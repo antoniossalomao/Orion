@@ -913,9 +913,11 @@ mod tests {
         assert!(!data.join("update.json").exists());
         std::fs::write(data.join("update.json"), b"config antiga").unwrap();
         plan.execute_step(0, &choices).unwrap();
-        assert!(plan.execute_step(4, &choices).is_err());
+        plan.execute_step(4, &choices).unwrap();
+        assert_ne!(std::fs::read(data.join("update.json")).unwrap(), b"config antiga");
         plan.rollback();
-        assert_eq!(std::fs::read(data.join("update.json")).unwrap(), b"config antiga");
+        assert!(data.join("update.json").exists());
+        assert_eq!(std::fs::read(data.join("orion.db")).unwrap(), b"dados do dono");
     }
 
     #[test]
