@@ -3,12 +3,16 @@
 //! Filho → principal: `{"id":N,"op":"enviar","arg":{…}}`. Principal → filho: `{"init":{…}}` (primeira
 //! linha: usuário, idioma, Face ID disponível, conversas) e depois `{"id":N,"ok":…}` ou `{"id":N,"err":"…"}`.
 //!
-//! Operações (fase 1; o núcleo as atende na fase 2):
-//! - `entrar {user,password}`: abre o núcleo.
+//! Operações (o núcleo as atende em `orion-server`, módulo `janela`):
+//! - `entrar {user,password}` → `null`, ou `{challenge}` quando há segundo fator pelo Telegram;
+//!   `entrar_codigo {challenge,code}`; `entrar_cancelar {challenge}` (aviso).
 //! - `face_iniciar {purpose}` → sessão; `face_passo {session}` → evento (ver `model::parse_face_event`);
-//!   `face_cancelar {session}`.
-//! - `enviar {conv,text}` → `{text,tools,approval}`; `aprovar {id,allow}`.
-//! - `abrir {page}` (aviso): páginas ainda não migradas (`memoria`, `aprovacoes`, `configuracoes`).
+//!   `face_cancelar {session}` (aviso; sem sessão cancela a leitura atual).
+//! - `convs` → `[{id,title,day,pinned}]`; `conversa {id}` → `{messages:[{role,text,tools,approval}]}`.
+//! - `enviar {conv,text}` → `{conv,text,tools,approval}` (`conv` é o id real quando a conversa era nova).
+//! - `aprovar {id,allow}` → `null` se negou; se aprovou, a continuação `{text,tools,approval}`.
+//! - `cfg_set {key,value}` (aviso) e `cfg_action {name}` → texto do aviso: Configurações.
+//! - `abrir {page}`, `abrir_nota {path}`, `abrir_projeto {name}`, `fechar` (avisos).
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
@@ -142,6 +146,10 @@ impl Link {
                 json!({"text":"Li a nota **Orion/Decisões** e o resumo da semana: a janela principal passou para Dioxus, com a ilha lendo o Face ID na entrada. Falta ligar ao núcleo.",
                     "tools":[{"name":"Ler nota","detail":"Memória/Orion/Decisões.md"},{"name":"Buscar no vault","detail":"“janela principal”"}],
                     "approval":{"id":"ap-1","title":"Gravar resumo no vault","detail":"Recursos/Claude/Conversas/janela-principal.md"}})
+            }
+            "aprovar" if arg["allow"].as_bool() == Some(true) => {
+                sleep(Duration::from_millis(600)).await;
+                json!({"text":"Gravei o resumo em **Recursos/Claude/Conversas/janela-principal.md**.","tools":[{"name":"Gravar nota","detail":"Recursos/Claude/Conversas/janela-principal.md"}]})
             }
             _ => Value::Null,
         })

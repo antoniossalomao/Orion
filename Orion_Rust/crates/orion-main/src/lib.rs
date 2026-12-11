@@ -3,9 +3,11 @@
 //! O núcleo continua no processo principal; esta interface roda num processo filho e fala com ele por
 //! linhas JSON em stdin/stdout, como o primeiro uso (`orion-onboarding`).
 //! - [`model`]: estado e regras sem interface (Face ID, conversas, mensagens), testáveis sem janela
+//! - [`host`]: lado do processo principal (abre o filho e atende os pedidos com o núcleo)
 //! - [`link`]: protocolo e cliente; sem processo principal responde com dados de exemplo
 //! - [`ui`]: ilha com Face ID, entrada, início, barra lateral e chat
 
+pub mod host;
 pub mod link;
 pub mod model;
 pub mod overlays;
@@ -14,3 +16,11 @@ pub mod work;
 
 /// Variável de ambiente que faz o `orion.exe` abrir só esta interface (processo filho da janela principal).
 pub const CHILD_ENV: &str = "ORION_JANELA_UI";
+
+/// Ponto de entrada do processo filho do `orion.exe`: lê o `init` do principal e abre a janela. Só volta quando ela fecha.
+pub fn run_child() -> Result<(), String> {
+    let (link, init) = link::Link::connect()?;
+    let english = init["language"].as_str() == Some("en");
+    ui::run(ui::Launch { init, link, scene: String::new(), english });
+    Ok(())
+}

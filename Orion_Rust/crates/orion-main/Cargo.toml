@@ -21,5 +21,6 @@ orion-sky.workspace = true
 orion-island = { path = "../orion-island" }
 dioxus = { version = "0.7", default-features = false, features = ["desktop", "macro", "hooks", "signals", "html", "launch", "document"] }
 serde_json.workspace = true
+futures.workspace = true
 tokio.workspace = true
 chrono.workspace = true

@@ -924,14 +924,14 @@ pub fn run(mut s: Settings, fundo: bool) -> anyhow::Result<i32> {
     let primeiro = api.primeiro_uso().filter(|_| primeiro_uso);
     let r = match primeiro {
         Some(defaults) => match orion_onboarding::host::run(defaults, runtime.handle().clone(), primeiro_uso_handler(api.clone())) {
-            Ok(orion_onboarding::host::Outcome::Configured) => orion_app::run::run_ui(Some(api), None, fundo),
+            Ok(orion_onboarding::host::Outcome::Configured) => abrir_janela(api, &runtime, dados.clone(), fundo),
             Ok(orion_onboarding::host::Outcome::Closed) => Ok(()),
             Err(e) => {
                 eprintln!("erro: {e}");
                 Ok(())
             }
         },
-        None => orion_app::run::run_ui(Some(api), None, fundo),
+        None => abrir_janela(api, &runtime, dados.clone(), fundo),
     };
     if let Some(n) = slot.lock().take() {
         if let Some(backup) = n.backup.lock().take() {
@@ -954,6 +954,23 @@ pub fn run(mut s: Settings, fundo: bool) -> anyhow::Result<i32> {
     instalar_atualizacao_guardada("ao fechar");
     r?;
     Ok(0)
+}
+
+/// Abre a janela principal: Dioxus (processo filho; o núcleo daqui atende os pedidos) ou, como reserva, a interface em iced.
+/// Fica com a iced quando o Orion abre escondido na bandeja (`fundo`: a bandeja e a ilha ainda moram nela), com
+/// `ORION_JANELA=iced` e quando a janela nova nem chega a abrir (WebView2 ausente).
+fn abrir_janela(api: orion_app::net::Api, runtime: &tokio::runtime::Runtime, dados: std::path::PathBuf, fundo: bool) -> anyhow::Result<()> {
+    let iced_pedido = std::env::var("ORION_JANELA").is_ok_and(|v| v.eq_ignore_ascii_case("iced"));
+    if !fundo && !iced_pedido {
+        let janela = crate::janela::Janela::new(api.clone(), dados);
+        let init = runtime.block_on(janela.init());
+        match orion_main::host::run(init, runtime.handle().clone(), janela.handler()) {
+            Ok(orion_main::host::Outcome::Closed) => return Ok(()),
+            Ok(orion_main::host::Outcome::NeverOpened) => eprintln!("a janela nova não abriu; abrindo a anterior"),
+            Err(e) => eprintln!("erro: {e}; abrindo a anterior"),
+        }
+    }
+    orion_app::run::run_ui(Some(api), None, fundo).map_err(anyhow::Error::from)
 }
 
 /// Pedidos da interface do primeiro uso (processo filho) atendidos com o núcleo deste processo.
@@ -1261,6 +1278,110 @@ mod tests {
         assert!(next.bloqueado());
         assert!(next.entrar("errada".into()).await.is_err());
         assert!(matches!(next.entrar("senha-de-teste-123".into()).await.unwrap(), orion_app::net::LoginResult::Ok));
+    }
+
+    /// A janela em Dioxus entra pela senha, lista conversas e guarda escolhas das Configurações no núcleo de verdade.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn janela_entra_pela_senha_e_guarda_configuracoes() {
+        let _vez = VEZ.lock().await;
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Settings::load().unwrap();
+        s.data_dir = dir.path().join("dados");
+        std::fs::create_dir(&s.data_dir).unwrap();
+        s.admin_token = token_aleatorio();
+        s.jobs_enabled = false;
+        s.camera = false;
+        s.wake_enabled = false;
+        s.gateway_url.clear();
+        s.gateway_model.clear();
+        s.provedores.clear();
+        s.telegram_token.clear();
+        s.telegram_allowed_users.clear();
+        let novo = |s: &Settings| std::sync::Arc::new(Interno { nucleo: Default::default(), settings: s.clone(), rt: tokio::runtime::Handle::current(), mostrar: dir.path().join("mostrar"), requires_login: true });
+        let api = Api::local(novo(&s), s.admin_token.clone());
+        let form = json!({"user":"pessoa","name":"Antônio","language":"pt-BR","password":"senha-de-teste-123","confirmation":"senha-de-teste-123","encrypted":cfg!(feature="sqlcipher"),"recovery":dir.path().join("recuperacao.txt"),"vault":"","projects":"","backup":"","telegram_users":"","telegram_2fa":false,"secrets":{},"imports":[]});
+        api.configurar(form).await.unwrap();
+
+        // nova abertura: o núcleo está trancado e a pessoa entra pela senha
+        let api = Api::local(novo(&s), s.admin_token.clone());
+        let janela = crate::janela::Janela::new(api.clone(), s.data_dir.clone());
+        let init = janela.init().await;
+        assert_eq!(init["logged_in"], false, "trancado: pede a senha");
+        assert_eq!(init["user"], "pessoa");
+        assert_eq!(init["name"], "Antônio");
+        let h = janela.handler();
+        assert!(h("entrar".into(), json!({"user":"pessoa","password":"errada"})).await.is_err());
+        assert!(h("entrar".into(), json!({"user":"outra","password":"senha-de-teste-123"})).await.is_err());
+        assert_eq!(h("entrar".into(), json!({"user":"pessoa","password":"senha-de-teste-123"})).await.unwrap(), serde_json::Value::Null);
+        assert_eq!(h("convs".into(), serde_json::Value::Null).await.unwrap(), json!([]));
+        assert_eq!(h("projetos".into(), serde_json::Value::Null).await.unwrap(), json!([]));
+
+        // Configurações: o núcleo é a fonte e o que não tem efeito nele fica guardado ao lado dos dados
+        h("cfg_set".into(), json!({"key":"tools.1","value":true})).await.unwrap();
+        h("cfg_set".into(), json!({"key":"tone","value":2})).await.unwrap();
+        h("cfg_set".into(), json!({"key":"auto","value":true})).await.unwrap();
+        let v = h("cfg_values".into(), serde_json::Value::Null).await.unwrap();
+        assert_eq!(v["tools.1"], true);
+        assert_eq!(v["tools.0"], false);
+        assert_eq!(v["tone"], 2);
+        assert_eq!(v["auto"], false, "o modo autônomo não liga sem a senha");
+        assert_eq!(v["name"], "Antônio");
+        assert_eq!(v["lang"], 0);
+        assert!(h("cfg_action".into(), json!({"name":"inexistente"})).await.is_err());
+        assert!(h("cfg_action".into(), json!({"name":"wipe"})).await.is_ok());
+    }
+
+    /// Chat da janela em Dioxus ponta a ponta: conversa nova, resposta, histórico e aprovação. Só roda com o LLM de teste
+    /// (`ORION_TEST_GATEWAY`; `scripts/mock_llm.py` com `MOCK_PATH=/tmp/orion-janela-aprovado.txt`).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn janela_conversa_e_aprova_ponta_a_ponta() {
+        let Ok(gw) = std::env::var("ORION_TEST_GATEWAY") else { return };
+        let _vez = VEZ.lock().await;
+        let alvo = std::path::Path::new("/tmp/orion-janela-aprovado.txt");
+        let _ = std::fs::remove_file(alvo);
+        let dir = std::env::temp_dir().join(format!("orion-janela-{}", std::process::id()));
+        std::env::set_var("ORION_DATA_DIR", &dir);
+        std::env::set_var("ORION_DESKTOP_TOOLS", "1");
+        std::env::set_var("ORION_GATEWAY_URL", gw);
+        std::env::set_var("ORION_GATEWAY_MODEL", "mock");
+        let mut s = Settings::load().expect("config");
+        s.admin_token = token_aleatorio();
+        let token = s.admin_token.clone();
+        let st = crate::estado::montar(s).await.expect("estado");
+        let api = Api::local(interno_de_teste(st, &dir), token);
+        let janela = crate::janela::Janela::new(api, dir.clone());
+        assert_eq!(janela.init().await["logged_in"], true);
+        let h = janela.handler();
+
+        let r = h("enviar".into(), json!({"conv":"novo-1","text":"oi, Orion"})).await.unwrap();
+        let real = r["conv"].as_str().unwrap().to_string();
+        assert!(!real.is_empty() && !real.starts_with("novo-"), "a conversa nova ganha o id do núcleo");
+        assert!(r["text"].as_str().unwrap().contains("modelo de teste"), "{r}");
+        // a segunda mensagem da mesma conversa nova não cria outra sessão
+        let r2 = h("enviar".into(), json!({"conv":"novo-1","text":"e agora?"})).await.unwrap();
+        assert_eq!(r2["conv"], real);
+        let convs = h("convs".into(), serde_json::Value::Null).await.unwrap();
+        assert_eq!(convs.as_array().unwrap().len(), 1);
+        assert_eq!(convs[0]["id"], real.as_str());
+        let hist = h("conversa".into(), json!({"id":real})).await.unwrap();
+        assert_eq!(hist["messages"].as_array().unwrap().len(), 4, "{hist}");
+        assert_eq!(hist["messages"][0]["role"], "user");
+
+        // pedido que exige aprovação: nada é escrito antes de aprovar
+        let r = h("enviar".into(), json!({"conv":real,"text":"ESCREVER"})).await.unwrap();
+        let ap = r["approval"].clone();
+        assert!(ap["id"].as_str().is_some_and(|i| !i.is_empty()), "{r}");
+        assert!(!alvo.exists());
+        let negada = h("aprovar".into(), json!({"id":ap["id"],"allow":false})).await.unwrap();
+        assert_eq!(negada, serde_json::Value::Null);
+        assert!(!alvo.exists(), "negar não escreve");
+        let r = h("enviar".into(), json!({"conv":real,"text":"ESCREVER"})).await.unwrap();
+        let ap = r["approval"].clone();
+        let cont = h("aprovar".into(), json!({"id":ap["id"],"allow":true})).await.unwrap();
+        assert!(!cont["text"].as_str().unwrap_or("").is_empty(), "{cont}");
+        assert!(alvo.exists(), "aprovar escreve o arquivo");
+        let _ = std::fs::remove_file(alvo);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// Banco cifrado: o núcleo só abre depois da senha digitada na janela (senha errada recusa).

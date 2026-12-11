@@ -1,0 +1,669 @@
+//! Janela principal em Dioxus (`orion-main`): o núcleo daqui atende os pedidos da interface, que roda num
+//! processo filho e fala por linhas JSON em stdin/stdout (protocolo em `orion_main::link`).
+//!
+//! Tudo passa por `orion_app::net::Api`, o mesmo caminho da interface anterior (iced): entrada com senha,
+//! segundo fator e Face ID, conversas, chat com ferramentas e aprovações, e os valores das Configurações.
+//! Nada aqui abre porta ou rede: as rotas são chamadas dentro do processo.
+use futures::StreamExt;
+use orion_app::net::{Api, Chat, FaceEvent, FaceFailure, FaceHint, LoginResult};
+use orion_main::host::Handler;
+use serde_json::{json, Map, Value};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+/// Arquivo (na pasta de dados) com as escolhas das Configurações que ainda não têm efeito no núcleo.
+const CFG_FILE: &str = "janela-config.json";
+
+pub struct Janela {
+    api: Api,
+    dados: PathBuf,
+    /// Leitura de Face ID em andamento (para cancelar sem a interface repetir o id).
+    face: parking_lot::Mutex<Option<String>>,
+    /// Conversa nova da interface (`novo-N`) → id real criado pelo núcleo.
+    alias: parking_lot::Mutex<HashMap<String, String>>,
+}
+
+impl Janela {
+    pub fn new(api: Api, dados: PathBuf) -> Arc<Self> {
+        Arc::new(Self { api, dados, face: Default::default(), alias: Default::default() })
+    }
+
+    /// Primeira linha enviada ao filho: usuário, idioma, Face ID e, se já entrou, conversas e projetos.
+    pub async fn init(&self) -> Value {
+        let _ = self.api.initialize().await;
+        let perfil = self.api.perfil().unwrap_or(Value::Null);
+        let user = s(&perfil, "user").to_string();
+        let name = Some(s(&perfil, "name")).filter(|n| !n.is_empty()).unwrap_or(&user).to_string();
+        let language = Some(s(&perfil, "language")).filter(|l| !l.is_empty()).unwrap_or("pt-BR").to_string();
+        // com o banco trancado a pessoa entra pela senha; senão vale o que o núcleo diz (token da máquina)
+        let logged_in = !self.api.bloqueado() && self.api.health().await.is_ok() && self.api.auth_ok().await;
+        let (mut convs, mut projects) = (json!([]), json!([]));
+        if logged_in {
+            convs = self.convs().await.unwrap_or(json!([]));
+            projects = self.projetos().await.unwrap_or(json!([]));
+        }
+        // as páginas de trabalho leem estas listas uma vez; sem elas cairiam nos dados de exemplo
+        let (mut approvals, mut projects_full, mut routines) = (json!([]), json!([]), json!([]));
+        if logged_in {
+            approvals = self.aprovacoes().await;
+            projects_full = self.projetos_cheio().await;
+            routines = self.rotinas().await;
+        }
+        json!({"user":user,"name":name,"language":language,"face_id":self.api.face_id_enabled(),
+            "logged_in":logged_in,"projects":projects,"convs":convs,
+            "approvals":approvals,"acts":[],"projects_full":projects_full,"routines":routines})
+    }
+
+    pub fn handler(self: &Arc<Self>) -> Handler {
+        let me = self.clone();
+        Arc::new(move |op: String, arg: Value| {
+            let me = me.clone();
+            Box::pin(async move { me.atender(&op, arg).await }) as futures::future::BoxFuture<'static, Result<Value, String>>
+        })
+    }
+
+    async fn atender(&self, op: &str, arg: Value) -> Result<Value, String> {
+        match op {
+            "entrar" => self.entrar(&arg).await,
+            "entrar_codigo" => {
+                self.api.second_factor(s(&arg, "challenge"), s(&arg, "code")).await?;
+                Ok(Value::Null)
+            }
+            "entrar_cancelar" => {
+                self.api.cancelar_entrada(s(&arg, "challenge"));
+                Ok(Value::Null)
+            }
+            "face_iniciar" => Ok(match self.api.face_id_start("login").await {
+                Ok(session) => {
+                    *self.face.lock() = Some(session.clone());
+                    json!(session)
+                }
+                Err(f) => failure_json(&f),
+            }),
+            "face_passo" => {
+                let session = s(&arg, "session").to_string();
+                let ev = event_json(&self.api.face_id_step(&session).await);
+                if ev["event"] != "searching" {
+                    self.face.lock().take();
+                }
+                Ok(ev)
+            }
+            "face_cancelar" => {
+                let session = Some(s(&arg, "session")).filter(|x| !x.is_empty()).map(str::to_string).or_else(|| self.face.lock().take());
+                if let Some(session) = session {
+                    self.api.face_id_cancel(&session);
+                }
+                Ok(Value::Null)
+            }
+            "convs" => self.convs().await,
+            "projetos" => self.projetos().await,
+            "conversa" => self.conversa(s(&arg, "id")).await,
+            "enviar" => self.enviar(s(&arg, "conv"), s(&arg, "text")).await,
+            "aprovar" => self.aprovar(s(&arg, "id"), arg["allow"].as_bool().unwrap_or(false)).await,
+            "cfg_values" => Ok(self.cfg_values().await),
+            "cfg_set" => {
+                self.cfg_set(s(&arg, "key"), arg["value"].clone()).await;
+                Ok(Value::Null)
+            }
+            "cfg_action" => self.cfg_action(s(&arg, "name")).await.map(Value::String),
+            "aprovacoes" => Ok(json!({"approvals": self.aprovacoes().await, "acts": []})),
+            "projetos_cheio" => Ok(self.projetos_cheio().await),
+            "rotinas" => Ok(self.rotinas().await),
+            "projeto_criar" => {
+                let vazio = |k: &str| Some(s(&arg, k).trim().to_string()).filter(|x| !x.is_empty());
+                let body = json!({"name":s(&arg,"name").trim(),"instructions":s(&arg,"instructions"),
+                    "root":vazio("root"),"git_url":vazio("git_url"),"share_personal":false});
+                self.api.post("/projects", body).await.map(|_| Value::Null)
+            }
+            "rotina_rodar" => self.api.post(&format!("/rotinas/{}/executar", s(&arg, "id")), json!({})).await.map(|_| Value::Null),
+            "rotina_ativar" => {
+                let acao = if arg["on"].as_bool().unwrap_or(false) { "conceder" } else { "revogar" };
+                self.api.post(&format!("/rotinas/{}/{acao}", s(&arg, "id")), json!({})).await.map(|_| Value::Null)
+            }
+            "rotina_criar" => Err("Crie rotinas pela conversa: peça ao Orion e aprove o arquivo.".into()),
+            // páginas ainda não migradas e avisos sem efeito aqui (a janela mostra o aviso por conta própria)
+            _ => Ok(Value::Null),
+        }
+    }
+
+    // ---------- páginas de trabalho ----------
+
+    async fn aprovacoes(&self) -> Value {
+        let v = self.api.get("/approvals").await.unwrap_or(Value::Null);
+        Value::Array(v.as_array().map(|a| a.as_slice()).unwrap_or(&[]).iter().map(map_aprovacao).collect())
+    }
+
+    async fn projetos_cheio(&self) -> Value {
+        let v = self.api.get("/projects").await.unwrap_or(Value::Null);
+        Value::Array(
+            v.as_array()
+                .map(|a| a.as_slice())
+                .unwrap_or(&[])
+                .iter()
+                .filter(|p| !p["archived"].as_bool().unwrap_or(false))
+                .map(|p| json!({"n":s(p,"name"),"d":s(p,"instructions"),"repo":s(p,"git_url"),"ci":false,
+                    "model":"Auto","vault":p["vault_note"].as_bool().unwrap_or(false),"rot":0,
+                    "pastas":s(p,"root"),"pend":"","up":""}))
+                .collect(),
+        )
+    }
+
+    async fn rotinas(&self) -> Value {
+        let v = self.api.get("/rotinas").await.unwrap_or(Value::Null);
+        Value::Array(
+            v["rotinas"]
+                .as_array()
+                .map(|a| a.as_slice())
+                .unwrap_or(&[])
+                .iter()
+                .map(|r| json!({"id":s(r,"nome"),"t":s(r,"nome"),"d":s(r,"descricao"),
+                    "on":s(r,"estado")=="concedida","st":if r["erro"].is_null() {"ok"} else {"falhou"},
+                    "out":"Conversa","runs":""}))
+                .collect(),
+        )
+    }
+
+    // ---------- entrada ----------
+
+    async fn entrar(&self, arg: &Value) -> Result<Value, String> {
+        let (user, pw) = (s(arg, "user").to_string(), zeroize::Zeroizing::new(s(arg, "password").to_string()));
+        let r = if self.api.bloqueado() { self.api.entrar_usuario(user, pw.to_string()).await } else { self.api.login(&user, &pw).await };
+        match r? {
+            LoginResult::Ok => Ok(Value::Null),
+            LoginResult::TwoFactor(challenge) => Ok(json!({"challenge":challenge})),
+        }
+    }
+
+    // ---------- conversas ----------
+
+    async fn convs(&self) -> Result<Value, String> {
+        let v = self.api.get("/sessoes?limite=100").await?;
+        Ok(map_sessoes(&v, now_secs()))
+    }
+
+    async fn projetos(&self) -> Result<Value, String> {
+        let v = self.api.get("/projects").await?;
+        Ok(map_projetos(&v))
+    }
+
+    async fn conversa(&self, id: &str) -> Result<Value, String> {
+        let id = self.alias.lock().get(id).cloned().unwrap_or_else(|| id.to_string());
+        let _ = self.api.post("/sessoes/ativar", json!({"sessao_id": id})).await;
+        let v = self.api.get(&format!("/historico?sessao={id}&limite=100")).await?;
+        Ok(json!({"messages": map_historico(&v)}))
+    }
+
+    /// Garante a conversa real (cria quando a interface ainda tem `novo-N`) e a deixa ativa: `/chat` fala com a ativa.
+    async fn conversa_real(&self, conv: &str) -> Result<String, String> {
+        let conhecida = self.alias.lock().get(conv).cloned();
+        let id = match conhecida {
+            Some(real) => real,
+            None if conv.is_empty() || conv.starts_with("novo-") => {
+                let v = self.api.post("/sessoes", json!({"project_id": Value::Null})).await?;
+                let real = s(&v, "sessao_id").to_string();
+                if real.is_empty() {
+                    return Err("O núcleo não criou a conversa.".into());
+                }
+                if !conv.is_empty() {
+                    self.alias.lock().insert(conv.to_string(), real.clone());
+                }
+                real
+            }
+            None => conv.to_string(),
+        };
+        let _ = self.api.post("/sessoes/ativar", json!({"sessao_id": id})).await;
+        Ok(id)
+    }
+
+    async fn enviar(&self, conv: &str, text: &str) -> Result<Value, String> {
+        let id = self.conversa_real(conv).await?;
+        let body = json!({"texto": text, "canal": "web", "anexos": [], "imagens": []});
+        let r = consumir(&self.api, "/chat", body).await?;
+        Ok(r.json(&id))
+    }
+
+    async fn aprovar(&self, id: &str, allow: bool) -> Result<Value, String> {
+        self.api.post(&format!("/approvals/{id}/decide"), json!({"approved": allow})).await?;
+        if !allow {
+            return Ok(Value::Null);
+        }
+        let r = consumir(&self.api, &format!("/approvals/{id}/resume"), json!({"canal": "web"})).await?;
+        Ok(r.json(""))
+    }
+
+    // ---------- Configurações ----------
+
+    fn cfg_path(&self) -> PathBuf {
+        self.dados.join(CFG_FILE)
+    }
+
+    fn cfg_ler(&self) -> Map<String, Value> {
+        std::fs::read(self.cfg_path()).ok().filter(|b| b.len() <= 64 * 1024).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    }
+
+    fn cfg_guardar(&self, key: &str, value: Value) {
+        let mut m = self.cfg_ler();
+        m.insert(key.to_string(), value);
+        let _ = orion_app::uiprefs::write_atomic(&self.cfg_path(), &Value::Object(m).to_string());
+    }
+
+    /// Valores atuais para a página de Configurações: o que o núcleo sabe vale sobre o que ficou guardado aqui.
+    async fn cfg_values(&self) -> Value {
+        let mut v = self.cfg_ler();
+        let perfil = self.api.perfil().unwrap_or(Value::Null);
+        if !s(&perfil, "name").is_empty() {
+            v.entry("name").or_insert(json!(s(&perfil, "name")));
+            v.entry("call").or_insert(json!(s(&perfil, "name")));
+        }
+        v.insert("lang".into(), json!(if s(&perfil, "language") == "en" { 1 } else { 0 }));
+        if let Ok(t) = self.api.get("/config/tools").await {
+            for (i, k) in ["desktop_tools", "web_tools", "without_confirmation"].iter().enumerate() {
+                v.insert(format!("tools.{i}"), json!(t[k].as_bool().unwrap_or(false)));
+            }
+        }
+        if let Ok(m) = self.api.get("/modo").await {
+            v.insert("auto".into(), json!(m["autonomo"].as_bool().unwrap_or(false)));
+            v.insert("dnd".into(), json!(m["nao_perturbe"].as_bool().unwrap_or(false)));
+        }
+        if let Ok(r) = self.api.get("/config/runtime").await {
+            let saved = &r["saved"];
+            v.insert("voice.wake".into(), json!(saved["wake_enabled"].as_bool().unwrap_or(false)));
+            v.insert("voice.claps".into(), json!(saved["clap_enabled"].as_bool().unwrap_or(false)));
+            v.insert("mem.sync".into(), json!(saved["vault_sync"].as_bool().unwrap_or(false)));
+        }
+        if let Ok(src) = self.api.get("/config/sources").await {
+            for (key, campo) in SOURCES {
+                v.insert((*key).into(), json!(src[campo].as_bool().unwrap_or(false)));
+            }
+        }
+        let (scale, compact) = orion_app::uiprefs::load();
+        if let Some(i) = scale.and_then(|s| orion_app::uiprefs::SCALES.iter().position(|x| *x == s)) {
+            v.insert("scale".into(), json!(i));
+        }
+        if let Some(c) = compact {
+            v.insert("density".into(), json!(usize::from(c)));
+        }
+        v.insert("sys.boot".into(), json!(orion_app::onboarding::autostart()));
+        Value::Object(v)
+    }
+
+    async fn cfg_set(&self, key: &str, value: Value) {
+        let on = value.as_bool().unwrap_or(false);
+        let pick = value.as_u64().unwrap_or(0) as usize;
+        let efeito: Result<(), String> = match plano_cfg(key) {
+            Plano::Idioma => self.api.post("/config/language", json!({"language": if pick == 1 { "en" } else { "pt-BR" }})).await.map(|_| ()),
+            Plano::Escala => {
+                let compact = orion_app::uiprefs::load().1.unwrap_or(false);
+                let scale = orion_app::uiprefs::SCALES.get(pick).copied().unwrap_or(100);
+                orion_app::uiprefs::save(scale, compact).map_err(|e| e.to_string())
+            }
+            Plano::Densidade => {
+                let scale = orion_app::uiprefs::load().0.unwrap_or(100);
+                orion_app::uiprefs::save(scale, pick == 1).map_err(|e| e.to_string())
+            }
+            Plano::Ferramenta(i) => self.ferramenta(i, on).await,
+            // o modo autônomo só liga com a senha ou o Face ID (REGRAS.md): aqui só desliga
+            Plano::Autonomo if !on => self.api.post("/modo/autonomo", json!({"ativo": false})).await.map(|_| ()),
+            Plano::Autonomo => Err("O modo autônomo só liga com a senha.".into()),
+            Plano::NaoPerturbe => {
+                let ate = on.then(|| (chrono::Local::now() + chrono::Duration::hours(8)).format("%H:%M").to_string());
+                self.api.post("/modo/nao-perturbe", json!({"ate": ate})).await.map(|_| ())
+            }
+            Plano::Runtime(campo) => {
+                // REGRAS.md: o clique é o pedido; palavra de ativação e palmas pedem o microfone ligado junto
+                let mut patch = Map::new();
+                patch.insert(campo.into(), json!(on));
+                if on && campo != "vault_sync" {
+                    patch.insert("voice_enabled".into(), json!(true));
+                }
+                match self.api.put("/config/runtime", Value::Object(patch)).await {
+                    Ok(_) => self.api.reconfigure().await.map(|_| ()),
+                    Err(e) => Err(e),
+                }
+            }
+            Plano::Fonte(campo) => self.api.put("/config/sources", json!({(campo): on})).await.map(|_| ()),
+            Plano::Inicio => orion_app::onboarding::set_autostart(on),
+            Plano::Local => Ok(()),
+        };
+        match efeito {
+            Ok(()) => {
+                if matches!(plano_cfg(key), Plano::Local) {
+                    self.cfg_guardar(key, value);
+                }
+            }
+            Err(e) => tracing::warn!("configuração {key} não aplicada: {e}"),
+        }
+    }
+
+    async fn ferramenta(&self, i: usize, on: bool) -> Result<(), String> {
+        let mut t = self.api.get("/config/tools").await?;
+        let k = ["desktop_tools", "web_tools", "without_confirmation"].get(i).ok_or("ferramenta desconhecida")?;
+        t[k] = json!(on);
+        let body = json!({"desktop_tools":t["desktop_tools"].as_bool().unwrap_or(false),"web_tools":t["web_tools"].as_bool().unwrap_or(false),
+            "without_confirmation":t["without_confirmation"].as_bool().unwrap_or(false)});
+        self.api.put("/config/tools", body).await.map(|_| ())
+    }
+
+    async fn cfg_action(&self, name: &str) -> Result<String, String> {
+        match name {
+            "logout" => {
+                let _ = self.api.post("/resources/audio/cancel", json!({})).await;
+                self.api.logout().await;
+                Ok("Saiu. Entre de novo para continuar.".into())
+            }
+            "panic" => {
+                self.api.post("/modo/panico", json!({"ativo": true})).await?;
+                Ok("Tudo pausado. Retome com a senha.".into())
+            }
+            "wipe" => {
+                self.api.delete("/historico").await?;
+                Ok("Histórico apagado. As notas no vault continuam.".into())
+            }
+            "vault.backup" => {
+                let r = self.api.post("/vault/backup", json!({})).await?;
+                Ok(format!("Backup do vault: {} ({} arquivos)", s(&r, "arquivo"), r["arquivos"].as_i64().unwrap_or(0)))
+            }
+            "logs.open" => {
+                let dir = self.api.logs_dir().ok_or("Pasta de logs indisponível.")?;
+                abrir_pasta(&dir)?;
+                Ok("Pasta de logs aberta.".into())
+            }
+            // o grafo abre na própria janela (ela troca de página); a ação só confirma
+            "graph.open" => Ok("Abrindo a Memória.".into()),
+            _ => Err("Esta ação ainda não está ligada nesta janela.".into()),
+        }
+    }
+}
+
+// ---------- mapeamentos puros (testáveis) ----------
+
+fn s<'a>(v: &'a Value, k: &str) -> &'a str {
+    v.get(k).and_then(Value::as_str).unwrap_or("")
+}
+
+fn now_secs() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
+}
+
+/// Chaves das fontes em Configurações → campo de `/config/sources`.
+const SOURCES: &[(&str, &str)] = &[("src.calendar", "calendar"), ("src.email", "email"), ("src.repos", "repo"), ("src.web", "web")];
+
+/// O que fazer com cada chave de Configurações.
+#[derive(Debug, PartialEq, Eq)]
+enum Plano {
+    Idioma,
+    Escala,
+    Densidade,
+    Ferramenta(usize),
+    Autonomo,
+    NaoPerturbe,
+    Runtime(&'static str),
+    Fonte(&'static str),
+    Inicio,
+    /// Sem efeito no núcleo (ainda): a escolha fica guardada em `janela-config.json`.
+    Local,
+}
+
+fn plano_cfg(key: &str) -> Plano {
+    match key {
+        "lang" => Plano::Idioma,
+        "scale" => Plano::Escala,
+        "density" => Plano::Densidade,
+        "tools.0" => Plano::Ferramenta(0),
+        "tools.1" => Plano::Ferramenta(1),
+        "tools.2" => Plano::Ferramenta(2),
+        "auto" => Plano::Autonomo,
+        "dnd" => Plano::NaoPerturbe,
+        "voice.wake" => Plano::Runtime("wake_enabled"),
+        "voice.claps" => Plano::Runtime("clap_enabled"),
+        "mem.sync" => Plano::Runtime("vault_sync"),
+        "sys.boot" => Plano::Inicio,
+        k => SOURCES.iter().find(|(chave, _)| *chave == k).map_or(Plano::Local, |(_, campo)| Plano::Fonte(campo)),
+    }
+}
+
+fn failure_json(f: &FaceFailure) -> Value {
+    let (key, detail) = match f {
+        FaceFailure::Inactive => ("inactive", ""),
+        FaceFailure::Locked => ("locked", ""),
+        FaceFailure::NoCamera => ("no_camera", ""),
+        FaceFailure::LowLight => ("low_light", ""),
+        FaceFailure::NotRecognized => ("not_recognized", ""),
+        FaceFailure::Other(d) => ("other", d.as_str()),
+    };
+    json!({"event":"failed","failure":key,"detail":detail})
+}
+
+fn event_json(ev: &FaceEvent) -> Value {
+    match ev {
+        FaceEvent::Searching(h) => json!({"event":"searching","hint":match h {
+            FaceHint::Starting => "starting",
+            FaceHint::NoFace => "no_face",
+            FaceHint::LowLight => "low_light",
+            FaceHint::Reading => "reading",
+        }}),
+        FaceEvent::LoggedIn => json!({"event":"logged_in"}),
+        // o tíquete é de outro pedido (aprovar com o rosto): na entrada nunca vale
+        FaceEvent::Approved(_) => failure_json(&FaceFailure::Other("Leitura inesperada.".into())),
+        FaceEvent::Failed(f) => failure_json(f),
+    }
+}
+
+/// `/sessoes` → `[{id,title,day,pinned}]`, da mais recente para a mais antiga.
+fn map_sessoes(v: &Value, now: f64) -> Value {
+    let mut itens: Vec<(f64, Value)> = v["sessoes"]
+        .as_array()
+        .map(|a| a.as_slice())
+        .unwrap_or(&[])
+        .iter()
+        .filter(|x| !x["arquivada"].as_bool().unwrap_or(false))
+        .map(|x| {
+            let last = orion_app::live::iso_to_secs(s(x, "ultima_atividade")).unwrap_or(0.0);
+            let titulo = Some(s(x, "titulo")).filter(|t| !t.is_empty()).unwrap_or("Conversa sem título");
+            (last, json!({"id":s(x,"sessao_id"),"title":titulo,"day":orion_app::live::day_group(last, now),"pinned":x["favorita"].as_bool().unwrap_or(false)}))
+        })
+        .collect();
+    itens.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+    Value::Array(itens.into_iter().map(|i| i.1).collect())
+}
+
+/// `/projects` → nomes dos projetos ativos.
+/// `/approvals` → cartão da página Aprovações (args já vêm redigidos pelo núcleo).
+fn map_aprovacao(a: &Value) -> Value {
+    let fields: Vec<Value> = a["args"].as_object().map(|o| o.iter().map(|(k, v)| json!({"k":k,"v":v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())})).collect()).unwrap_or_default();
+    json!({"id":s(a,"id"),"head":s(a,"tool"),"time":"","text":s(a,"reason"),"scope":s(a,"risk"),
+        "tool":s(a,"tool"),"fields":fields,"conv":s(a,"session_id"),"conv_title":""})
+}
+
+fn map_projetos(v: &Value) -> Value {
+    Value::Array(
+        v.as_array()
+            .map(|a| a.as_slice())
+            .unwrap_or(&[])
+            .iter()
+            .filter(|p| !p["archived"].as_bool().unwrap_or(false))
+            .filter_map(|p| Some(p["name"].as_str()?.to_string()).filter(|n| !n.is_empty()))
+            .map(Value::String)
+            .collect(),
+    )
+}
+
+/// `/historico` → `[{role,text}]` em ordem de leitura (o núcleo pode devolver do mais novo para o mais antigo).
+fn map_historico(v: &Value) -> Value {
+    let mut msgs: Vec<(i64, Value)> = v["mensagens"]
+        .as_array()
+        .map(|a| a.as_slice())
+        .unwrap_or(&[])
+        .iter()
+        .filter(|m| matches!(s(m, "role"), "user" | "assistant"))
+        .map(|m| (m["id"].as_i64().unwrap_or(0), json!({"role":s(m,"role"),"text":s(m,"content")})))
+        .collect();
+    msgs.sort_by_key(|m| m.0);
+    Value::Array(msgs.into_iter().map(|m| m.1).collect())
+}
+
+/// Resposta do chat reunida do fluxo (SSE) para a janela.
+#[derive(Default)]
+struct Reunido {
+    text: String,
+    tools: Vec<(String, Value)>,
+    approval: Option<Value>,
+}
+
+impl Reunido {
+    fn json(&self, conv: &str) -> Value {
+        json!({"conv":conv,"text":self.text,"tools":self.tools.iter().map(|t| t.1.clone()).collect::<Vec<_>>(),"approval":self.approval})
+    }
+
+    fn tool(&mut self, v: &Value) {
+        let label = ["label", "name"].iter().find_map(|k| v.get(*k).and_then(Value::as_str)).unwrap_or("ferramenta");
+        let call = s(v, "call_id").to_string();
+        let detail = s(v, "summary").to_string();
+        if let Some(t) = self.tools.iter_mut().find(|t| !call.is_empty() && t.0 == call) {
+            if !detail.is_empty() {
+                t.1["detail"] = json!(detail);
+            }
+            return;
+        }
+        self.tools.push((call, json!({"name":humanizar(label),"detail":if detail.is_empty() { s(v, "name").to_string() } else { detail }})));
+    }
+
+    fn aprovacao(&mut self, tool: &str, reason: &str, args: &Value) {
+        let title = if reason.is_empty() { tool } else { reason };
+        let mut detail = match args {
+            Value::Object(o) => o.iter().map(|(k, v)| format!("{k}: {}", v.as_str().map(String::from).unwrap_or_else(|| v.to_string()))).collect::<Vec<_>>().join(" · "),
+            _ => String::new(),
+        };
+        if detail.chars().count() > 240 {
+            detail = detail.chars().take(240).collect::<String>() + "…";
+        }
+        self.approval = Some(json!({"title":title,"detail":if detail.is_empty() { tool.to_string() } else { detail }}));
+    }
+}
+
+fn humanizar(nome: &str) -> String {
+    let t = nome.replace('_', " ");
+    let mut c = t.chars();
+    match c.next() {
+        Some(p) => p.to_uppercase().collect::<String>() + c.as_str(),
+        None => String::new(),
+    }
+}
+
+/// Lê o fluxo até o fim e junta texto, ferramentas e aprovação pendente. Erro do núcleo sem resposta vira `Err`.
+async fn consumir(api: &Api, path: &str, body: Value) -> Result<Reunido, String> {
+    let mut r = Reunido::default();
+    let mut erro: Option<String> = None;
+    let mut stream = Box::pin(api.stream(path, body));
+    while let Some(ev) = stream.next().await {
+        match ev {
+            Chat::Text(t) => r.text.push_str(&t),
+            Chat::Model(_) => {}
+            Chat::Tool(v) => r.tool(&v),
+            Chat::Approval { id, tool, reason, args, .. } => {
+                r.aprovacao(&tool, &reason, &args);
+                if let Some(a) = r.approval.as_mut() {
+                    a["id"] = json!(id);
+                }
+            }
+            Chat::Error(e) => erro = Some(e),
+            Chat::Done { .. } => break,
+        }
+    }
+    if let Some(e) = erro {
+        let e = if e == "confirmar_envio_privado" {
+            "Para responder, o Orion enviaria esta conversa a um provedor de fora (Google ou Mistral). Confirme o envio na janela anterior (ORION_JANELA=iced).".to_string()
+        } else {
+            e
+        };
+        if r.text.is_empty() && r.tools.is_empty() && r.approval.is_none() {
+            return Err(e);
+        }
+        r.text.push_str(&format!("\n\n**Erro:** {e}"));
+    }
+    Ok(r)
+}
+
+fn abrir_pasta(dir: &std::path::Path) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let (programa, args): (&str, Vec<&std::ffi::OsStr>) = if cfg!(windows) { ("explorer.exe", vec![dir.as_os_str()]) } else { ("xdg-open", vec![dir.as_os_str()]) };
+    std::process::Command::new(programa).args(args).spawn().map(|_| ()).map_err(|_| "Não foi possível abrir a pasta.".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sessoes_viram_lista_da_mais_recente_sem_arquivadas() {
+        let v = json!({"sessoes":[
+            {"sessao_id":"a","titulo":"Antiga","ultima_atividade":"2026-01-01T10:00:00+00:00","favorita":false},
+            {"sessao_id":"b","titulo":"","ultima_atividade":"2026-12-10T10:00:00+00:00","favorita":true},
+            {"sessao_id":"c","titulo":"Arquivada","ultima_atividade":"2026-12-11T10:00:00+00:00","arquivada":true}]});
+        let now = orion_app::live::iso_to_secs("2026-12-10T12:00:00+00:00").unwrap();
+        let l = map_sessoes(&v, now);
+        let ids: Vec<&str> = l.as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["b", "a"]);
+        assert_eq!(l[0]["title"], "Conversa sem título");
+        assert_eq!(l[0]["pinned"], true);
+        assert_eq!(l[1]["day"], "Mais antigos");
+    }
+
+    #[test]
+    fn historico_sai_em_ordem_de_leitura_e_sem_papeis_internos() {
+        let v = json!({"mensagens":[
+            {"id":3,"role":"assistant","content":"resposta"},
+            {"id":2,"role":"tool","content":"x"},
+            {"id":1,"role":"user","content":"pergunta"}]});
+        let h = map_historico(&v);
+        assert_eq!(h.as_array().unwrap().len(), 2);
+        assert_eq!(h[0]["role"], "user");
+        assert_eq!(h[1]["text"], "resposta");
+    }
+
+    #[test]
+    fn projetos_ativos_por_nome() {
+        let v = json!([{"name":"Orion"},{"name":"Velho","archived":true},{"name":""}]);
+        assert_eq!(map_projetos(&v), json!(["Orion"]));
+    }
+
+    #[test]
+    fn face_vira_evento_da_janela() {
+        assert_eq!(event_json(&FaceEvent::Searching(FaceHint::NoFace)), json!({"event":"searching","hint":"no_face"}));
+        assert_eq!(event_json(&FaceEvent::LoggedIn)["event"], "logged_in");
+        assert_eq!(event_json(&FaceEvent::Failed(FaceFailure::Locked))["failure"], "locked");
+        // tíquete de aprovação nunca abre a entrada
+        assert_eq!(event_json(&FaceEvent::Approved("t".into()))["event"], "failed");
+        assert_eq!(failure_json(&FaceFailure::Other("câmera ocupada".into()))["detail"], "câmera ocupada");
+    }
+
+    #[test]
+    fn chaves_de_configuracao_tem_um_destino() {
+        assert_eq!(plano_cfg("lang"), Plano::Idioma);
+        assert_eq!(plano_cfg("tools.2"), Plano::Ferramenta(2));
+        assert_eq!(plano_cfg("voice.wake"), Plano::Runtime("wake_enabled"));
+        assert_eq!(plano_cfg("src.repos"), Plano::Fonte("repo"));
+        assert_eq!(plano_cfg("tone"), Plano::Local);
+        // toda chave das Configurações cai num plano conhecido (nenhuma é descartada em silêncio)
+        for k in orion_settings::model::keys() {
+            let _ = plano_cfg(k);
+        }
+    }
+
+    #[test]
+    fn fluxo_do_chat_reune_texto_ferramenta_e_aprovacao() {
+        let mut r = Reunido::default();
+        r.text.push_str("Li a nota.");
+        r.tool(&json!({"call_id":"c1","label":"ler_nota","summary":"","name":"vault.ler"}));
+        r.tool(&json!({"call_id":"c1","summary":"Memória/Orion.md"}));
+        r.aprovacao("vault.gravar", "Gravar resumo", &json!({"path":"a.md"}));
+        let j = r.json("s1");
+        assert_eq!(j["tools"].as_array().unwrap().len(), 1, "a mesma chamada atualiza a linha");
+        assert_eq!(j["tools"][0]["name"], "Ler nota");
+        assert_eq!(j["tools"][0]["detail"], "Memória/Orion.md");
+        assert_eq!(j["approval"]["title"], "Gravar resumo");
+        assert_eq!(j["approval"]["detail"], "path: a.md");
+        assert_eq!(j["conv"], "s1");
+    }
+}

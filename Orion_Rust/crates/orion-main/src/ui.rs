@@ -100,6 +100,8 @@ struct Ctx {
     password: Signal<String>,
     login_err: Signal<String>,
     login_busy: Signal<bool>,
+    /// Segundo fator pendente (Telegram): desafio que o núcleo devolveu em `entrar`.
+    challenge: Signal<Option<String>>,
     projects: Signal<Vec<String>>,
     convs: Signal<Vec<Conv>>,
     active: Signal<Option<String>>,
@@ -147,6 +149,13 @@ fn face_start(ctx: Ctx) {
     let mut screen = ctx.screen;
     dioxus::core::spawn_forever(async move {
         let session = match link.call("face_iniciar", json!({"purpose":"login"})).await {
+            // o núcleo recusou abrir a leitura (sem câmera, travado, desligado): mostra o motivo na ilha
+            Ok(v) if v.is_object() => {
+                face.write().apply(generation, parse_face_event(&v));
+                tokio::time::sleep(Duration::from_millis(ERROR_MS)).await;
+                face.write().collapse(generation);
+                return;
+            }
             Ok(v) => v.as_str().unwrap_or_default().to_string(),
             Err(e) => {
                 face.write().apply(generation, FaceEvent::Failed(Failure::Other(e)));
@@ -177,6 +186,7 @@ fn face_start(ctx: Ctx) {
                     tokio::time::sleep(Duration::from_millis(SUCCESS_MS)).await;
                     face.write().finish();
                     screen.set(Screen::Main);
+                    refresh_convs(ctx);
                     return;
                 }
                 Phase::Error => {
@@ -200,27 +210,68 @@ fn face_cancel(ctx: Ctx) {
 }
 
 fn sign_in(ctx: Ctx) {
-    let (mut busy, mut err, mut password, mut screen) = (ctx.login_busy, ctx.login_err, ctx.password, ctx.screen);
+    let (mut busy, mut err, mut password, mut screen, mut challenge) = (ctx.login_busy, ctx.login_err, ctx.password, ctx.screen, ctx.challenge);
     if *busy.peek() {
         return;
     }
     let pw = password.peek().clone();
+    let pending = challenge.peek().clone();
     if pw.is_empty() {
-        err.set(tr(ctx.en, "Digite a senha.", "Enter your password.").into());
+        err.set(if pending.is_some() { tr(ctx.en, "Digite o código.", "Enter the code.") } else { tr(ctx.en, "Digite a senha.", "Enter your password.") }.into());
         return;
     }
     busy.set(true);
     err.set(String::new());
     let (link, user) = (ctx.link(), ctx.user.peek().clone());
     dioxus::core::spawn_forever(async move {
-        let r = link.call("entrar", json!({"user":user,"password":pw})).await;
+        let r = match &pending {
+            Some(ch) => link.call("entrar_codigo", json!({"challenge":ch,"code":pw})).await,
+            None => link.call("entrar", json!({"user":user,"password":pw})).await,
+        };
         busy.set(false);
         match r {
-            Ok(_) => {
+            Ok(v) => {
                 password.set(String::new());
-                screen.set(Screen::Main);
+                match v["challenge"].as_str() {
+                    // senha certa e código enviado ao Telegram: pede o código
+                    Some(ch) => challenge.set(Some(ch.to_string())),
+                    None => {
+                        challenge.set(None);
+                        screen.set(Screen::Main);
+                        refresh_convs(ctx);
+                    }
+                }
             }
             Err(e) => err.set(e),
+        }
+    });
+}
+
+/// Desiste do código do Telegram e volta à senha.
+fn cancel_code(ctx: Ctx) {
+    let (mut challenge, mut password, mut err) = (ctx.challenge, ctx.password, ctx.login_err);
+    if let Some(ch) = challenge.peek().clone() {
+        ctx.link().notify("entrar_cancelar", json!({"challenge":ch}));
+    }
+    challenge.set(None);
+    password.set(String::new());
+    err.set(String::new());
+}
+
+/// Pede a lista de conversas ao núcleo (depois de entrar e de cada resposta, que pode ter criado ou renomeado uma).
+fn refresh_convs(ctx: Ctx) {
+    let (mut convs, mut projects) = (ctx.convs, ctx.projects);
+    let link = ctx.link();
+    dioxus::core::spawn_forever(async move {
+        if let Ok(v) = link.call("convs", Value::Null).await {
+            if v.is_array() {
+                convs.set(convs_from(&v));
+            }
+        }
+        if let Ok(v) = link.call("projetos", Value::Null).await {
+            if v.is_array() {
+                projects.set(strings_from(&v));
+            }
         }
     });
 }
@@ -288,17 +339,24 @@ fn send_text(ctx: Ctx, text: String) {
     let (link, conv, en) = (ctx.link(), active.peek().clone().unwrap_or_default(), ctx.en);
     dioxus::core::spawn_forever(async move {
         let reply = match link.call("enviar", json!({"conv":conv,"text":text})).await {
-            Ok(v) => Message::from_reply(&v),
+            Ok(v) => {
+                // conversa nova: o núcleo devolve o id real, que passa a valer nos próximos pedidos
+                if let Some(real) = v["conv"].as_str().filter(|r| !r.is_empty() && Some(*r) != active.peek().as_deref()) {
+                    active.set(Some(real.to_string()));
+                }
+                Message::from_reply(&v)
+            }
             Err(e) => Message { role: Role::Assistant, text: format!("{} {e}", tr(en, "Não consegui responder:", "I couldn't answer:")), tools: vec![], approval: None },
         };
         msgs.write().push(reply);
         busy.set(false);
         scroll_end();
+        refresh_convs(ctx);
     });
 }
 
 fn decide(ctx: Ctx, index: usize, allow: bool) {
-    let mut msgs = ctx.msgs;
+    let (mut msgs, mut busy) = (ctx.msgs, ctx.busy);
     let id = {
         let mut m = msgs.write();
         let Some(a) = m.get_mut(index).and_then(|m| m.approval.as_mut()) else { return };
@@ -308,7 +366,22 @@ fn decide(ctx: Ctx, index: usize, allow: bool) {
         a.decision = Some(allow);
         a.id.clone()
     };
-    ctx.link().notify("aprovar", json!({"id":id,"allow":allow}));
+    let (link, en) = (ctx.link(), ctx.en);
+    if allow {
+        busy.set(true);
+    }
+    dioxus::core::spawn_forever(async move {
+        match link.call("aprovar", json!({"id":id,"allow":allow})).await {
+            // aprovada: o núcleo retoma a conversa e devolve o que veio depois
+            Ok(v) if allow && v.is_object() => msgs.write().push(Message::from_reply(&v)),
+            Ok(_) => {}
+            Err(e) => msgs.write().push(Message { role: Role::Assistant, text: format!("{} {e}", tr(en, "Não consegui aplicar a decisão:", "I couldn't apply the decision:")), tools: vec![], approval: None }),
+        }
+        if allow {
+            busy.set(false);
+            scroll_end();
+        }
+    });
 }
 
 // ---------- ícones ----------
@@ -355,7 +428,7 @@ fn App() -> Element {
         user: use_signal(|| user),
         name: use_signal(|| init["name"].as_str().filter(|n| !n.is_empty()).map(str::to_string).unwrap_or_else(|| init["user"].as_str().unwrap_or("").to_string())),
         face_available: init["face_id"].as_bool().unwrap_or(true),
-        screen: use_signal(|| if main_scene { Screen::Main } else { Screen::Login }),
+        screen: use_signal(|| if main_scene || init["logged_in"].as_bool() == Some(true) { Screen::Main } else { Screen::Login }),
         page: use_signal(|| match scene.as_str() {
             "chat" | "collapsed" => Page::Chat,
             "memoria" => Page::Memory,
@@ -374,6 +447,7 @@ fn App() -> Element {
         password: use_signal(String::new),
         login_err: use_signal(String::new),
         login_busy: use_signal(|| false),
+        challenge: use_signal(|| None),
         projects: use_signal(|| strings_from(&init["projects"])),
         convs: use_signal(|| convs_from(&init["convs"])),
         active: use_signal(|| matches!(scene.as_str(), "chat" | "collapsed").then(|| "c1".to_string())),
@@ -491,6 +565,7 @@ fn Login(ctx: Ctx) -> Element {
     let err = ctx.login_err.read().clone();
     let busy = *ctx.login_busy.read();
     let face_on = ctx.face_available;
+    let code = ctx.challenge.read().is_some();
     rsx! {
         div { class: "login",
             div { class: "lp", aria_hidden: "true",
@@ -499,14 +574,16 @@ fn Login(ctx: Ctx) -> Element {
             div { class: "rp",
                 div { class: "card",
                     span { class: "lgd", dangerous_inner_html: PONTOS }
-                    h1 { {tr(en, "Bem-vindo de volta", "Welcome back")} }
-                    div { class: "fld",
-                        label { class: "label", {tr(en, "Usuário", "User")} }
-                        input { class: "inp", value: "{user}", oninput: move |e| user.set(e.value()), autocomplete: "off" }
+                    h1 { if code { {tr(en, "Confirme sua identidade", "Confirm it's you")} } else { {tr(en, "Bem-vindo de volta", "Welcome back")} } }
+                    if !code {
+                        div { class: "fld",
+                            label { class: "label", {tr(en, "Usuário", "User")} }
+                            input { class: "inp", value: "{user}", oninput: move |e| user.set(e.value()), autocomplete: "off" }
+                        }
                     }
                     div { class: "fld",
-                        label { class: "label", {tr(en, "Senha", "Password")} }
-                        input { class: "inp", r#type: "password", value: "{password}", autofocus: true,
+                        label { class: "label", if code { {tr(en, "Código do Telegram", "Telegram code")} } else { {tr(en, "Senha", "Password")} } }
+                        input { class: "inp", r#type: if code { "text" } else { "password" }, value: "{password}", autofocus: true,
                             oninput: move |e| password.set(e.value()),
                             onkeydown: move |e| if e.key() == Key::Enter { sign_in(ctx) } }
                     }
@@ -516,7 +593,9 @@ fn Login(ctx: Ctx) -> Element {
                             if busy { {tr(en, "Entrando…", "Signing in…")} } else { {tr(en, "Entrar", "Sign in")} }
                             {icon("chevR")}
                         }
-                        if face_on {
+                        if code {
+                            button { class: "btn ghost", onclick: move |_| cancel_code(ctx), {tr(en, "Voltar", "Back")} }
+                        } else if face_on {
                             button { class: "btn ghost", onclick: move |_| face_start(ctx), {icon("face")} {tr(en, "Face ID", "Face ID")} }
                         }
                     }
@@ -734,20 +813,56 @@ fn Bubble(ctx: Ctx, index: usize, m: Message) -> Element {
 /// pedidos dela passando pelo principal (`cfg_set` e `cfg_action`).
 #[component]
 fn SettingsHost(ctx: Ctx) -> Element {
-    let launch = use_context::<Launch>();
     let mut open = ctx.cfg_open;
     let link = ctx.link();
+    // Valores reais do núcleo: o painel só abre depois que chegam (a prévia responde nulo e usa o padrão do desenho).
+    let mut values = use_signal(|| None::<Value>);
+    use_future({
+        let link = link.clone();
+        move || {
+            let link = link.clone();
+            async move {
+                let v = link.call("cfg_values", Value::Null).await.unwrap_or(Value::Null);
+                values.set(Some(v));
+            }
+        }
+    });
+    // Ações que mudam a própria janela (sair da conta, abrir o grafo) chegam da thread do botão por um sinal sincronizado.
+    let cmd = use_signal_sync(|| None::<String>);
+    use_effect(move || {
+        let Some(name) = cmd.read().clone() else { return };
+        let (mut screen, mut page, mut msgs, mut active, mut convs, mut title) = (ctx.screen, ctx.page, ctx.msgs, ctx.active, ctx.convs, ctx.title);
+        open.set(false);
+        match name.as_str() {
+            "logout" => {
+                msgs.set(vec![]);
+                active.set(None);
+                convs.set(vec![]);
+                title.set(String::new());
+                page.set(Page::Home);
+                screen.set(Screen::Login);
+            }
+            "graph.open" => page.set(Page::Memory),
+            _ => {}
+        }
+    });
     let (l_set, l_act) = (link.clone(), link);
+    let cmd_w = cmd;
     let bridge = orion_settings::link::Bridge {
         set: std::sync::Arc::new(move |key, value| l_set.notify("cfg_set", json!({"key":key,"value":value}))),
         action: std::sync::Arc::new(move |name| {
             let r = tokio::runtime::Handle::current().block_on(l_act.call("cfg_action", json!({"name":name})));
+            if r.is_ok() && matches!(name, "logout" | "graph.open") {
+                let mut c = cmd_w;
+                c.set(Some(name.to_string()));
+            }
             r.map(|v| v.as_str().unwrap_or("Pronto").to_string())
         }),
     };
-    let init = match launch.init.get("settings") {
-        Some(v) if !v.is_null() => json!({"values": v}),
-        _ => json!({"values":{"name":ctx.name.read().clone(),"call":ctx.name.read().clone(),"tools.0":true,"auto":false}}),
+    let init = match values.read().as_ref() {
+        Some(v) if v.is_object() => json!({"values": v}),
+        Some(_) => json!({"values":{"name":ctx.name.read().clone(),"call":ctx.name.read().clone(),"tools.0":true,"auto":false}}),
+        None => return rsx! {},
     };
     rsx! {
         div { class: "scrim", onclick: move |_| open.set(false),
