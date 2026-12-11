@@ -7,7 +7,7 @@ use dioxus::prelude::*;
 use orion_ui::{center, round_corners, TitleBar, OBELYX_SVG};
 use serde_json::{json, Value};
 
-const CSS: &str = include_str!("../assets/settings.css");
+pub const CSS: &str = include_str!("../assets/settings.css");
 
 /// Opções de abertura.
 #[derive(Clone)]
@@ -53,9 +53,24 @@ fn App() -> Element {
             center(&w);
         }
     });
-    let link = launch.link.clone();
-    let values = use_signal(|| Values::from_init(&launch.init));
-    let mut page = use_signal(|| launch.page.as_deref().and_then(model::page).map_or("geral", |p| p.id));
+    let w_close = window.clone();
+    rsx! {
+        div { class: "shell",
+            TitleBar { title: "Configurações", version: env!("CARGO_PKG_VERSION"), on_close: {
+                let w = window.clone();
+                move |_| w.close()
+            } }
+            SettingsPane { init: launch.init.clone(), link: launch.link.clone(), page: launch.page.clone(), on_escape: move |()| w_close.close() }
+        }
+    }
+}
+
+/// Navegação, página e diálogos das Configurações, sem a moldura da janela: serve à janela própria
+/// e à janela principal (`orion-main`), que a abre como página.
+#[component]
+pub fn SettingsPane(init: Value, link: Link, page: Option<String>, on_escape: EventHandler<()>) -> Element {
+    let values = use_signal(|| Values::from_init(&init));
+    let mut page = use_signal(|| page.as_deref().and_then(model::page).map_or("geral", |p| p.id));
     let mut query = use_signal(String::new);
     let mut toast = use_signal(|| None::<String>);
     let mut confirm = use_signal(|| None::<(&'static str, &'static str)>);
@@ -67,7 +82,7 @@ fn App() -> Element {
         let link = link.clone();
         move |name: &'static str| {
             let link = link.clone();
-            spawn(async move {
+            dioxus::core::spawn_forever(async move {
                 let r = tokio::task::spawn_blocking(move || link.action(name)).await.unwrap_or_else(|e| Err(e.to_string()));
                 toast.set(Some(r.unwrap_or_else(|e| e)));
                 tokio::time::sleep(std::time::Duration::from_millis(2600)).await;
@@ -76,7 +91,6 @@ fn App() -> Element {
         }
     });
 
-    let w_close = window.clone();
     let onkey = move |e: KeyboardEvent| {
         if e.key() == Key::Escape {
             if confirm.peek().is_some() {
@@ -84,19 +98,15 @@ fn App() -> Element {
             } else if !query.peek().is_empty() {
                 query.set(String::new());
             } else {
-                w_close.close();
+                on_escape.call(());
             }
         }
     };
 
     rsx! {
-        div { class: "shell", tabindex: "0", autofocus: true, onkeydown: onkey,
-            TitleBar { title: "Configurações", version: env!("CARGO_PKG_VERSION"), on_close: {
-                let w = window.clone();
-                move |_| w.close()
-            } }
+        div { class: "setpane", tabindex: "0", autofocus: true, onkeydown: onkey,
             div { class: "cfg",
-                nav { class: "nav",
+                nav { class: "snav",
                     div { class: "ssearch",
                         svg { view_box: "0 0 16 16", circle { cx: "7", cy: "7", r: "4.5" } path { d: "M10.500 10.500L14 14" } }
                         input { class: "q", placeholder: "Buscar", value: "{query}", oninput: move |e| query.set(e.value()) }
@@ -114,14 +124,14 @@ fn App() -> Element {
                                             key: "{p.id}",
                                             class: if current.is_some_and(|c| c.id == p.id) { "ni on" } else { "ni" },
                                             onclick: move |_| page.set(p.id),
-                                            svg { class: "ic", view_box: "0 0 24 24", path { d: icon(p.id) } }
+                                            svg { class: "sic", view_box: "0 0 24 24", path { d: icon(p.id) } }
                                             span { "{p.label}" }
                                         }
                                     }
                                 }
                             }
                         }
-                        if found.is_empty() { p { class: "none", "Nada encontrado" } }
+                        if found.is_empty() { p { class: "snone", "Nada encontrado" } }
                     }
                     div { class: "sby",
                         span { dangerous_inner_html: OBELYX_SVG }
@@ -132,7 +142,7 @@ fn App() -> Element {
                     if let Some(p) = current {
                         PageView { key: "{p.id}", page: *p, values, link: link.clone(), act, confirm }
                     } else {
-                        p { class: "none big", "Nada encontrado para “{query}”" }
+                        p { class: "snone big", "Nada encontrado para “{query}”" }
                     }
                 }
             }
@@ -189,7 +199,7 @@ fn ItemView(
         Item::Lede(t) => rsx! { p { class: "lede", "{t}" } },
         Item::Check(t) => rsx! {
             div { class: "schk",
-                svg { class: "ic", view_box: "0 0 16 16", path { d: "M3.500 8.500l3 3 6-7" } }
+                svg { class: "sic", view_box: "0 0 16 16", path { d: "M3.500 8.500l3 3 6-7" } }
                 span { "{t}" }
             }
         },

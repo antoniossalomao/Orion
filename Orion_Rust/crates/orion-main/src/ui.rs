@@ -7,13 +7,13 @@ use dioxus::desktop::tao::window::Icon;
 use dioxus::desktop::{use_window, Config, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
 use orion_inicio::{Fundo, Inicio, Memoria};
-use orion_ui::{round_corners, TitleBar};
+use orion_ui::{round_corners, SkyPane, TitleBar};
 use serde_json::{json, Value};
 use std::time::Duration;
 
 const CSS: &str = include_str!("../assets/main.css");
-pub const WINDOW_W: f64 = 1180.0;
-pub const WINDOW_H: f64 = 760.0;
+pub const WINDOW_W: f64 = 1440.0;
+pub const WINDOW_H: f64 = 900.0;
 
 /// Intervalo entre os passos da leitura do Face ID, o mesmo do app anterior.
 const FACE_STEP: Duration = Duration::from_millis(250);
@@ -41,10 +41,10 @@ pub fn run(launch: Launch) {
         .with_decorations(false)
         .with_resizable(true)
         .with_inner_size(LogicalSize::new(WINDOW_W, WINDOW_H))
-        .with_min_inner_size(LogicalSize::new(880.0, 600.0))
+        .with_min_inner_size(LogicalSize::new(1000.0, 640.0))
         .with_window_icon(icon);
     // Base do orion-ui uma só vez, depois o CSS desta janela, o das telas Início/Memória (orion-inicio) e os canvas delas.
-    let head = orion_ui::head_html(&format!("{CSS}{}", orion_inicio::CSS)) + &format!("<script>{}{}</script>", orion_inicio::CEU_JS, orion_inicio::MEMORIA_JS);
+    let head = orion_ui::head_html(&format!("{CSS}{}{}", orion_inicio::CSS, orion_settings::ui::CSS)) + &format!("<script>{}{}</script>", orion_inicio::CEU_JS, orion_inicio::MEMORIA_JS);
     let cfg = Config::new()
         .with_window(window)
         .with_menu(None)
@@ -74,6 +74,8 @@ enum Page {
     Home,
     Chat,
     Memory,
+    /// Configurações (orion-settings) como página da janela.
+    Settings,
     /// Página ainda não migrada: o principal abre a versão anterior.
     Soon(&'static str),
 }
@@ -316,7 +318,7 @@ fn icon(name: &str) -> Element {
         _ => "",
     };
     let svg = format!("<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'>{inner}</svg>");
-    rsx! { span { class: "ic", dangerous_inner_html: svg } }
+    rsx! { span { class: "gi", dangerous_inner_html: svg } }
 }
 
 // ---------- componentes ----------
@@ -332,7 +334,7 @@ fn App() -> Element {
     let init = &launch.init;
     let user = init["user"].as_str().unwrap_or("").to_string();
     let scene = launch.scene.clone();
-    let main_scene = matches!(scene.as_str(), "home" | "chat" | "collapsed" | "soon" | "memoria");
+    let main_scene = matches!(scene.as_str(), "home" | "chat" | "collapsed" | "soon" | "memoria" | "configuracoes");
     let ctx = Ctx {
         link: use_signal(|| launch.link.clone()),
         en: launch.english,
@@ -343,6 +345,7 @@ fn App() -> Element {
         page: use_signal(|| match scene.as_str() {
             "chat" | "collapsed" => Page::Chat,
             "memoria" => Page::Memory,
+            "configuracoes" => Page::Settings,
             "soon" => Page::Soon("aprovacoes"),
             _ => Page::Home,
         }),
@@ -458,36 +461,41 @@ fn Login(ctx: Ctx) -> Element {
     let face_on = ctx.face_available;
     rsx! {
         div { class: "login",
-            div { class: "haze" }
-            div { class: "card",
-                div { class: "eyebrow", {tr(en, "Entrar", "Sign in")} }
-                h1 { {tr(en, "Bem-vindo de volta", "Welcome back")} }
-                p { class: "lead", {tr(en, "Tudo fica neste computador. Sua senha protege o Orion e suas cópias de segurança.", "Everything stays on this computer. Your password protects Orion and its backups.")} }
-                div { class: "fld",
-                    label { class: "label", {tr(en, "Usuário", "User")} }
-                    input { class: "inp", value: "{user}", oninput: move |e| user.set(e.value()), autocomplete: "off" }
-                }
-                div { class: "fld",
-                    label { class: "label", {tr(en, "Senha", "Password")} }
-                    input { class: "inp", r#type: "password", value: "{password}", autofocus: true,
-                        oninput: move |e| password.set(e.value()),
-                        onkeydown: move |e| if e.key() == Key::Enter { sign_in(ctx) } }
-                }
-                div { class: if err.is_empty() { "msg" } else { "msg bad" }, "{err}" }
-                div { class: "acts",
-                    button { class: "btn primary", disabled: busy, onclick: move |_| sign_in(ctx),
-                        if busy { {tr(en, "Entrando…", "Signing in…")} } else { {tr(en, "Entrar", "Sign in")} }
-                        {icon("chevR")}
-                    }
-                    if face_on {
-                        button { class: "btn ghost", onclick: move |_| face_start(ctx), {icon("face")} {tr(en, "Entrar com Face ID", "Sign in with Face ID")} }
-                    }
-                }
+            div { class: "lp", aria_hidden: "true",
+                SkyPane { by: tr(en, "por", "by"), counter: format!("v{}", env!("CARGO_PKG_VERSION")), star: String::new() }
             }
-            div { class: "foot2", {tr(en, "por", "by")} " " b { "OBELYX" } }
+            div { class: "rp",
+                div { class: "card",
+                    span { class: "lgd", dangerous_inner_html: PONTOS }
+                    h1 { {tr(en, "Bem-vindo de volta", "Welcome back")} }
+                    div { class: "fld",
+                        label { class: "label", {tr(en, "Usuário", "User")} }
+                        input { class: "inp", value: "{user}", oninput: move |e| user.set(e.value()), autocomplete: "off" }
+                    }
+                    div { class: "fld",
+                        label { class: "label", {tr(en, "Senha", "Password")} }
+                        input { class: "inp", r#type: "password", value: "{password}", autofocus: true,
+                            oninput: move |e| password.set(e.value()),
+                            onkeydown: move |e| if e.key() == Key::Enter { sign_in(ctx) } }
+                    }
+                    div { class: if err.is_empty() { "msg" } else { "msg bad" }, "{err}" }
+                    div { class: "acts",
+                        button { class: "btn primary", disabled: busy, onclick: move |_| sign_in(ctx),
+                            if busy { {tr(en, "Entrando…", "Signing in…")} } else { {tr(en, "Entrar", "Sign in")} }
+                            {icon("chevR")}
+                        }
+                        if face_on {
+                            button { class: "btn ghost", onclick: move |_| face_start(ctx), {icon("face")} {tr(en, "Face ID", "Face ID")} }
+                        }
+                    }
+                }
+                p { class: "cap", {tr(en, "Tudo fica neste computador", "Everything stays on this computer")} }
+            }
         }
     }
 }
+
+const PONTOS: &str = r##"<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><circle cx="5" cy="14" r="2" fill="#eef2ff"/><circle cx="11" cy="16.5" r="2.4" fill="#eef2ff"/><circle cx="18" cy="19" r="2" fill="#eef2ff"/></svg>"##;
 
 #[component]
 fn MainView(ctx: Ctx) -> Element {
@@ -502,6 +510,7 @@ fn MainView(ctx: Ctx) -> Element {
                     Page::Home => rsx! { Fundo { Home { ctx } } },
                     Page::Memory => rsx! { Fundo { Memoria { on_abrir_nota: move |path: String| ctx.link().notify("abrir_nota", json!({"path":path})) } } },
                     Page::Chat => rsx! { Chat { ctx } },
+                    Page::Settings => rsx! { SettingsHost { ctx } },
                     Page::Soon(which) => rsx! { Soon { ctx, which } },
                 }
             }
@@ -559,7 +568,7 @@ fn Sidebar(ctx: Ctx) -> Element {
             div { class: "side-foot",
                 div { class: "me", span { class: "av", "{initial}" } span { class: "nm", "{name}" } }
                 button { class: "icon-btn", aria_label: tr(en, "Configurações", "Settings"), title: tr(en, "Configurações (Ctrl ,)", "Settings (Ctrl ,)"),
-                    onclick: move |_| soon("configuracoes"), {icon("tune")} }
+                    onclick: move |_| page.set(Page::Settings), {icon("tune")} }
             }
         }
     }
@@ -681,6 +690,32 @@ fn Bubble(ctx: Ctx, index: usize, m: Message) -> Element {
                     }
                 }
             }
+        }
+    }
+}
+
+/// Configurações dentro da janela: a mesma página da janela própria (`orion-settings`), com os
+/// pedidos dela passando pelo principal (`cfg_set` e `cfg_action`).
+#[component]
+fn SettingsHost(ctx: Ctx) -> Element {
+    let launch = use_context::<Launch>();
+    let mut page = ctx.page;
+    let link = ctx.link();
+    let (l_set, l_act) = (link.clone(), link);
+    let bridge = orion_settings::link::Bridge {
+        set: std::sync::Arc::new(move |key, value| l_set.notify("cfg_set", json!({"key":key,"value":value}))),
+        action: std::sync::Arc::new(move |name| {
+            let r = tokio::runtime::Handle::current().block_on(l_act.call("cfg_action", json!({"name":name})));
+            r.map(|v| v.as_str().unwrap_or("Pronto").to_string())
+        }),
+    };
+    let init = match launch.init.get("settings") {
+        Some(v) if !v.is_null() => json!({"values": v}),
+        _ => json!({"values":{"name":ctx.name.read().clone(),"call":ctx.name.read().clone(),"tools.0":true,"auto":false}}),
+    };
+    rsx! {
+        div { class: "setwrap",
+            orion_settings::ui::SettingsPane { init, link: orion_settings::link::Link::hosted(bridge), page: None, on_escape: move |()| page.set(Page::Home) }
         }
     }
 }

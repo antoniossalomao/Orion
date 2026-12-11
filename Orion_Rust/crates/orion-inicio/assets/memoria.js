@@ -34,12 +34,14 @@
     var dates = Array.from(new Set(nodes.map(function (n) { return n.date; }).filter(Boolean))).sort();
 
     var S = { filt: [true, true, true, true, true, false, false].map(function (_, i) { return i < 6; }), q: '', read: false, cut: dates.length - 1,
-      k0: 1, sel: -1, hov: -1, local: null, k: 1, px: 0, py: 0, rot: 0.55, pitch: 0.42, spin: !reduce, alpha: 1, dirty: true, drag: null, mx: 0, my: 0 };
+      F: { c: 0.5, r: 0.5, l: 0.5, d: 0.5 }, k0: 1, sel: -1, hov: -1, local: null, k: 1, px: 0, py: 0, rot: 0.55, pitch: 0.42, spin: !reduce, alpha: 1, dirty: true, drag: null, mx: 0, my: 0 };
     S.filt[6] = false;
 
     // ---- forças (repulsão limitada por grade, molas dos links, gravidade esférica) ----
     function step() {
-      var R = 210, cell = 110, grid = {}, i, j;
+      // Forças ajustáveis (mesmos controles do Memória original; 0,5 em todos = comportamento padrão).
+      var chg = 4 * Math.pow(20, S.F.r) / 18, distS = (25 + S.F.d * 135) / 92.5, linkS = (0.05 + S.F.l * 0.95) / 0.525;
+      var R = 210 * Math.max(0.55, Math.min(1.7, Math.pow(chg, 0.3))) * (1.25 - 0.5 * S.F.c), cell = 110, grid = {}, i, j;
       for (i = 0; i < N; i++) { var n = nodes[i]; var key = ((n.x / cell) | 0) + ',' + ((n.y / cell) | 0) + ',' + ((n.z / cell) | 0); (grid[key] = grid[key] || []).push(i); }
       for (i = 0; i < N; i++) {
         var p = nodes[i], cx = Math.floor(p.x / cell), cy = Math.floor(p.y / cell), cz = Math.floor(p.z / cell);
@@ -49,21 +51,21 @@
             j = g[q]; if (j <= i) continue;
             var o = nodes[j], ex = p.x - o.x, ey = p.y - o.y, ez = p.z - o.z, d2 = ex * ex + ey * ey + ez * ez + 40;
             if (d2 > cell * cell) continue;
-            var f = Math.min(7, 2600 / d2) * S.alpha, d = Math.sqrt(d2); ex /= d; ey /= d; ez /= d;
+            var f = Math.min(7, 2600 * chg / d2) * S.alpha, d = Math.sqrt(d2); ex /= d; ey /= d; ez /= d;
             p.vx += ex * f; p.vy += ey * f; p.vz += ez * f; o.vx -= ex * f; o.vy -= ey * f; o.vz -= ez * f;
           }
         }
       }
       for (i = 0; i < links.length; i++) {
         var A = nodes[links[i][0]], B = nodes[links[i][1]], ux = B.x - A.x, uy = B.y - A.y, uz = B.z - A.z, dl = Math.sqrt(ux * ux + uy * uy + uz * uz) + 0.01;
-        var k = (dl - 46) / dl * 0.035 * S.alpha; ux *= k; uy *= k; uz *= k;
+        var k = (dl - 46 * distS) / dl * 0.035 * linkS * S.alpha; ux *= k; uy *= k; uz *= k;
         A.vx += ux; A.vy += uy; A.vz += uz; B.vx -= ux; B.vy -= uy; B.vz -= uz;
       }
       for (i = 0; i < N; i++) {
         var m = nodes[i], r = Math.sqrt(m.x * m.x + m.y * m.y + m.z * m.z) + 0.01;
         // preenche uma esfera: hubs no miolo, notas soltas na borda
-        var want = R * (m.deg > 20 ? 0.3 : 1.0) * (0.55 + 0.45 * hash(m.label + 'r'));
-        var pull = (r - want) / r * 0.16 * Math.max(S.alpha, 0.3);
+        var want = R * (m.deg > 20 ? 0.4 * (0.6 + 0.4 * hash(m.label + "r")) : 0.68 + 0.32 * hash(m.label + "r"));
+        var pull = (r - want) / r * 0.22 * Math.max(S.alpha, 0.3);
         m.vx -= m.x * pull; m.vy -= m.y * pull; m.vz -= m.z * pull;
         var sp = Math.hypot(m.vx, m.vy, m.vz); if (sp > 14) { m.vx *= 14 / sp; m.vy *= 14 / sp; m.vz *= 14 / sp; }
         m.x += m.vx; m.y += m.vy; m.z += m.vz; m.vx *= 0.82; m.vy *= 0.82; m.vz *= 0.82;
@@ -129,7 +131,7 @@
         return true;
       }
       // arestas
-      var ea = Math.min(0.13, 0.55 / Math.sqrt(links.length / 600 + 1));
+      var ea = Math.min(0.085, 0.4 / Math.sqrt(links.length / 600 + 1));
       ctx.lineWidth = 0.6; ctx.strokeStyle = 'rgba(150,164,214,' + (ea * (focus >= 0 || hasQ || S.read ? 0.45 : 1)).toFixed(3) + ')'; ctx.beginPath();
       for (var l = 0; l < links.length; l++) {
         var a = proj[links[l][0]], b = proj[links[l][1]]; if (!a.ok || !b.ok) continue;
@@ -150,7 +152,7 @@
       order.forEach(function (i) {
         var n = nodes[i], p = proj[i], on = lit(i), depth = (p.z - zmin) / zr, c = RGB[n.t];
         var tc = [c[0] + (150 - c[0]) * depth * 0.25 | 0, c[1] + (170 - c[1]) * depth * 0.25 | 0, c[2] + (230 - c[2]) * depth * 0.25 | 0];
-        var kr = S.k / S.k0, rr = n.r * p.s * S.k0 * 0.5 * (0.5 + 0.5 * Math.min(2.2, Math.sqrt(kr))) * Math.sqrt(kr > 1 ? kr : 1) * 1.15, isf = i === focus, br = 1 - 0.52 * depth;
+        var kr = S.k / S.k0, rr = n.r * p.s * S.k0 * 0.5 * (0.5 + 0.5 * Math.min(2.2, Math.sqrt(kr))) * Math.sqrt(kr > 1 ? kr : 1) * 1.9, isf = i === focus, br = 1 - 0.52 * depth;
         var star = n.t < 2 || n.hub || isf || (S.read && n.read);
         var col = 'rgba(' + tc[0] + ',' + tc[1] + ',' + tc[2] + ',';
         if (on && star) {
@@ -178,7 +180,7 @@
       var placed = []; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       labels.forEach(function (lb) {
         var n = nodes[lb.i], isf = lb.i === focus, big = isf || n.t < 2 || n.hub, max = isf ? 42 : 28;
-        var txt = n.label.length > max ? n.label.slice(0, max - 1) + '…' : n.label, fs = isf ? 12.5 : big ? 11.5 : 10.8;
+        var txt = n.label.length > max ? n.label.slice(0, max - 1) + '…' : n.label, fs = isf ? 13.5 : big ? 12.5 : 11.5;
         ctx.font = '400 ' + fs + 'px Geist, system-ui, sans-serif';
         var tw = ctx.measureText(txt).width, bx = [lb.x - tw / 2 - 6, lb.y - 1.5, lb.x + tw / 2 + 6, lb.y + fs + 5];
         if (bx[0] < 6 || bx[2] > W - 6 || bx[1] < 6 || bx[3] > H - 6) return;
@@ -187,7 +189,7 @@
         ctx.fillStyle = 'rgba(6,8,14,.72)'; ctx.beginPath();
         if (ctx.roundRect) ctx.roundRect(bx[0], bx[1], bx[2] - bx[0], bx[3] - bx[1], 7); else ctx.rect(bx[0], bx[1], bx[2] - bx[0], bx[3] - bx[1]);
         ctx.fill();
-        ctx.fillStyle = isf ? '#f3f5f8' : 'rgba(232,234,237,.88)'; ctx.fillText(txt, lb.x, (bx[1] + bx[3]) / 2 + 0.5);
+        ctx.fillStyle = isf ? '#f3f5f8' : 'rgba(240,242,245,.94)'; ctx.fillText(txt, lb.x, (bx[1] + bx[3]) / 2 + 0.5);
       });
     }
 
@@ -243,6 +245,8 @@
         case 'read': S.read = !!c.v; break;
         case 'zoom': S.k = Math.max(0.2, Math.min(6, S.k * c.v)); break;
         case 'fit': fit(); break;
+        case 'force': S.F[c.i] = c.v; S.alpha = 1; break;
+        case 'forceReset': S.F = { c: 0.5, r: 0.5, l: 0.5, d: 0.5 }; S.alpha = 1; break;
         case 'cut': S.cut = Math.max(0, Math.min(dates.length - 1, c.v | 0)); if (S.sel >= 0 && !visible(S.sel)) { S.sel = -1; S.local = null; emitSel(); } stats(); break;
         case 'select': S.sel = c.v; S.local = null; if (c.v >= 0) centre(c.v); emitSel(); break;
         case 'local': if (S.sel >= 0) { var d = S.local && S.local.c === S.sel ? S.local.d : 0; S.local = d === 0 ? { c: S.sel, d: 1 } : d === 1 ? { c: S.sel, d: 2 } : null; emitSel(); stats(); } break;

@@ -228,6 +228,8 @@ pub fn Memoria(props: MemoriaProps) -> Element {
     let mut cut = use_signal(|| 0u64);
     let mut stats = use_signal(Stats::default);
     let mut sel = use_signal(|| None::<Viz>);
+    let mut ajustes = use_signal(|| false);
+    let mut forcas = use_signal(|| [0.5f32; 4]);
 
     let ev = use_hook(|| {
         let data = props.vault.clone().unwrap_or_else(|| VAULT_JSON.to_string());
@@ -309,7 +311,21 @@ pub fn Memoria(props: MemoriaProps) -> Element {
                         span { key: "{i}", style: "--c:{cor}", i {} {["Projeto", "Área", "Conceito", "Pesquisa", "Recurso", "Conversa com IA", "Relatório"][i]} }
                     }
                 }
+                if ajustes() {
+                    div { class: "forcas",
+                        div { class: "fh", b { "Forças" } button { onclick: move |_| { forcas.set([0.5; 4]); send(json!({"k":"forceReset"})); }, "Restaurar" } }
+                        for (i, nome, dica) in [(0usize, "Força central", "Puxa as notas para o centro"), (1, "Força de repulsão", "Afasta as notas umas das outras"), (2, "Força dos links", "Puxa as notas ligadas"), (3, "Distância dos links", "Tamanho ideal de cada link")] {
+                            label { key: "{i}",
+                                span { "{nome}" } small { "{dica}" }
+                                input { r#type: "range", min: "0", max: "1", step: "0.01", value: "{forcas.read()[i]}",
+                                    oninput: move |e| { let v = e.value().parse::<f32>().unwrap_or(0.5); forcas.write()[i] = v; let eixo = ["c", "r", "l", "d"][i]; send(json!({"k":"force","i":eixo,"v":v})); } }
+                            }
+                        }
+                        p { "Arraste uma nota: as vizinhas vão junto." }
+                    }
+                }
                 div { class: "zoom",
+                    button { class: if ajustes() { "ic on" } else { "ic" }, aria_label: "Ajustes do grafo", onclick: move |_| ajustes.set(!ajustes()), span { dangerous_inner_html: I_GEAR } }
                     button { class: "ic", aria_label: "Aproximar", onclick: move |_| send(json!({"k":"zoom","v":1.25})), span { dangerous_inner_html: I_PLUS } }
                     button { class: "ic", aria_label: "Afastar", onclick: move |_| send(json!({"k":"zoom","v":0.8})), span { dangerous_inner_html: I_MINUS } }
                     button { class: "ic", aria_label: "Enquadrar", onclick: move |_| send(json!({"k":"fit"})), span { dangerous_inner_html: I_FIT } }
