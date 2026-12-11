@@ -3,6 +3,7 @@
 //! O estado e as regras ficam em [`crate::model`]; o que precisa do núcleo vai por [`crate::link::Link`].
 use crate::arquivadas::Arquivadas;
 use crate::conhecimento::Conhecimento;
+use crate::extras::{self, AccountMenu, ChatHead, Editor, Extras, Host, ModelChip, Panel, VaultConflict};
 use crate::link::Link;
 use crate::work::{Approvals, Projects, Routines};
 use crate::maestro::Maestro;
@@ -56,7 +57,7 @@ pub fn run(launch: Launch) {
         .with_min_inner_size(LogicalSize::new(1000.0, 640.0))
         .with_window_icon(icon);
     // Base do orion-ui uma só vez, depois o CSS desta janela, o das telas Início/Memória (orion-inicio) e os canvas delas.
-    let head = orion_ui::head_html(&format!("{CSS}{CSS_FUNDO}{}{}{}{}{}{}", crate::overlays::CSS, orion_island::CSS, crate::work::CSS, orion_inicio::CSS, orion_settings::ui::CSS, layers::CSS)) + &format!("<script>{}{}</script>", orion_inicio::CEU_JS, orion_inicio::MEMORIA_JS);
+    let head = orion_ui::head_html(&format!("{CSS}{CSS_FUNDO}{}{}{}{}{}{}{}", crate::overlays::CSS, orion_island::CSS, crate::work::CSS, orion_inicio::CSS, orion_settings::ui::CSS, layers::CSS, extras::CSS)) + &format!("<script>{}{}</script>", orion_inicio::CEU_JS, orion_inicio::MEMORIA_JS);
     let cfg = Config::new()
         .with_window(window)
         .with_menu(None)
@@ -126,6 +127,8 @@ struct Ctx {
     collapsed: Signal<bool>,
     /// Configurações abertas em modal no meio da janela.
     cfg_open: Signal<bool>,
+    /// Editor de notas, menus, painel de contexto e conflito do vault (`extras.rs`).
+    ex: Extras,
 }
 
 impl Ctx {
@@ -440,7 +443,8 @@ fn App() -> Element {
     let init = &launch.init;
     let user = init["user"].as_str().unwrap_or("").to_string();
     let scene = launch.scene.clone();
-    let main_scene = matches!(scene.as_str(), "home" | "chat" | "collapsed" | "soon" | "memoria" | "configuracoes" | "aprovacoes" | "projetos" | "rotinas" | "voz" | "camera" | "paleta" | "captura" | "mini" | "nuvem" | "conhecimento" | "arquivadas" | "maestro");
+    let main_scene = matches!(scene.as_str(), "home" | "chat" | "collapsed" | "soon" | "memoria" | "configuracoes" | "aprovacoes" | "projetos" | "rotinas" | "voz" | "camera" | "paleta" | "captura" | "mini" | "nuvem" | "conhecimento" | "arquivadas" | "maestro") || extras::is_chat_scene(&scene);
+    let chat_scene = extras::is_chat_scene(&scene) || matches!(scene.as_str(), "paleta" | "mini");
     let ctx = Ctx {
         link: use_signal(|| launch.link.clone()),
         en: launch.english,
@@ -449,7 +453,7 @@ fn App() -> Element {
         face_available: init["face_id"].as_bool().unwrap_or(true),
         screen: use_signal(|| if main_scene || init["logged_in"].as_bool() == Some(true) { Screen::Main } else { Screen::Login }),
         page: use_signal(|| match scene.as_str() {
-            "chat" | "collapsed" | "paleta" | "mini" => Page::Chat,
+            _ if chat_scene => Page::Chat,
             "memoria" => Page::Memory,
             "nuvem" => Page::Nuvem,
             "conhecimento" => Page::Conhecimento,
@@ -473,13 +477,14 @@ fn App() -> Element {
         challenge: use_signal(|| None),
         projects: use_signal(|| strings_from(&init["projects"])),
         convs: use_signal(|| convs_from(&init["convs"])),
-        active: use_signal(|| matches!(scene.as_str(), "chat" | "collapsed" | "paleta" | "mini").then(|| "c1".to_string())),
-        title: use_signal(|| if matches!(scene.as_str(), "chat" | "collapsed" | "paleta" | "mini") { "Janela principal em Dioxus".to_string() } else { String::new() }),
-        msgs: use_signal(|| if matches!(scene.as_str(), "chat" | "collapsed" | "paleta" | "mini") { sample_chat() } else { vec![] }),
+        active: use_signal(|| chat_scene.then(|| "c1".to_string())),
+        title: use_signal(|| if chat_scene { "Janela principal em Dioxus".to_string() } else { String::new() }),
+        msgs: use_signal(|| if chat_scene { sample_chat() } else { vec![] }),
         busy: use_signal(|| false),
         draft: use_signal(String::new),
         collapsed: use_signal(|| scene == "collapsed"),
         cfg_open: use_signal(|| scene == "configuracoes"),
+        ex: Extras::new(&scene),
     };
     if scene.starts_with("face-") && FACE_HUD.peek().is_none() {
         *FACE_HUD.write() = Some(sample_frame(Some(if scene == "face-error" { 0.31 } else if scene == "face-success" { 0.97 } else { 0.624 }), false));
@@ -493,6 +498,9 @@ fn App() -> Element {
         div { class: "app", tabindex: "0",
             onkeydown: move |e| {
                 if *ctx.screen.peek() == Screen::Main && layers::on_key(ctx, ov, &e) {
+                    return;
+                }
+                if e.key() == Key::Escape && ctx.ex.escape() {
                     return;
                 }
                 if e.modifiers().ctrl() && e.key() == Key::Character("b".into()) {
@@ -647,8 +655,8 @@ fn MainView(ctx: Ctx, ov: layers::Ov) -> Element {
             div { class: "content",
                 match page {
                     Page::Home => rsx! { Fundo { Home { ctx } } },
-                    Page::Memory => rsx! { Fundo { Memoria { on_abrir_nota: move |path: String| ctx.link().notify("abrir_nota", json!({"path":path})) } } },
-                    Page::Chat => rsx! { Chat { ctx } },
+                    Page::Memory => rsx! { Fundo { Memoria { on_abrir_nota: move |path: String| extras::open_note(ctx.ex, ctx.link(), path) } } },
+                    Page::Chat => rsx! { div { class: "chatrow", Chat { ctx } Panel { ex: ctx.ex, link: ctx.link(), en: ctx.en } } },
                     Page::Approvals => rsx! { Approvals { link: ctx.link(), en: ctx.en, on_open_conv: move |(id, name): (String, String)| open_conv(ctx, id, name) } },
                     Page::Projects => rsx! { Projects { link: ctx.link(), en: ctx.en, on_open: move |_: String| {} } },
                     Page::Routines => rsx! { Routines { link: ctx.link(), en: ctx.en } },
@@ -663,6 +671,10 @@ fn MainView(ctx: Ctx, ov: layers::Ov) -> Element {
                 }
             }
             if *ctx.cfg_open.read() { SettingsHost { ctx } }
+            Host { ex: ctx.ex, link: ctx.link(), active: ctx.active }
+            Editor { ex: ctx.ex, link: ctx.link(), en: ctx.en }
+            VaultConflict { ex: ctx.ex, link: ctx.link(), en: ctx.en }
+            AccountMenu { ex: ctx.ex, link: ctx.link(), en: ctx.en, name: ctx.user.read().clone(), on_settings: move |()| ctx.cfg_open.set(true) }
         }
     }
 }
@@ -721,7 +733,7 @@ fn Sidebar(ctx: Ctx, ov: layers::Ov) -> Element {
                 }
             }
             div { class: "side-foot",
-                div { class: "me", span { class: "av", "{initial}" } span { class: "nm", "{name}" } }
+                button { class: "me", onclick: move |_| ctx.ex.toggle_menu(extras::Menu::Account), span { class: "av", "{initial}" } span { class: "nm", "{name}" } }
                 button { class: "icon-btn", aria_label: tr(en, "Configurações", "Settings"), title: tr(en, "Configurações (Ctrl ,)", "Settings (Ctrl ,)"),
                     onclick: move |_| ctx.cfg_open.set(true), {icon("tune")} }
             }
@@ -785,12 +797,11 @@ fn Composer(ctx: Ctx) -> Element {
 #[component]
 fn Chat(ctx: Ctx) -> Element {
     let en = ctx.en;
-    let title = ctx.title.read().clone();
     let busy = *ctx.busy.read();
     let msgs = ctx.msgs.read().clone();
     rsx! {
         div { class: "chat",
-            div { class: "chat-head", b { "{title}" } }
+            ChatHead { ex: ctx.ex, link: ctx.link(), en, convs: ctx.convs, active: ctx.active, title: ctx.title, on_home: move |()| new_chat(ctx) }
             div { class: "msgs", id: "msgs",
                 div { class: "col",
                     for (i, m) in msgs.iter().enumerate() {
@@ -801,6 +812,7 @@ fn Chat(ctx: Ctx) -> Element {
             }
             div { class: "dock",
                 Composer { ctx }
+                ModelChip { ex: ctx.ex, en }
                 div { class: "fine", {tr(en, "O Orion pode errar. Confira o que for importante.", "Orion can be wrong. Check anything important.")} }
             }
         }

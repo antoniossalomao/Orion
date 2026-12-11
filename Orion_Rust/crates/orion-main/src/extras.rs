@@ -1,0 +1,638 @@
+//! Editor de notas, menus (modelo, conta, conversa), painel de contexto do chat (contexto, arquivos,
+//! diff, terminal, artefatos) e conflito do vault, no desenho do iced anterior.
+//!
+//! Estado em [`Extras`] (um só valor `Copy` na janela); regras sem interface em [`crate::notes`].
+//! Pedidos ao núcleo (ver `link.rs`): `nota {path}`, `salvar_nota {path,text}`, `contexto {conv}`,
+//! `conflito`, `conflito_salvar {path,text}`, `conflito_descartar {path}` e os avisos `fixar`, `renomear`,
+//! `arquivar`, `apagar`, `diff_decidir`, `terminal` e `sair`.
+use crate::link::Link;
+use crate::model::Conv;
+use crate::notes::{parse_md, visible_nodes, Block, Conflict, CtxData, DiffKind, Inline, Note, Tab, EFFORTS, MODEL_GROUPS, TABS};
+use dioxus::prelude::*;
+use serde_json::{json, Value};
+use std::collections::HashSet;
+
+pub const CSS: &str = include_str!("../assets/extras.css");
+
+fn tr<'a>(en: bool, pt: &'a str, english: &'a str) -> &'a str {
+    if en {
+        english
+    } else {
+        pt
+    }
+}
+
+/// Cenas de prévia (`--screen=`) que abrem o chat com algo deste módulo.
+pub fn is_chat_scene(s: &str) -> bool {
+    matches!(s, "chat" | "collapsed" | "menu-modelo" | "menu-conversa" | "menu-conta" | "editor" | "conflito") || Tab::from_scene(s).is_some()
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Menu {
+    None,
+    Model,
+    Conv,
+    Account,
+}
+
+/// Tudo o que este módulo guarda; os sinais são `Copy`.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Extras {
+    pub menu: Signal<Menu>,
+    /// Aba do painel à direita do chat; `None` = painel fechado.
+    pub tab: Signal<Option<Tab>>,
+    pub model: Signal<String>,
+    pub effort: Signal<usize>,
+    pub editor: Signal<Option<Note>>,
+    pub conflict: Signal<Option<Conflict>>,
+    /// Primeiro clique em "Apagar conversa" só arma a confirmação.
+    pub armed: Signal<bool>,
+    pub renaming: Signal<Option<String>>,
+    pub closed: Signal<HashSet<String>>,
+    pub term: Signal<Vec<String>>,
+    pub data: Signal<CtxData>,
+}
+
+impl Extras {
+    pub fn new(scene: &str) -> Self {
+        let scene = scene.to_string();
+        Self {
+            menu: use_signal({
+                let s = scene.clone();
+                move || match s.as_str() {
+                    "menu-modelo" => Menu::Model,
+                    "menu-conversa" => Menu::Conv,
+                    "menu-conta" => Menu::Account,
+                    _ => Menu::None,
+                }
+            }),
+            tab: use_signal({
+                let s = scene.clone();
+                move || Tab::from_scene(&s)
+            }),
+            model: use_signal(|| "Auto".to_string()),
+            effort: use_signal(|| 1),
+            editor: use_signal({
+                let s = scene.clone();
+                move || (s == "editor").then(|| Note::sample(""))
+            }),
+            conflict: use_signal(move || (scene == "conflito").then(Conflict::sample)),
+            armed: use_signal(|| false),
+            renaming: use_signal(|| None),
+            closed: use_signal(|| ["orion/crates/orion-ai", "orion/crates/orion-ui"].iter().map(|s| s.to_string()).collect()),
+            term: use_signal(Vec::new),
+            data: use_signal(CtxData::sample),
+        }
+    }
+
+    /// Esc: fecha o que estiver aberto, do mais acima para o mais abaixo. `true` se fechou algo.
+    pub fn escape(&self) -> bool {
+        let (mut menu, mut editor, mut conflict, mut armed, mut renaming) = (self.menu, self.editor, self.conflict, self.armed, self.renaming);
+        armed.set(false);
+        if renaming.peek().is_some() {
+            renaming.set(None);
+        } else if *menu.peek() != Menu::None {
+            menu.set(Menu::None);
+        } else if editor.peek().is_some() {
+            editor.set(None);
+        } else if conflict.peek().is_some() {
+            conflict.set(None);
+        } else {
+            return false;
+        }
+        true
+    }
+
+    pub fn toggle_menu(&self, m: Menu) {
+        let mut menu = self.menu;
+        let now = *menu.peek();
+        menu.set(if now == m { Menu::None } else { m });
+        let mut armed = self.armed;
+        armed.set(false);
+    }
+}
+
+/// Abre a nota do vault no editor (a janela só mostra o que o núcleo devolver).
+pub fn open_note(ex: Extras, link: Link, path: String) {
+    let (mut editor, mut menu) = (ex.editor, ex.menu);
+    menu.set(Menu::None);
+    dioxus::core::spawn_forever(async move {
+        if let Ok(v) = link.call("nota", json!({"path":path})).await {
+            editor.set(Some(Note::from_json(&v, &path)));
+        }
+    });
+}
+
+// ---------- ícones ----------
+
+fn xi(name: &str) -> Element {
+    let inner = match name {
+        "pin" => "<path d='M9 4h6l-1 6 3 3H7l3-3zM12 13v7'/>",
+        "edit" => "<path d='M4 20h4L19 9l-4-4L4 16z'/>",
+        "file" => "<path d='M7 3h7l5 5v13H7z'/><path d='M14 3v5h5'/>",
+        "archive" => "<rect x='3' y='4' width='18' height='4' rx='1'/><path d='M5 8v11h14V8M10 12h4'/>",
+        "trash" => "<path d='M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13'/>",
+        "check" => "<path d='M5 12.5l4.5 4.5L19 7.5'/>",
+        "x" => "<path d='M6 6l12 12M18 6L6 18'/>",
+        "chev" => "<path d='M6 9l6 6 6-6'/>",
+        "branch" => "<circle cx='6' cy='6' r='2'/><circle cx='6' cy='18' r='2'/><circle cx='18' cy='8' r='2'/><path d='M6 8v8M18 10c0 4-6 3-12 6'/>",
+        "folder" => "<path d='M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z'/>",
+        "cpu" => "<rect x='7' y='7' width='10' height='10' rx='2'/><path d='M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4'/>",
+        "gear" => "<circle cx='12' cy='12' r='3'/><path d='M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1'/>",
+        "shield" => "<path d='M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z'/>",
+        "keys" => "<rect x='3' y='7' width='18' height='10' rx='2'/><path d='M7 11h.01M11 11h2M17 11h.01M8 14h8'/>",
+        "logout" => "<path d='M10 5H6a1 1 0 00-1 1v12a1 1 0 001 1h4M14 8l4 4-4 4M18 12H9'/>",
+        "side" => "<rect x='3' y='4' width='18' height='16' rx='3'/><path d='M15 4v16'/>",
+        "ext" => "<path d='M14 4h6v6M20 4l-9 9M18 14v5H5V6h5'/>",
+        _ => "",
+    };
+    let svg = format!("<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'>{inner}</svg>");
+    rsx! { span { class: "gi", dangerous_inner_html: svg } }
+}
+
+// ---------- menus ----------
+
+/// Item de menu: ícone opcional, rótulo, descrição, marca de selecionado.
+#[component]
+fn Mi(icon: &'static str, label: String, desc: String, danger: bool, checked: bool, onclick: EventHandler<MouseEvent>) -> Element {
+    rsx! {
+        button { class: if danger { "mi danger" } else { "mi" }, onclick: move |e| onclick.call(e),
+            if !icon.is_empty() { {xi(icon)} }
+            span { class: "ml", b { "{label}" } if !desc.is_empty() { small { "{desc}" } } }
+            if checked { {xi("check")} }
+        }
+    }
+}
+
+#[component]
+fn Group(label: String) -> Element {
+    rsx! { div { class: "mg", "{label}" } }
+}
+
+fn select_model(ex: Extras, name: &str) {
+    let mut model = ex.model;
+    model.set(name.to_string());
+}
+
+/// Seletor de modelo sob o compositor do chat ("Auto ▾"); o menu abre para cima.
+#[component]
+pub fn ModelChip(ex: Extras, en: bool) -> Element {
+    let cur = ex.model.read().clone();
+    let effort = *ex.effort.read();
+    let open = *ex.menu.read() == Menu::Model;
+    let mut menu = ex.menu;
+    rsx! {
+        div { class: "mchip",
+            button { class: "xchip", onclick: move |_| ex.toggle_menu(Menu::Model), "{cur}" {xi("chev")} }
+            if open {
+                div { class: "pop-scrim", onclick: move |_| menu.set(Menu::None) }
+                div { class: "pop up", role: "menu",
+                    Mi { icon: "", label: "Auto", desc: tr(en, "Escolhe pelo tipo de tarefa", "Picks by kind of task"), danger: false, checked: cur == "Auto", onclick: move |_| select_model(ex, "Auto") }
+                    for (prov, models) in MODEL_GROUPS {
+                        Group { key: "{prov}", label: format!("{prov} · {}", tr(en, "Assinatura, pela CLI oficial", "Subscription, via the official CLI")) }
+                        for m in models.iter().filter(|m| !m.is_empty()) {
+                            {
+                                let full = format!("{prov} {m}");
+                                let on = cur == full;
+                                let f2 = full.clone();
+                                rsx! { Mi { key: "{full}", icon: "", label: full, desc: String::new(), danger: false, checked: on, onclick: move |_| select_model(ex, &f2) } }
+                            }
+                        }
+                    }
+                    Group { label: "Orion" }
+                    Mi { icon: "", label: "Orion", desc: tr(en, "APIs gratuitas; ordem e cotas nas configurações", "Free APIs; order and quotas in settings"), danger: false, checked: cur == "Orion", onclick: move |_| select_model(ex, "Orion") }
+                    div { class: "xsep" }
+                    Group { label: tr(en, "Esforço (Claude, Codex, Gemini)", "Effort (Claude, Codex, Gemini)") }
+                    for (i, (pt, e)) in EFFORTS.iter().enumerate() {
+                        Mi { key: "{i}", icon: "", label: tr(en, pt, e), desc: String::new(), danger: false, checked: effort == i, onclick: move |_| { let mut ef = ex.effort; ef.set(i); } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn toggle_pin(link: &Link, convs: Signal<Vec<Conv>>, active: Signal<Option<String>>) {
+    let Some(id) = active.peek().clone() else { return };
+    let mut convs = convs;
+    let mut pinned = false;
+    for c in convs.write().iter_mut().filter(|c| c.id == id) {
+        c.pinned = !c.pinned;
+        pinned = c.pinned;
+    }
+    link.notify("fixar", json!({"id":id,"pinned":pinned}));
+}
+
+/// Tira a conversa ativa da lista (arquivada ou apagada) e volta ao início.
+fn drop_active(link: &Link, op: &str, convs: Signal<Vec<Conv>>, active: Signal<Option<String>>, on_home: EventHandler<()>) {
+    let Some(id) = active.peek().clone() else { return };
+    let mut convs = convs;
+    convs.write().retain(|c| c.id != id);
+    link.notify(op, json!({"id":id}));
+    on_home.call(());
+}
+
+fn commit_rename(ex: Extras, link: &Link, convs: Signal<Vec<Conv>>, active: Signal<Option<String>>, title: Signal<String>) {
+    let (mut renaming, mut title, mut convs) = (ex.renaming, title, convs);
+    let Some(new) = renaming.peek().clone() else { return };
+    renaming.set(None);
+    let new = new.trim().to_string();
+    let Some(id) = active.peek().clone() else { return };
+    if new.is_empty() || *title.peek() == new {
+        return;
+    }
+    title.set(new.clone());
+    for c in convs.write().iter_mut().filter(|c| c.id == id) {
+        c.title = new.clone();
+    }
+    link.notify("renomear", json!({"id":id,"title":new}));
+}
+
+/// Barra do chat: título com o menu da conversa, e o botão do painel de contexto.
+#[component]
+pub fn ChatHead(ex: Extras, link: Link, en: bool, convs: Signal<Vec<Conv>>, active: Signal<Option<String>>, title: Signal<String>, on_home: EventHandler<()>) -> Element {
+    let open = *ex.menu.read() == Menu::Conv;
+    let panel = ex.tab.read().is_some();
+    let renaming = ex.renaming.read().clone();
+    let armed = *ex.armed.read();
+    let current = title.read().clone();
+    let id = active.read().clone();
+    let pinned = convs.read().iter().find(|c| Some(&c.id) == id.as_ref()).map(|c| c.pinned).unwrap_or(false);
+    let (mut menu, mut renaming_sig, mut armed_sig, mut tab) = (ex.menu, ex.renaming, ex.armed, ex.tab);
+    let pin_label = if pinned { tr(en, "Desafixar conversa", "Unpin chat") } else { tr(en, "Fixar conversa", "Pin chat") }.to_string();
+    let (l_rn, l_pin, l_note, l_arch, l_del, l_commit) = (link.clone(), link.clone(), link.clone(), link.clone(), link.clone(), link.clone());
+    rsx! {
+        div { class: "chat-head",
+            div { class: "ttl",
+                if let Some(r) = renaming {
+                    input { class: "rn", value: "{r}", autofocus: true, spellcheck: "false",
+                        oninput: move |e| renaming_sig.set(Some(e.value())),
+                        onkeydown: move |e| match e.key() {
+                            Key::Enter => commit_rename(ex, &l_commit, convs, active, title),
+                            _ => {}
+                        } }
+                } else {
+                    button { class: "ttl-btn", onclick: move |_| ex.toggle_menu(Menu::Conv), b { "{current}" } {xi("chev")} }
+                }
+                if open {
+                    div { class: "pop-scrim", onclick: move |_| menu.set(Menu::None) }
+                    div { class: "pop down", role: "menu",
+                        Mi { icon: "pin", label: pin_label, desc: String::new(), danger: false, checked: false,
+                            onclick: move |_| { toggle_pin(&l_pin, convs, active); menu.set(Menu::None); } }
+                        Mi { icon: "edit", label: tr(en, "Renomear", "Rename"), desc: tr(en, "Título gerado sozinho, editável", "Auto-generated title, editable"), danger: false, checked: false,
+                            onclick: move |_| { renaming_sig.set(Some(title.peek().clone())); menu.set(Menu::None); let _ = &l_rn; } }
+                        Mi { icon: "file", label: tr(en, "Abrir nota no vault", "Open note in vault"), desc: String::new(), danger: false, checked: false,
+                            onclick: move |_| open_note(ex, l_note.clone(), ex.data.peek().note_path.clone()) }
+                        Mi { icon: "archive", label: tr(en, "Arquivar", "Archive"), desc: String::new(), danger: false, checked: false,
+                            onclick: move |_| { menu.set(Menu::None); drop_active(&l_arch, "arquivar", convs, active, on_home); } }
+                        div { class: "xsep" }
+                        if armed {
+                            Mi { icon: "trash", label: tr(en, "Confirmar: apagar de vez", "Confirm: delete for good"), desc: tr(en, "A conversa some e não dá para desfazer", "The chat is removed and can't be undone"), danger: true, checked: false,
+                                onclick: move |_| { armed_sig.set(false); menu.set(Menu::None); drop_active(&l_del, "apagar", convs, active, on_home); } }
+                        } else {
+                            Mi { icon: "trash", label: tr(en, "Apagar conversa", "Delete chat"), desc: String::new(), danger: true, checked: false, onclick: move |_| armed_sig.set(true) }
+                        }
+                    }
+                }
+            }
+            span { class: "sp" }
+            button { class: if panel { "icon-btn on" } else { "icon-btn" }, aria_label: tr(en, "Painel de contexto", "Context panel"), title: tr(en, "Painel de contexto", "Context panel"),
+                onclick: move |_| { let now = *tab.peek(); tab.set(if now.is_some() { None } else { Some(Tab::Context) }); }, {xi("side")} }
+        }
+    }
+}
+
+/// Menu da conta (rodapé da barra lateral).
+#[component]
+pub fn AccountMenu(ex: Extras, link: Link, en: bool, name: String, on_settings: EventHandler<()>) -> Element {
+    if *ex.menu.read() != Menu::Account {
+        return rsx! {};
+    }
+    let mut menu = ex.menu;
+    let l = link.clone();
+    rsx! {
+        div { class: "pop-scrim", onclick: move |_| menu.set(Menu::None) }
+        div { class: "pop acct", role: "menu",
+            div { class: "mhead", b { "{name}" } small { {tr(en, "PC principal", "Main PC")} } }
+            div { class: "xsep" }
+            Mi { icon: "gear", label: tr(en, "Configurações", "Settings"), desc: String::new(), danger: false, checked: false, onclick: move |_| { menu.set(Menu::None); on_settings.call(()); } }
+            Mi { icon: "shield", label: tr(en, "Privacidade e autonomia", "Privacy and autonomy"), desc: String::new(), danger: false, checked: false, onclick: move |_| { menu.set(Menu::None); on_settings.call(()); } }
+            Mi { icon: "keys", label: tr(en, "Atalhos", "Shortcuts"), desc: String::new(), danger: false, checked: false, onclick: move |_| { menu.set(Menu::None); on_settings.call(()); } }
+            div { class: "xsep" }
+            Mi { icon: "logout", label: tr(en, "Sair", "Sign out"), desc: String::new(), danger: false, checked: false, onclick: move |_| { menu.set(Menu::None); l.notify("sair", Value::Null); } }
+        }
+    }
+}
+
+// ---------- painel de contexto ----------
+
+#[component]
+fn Card(title: String, aside: String, tone: String, children: Element) -> Element {
+    rsx! {
+        div { class: "xc",
+            div { class: "xch", b { "{title}" } if !aside.is_empty() { span { class: "{tone}", "{aside}" } } }
+            {children}
+        }
+    }
+}
+
+#[component]
+fn Row(icon: &'static str, text: String, mono: bool) -> Element {
+    rsx! { div { class: if mono { "xr mono" } else { "xr" }, {xi(icon)} span { "{text}" } } }
+}
+
+/// Painel à direita do chat: Contexto, Arquivos, Diff, Terminal e Artefatos.
+#[component]
+pub fn Panel(ex: Extras, link: Link, en: bool) -> Element {
+    let Some(tab) = *ex.tab.read() else { return rsx! {} };
+    let d = ex.data.read().clone();
+    let mut tab_sig = ex.tab;
+    let mut closed = ex.closed;
+    let mut decided = use_signal(|| None::<bool>);
+    let mut cmd = use_signal(String::new);
+    let (l_note, l_diff, l_term) = (link.clone(), link.clone(), link.clone());
+    let closed_now = closed.read().clone();
+    let note_name = d.note_path.rsplit('/').next().unwrap_or("").to_string();
+    let used = d.used_pct.min(100);
+    rsx! {
+        aside { class: "xp",
+            div { class: "xtabs", role: "tablist",
+                for t in TABS {
+                    button { key: "{t.label(false)}", class: if t == tab { "xtab on" } else { "xtab" }, role: "tab", onclick: move |_| tab_sig.set(Some(t)), {t.label(en)} }
+                }
+            }
+            div { class: "xbody",
+                match tab {
+                    Tab::Context => rsx! {
+                        Card { title: tr(en, "Ambiente", "Environment"), aside: String::new(), tone: String::new(),
+                            Row { icon: "folder", text: d.project.clone(), mono: false }
+                            Row { icon: "branch", text: d.branch.clone(), mono: true }
+                            Row { icon: "cpu", text: d.model.clone(), mono: false }
+                        }
+                        Card { title: "Vault", aside: d.note_commit.rsplit(" · ").next().unwrap_or("").to_string(), tone: String::new(),
+                            Row { icon: "file", text: note_name.clone(), mono: false }
+                            Row { icon: "branch", text: d.note_commit.clone(), mono: true }
+                            button { class: "xbtn", onclick: move |_| open_note(ex, l_note.clone(), ex.data.peek().note_path.clone()), {xi("edit")} {tr(en, "Abrir nota", "Open note")} }
+                        }
+                        Card { title: tr(en, "Contexto", "Context"), aside: format!("{used}%"), tone: String::new(),
+                            div { class: "xbar", i { style: "width:{used}%" } }
+                            div { class: "xs", "{d.used_text}" }
+                        }
+                        Card { title: tr(en, "Alterações", "Changes"), aside: format!("+{} −{}", d.plus, d.minus), tone: "delta".to_string(),
+                            for c in d.changes.iter() { Row { key: "{c}", icon: "file", text: c.clone(), mono: true } }
+                            button { class: "xbtn", onclick: move |_| tab_sig.set(Some(Tab::Diff)), {tr(en, "Ver o diff", "View diff")} }
+                        }
+                    },
+                    Tab::Files => rsx! {
+                        div { class: "tree",
+                            for n in visible_nodes(&d.tree, &closed_now) {
+                                {
+                                    let (path, dir, shut) = (n.path.clone(), n.dir, closed_now.contains(&n.path));
+                                    rsx! {
+                                        div { key: "{n.path}", class: if dir { "xt dir" } else { "xt" }, style: "padding-left:{n.depth * 14}px",
+                                            onclick: move |_| if dir { let mut c = closed.write(); if !c.remove(&path) { c.insert(path.clone()); } },
+                                            span { class: "ar", if dir { if shut { "▸" } else { "▾" } } }
+                                            span { class: if n.modified { "xnm mod" } else { "nm" }, "{n.name()}" }
+                                            if n.modified { span { class: "mk", "M" } }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if let Some(g) = d.github.clone() {
+                            Card { title: "GitHub", aside: g.repo.clone(), tone: "dim".to_string(),
+                                div { class: "gh", if g.ci_ok { span { class: "xpill ok", "CI ok" } } else { span { class: "xpill bad", "CI" } } span { class: "mono", "{g.branch}" } }
+                                div { class: "gh", span { class: "xpill", {tr(en, "PR aberto", "Open PR")} } span { class: "xs", "{g.pr}" } }
+                                div { class: "gh", button { class: "xbtn", {tr(en, "Abrir PR", "Open PR")} } button { class: "xbtn", "Merge" } }
+                            }
+                        }
+                    },
+                    Tab::Diff => rsx! {
+                        div { class: "diff",
+                            for f in d.diff.iter() {
+                                div { key: "{f.path}", class: "df", "{f.path}" }
+                                for (i, (k, line)) in f.lines.iter().enumerate() {
+                                    div { key: "{i}", class: match k { DiffKind::Add => "dl add", DiffKind::Del => "dl del", DiffKind::Same => "dl" }, "{line}" }
+                                }
+                            }
+                        }
+                        div { class: "dact",
+                            match *decided.read() {
+                                None => rsx! {
+                                    button { class: "xbtn primary", onclick: move |_| { decided.set(Some(true)); l_diff.notify("diff_decidir", json!({"allow":true})); }, {tr(en, "Aprovar", "Approve")} }
+                                    button { class: "xbtn", onclick: move |_| { decided.set(Some(false)); link.notify("diff_decidir", json!({"allow":false})); }, {tr(en, "Negar", "Deny")} }
+                                },
+                                Some(true) => rsx! { span { class: "res ok", {xi("check")} {tr(en, "Aprovado", "Approved")} } },
+                                Some(false) => rsx! { span { class: "res no", {xi("x")} {tr(en, "Negado", "Denied")} } },
+                            }
+                        }
+                    },
+                    Tab::Terminal => rsx! {
+                        div { class: "term",
+                            div { class: "tout",
+                                for (i, l) in d.terminal.iter().chain(ex.term.read().iter()).enumerate() { div { key: "{i}", "{l}" } }
+                            }
+                            div { class: "tin", span { "PS>" }
+                                input { value: "{cmd}", placeholder: "PowerShell", spellcheck: "false",
+                                    oninput: move |e| cmd.set(e.value()),
+                                    onkeydown: move |e| if e.key() == Key::Enter {
+                                        let c = cmd.peek().trim().to_string();
+                                        if !c.is_empty() {
+                                            let mut t = ex.term;
+                                            t.write().push(format!("PS> {c}"));
+                                            l_term.notify("terminal", json!({"cmd":c}));
+                                            cmd.set(String::new());
+                                        }
+                                    } }
+                            }
+                        }
+                    },
+                    Tab::Artifacts => rsx! {
+                        if d.artifacts.is_empty() {
+                            p { class: "xs pad", {tr(en, "Nenhum artefato nesta conversa.", "No artifacts in this chat.")} }
+                        }
+                        for a in d.artifacts.iter() { Row { key: "{a}", icon: "file", text: a.clone(), mono: true } }
+                    },
+                }
+            }
+        }
+    }
+}
+
+// ---------- editor de notas ----------
+
+fn inl(spans: &[Inline]) -> Element {
+    rsx! {
+        for (i, s) in spans.iter().enumerate() {
+            match s {
+                Inline::Text(t) => rsx! { span { key: "{i}", "{t}" } },
+                Inline::Bold(t) => rsx! { b { key: "{i}", "{t}" } },
+                Inline::Code(t) => rsx! { code { key: "{i}", "{t}" } },
+                Inline::Link(t) => rsx! { a { key: "{i}", class: "wl", "{t}" } },
+            }
+        }
+    }
+}
+
+/// Prévia do markdown, ao lado do texto.
+#[component]
+fn Preview(text: String) -> Element {
+    let blocks = parse_md(&text);
+    rsx! {
+        div { class: "pv",
+            for (i, b) in blocks.iter().enumerate() {
+                match b {
+                    Block::Front(f) => rsx! { pre { key: "{i}", class: "fm", "{f}" } },
+                    Block::Heading(l, s) => match l {
+                        1 => rsx! { h1 { key: "{i}", {inl(s)} } },
+                        2 => rsx! { h2 { key: "{i}", {inl(s)} } },
+                        _ => rsx! { h3 { key: "{i}", {inl(s)} } },
+                    },
+                    Block::Quote(s) => rsx! { blockquote { key: "{i}", {inl(s)} } },
+                    Block::Item(s) => rsx! { div { key: "{i}", class: "li", i { class: "bul" } span { {inl(s)} } } },
+                    Block::Para(s) => rsx! { p { key: "{i}", {inl(s)} } },
+                }
+            }
+        }
+    }
+}
+
+/// Editor em modal: texto à esquerda, prévia à direita, "Salvar e commit".
+#[component]
+pub fn Editor(ex: Extras, link: Link, en: bool) -> Element {
+    let mut err = use_signal(String::new);
+    let mut busy = use_signal(|| false);
+    let mut editor = ex.editor;
+    let Some(note) = ex.editor.read().clone() else { return rsx! {} };
+    let title = note.title();
+    let save = move |_| {
+        if *busy.peek() {
+            return;
+        }
+        let Some(n) = editor.peek().clone() else { return };
+        busy.set(true);
+        err.set(String::new());
+        let l = link.clone();
+        spawn(async move {
+            match l.call("salvar_nota", json!({"path":n.path,"text":n.text})).await {
+                Ok(_) => editor.set(None),
+                Err(e) => err.set(e),
+            }
+            busy.set(false);
+        });
+    };
+    let e = err.read().clone();
+    rsx! {
+        div { class: "xscrim",
+            div { class: "xmodal", role: "dialog", aria_modal: "true",
+                div { class: "xhead",
+                    {xi("file")}
+                    h2 { "{title}" }
+                    span { class: "xpath", "{note.path}" }
+                    span { class: "sp" }
+                    if !e.is_empty() { span { class: "xerr", "{e}" } }
+                    button { class: "btn primary sm", disabled: *busy.read(), onclick: save, {tr(en, "Salvar e commit", "Save and commit")} }
+                    button { class: "icon-btn", aria_label: tr(en, "Fechar", "Close"), onclick: move |_| editor.set(None), {xi("x")} }
+                }
+                div { class: "xsplit",
+                    textarea { class: "src", spellcheck: "false", value: "{note.text}", autofocus: true,
+                        oninput: move |ev| { if let Some(n) = editor.write().as_mut() { n.text = ev.value(); } } }
+                    Preview { text: note.text.clone() }
+                }
+            }
+        }
+    }
+}
+
+// ---------- conflito do vault ----------
+
+/// Conflito do vault: a nota como está lá ao lado da versão nova do Orion, e o texto final.
+/// Nada é gravado sem o clique (REGRAS.md: o usuário é o administrador).
+#[component]
+pub fn VaultConflict(ex: Extras, link: Link, en: bool) -> Element {
+    let mut busy = use_signal(|| false);
+    let mut err = use_signal(String::new);
+    let mut conflict = ex.conflict;
+    let Some(c) = ex.conflict.read().clone() else { return rsx! {} };
+    let (l_save, l_drop) = (link.clone(), link);
+    let save = move |_| {
+        if *busy.peek() {
+            return;
+        }
+        let Some(c) = conflict.peek().clone() else { return };
+        busy.set(true);
+        err.set(String::new());
+        let l = l_save.clone();
+        spawn(async move {
+            match l.call("conflito_salvar", json!({"path":c.path,"text":c.fin})).await {
+                Ok(_) => conflict.set(None),
+                Err(e) => err.set(e),
+            }
+            busy.set(false);
+        });
+    };
+    let drop_it = move |_| {
+        let path = conflict.peek().as_ref().map(|c| c.path.clone()).unwrap_or_default();
+        l_drop.notify("conflito_descartar", json!({"path":path}));
+        conflict.set(None);
+    };
+    let (b, e) = (*busy.read(), err.read().clone());
+    rsx! {
+        div { class: "xscrim",
+            div { class: "xmodal conflict", role: "dialog", aria_modal: "true",
+                div { class: "xhead",
+                    {xi("file")}
+                    h2 { "{c.name()}" }
+                    span { class: "xsub", {tr(en, "Sua nota no vault e a versão nova do Orion diferem", "Your note in the vault and Orion's new version differ")} }
+                    span { class: "sp" }
+                    button { class: "icon-btn", aria_label: tr(en, "Fechar", "Close"), onclick: move |_| conflict.set(None), {xi("x")} }
+                }
+                div { class: "xsides",
+                    div { class: "side1", div { class: "ph", {tr(en, "No vault (sua versão)", "In the vault (your version)")} } pre { "{c.vault}" } }
+                    div { class: "side1", div { class: "ph", {tr(en, "Versão nova do Orion", "Orion's new version")} } pre { "{c.orion}" } }
+                }
+                div { class: "xacts",
+                    span { class: "lbl", {tr(en, "Texto final", "Final text")} }
+                    span { class: "sp" }
+                    if !e.is_empty() { span { class: "xerr", "{e}" } }
+                    button { class: "btn quiet", disabled: b, onclick: move |_| { if let Some(c) = conflict.write().as_mut() { c.use_vault(); } }, {tr(en, "Usar a do vault", "Use the vault's")} }
+                    button { class: "btn quiet", disabled: b, onclick: move |_| { if let Some(c) = conflict.write().as_mut() { c.use_orion(); } }, {tr(en, "Usar a do Orion", "Use Orion's")} }
+                    button { class: "btn ghost", disabled: b, onclick: drop_it, {tr(en, "Descartar proposta", "Discard proposal")} }
+                    button { class: "btn primary sm", disabled: b, onclick: save, {tr(en, "Salvar texto final", "Save final text")} }
+                }
+                textarea { class: "src fin", spellcheck: "false", value: "{c.fin}",
+                    oninput: move |ev| { if let Some(c) = conflict.write().as_mut() { c.fin = ev.value(); } } }
+            }
+        }
+    }
+}
+
+/// Carrega o contexto da conversa ativa e pergunta ao núcleo se há conflito do vault pendente.
+#[component]
+pub fn Host(ex: Extras, link: Link, active: Signal<Option<String>>) -> Element {
+    let l_ctx = link.clone();
+    let res = use_resource(move || {
+        let l = l_ctx.clone();
+        let id = active.read().clone().unwrap_or_default();
+        async move { l.call("contexto", json!({"conv":id})).await.unwrap_or(Value::Null) }
+    });
+    use_effect(move || {
+        let v = res.read().clone();
+        if let Some(v) = v {
+            let mut data = ex.data;
+            data.set(CtxData::from_json(&v));
+        }
+    });
+    use_future(move || {
+        let l = link.clone();
+        async move {
+            if let Ok(v) = l.call("conflito", Value::Null).await {
+                if let Some(c) = Conflict::from_json(&v) {
+                    let mut s = ex.conflict;
+                    s.set(Some(c));
+                }
+            }
+        }
+    });
+    rsx! {}
+}

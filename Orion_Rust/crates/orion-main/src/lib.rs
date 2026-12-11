@@ -5,11 +5,13 @@
 //! - [`model`]: estado e regras sem interface (Face ID, conversas, mensagens), testáveis sem janela
 //! - [`host`]: lado do processo principal (abre o filho e atende os pedidos com o núcleo)
 //! - [`link`]: protocolo e cliente; sem processo principal responde com dados de exemplo
+//! - [`notes`]/[`extras`]: editor de notas, menus, painel de contexto do chat e conflito do vault
 //! - [`ui`]: ilha com Face ID, entrada, início, barra lateral e chat
 
 pub mod host;
 pub mod arquivadas;
 pub mod conhecimento;
+pub mod extras;
 pub mod link;
 pub mod lista;
 pub mod maestro;
@@ -17,6 +19,7 @@ pub mod model;
 pub mod overlays;
 pub mod palette;
 pub mod segundo_plano;
+pub mod notes;
 pub mod ui;
 pub mod work;
 
