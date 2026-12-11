@@ -21,6 +21,7 @@ orion-local.workspace = true
 orion-voice.workspace = true
 orion-app.workspace = true
 orion-onboarding = { path = "../orion-onboarding" }
+orion-main = { path = "../orion-main" }
 orion-updater.workspace = true
 sysinfo.workspace = true
 anyhow.workspace = true
@@ -54,6 +55,9 @@ windows = { version = "0.61", features = ["Security_Credentials_UI", "Foundation
 windows-future = "0.2"
 iced.workspace = true
 orion-platform = { path = "../orion-platform" }
+
+[dev-dependencies]
+orion-settings = { path = "../orion-settings" }
 
 [features]
 # Servidor HTTP local (`orion serve`): desenvolvimento e acesso remoto. O produto não o inclui.

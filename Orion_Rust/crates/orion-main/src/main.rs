@@ -11,9 +11,9 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let scene = args.iter().find_map(|a| a.strip_prefix("--screen=")).unwrap_or("login").to_string();
     if !args.iter().any(|a| a == "--preview") && std::env::var_os(orion_main::CHILD_ENV).is_some() {
-        match Link::connect() {
-            Ok((link, init)) => run(Launch { init, link, scene: String::new(), english: false }),
-            Err(e) => eprintln!("orion-main: {e}"),
+        if let Err(e) = orion_main::run_child() {
+            eprintln!("orion-main: {e}");
+            std::process::exit(1);
         }
         return;
     }

@@ -5,6 +5,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod appmode;
+mod janela;
 mod camera_module;
 mod native_resources;
 mod diary;
@@ -777,6 +778,14 @@ fn main() {
     // Processo filho do primeiro uso: só a interface (Dioxus), sem núcleo; o principal atende os pedidos.
     if std::env::var_os(orion_onboarding::CHILD_ENV).is_some() {
         let code = match orion_onboarding::run_child() {
+            Ok(()) => 0,
+            Err(_) => 1,
+        };
+        std::process::exit(code);
+    }
+    // Processo filho da janela principal: só a interface (Dioxus), sem núcleo; o principal atende os pedidos.
+    if std::env::var_os(orion_main::CHILD_ENV).is_some() {
+        let code = match orion_main::run_child() {
             Ok(()) => 0,
             Err(_) => 1,
         };
