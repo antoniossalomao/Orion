@@ -293,3 +293,34 @@ button:focus-visible, [role="menuitem"]:focus-visible { outline: none; }
 /* o chat agora fica sobre o mesmo céu do início (Fundo); o painel de contexto ganha vidro para não brigar com as estrelas */
 .content .oi > .chatrow { flex: 1; min-height: 0; }
 .chatrow .xp { background: rgba(9,10,13,.62); backdrop-filter: blur(10px); }
+
+/* ======== v2 da barra lateral e da casca ======== */
+/* barra de título: linha de baixo em gradiente do acento, apagando nas pontas */
+.app > .bar { position: relative; }
+.app > .bar::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(74,140,153,.35) 30%, rgba(120,150,230,.25) 70%, transparent); }
+/* barra lateral de vidro escuro, com névoa leve do acento no topo */
+.side { background: linear-gradient(180deg, rgba(74,140,153,.06), transparent 28%), rgba(9,10,13,.72); backdrop-filter: blur(12px); border-right-color: rgba(255,255,255,.06); }
+/* "Nova conversa" vira o botão principal da barra: pílula com borda em gradiente e + no acento */
+.side .nav > .item:first-child { margin-bottom: 6px; padding: 9px 12px; border: 1px solid transparent; border-radius: 11px; color: var(--ink);
+  background: linear-gradient(180deg, rgba(255,255,255,.045), rgba(255,255,255,.015)) padding-box, linear-gradient(#0e1014, #0e1014) padding-box,
+              linear-gradient(135deg, rgba(74,140,153,.55), rgba(255,255,255,.07) 45%, rgba(120,150,230,.3)) border-box;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 8px 22px -16px rgba(74,140,153,.6); }
+.side .nav > .item:first-child .gi { color: var(--acc); }
+.side .nav > .item:first-child:hover { background: linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.025)) padding-box, linear-gradient(#0e1014, #0e1014) padding-box,
+  linear-gradient(135deg, rgba(110,180,195,.8), rgba(255,255,255,.1) 45%, rgba(140,165,240,.45)) border-box; }
+.side .nav > .item:first-child.on::before { display: none; }
+/* item ativo: pílula com um toque do acento e ícone aceso */
+.side .item.on { background: linear-gradient(90deg, rgba(74,140,153,.16), rgba(74,140,153,.04)); color: var(--ink); }
+.side .item.on .gi { color: #8fc7d2; }
+.side .item .gi { transition: color .2s, transform .2s var(--ease-out, var(--ease)); }
+.side .item:hover .gi { transform: translateX(1px); }
+/* títulos de seção com fio que some à direita */
+.side .head { display: flex; align-items: center; gap: 8px; }
+.side .head::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, rgba(255,255,255,.07), transparent); }
+/* projetos: pasta no acento quando ativa */
+.side .lists > .item .gi { color: var(--mute); }
+/* rodapé: cartão do usuário com anel em gradiente no avatar */
+.side-foot { background: rgba(255,255,255,.015); border-top-color: rgba(255,255,255,.06); }
+.side-foot .av { box-shadow: 0 0 0 2px rgba(9,10,13,1), 0 0 0 3.5px rgba(74,140,153,.55); }
+.side-foot .me:hover .av { box-shadow: 0 0 0 2px rgba(9,10,13,1), 0 0 0 3.5px rgba(143,199,210,.85); }
