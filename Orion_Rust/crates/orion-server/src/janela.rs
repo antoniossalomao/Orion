@@ -158,7 +158,13 @@ impl Janela {
                 }
                 r
             }
-            "aprovacoes" => Ok(json!({"approvals": self.aprovacoes().await, "acts": self.decisoes().await})),
+            "aprovacoes" => {
+                let mut acts = self.atos_desfazer().await;
+                if let Value::Array(d) = self.decisoes().await {
+                    acts.extend(d);
+                }
+                Ok(json!({"approvals": self.aprovacoes().await, "acts": acts}))
+            }
             "projetos_cheio" => Ok(self.projetos_cheio().await),
             "rotinas" => Ok(self.rotinas().await),
             "projeto_criar" => {
@@ -399,7 +405,7 @@ impl Janela {
         arr(&v, "sessoes").iter().find(|x| s(x, "sessao_id") == id).and_then(|x| x["project_id"].as_str()).map(str::to_string)
     }
 
-    async fn aprovar(&self, id: &str, allow: bool) -> Result<Value, String> {
+    pub(crate) async fn aprovar(&self, id: &str, allow: bool) -> Result<Value, String> {
         self.api.post(&format!("/approvals/{id}/decide"), json!({"approved": allow})).await?;
         if !allow {
             return Ok(Value::Null);

@@ -351,6 +351,8 @@ pub fn Panel(ex: Extras, link: Link, en: bool) -> Element {
     let mut closed = ex.closed;
     let mut decided = use_signal(|| None::<bool>);
     let mut cmd = use_signal(String::new);
+    // comando que o núcleo pediu para confirmar: Enter de novo com o mesmo texto roda
+    let mut pending_cmd = use_signal(String::new);
     let (l_note, l_diff, l_term) = (link.clone(), link.clone(), link.clone());
     let closed_now = closed.read().clone();
     let note_name = d.note_path.rsplit('/').next().unwrap_or("").to_string();
@@ -419,9 +421,10 @@ pub fn Panel(ex: Extras, link: Link, en: bool) -> Element {
                         }
                         div { class: "dact",
                             match *decided.read() {
+                                None if d.diff.is_empty() => rsx! { span { class: "xs", {tr(en, "Nada aguardando aprovação nesta conversa.", "Nothing waiting for approval in this chat.")} } },
                                 None => rsx! {
-                                    button { class: "xbtn primary", onclick: move |_| { decided.set(Some(true)); l_diff.notify("diff_decidir", json!({"allow":true})); }, {tr(en, "Aprovar", "Approve")} }
-                                    button { class: "xbtn", onclick: move |_| { decided.set(Some(false)); link.notify("diff_decidir", json!({"allow":false})); }, {tr(en, "Negar", "Deny")} }
+                                    button { class: "xbtn primary", onclick: { let id = d.diff_id.clone(); move |_| { decided.set(Some(true)); l_diff.notify("diff_decidir", json!({"allow":true,"id":id})); } }, {tr(en, "Aprovar", "Approve")} }
+                                    button { class: "xbtn", onclick: { let id = d.diff_id.clone(); move |_| { decided.set(Some(false)); link.notify("diff_decidir", json!({"allow":false,"id":id})); } }, {tr(en, "Negar", "Deny")} }
                                 },
                                 Some(true) => rsx! { span { class: "res ok", {xi("check")} {tr(en, "Aprovado", "Approved")} } },
                                 Some(false) => rsx! { span { class: "res no", {xi("x")} {tr(en, "Negado", "Denied")} } },
@@ -440,8 +443,26 @@ pub fn Panel(ex: Extras, link: Link, en: bool) -> Element {
                                         let c = cmd.peek().trim().to_string();
                                         if !c.is_empty() {
                                             let mut t = ex.term;
-                                            t.write().push(format!("PS> {c}"));
-                                            l_term.notify("terminal", json!({"cmd":c}));
+                                            let confirmed = *pending_cmd.peek() == c;
+                                            if !confirmed {
+                                                t.write().push(format!("PS> {c}"));
+                                            }
+                                            pending_cmd.set(String::new());
+                                            let l = l_term.clone();
+                                            spawn(async move {
+                                                match l.call("terminal", json!({"cmd":c,"confirmed":confirmed})).await {
+                                                    Ok(v) => {
+                                                        let lines: Vec<String> = v["lines"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
+                                                        t.write().extend(lines);
+                                                        if v["confirm"].as_bool() == Some(true) {
+                                                            // o texto fica no campo: Enter de novo confirma
+                                                            pending_cmd.set(c.clone());
+                                                            cmd.set(c);
+                                                        }
+                                                    }
+                                                    Err(e) => t.write().push(e),
+                                                }
+                                            });
                                             cmd.set(String::new());
                                         }
                                     } }
