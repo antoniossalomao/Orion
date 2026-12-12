@@ -132,7 +132,14 @@ impl Janela {
             "convs" => self.convs().await,
             "projetos" => self.projetos().await,
             "conversa" => self.conversa(s(&arg, "id")).await,
-            "enviar" => self.enviar(s(&arg, "conv"), s(&arg, "text"), &ids(&arg, "attachments"), &ids(&arg, "images")).await,
+            "enviar" => {
+                let r = self.enviar(s(&arg, "conv"), s(&arg, "text"), &ids(&arg, "attachments"), &ids(&arg, "images")).await;
+                // a janela fechou enquanto o Orion respondia: avisa que a resposta ficou pronta
+                if let Some(t) = r.as_ref().ok().map(|v| s(v, "text")).filter(|t| !t.is_empty() && !self.aberta()) {
+                    crate::janela_avisos::disparar(self, crate::janela_avisos::Evento::Resposta, t).await;
+                }
+                r
+            }
             "permitir_privado" => self.permitir_privado(s(&arg, "conv"), s(&arg, "text")).await,
             "anexar" => crate::janela_anexos::anexar(&self.api, self.projeto_da(s(&arg, "conv")).await).await,
             "aprovar" => self.aprovar(s(&arg, "id"), arg["allow"].as_bool().unwrap_or(false)).await,
@@ -176,6 +183,11 @@ impl Janela {
     /// A pessoa está com a sessão aberta (entrou pela senha, por Face ID ou o núcleo já a aceitou).
     pub fn logado(&self) -> bool {
         self.logado.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// A janela principal está aberta (fechada, o Orion segue na bandeja).
+    pub fn aberta(&self) -> bool {
+        self.eventos.lock().is_some()
     }
 
     /// Mensagem digitada na ilha: vai para uma conversa nova e devolve só o texto da resposta.
@@ -289,6 +301,11 @@ impl Janela {
                 if !conv.is_empty() {
                     self.alias.lock().insert(conv.to_string(), real.clone());
                 }
+                // o padrão de Configurações › Modelos vale para a conversa inteira, escolhido ao criá-la
+                let padrao = self.cfg_ler().get("model").and_then(Value::as_u64).unwrap_or(0);
+                if let Some(agente) = crate::janela_cfg::agente_padrao(padrao) {
+                    crate::janela_cfg::modelo_guardar(&self.dados, &real, agente);
+                }
                 real
             }
             None => conv.to_string(),
@@ -298,7 +315,14 @@ impl Janela {
 
     async fn enviar(&self, conv: &str, text: &str, anexos: &[String], imagens: &[String]) -> Result<Value, String> {
         let id = self.conversa_real(conv).await?;
-        let body = json!({"texto": text, "canal": "web", "anexos": anexos, "imagens": imagens, "sessao_id": id});
+        let mut body = json!({"texto": text, "canal": "web", "anexos": anexos, "imagens": imagens, "sessao_id": id});
+        // conversa criada com Claude ou Codex: o turno vai pela CLI da assinatura, que aceita só texto
+        if let Some(agente) = crate::janela_cfg::modelo_da_conversa(&self.dados, &id) {
+            if !anexos.is_empty() || !imagens.is_empty() {
+                return Err(crate::janela_cfg::so_texto(&agente));
+            }
+            body["assinatura"] = json!({"agente": agente});
+        }
         let ui = conv.to_string();
         let r = consumir(&self.api, "/chat", body, &|t| self.avisar(json!({"ev":"chat_delta","conv":ui,"text":t}))).await?;
         Ok(r.json(&id))
@@ -346,7 +370,7 @@ impl Janela {
         self.dados.join(CFG_FILE)
     }
 
-    fn cfg_ler(&self) -> Map<String, Value> {
+    pub(crate) fn cfg_ler(&self) -> Map<String, Value> {
         std::fs::read(self.cfg_path()).ok().filter(|b| b.len() <= 64 * 1024).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
     }
 
@@ -360,9 +384,17 @@ impl Janela {
     async fn cfg_values(&self) -> Value {
         let mut v = self.cfg_ler();
         let perfil = self.api.perfil().unwrap_or(Value::Null);
+        // como o Orion te chama: o nome do perfil, o mesmo que a persona usa
         if !s(&perfil, "name").is_empty() {
-            v.entry("name").or_insert(json!(s(&perfil, "name")));
-            v.entry("call").or_insert(json!(s(&perfil, "name")));
+            v.insert("call".into(), json!(s(&perfil, "name")));
+        }
+        if let Some(m) = v.get("model").and_then(Value::as_u64).filter(|m| *m >= crate::janela_cfg::MODELOS as u64) {
+            v.insert("model".into(), json!(m.min(crate::janela_cfg::MODELOS as u64 - 1)));
+        }
+        if let Ok(c) = self.api.get("/canvas-config").await {
+            if let Some(i) = crate::janela_cfg::MAESTROS.iter().position(|m| *m == s(&c, "maestro")) {
+                v.insert("maestro".into(), json!(i));
+            }
         }
         v.insert("lang".into(), json!(if s(&perfil, "language") == "en" { 1 } else { 0 }));
         if let Ok(t) = self.api.get("/config/tools").await {
@@ -380,6 +412,7 @@ impl Janela {
             v.insert("voice.claps".into(), json!(saved["clap_enabled"].as_bool().unwrap_or(false)));
             v.insert("mem.sync".into(), json!(saved["vault_sync"].as_bool().unwrap_or(false)));
             crate::janela_cfg::valores_recurso(&saved, &mut v);
+            crate::janela_avisos::valores_telegram(&saved, &mut v);
             v.insert("tone".into(), json!(tom_da_preferencia(saved["tone_directness"].as_u64().unwrap_or(2))));
             v.insert("tone_text".into(), json!(s(&saved, "tone_custom")));
         }
@@ -471,6 +504,18 @@ impl Janela {
                 }
             }
             Plano::Inicio => orion_client::onboarding::set_autostart(on),
+            Plano::Apelido => self.apelido(value.as_str().unwrap_or("")).await,
+            Plano::Telegram => {
+                let saved = self.api.get("/config/runtime").await.map(|r| r["saved"].clone()).unwrap_or(Value::Null);
+                match crate::janela_avisos::eventos_telegram(s(&saved, "telegram_events"), key, on) {
+                    Some(eventos) => match self.api.put("/config/runtime", json!({"telegram_events": eventos})).await {
+                        Ok(_) => self.api.reconfigure().await.map(|_| ()),
+                        Err(e) => Err(e),
+                    },
+                    None => Ok(()),
+                }
+            }
+            Plano::Maestro => self.maestro(pick).await,
             Plano::Local => Ok(()),
         };
         match efeito {
@@ -481,6 +526,28 @@ impl Janela {
             }
             Err(e) => tracing::warn!("configuração {key} não aplicada: {e}"),
         }
+    }
+
+    /// Como o Orion te chama: vai ao perfil e a persona passa a usar o nome novo depois de refeito o núcleo.
+    async fn apelido(&self, nome: &str) -> Result<(), String> {
+        let nome = nome.split_whitespace().collect::<Vec<_>>().join(" ");
+        if nome.is_empty() {
+            return Err("O nome não pode ficar vazio.".into());
+        }
+        self.api.post("/config/name", json!({"name": nome})).await?;
+        self.api.reconfigure().await.map(|_| ())
+    }
+
+    /// Quem planeja as missões (Configurações › Sistema › Maestro). Agente sem CLI ou sem modelo não vale.
+    async fn maestro(&self, pick: usize) -> Result<(), String> {
+        let agente = crate::janela_cfg::MAESTROS.get(pick).ok_or("Maestro desconhecido.")?;
+        let c = self.api.get("/canvas-config").await?;
+        if let Some(o) = c["opcoes"].as_array().and_then(|o| o.iter().find(|o| s(o, "id") == *agente)) {
+            if o["disponivel"] == json!(false) {
+                return Err(format!("{} não pode ser o Maestro agora: {}.", s(o, "nome"), s(o, "motivo")));
+            }
+        }
+        self.api.put("/canvas-config", json!({"maestro": agente})).await.map(|_| ())
     }
 
     async fn ferramenta(&self, i: usize, on: bool) -> Result<(), String> {
@@ -594,7 +661,14 @@ enum Plano {
     /// Tom e instruções extras das respostas (`tone_directness`, `tone_custom`).
     Tom,
     Inicio,
-    /// Sem efeito no núcleo (ainda): a escolha fica guardada em `janela-config.json`.
+    /// Como o Orion te chama: nome do perfil (`/config/name`).
+    Apelido,
+    /// Grupo de avisos que vai ao Telegram (`telegram_events`).
+    Telegram,
+    /// Quem é o Maestro (`/canvas-config`).
+    Maestro,
+    /// Guardado em `janela-config.json`, onde quem usa lê: notificação e som dos avisos
+    /// (`janela_avisos`), modelo padrão das conversas novas e aparência da janela.
     Local,
 }
 
@@ -612,6 +686,9 @@ fn plano_cfg(key: &str) -> Plano {
         "voice.claps" => Plano::Runtime("clap_enabled"),
         "mem.sync" => Plano::Runtime("vault_sync"),
         "sys.boot" => Plano::Inicio,
+        "call" => Plano::Apelido,
+        "maestro" => Plano::Maestro,
+        k if crate::janela_avisos::e_telegram(k) => Plano::Telegram,
         k if crate::janela_cfg::e_recurso(k) => Plano::Recurso,
         "tone" | "tone_text" => Plano::Tom,
         k => SOURCES.iter().find(|(chave, _)| *chave == k).map_or(Plano::Local, |(_, campo)| Plano::Fonte(campo)),

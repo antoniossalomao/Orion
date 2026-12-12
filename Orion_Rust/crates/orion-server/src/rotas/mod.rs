@@ -100,6 +100,7 @@ pub fn router(st: Estado) -> Router {
         .route("/config/chave", post(chave_guardar))
         .route("/config/provedores/ordem", get(provedores_ordem).post(provedores_ordem_salvar))
         .route("/config/language", post(language_save))
+        .route("/config/name", post(name_save))
         .route("/config/recarregar", post(config_recarregar))
         .route("/config/tools", get(tool_permissions_get).put(tool_permissions_save))
         .route("/resources/mcp/:id", get(resources::mcp_configuration))
