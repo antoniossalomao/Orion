@@ -100,18 +100,22 @@ pub fn process(memory: &Arc<Store>, id: &str, project_id: Option<&str>) -> bool 
     let id2 = id.to_string();
     let r = extrair(&raw, &kind, &move |pct| andamento(&m2, &id2, pct * DEPOIS_DA_EXTRACAO / 100));
     let texto = r["text"].as_str().map(String::from);
+    let mut erro = r["error"].as_str().map(String::from);
+    let mut pronto = texto.is_some();
     if let Some(t) = &texto {
         andamento(memory, id, DEPOIS_DA_EXTRACAO);
         let indexou = with_scope(DataScope::project(project_id.map(String::from), false), || memory.index_document(&format!("upload:{id}/{nome}"), &nome, t));
         if let Err(e) = indexou {
+            // sem índice o documento não aparece na busca: não pode ficar como "pronto"
             tracing::error!("indexação do documento falhou: {e}");
+            pronto = false;
+            erro = Some("document_index_failed".into());
         }
     }
-    let erro = r["error"].as_str().map(String::from);
     let _ = memory.tx(|c| {
         c.execute(
             "UPDATE uploads SET status=?,error=?,progress=100 WHERE id=?",
-            orion_store::rusqlite::params![if texto.is_some() { "ready" } else { "error" }, erro, id],
+            orion_store::rusqlite::params![if pronto { "ready" } else { "error" }, erro, id],
         )?;
         Ok(())
     });

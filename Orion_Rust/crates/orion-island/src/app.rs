@@ -157,9 +157,9 @@ fn Desktop(launch: Launch) -> Element {
         });
     }
     {
-        let tx = tx.clone();
+        let (tx, window) = (tx.clone(), window.clone());
         use_future(move || {
-            let (tx, inbox) = (tx.clone(), launch.inbox.clone());
+            let (tx, inbox, window) = (tx.clone(), launch.inbox.clone(), window.clone());
             async move {
                 let Some(mut rx) = inbox.lock().unwrap().take() else { return };
                 while let Some(m) = rx.recv().await {
@@ -174,6 +174,8 @@ fn Desktop(launch: Launch) -> Element {
                         }
                     }
                 }
+                // o principal fechou o canal (saiu ou caiu): a ilha fecha junto em vez de ficar órfã
+                window.close();
             }
         });
     }

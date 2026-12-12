@@ -150,8 +150,12 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps({"data": [{"id": "mock"}]}).encode())
     def do_POST(self):
         n = int(self.headers.get("Content-Length") or 0)
-        body = json.loads(self.rfile.read(n) or b"{}")
-        msgs = body.get("messages", [])
+        try:
+            body = json.loads(self.rfile.read(n) or b"{}")
+            msgs = [m for m in body.get("messages") or [] if isinstance(m, dict)]
+        except (ValueError, AttributeError):
+            # corpo inválido: responde 400 em vez de derrubar a thread com traceback
+            self.send_response(400); self.end_headers(); return
         last = next((m for m in reversed(msgs) if m.get("role") == "user"), {})
         txt = last.get("content") if isinstance(last.get("content"), str) else json.dumps(last.get("content"))
         tools_back = any(m.get("role") == "tool" for m in msgs[-2:])

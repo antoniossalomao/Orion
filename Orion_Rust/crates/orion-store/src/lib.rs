@@ -60,7 +60,11 @@ pub trait Embedder: Send + Sync {
     fn dim(&self) -> usize;
     fn embed(&self, texts: &[String]) -> anyhow::Result<Vec<Vec<f32>>>;
     fn embed_query(&self, text: &str) -> anyhow::Result<Vec<f32>> {
-        Ok(self.embed(&[text.to_string()])?.remove(0))
+        // embedder que devolve lista vazia vira erro, não pânico
+        self.embed(&[text.to_string()])?
+            .into_iter()
+            .next()
+            .ok_or_else(|| anyhow::anyhow!("embedder não devolveu vetor para a consulta"))
     }
 }
 
@@ -162,7 +166,12 @@ impl Store {
         c.execute_batch("BEGIN")?;
         match f(&c) {
             Ok(v) => {
-                c.execute_batch("COMMIT")?;
+                // COMMIT que falha (ex.: SQLITE_BUSY) deixa a transação aberta: desfaz para a
+                // conexão não ficar presa numa transação que as próximas chamadas reaproveitariam
+                if let Err(e) = c.execute_batch("COMMIT") {
+                    let _ = c.execute_batch("ROLLBACK");
+                    return Err(e.into());
+                }
                 Ok(v)
             }
             Err(e) => {
@@ -178,8 +187,16 @@ impl Store {
             .query_row("SELECT 1 FROM sqlite_master WHERE type='table' AND name='meta'", [], |r| r.get(0))
             .optional()?;
         if existe.is_none() {
-            c.execute_batch(&format!("BEGIN;{}COMMIT;", schema::ddl()))?;
-            c.execute("INSERT INTO meta VALUES ('schema_version', ?)", [schema::SCHEMA_VERSION.to_string()])?;
+            // a versão entra no mesmo commit do DDL: queda no meio não deixa banco sem versão
+            let r = c.execute_batch(&format!(
+                "BEGIN;{}INSERT INTO meta VALUES ('schema_version', '{}');COMMIT;",
+                schema::ddl(),
+                schema::SCHEMA_VERSION
+            ));
+            if let Err(e) = r {
+                let _ = c.execute_batch("ROLLBACK");
+                return Err(e.into());
+            }
             return Ok(());
         }
         let mut versao: u32 = c
@@ -389,7 +406,10 @@ impl Store {
 
     /// Abre o backup só para leitura, confere integridade e devolve as contagens.
     pub fn verify_backup(arquivo: &Path) -> Result<Vec<(String, i64)>> {
-        if !std::fs::read(arquivo).is_ok_and(|b| b.starts_with(b"SQLite format 3\0")) {
+        // só o cabeçalho: ler o arquivo inteiro carregaria o banco todo na memória
+        let mut cabecalho = [0u8; 16];
+        let lido = std::fs::File::open(arquivo).and_then(|mut f| std::io::Read::read_exact(&mut f, &mut cabecalho));
+        if lido.is_err() || &cabecalho != b"SQLite format 3\0" {
             return invalid("backup cifrado ou que não é SQLite: conferir e restaurar backup cifrado ainda não é suportado");
         }
         let conn = Connection::open_with_flags(arquivo, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;

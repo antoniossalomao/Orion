@@ -4,7 +4,7 @@
 //! Estado em [`Extras`] (um só valor `Copy` na janela); regras sem interface em [`crate::notes`].
 //! Pedidos ao núcleo (ver `link.rs`): `nota {path}`, `salvar_nota {path,text}`, `contexto {conv}`,
 //! `conflito`, `conflito_salvar {path,text}`, `conflito_descartar {path}` e os avisos `fixar`, `renomear`,
-//! `arquivar`, `apagar`, `diff_decidir`, `terminal` e `sair`.
+//! `arquivar`, `apagar` e `sair`; `diff_decidir {id,allow}` e `terminal {cmd}` → `{lines}` esperam a resposta.
 use crate::link::Link;
 use crate::model::Conv;
 use crate::notes::{parse_md, visible_nodes, Block, Conflict, CtxData, DiffKind, Inline, Note, Tab, EFFORTS, MODEL_GROUPS, TABS};
@@ -51,6 +51,8 @@ pub struct Extras {
     pub closed: Signal<HashSet<String>>,
     pub term: Signal<Vec<String>>,
     pub data: Signal<CtxData>,
+    /// Nota que não abriu (o motivo do núcleo), mostrado por alguns segundos.
+    pub note_err: Signal<Option<String>>,
 }
 
 impl Extras {
@@ -83,6 +85,7 @@ impl Extras {
             closed: use_signal(|| ["orion/crates/orion-ai", "orion/crates/orion-ui"].iter().map(|s| s.to_string()).collect()),
             term: use_signal(Vec::new),
             data: use_signal(move || if preview { CtxData::sample() } else { CtxData::default() }),
+            note_err: use_signal(|| None),
         }
     }
 
@@ -113,13 +116,31 @@ impl Extras {
     }
 }
 
-/// Abre a nota do vault no editor (a janela só mostra o que o núcleo devolver).
+/// Abre a nota do vault no editor (a janela só mostra o que o núcleo devolver); se não abrir, diz por quê.
+///
+/// A tarefa fica na raiz (`spawn_forever`) porque a paleta, que também abre notas, fecha antes da resposta e
+/// levaria junto uma tarefa presa a ela. Os sinais são do `App`; `try_write` não entra em pânico se a janela
+/// já fechou quando a resposta chega.
 pub fn open_note(ex: Extras, link: Link, path: String) {
-    let (mut editor, mut menu) = (ex.editor, ex.menu);
+    let (mut editor, mut menu, mut err) = (ex.editor, ex.menu, ex.note_err);
     menu.set(Menu::None);
+    err.set(None);
+    if path.trim().is_empty() {
+        err.set(Some("Esta conversa ainda não tem nota no vault.".into()));
+        return;
+    }
     dioxus::core::spawn_forever(async move {
-        if let Ok(v) = link.call("nota", json!({"path":path})).await {
-            editor.set(Some(Note::from_json(&v, &path)));
+        match link.call("nota", json!({"path":path})).await {
+            Ok(v) => {
+                if let Ok(mut e) = editor.try_write() {
+                    *e = Some(Note::from_json(&v, &path));
+                }
+            }
+            Err(e) => {
+                if let Ok(mut w) = err.try_write() {
+                    *w = Some(e);
+                }
+            }
         }
     });
 }
@@ -287,10 +308,7 @@ pub fn ChatHead(ex: Extras, link: Link, en: bool, convs: Signal<Vec<Conv>>, acti
                 if let Some(r) = renaming {
                     input { class: "rn", value: "{r}", autofocus: true, spellcheck: "false",
                         oninput: move |e| renaming_sig.set(Some(e.value())),
-                        onkeydown: move |e| match e.key() {
-                            Key::Enter => commit_rename(ex, &l_commit, convs, active, title),
-                            _ => {}
-                        } }
+                        onkeydown: move |e| if e.key() == Key::Enter { commit_rename(ex, &l_commit, convs, active, title) } }
                 } else {
                     button { class: "ttl-btn", onclick: move |_| ex.toggle_menu(Menu::Conv),
                         if pinned { span { class: "ttl-pin", title: tr(en, "Conversa fixada", "Pinned chat"), {xi("pin")} } }
@@ -377,6 +395,9 @@ pub fn Panel(ex: Extras, link: Link, en: bool) -> Element {
     let closed_now = closed.read().clone();
     let note_name = d.note_path.rsplit('/').next().unwrap_or("").to_string();
     let used = d.used_pct.min(100);
+    // o núcleo não informa uso da janela de contexto nem alterações: sem dado, o cartão não aparece
+    let has_usage = used > 0 || !d.used_text.is_empty();
+    let has_changes = !d.changes.is_empty() || d.plus > 0 || d.minus > 0;
     rsx! {
         aside { class: "xp",
             div { class: "xtabs", role: "tablist",
@@ -388,22 +409,32 @@ pub fn Panel(ex: Extras, link: Link, en: bool) -> Element {
                 match tab {
                     Tab::Context => rsx! {
                         Card { title: tr(en, "Ambiente", "Environment"), aside: String::new(), tone: String::new(),
-                            Row { icon: "folder", text: d.project.clone(), mono: false }
-                            Row { icon: "branch", text: d.branch.clone(), mono: true }
-                            Row { icon: "cpu", text: d.model.clone(), mono: false }
+                            if d.project.is_empty() {
+                                Row { icon: "folder", text: tr(en, "Sem projeto", "No project").to_string(), mono: false }
+                            } else {
+                                Row { icon: "folder", text: d.project.clone(), mono: false }
+                            }
+                            if !d.branch.is_empty() { Row { icon: "branch", text: d.branch.clone(), mono: true } }
+                            if !d.model.is_empty() { Row { icon: "cpu", text: d.model.clone(), mono: false } }
                         }
-                        Card { title: "Vault", aside: d.note_commit.rsplit(" · ").next().unwrap_or("").to_string(), tone: String::new(),
-                            Row { icon: "file", text: note_name.clone(), mono: false }
-                            Row { icon: "branch", text: d.note_commit.clone(), mono: true }
-                            button { class: "xbtn", onclick: move |_| open_note(ex, l_note.clone(), ex.data.peek().note_path.clone()), {xi("edit")} {tr(en, "Abrir nota", "Open note")} }
+                        if !d.note_path.is_empty() {
+                            Card { title: "Vault", aside: d.note_commit.rsplit(" · ").next().unwrap_or("").to_string(), tone: String::new(),
+                                Row { icon: "file", text: note_name.clone(), mono: false }
+                                if !d.note_commit.is_empty() { Row { icon: "branch", text: d.note_commit.clone(), mono: true } }
+                                button { class: "xbtn", onclick: move |_| open_note(ex, l_note.clone(), ex.data.peek().note_path.clone()), {xi("edit")} {tr(en, "Abrir nota", "Open note")} }
+                            }
                         }
-                        Card { title: tr(en, "Contexto", "Context"), aside: format!("{used}%"), tone: String::new(),
-                            div { class: "xbar", i { style: "width:{used}%" } }
-                            div { class: "xs", "{d.used_text}" }
+                        if has_usage {
+                            Card { title: tr(en, "Contexto", "Context"), aside: format!("{used}%"), tone: String::new(),
+                                div { class: "xbar", i { style: "width:{used}%" } }
+                                div { class: "xs", "{d.used_text}" }
+                            }
                         }
-                        Card { title: tr(en, "Alterações", "Changes"), aside: format!("+{} −{}", d.plus, d.minus), tone: "delta".to_string(),
-                            for c in d.changes.iter() { Row { key: "{c}", icon: "file", text: c.clone(), mono: true } }
-                            button { class: "xbtn", onclick: move |_| tab_sig.set(Some(Tab::Diff)), {tr(en, "Ver o diff", "View diff")} }
+                        if has_changes {
+                            Card { title: tr(en, "Alterações", "Changes"), aside: format!("+{} −{}", d.plus, d.minus), tone: "delta".to_string(),
+                                for c in d.changes.iter() { Row { key: "{c}", icon: "file", text: c.clone(), mono: true } }
+                                button { class: "xbtn", onclick: move |_| tab_sig.set(Some(Tab::Diff)), {tr(en, "Ver o diff", "View diff")} }
+                            }
                         }
                     },
                     Tab::Files => rsx! {
@@ -545,7 +576,24 @@ pub fn Editor(ex: Extras, link: Link, en: bool) -> Element {
     let mut err = use_signal(String::new);
     let mut busy = use_signal(|| false);
     let mut editor = ex.editor;
-    let Some(note) = ex.editor.read().clone() else { return rsx! {} };
+    let mut note_err = ex.note_err;
+    // aviso de nota que não abriu: some sozinho, a não ser que outro aviso tenha chegado
+    use_effect(move || {
+        if let Some(m) = note_err.read().clone() {
+            spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(2600)).await;
+                if note_err.peek().as_deref() == Some(m.as_str()) {
+                    note_err.set(None);
+                }
+            });
+        }
+    });
+    let Some(note) = ex.editor.read().clone() else {
+        return match note_err.read().clone() {
+            Some(m) => rsx! { div { class: "ov-toast", role: "status", "{m}" } },
+            None => rsx! {},
+        };
+    };
     let title = note.title();
     let save = move |_| {
         if *busy.peek() {

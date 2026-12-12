@@ -24,7 +24,6 @@ pub struct Janela {
     pub(crate) alias: parking_lot::Mutex<HashMap<String, String>>,
     /// Conflito do vault aberto: caminho do original → (proposta, sha256 do original mostrado).
     pub(crate) conflitos: parking_lot::Mutex<HashMap<String, (String, String)>>,
-    /// Ids das tarefas da nuvem na ordem da última lista (os avisos chegam por posição).
     logado: std::sync::atomic::AtomicBool,
     /// Canvas: id da interface → id real (nós, setas, espaços) e espaço aberto.
     pub(crate) canvas_ids: parking_lot::Mutex<HashMap<String, String>>,
@@ -33,12 +32,17 @@ pub struct Janela {
     pub(crate) gesto: parking_lot::Mutex<Option<String>>,
     /// Avisos para a janela aberta (texto da resposta em fluxo). Sem janela, nada é enviado.
     eventos: parking_lot::Mutex<Option<std::sync::mpsc::Sender<Value>>>,
+    /// Ids das tarefas da nuvem em andamento na ordem da última lista (o Cancelar chega por posição).
     pub(crate) nuvem: parking_lot::Mutex<Vec<String>>,
+    /// Ids das tarefas da nuvem já paradas (Trazer e Descartar chegam por posição nesta lista).
+    pub(crate) nuvem_itens: parking_lot::Mutex<Vec<String>>,
+    /// Raiz do vault lida de `/vault/status` (que reindexa tudo): guardada até a configuração mudar.
+    pub(crate) vault_raiz: parking_lot::Mutex<Option<PathBuf>>,
 }
 
 impl Janela {
     pub fn new(api: Api, dados: PathBuf) -> Arc<Self> {
-        Arc::new(Self { api, dados, face: Default::default(), alias: Default::default(), conflitos: Default::default(), nuvem: Default::default(), gesto: Default::default(), canvas_ids: Default::default(), canvas_atual: Default::default(), logado: Default::default(), eventos: Default::default() })
+        Arc::new(Self { api, dados, face: Default::default(), alias: Default::default(), conflitos: Default::default(), nuvem: Default::default(), gesto: Default::default(), canvas_ids: Default::default(), canvas_atual: Default::default(), logado: Default::default(), eventos: Default::default(), nuvem_itens: Default::default(), vault_raiz: Default::default() })
     }
 
     /// Liga (ou desliga, com `None`) o canal dos avisos para a janela que está aberta.
@@ -152,10 +156,12 @@ impl Janela {
             "aprovar" => self.aprovar(s(&arg, "id"), arg["allow"].as_bool().unwrap_or(false)).await,
             "cfg_values" => Ok(self.cfg_values().await),
             "cfg_set" => {
-                self.cfg_set(s(&arg, "key"), arg["value"].clone()).await;
-                Ok(Value::Null)
+                // configuração nova pode trocar a pasta do vault: o caminho guardado é lido de novo
+                self.vault_raiz.lock().take();
+                self.cfg_set(s(&arg, "key"), arg["value"].clone()).await
             }
             "cfg_action" => {
+                self.vault_raiz.lock().take();
                 let r = self.cfg_action(s(&arg, "name"), &arg["arg"]).await;
                 if s(&arg, "name") == "logout" {
                     self.logado.store(false, std::sync::atomic::Ordering::Relaxed);
@@ -182,14 +188,17 @@ impl Janela {
                 let acao = if arg["on"].as_bool().unwrap_or(false) { "conceder" } else { "revogar" };
                 self.api.post(&format!("/rotinas/{}/{acao}", s(&arg, "id")), json!({})).await.map(|_| Value::Null)
             }
-            "rotina_criar" => Err("Crie rotinas pela conversa: peça ao Orion e aprove o arquivo.".into()),
+            // o arquivo de rotina só tem gatilho por frase, palmas, tecla ou Telegram e passos fixos: horário e
+            // pedido livre do formulário não cabem nele, e criar outra coisa enganaria (REGRAS.md: automação sua
+            // vale pelo arquivo concedido)
+            "rotina_criar" => Err("Rotina com horário e pedido livre ainda não é criada por aqui: peça pela conversa (/rotina) e aprove o arquivo.".into()),
             other => {
                 if let Some(r) = self.canvas_op(other, &arg).await {
                     return r;
                 }
+                // avisos sem efeito aqui (`fechar`); a janela mostra o aviso por conta própria
                 self.extra(other, &arg).await.unwrap_or(Ok(Value::Null))
             }
-            // páginas ainda não migradas e avisos sem efeito aqui (a janela mostra o aviso por conta própria)
         }
     }
 
@@ -529,7 +538,9 @@ impl Janela {
         Value::Object(v)
     }
 
-    async fn cfg_set(&self, key: &str, value: Value) {
+    /// Aplica a escolha no núcleo. Falha volta como `Err` para a janela avisar e reler os valores reais;
+    /// o modo autônomo recusado volta com o valor certo em `values` (só liga com a senha).
+    async fn cfg_set(&self, key: &str, value: Value) -> Result<Value, String> {
         let on = value.as_bool().unwrap_or(false);
         let pick = value.as_u64().unwrap_or(0) as usize;
         let efeito: Result<(), String> = match plano_cfg(key) {
@@ -546,7 +557,7 @@ impl Janela {
             Plano::Ferramenta(i) => self.ferramenta(i, on).await,
             // o modo autônomo só liga com a senha ou o Face ID (REGRAS.md): aqui só desliga
             Plano::Autonomo if !on => self.api.post("/modo/autonomo", json!({"ativo": false})).await.map(|_| ()),
-            Plano::Autonomo => Err("O modo autônomo só liga com a senha.".into()),
+            Plano::Autonomo => return Ok(json!({"toast":"O modo autônomo só liga com a senha.","values":{"auto":false}})),
             Plano::NaoPerturbe => {
                 let ate = on.then(|| (chrono::Local::now() + chrono::Duration::hours(8)).format("%H:%M").to_string());
                 self.api.post("/modo/nao-perturbe", json!({"ate": ate})).await.map(|_| ())
@@ -558,10 +569,7 @@ impl Janela {
                 if on && campo != "vault_sync" {
                     patch.insert("voice_enabled".into(), json!(true));
                 }
-                match self.api.put("/config/runtime", Value::Object(patch)).await {
-                    Ok(_) => self.api.reconfigure().await.map(|_| ()),
-                    Err(e) => Err(e),
-                }
+                return self.preferencias(Value::Object(patch)).await;
             }
             Plano::Fonte(campo) => self.api.put("/config/sources", json!({(campo): on})).await.map(|_| ()),
             // REGRAS.md: núcleo imutável; o estilo vai ao modelo como dado (`onboarding::style_context`)
@@ -570,18 +578,12 @@ impl Janela {
                     "tone" => json!({"tone_directness": preferencia_do_tom(pick)}),
                     _ => json!({"tone_custom": texto_do_tom(value.as_str().unwrap_or(""))}),
                 };
-                match self.api.put("/config/runtime", patch).await {
-                    Ok(_) => self.api.reconfigure().await.map(|_| ()),
-                    Err(e) => Err(e),
-                }
+                return self.preferencias(patch).await;
             }
             Plano::Recurso => {
                 let saved = self.api.get("/config/runtime").await.map(|r| r["saved"].clone()).unwrap_or(Value::Null);
                 match crate::janela_cfg::patch_recurso(key, on, &saved) {
-                    Some(patch) => match self.api.put("/config/runtime", Value::Object(patch)).await {
-                        Ok(_) => self.api.reconfigure().await.map(|_| ()),
-                        Err(e) => Err(e),
-                    },
+                    Some(patch) => return self.preferencias(Value::Object(patch)).await,
                     None => Ok(()),
                 }
             }
@@ -610,8 +612,25 @@ impl Janela {
                 if matches!(plano_cfg(key), Plano::Local) {
                     self.cfg_guardar(key, value);
                 }
+                Ok(Value::Null)
             }
-            Err(e) => tracing::warn!("configuração {key} não aplicada: {e}"),
+            Err(e) => {
+                tracing::warn!("configuração {key} não aplicada: {e}");
+                Err(format!("Não apliquei essa configuração: {e}"))
+            }
+        }
+    }
+
+    /// Grava preferências de recursos e refaz o núcleo. Gravado sem refazer (resposta em andamento, aprovação
+    /// aberta) não é erro: a escolha já vale ao reabrir e a tela continua certa; só avisa.
+    async fn preferencias(&self, patch: Value) -> Result<Value, String> {
+        if let Err(e) = self.api.put("/config/runtime", patch).await {
+            tracing::warn!("preferência não gravada: {e}");
+            return Err(format!("Não apliquei essa configuração: {e}"));
+        }
+        match self.api.reconfigure().await {
+            Ok(_) => Ok(Value::Null),
+            Err(e) => Ok(json!({"toast": format!("Salvo. Vale quando o Orion puder recarregar os recursos: {e}")})),
         }
     }
 
@@ -664,8 +683,9 @@ impl Janela {
                 Ok("Tudo pausado. Retome com a senha.".into())
             }
             "wipe" => {
+                // o núcleo só limpa o contexto da conversa; o registro das mensagens e a memória ficam
                 self.api.delete("/historico").await?;
-                Ok("Histórico apagado. As notas no vault continuam.".into())
+                Ok("Contexto da conversa limpo. O registro das mensagens e a memória continuam.".into())
             }
             "vault.backup" => {
                 let r = self.api.post("/vault/backup", json!({})).await?;
@@ -1156,6 +1176,8 @@ mod tests {
         assert_eq!(plano_cfg("tone_text"), Plano::Tom);
         // aparência fica guardada aqui e a janela aplica
         assert_eq!(plano_cfg("font"), Plano::Local);
+        assert_eq!(plano_cfg("maestro"), Plano::Maestro);
+        assert_eq!(crate::janela_cfg::MAESTROS.to_vec(), orion_core::canvas::MAESTRO_OPTIONS.to_vec(), "mesma ordem da tela e do núcleo");
         assert_eq!(preferencia_do_tom(0), 1);
         assert_eq!(tom_da_preferencia(u64::from(preferencia_do_tom(2))), 2);
         assert_eq!(tom_da_preferencia(2), 1);

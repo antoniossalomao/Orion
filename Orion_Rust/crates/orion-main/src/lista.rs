@@ -57,6 +57,14 @@ pub fn ic(name: &str) -> Element {
     rsx! { span { class: "gi", dangerous_inner_html: svg } }
 }
 
+/// Copia `text` para a área de transferência pela WebView; sem a API assíncrona, cai no `execCommand`.
+pub fn copy_text(text: &str) {
+    let lit = serde_json::to_string(text).unwrap_or_else(|_| "\"\"".into());
+    let _ = document::eval(&format!(
+        "(function(t){{function f(){{var a=document.createElement('textarea');a.value=t;a.style.position='fixed';a.style.opacity='0';document.body.appendChild(a);a.select();try{{document.execCommand('copy')}}catch(e){{}}a.remove();}}try{{navigator.clipboard.writeText(t).catch(f)}}catch(e){{f()}}}})({lit});"
+    ));
+}
+
 /// Roda de espera de 10 px (tarefa em andamento).
 pub fn spin() -> Element {
     rsx! { span { class: "pg-spin" } }

@@ -583,10 +583,22 @@ fn alguma_cli() -> bool {
     ["claude", "codex", "agy"].iter().any(|c| orion_ai::delegate::which(c).is_some())
 }
 
+/// Primeiro nome do perfil do primeiro uso, para o briefing e os resumos; sem perfil, o padrão dos trabalhos.
+fn nome_do_usuario(perfil: Option<&orion_core::onboarding::Profile>) -> String {
+    perfil.and_then(|p| p.name.split_whitespace().next().map(str::to_string)).unwrap_or_else(|| orion_core::jobs::JobsConfig::default().nome)
+}
+
+/// O mesmo nome, lido agora do perfil na pasta de dados (rotas e canais).
+pub(crate) fn nome_atual(data_dir: &std::path::Path) -> String {
+    nome_do_usuario(orion_core::onboarding::Profile::load(data_dir).ok().flatten().as_ref())
+}
+
 /// Configuração dos trabalhos periódicos a partir das preferências.
 fn jobs_config(settings: &Settings) -> anyhow::Result<orion_core::jobs::JobsConfig> {
+    let perfil = orion_core::onboarding::Profile::load(&settings.data_dir)?;
     Ok(orion_core::jobs::JobsConfig {
-        backup_dir: if orion_core::onboarding::Profile::load(&settings.data_dir)?.is_some() { None } else { settings.backup_dir.clone() },
+        nome: nome_do_usuario(perfil.as_ref()),
+        backup_dir: if perfil.is_some() { None } else { settings.backup_dir.clone() },
         backup_keep: settings.backup_keep,
         vault_dir: settings.vault_dir.clone(),
         // `~/...` e `..` resolvidos como no guarda de caminhos, senão o índice não casaria com o bloqueio
@@ -780,8 +792,7 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
                 skills_cat = Some(arc);
             }
         }
-        if let Some(t) = &tela {
-            let _ = t;
+        if tela.is_some() {
             let _ =
                 policy.register_tool(orion_policy::ToolSpec { external: true, ..orion_policy::ToolSpec::new("buscar_tela", orion_policy::Risk::Read) }, None);
             extra.push(orion_core::screen_memory::screen_tool(memory.clone()));
@@ -955,9 +966,9 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         Some(a) => {
             let mut ex = orion_core::rotinas::Executor::new(rotinas.clone(), a.tools.clone(), policy.clone(), memory.clone(), ops.clone());
             ex.modos = Some(modos.clone());
-            let (o, b) = (ops.clone(), settings.briefing_calendar_email.clone());
-            let _ = b;
-            ex.briefing = Some(Arc::new(move || orion_core::briefing::build_briefing(&o, orion_core::util::agora(), "Antônio", None)));
+            let o = ops.clone();
+            let nome = nome_do_usuario(orion_core::onboarding::Profile::load(&settings.data_dir).ok().flatten().as_ref());
+            ex.briefing = Some(Arc::new(move || orion_core::briefing::build_briefing(&o, orion_core::util::agora(), &nome, None)));
             let tb = orion_core::tarefas_bg::TarefasBg::new(memory.clone(), ops.clone(), a.clone(), Some(custos.clone()), Some(modos.clone()));
             let tb = Arc::new(tb);
             tb.retomar_fila();
@@ -975,6 +986,7 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         gateway.clone().map(|g| g as Arc<dyn orion_core::memory::Completer>),
         Some(modos.clone()),
     ));
+    ler_depois.retomar_pendentes();
     let pesquisa = match (&agent, &settings.vault_dir) {
         (Some(a), Some(v)) if settings.web_tools => {
             let cap = orion_core::capture::Capturer::new(v.clone(), &settings.capture_folder);
@@ -1026,6 +1038,26 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
     } else {
         None
     };
+    // Agenda do briefing (REGRAS.md: agenda do briefing é leitura fixa, sem modelo): só com o e-mail e a
+    // ferramenta configurados e a ferramenta classificada como leitura no mcp.json; sem isso, desligada.
+    let agenda_briefing: Option<Arc<orion_core::briefing::Agenda>> = match &mcp_geral {
+        Some(m) if !settings.briefing_calendar_email.trim().is_empty() && !settings.briefing_calendar_tool.trim().is_empty() => {
+            let (mc, h) = (m.clone(), tokio::runtime::Handle::current());
+            let call: orion_core::agenda::Chamada = Arc::new(move |tool: &str, args: serde_json::Map<String, serde_json::Value>| {
+                let (mc, h, tool) = (mc.clone(), h.clone(), tool.to_string());
+                // thread própria: quem chama já está fora do executor (spawn_blocking), mas `block_on` nunca
+                // pode rodar numa thread do executor
+                std::thread::spawn(move || h.block_on(async move { mc.call(&tool, args, 30.0).await }))
+                    .join()
+                    .map_err(|_| anyhow::anyhow!("consulta da agenda interrompida"))
+            });
+            let o = ops.clone();
+            let audit: orion_core::agenda::Audit = Arc::new(move |e: &serde_json::Value| o.audit_add(e).map(|_| ()).map_err(Into::into));
+            orion_core::agenda::agenda_do_briefing(settings.briefing_calendar_tool.trim(), &settings.briefing_calendar_email, &m.specs(), call, Some(audit))
+                .map(|a| Arc::new(move |agora: f64| a.consultar(agora)) as Arc<orion_core::briefing::Agenda>)
+        }
+        _ => None,
+    };
     let telegram = match (&agent, Some(settings.telegram_token.clone()).filter(|t| !t.is_empty()).or_else(|| get_secret("ORION_TELEGRAM_TOKEN"))) {
         (Some(a), Some(token)) if settings.telegram_enabled && !settings.telegram_allowed_users.is_empty() => {
             let cap = settings.vault_dir.as_ref().map(|v| Arc::new(orion_core::capture::Capturer::new(v.clone(), &settings.capture_folder)));
@@ -1041,6 +1073,8 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
             ) {
                 Ok(t) => {
                     *t.modos.lock() = Some(modos.clone());
+                    *t.nome.lock() = nome_atual(&settings.data_dir);
+                    *t.agenda.lock() = agenda_briefing.clone();
                     *t.eventos.lock() = settings.telegram_events.split(',').map(|e| e.trim().to_lowercase()).filter(|e| !e.is_empty()).collect();
                     if settings.telegram_voice_reply {
                         *t.speaker.lock() = speaker.clone();
@@ -1101,6 +1135,9 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
             .com_modos(modos.clone())
             .com_downloads(downloads.clone())
             .com_historicos(historicos.clone());
+        if let Some(a) = &agenda_briefing {
+            j = j.com_agenda(a.clone());
+        }
         if let Some(vg) = &vigia {
             j = j.com_vigia(vg.clone());
         }
@@ -1454,4 +1491,18 @@ pub fn load_providers(settings: &mut Settings, memory: &Store) -> anyhow::Result
     memory.meta_set("providers:configuration", Some(&serde_json::to_string(&providers)?))?;
     settings.provedores = providers;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn briefing_usa_o_nome_do_perfil() {
+        let perfil: orion_core::onboarding::Profile = serde_json::from_value(serde_json::json!({
+            "version":1,"user":"maria","name":"  Maria Souza ","language":"pt-BR","vault":null,"projects":null,
+            "backup":null,"telegram_users":[],"telegram_2fa":false})).unwrap();
+        assert_eq!(nome_do_usuario(Some(&perfil)), "Maria");
+        assert_eq!(nome_do_usuario(None), orion_core::jobs::JobsConfig::default().nome);
+    }
 }

@@ -1381,7 +1381,8 @@ mod tests {
         assert_eq!(h("projetos".into(), serde_json::Value::Null).await.unwrap(), json!([]));
 
         // Configurações: o núcleo é a fonte e o que não tem efeito nele fica guardado ao lado dos dados
-        h("cfg_set".into(), json!({"key":"tools.1","value":true})).await.unwrap();
+        // liberar ferramentas pede a senha: a recusa volta para a tela, em vez de sumir
+        assert!(h("cfg_set".into(), json!({"key":"tools.1","value":true})).await.is_err());
         h("cfg_set".into(), json!({"key":"tone","value":2})).await.unwrap();
         h("cfg_set".into(), json!({"key":"auto","value":true})).await.unwrap();
         let v = h("cfg_values".into(), serde_json::Value::Null).await.unwrap();

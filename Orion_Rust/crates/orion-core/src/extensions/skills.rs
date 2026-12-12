@@ -68,7 +68,7 @@ pub fn cabecalho(texto: &str) -> R<SkillHeader> {
     }
     let m = v.as_mapping().ok_or_else(|| serr("frontmatter_invalid"))?;
     let permitidos = ["name", "description", "license", "compatibility", "metadata", "allowed-tools"];
-    if m.keys().any(|k| k.as_str().map_or(true, |k| !permitidos.contains(&k))) {
+    if m.keys().any(|k| k.as_str().is_none_or(|k| !permitidos.contains(&k))) {
         return Err(serr("frontmatter_invalid"));
     }
     let name = texto_opcional(m, "name", 64)?.filter(|n| !n.is_empty() && NOME.is_match(n)).ok_or_else(|| serr("frontmatter_invalid"))?;
@@ -248,7 +248,7 @@ impl Skill {
             if ESQUEMA.is_match(&alvo) || alvo.contains('?') {
                 return Err(serr("reference_out_of_scope"));
             }
-            let alvo = alvo.trim_end_matches(|c| c == ')' || c == '.' || c == ',').to_string();
+            let alvo = alvo.trim_end_matches([')', '.', ',']).to_string();
             safe_file(&self.root, &alvo, 256_000)?;
             if !references.contains(&alvo) {
                 references.push(alvo);

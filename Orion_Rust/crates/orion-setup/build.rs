@@ -104,7 +104,7 @@ fn generate_ico_file(size: u32) -> Vec<u8> {
         }
     }
 
-    let mask_row_bytes = ((size + 31) / 32) * 4;
+    let mask_row_bytes = size.div_ceil(32) * 4;
     let mask_bytes = (mask_row_bytes * size) as usize;
     let dib_size = 40 + bgra.len() + mask_bytes;
 

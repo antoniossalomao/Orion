@@ -13,7 +13,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 
 static NOME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z0-9][a-z0-9-]{0,63}$").unwrap());
-static FRONT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)\A---[ \t]*\n(.*?)\n---[ \t]*(?:\n|\z)").unwrap());
+// aceita CRLF: SKILL.md salvo no Bloco de Notas do Windows vem com `\r\n`
+static FRONT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)\A---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\z)").unwrap());
 pub const MAX_DESCRICAO: usize = 1024;
 pub const MAX_CORPO: usize = 20_000;
 pub const MAX_NO_PROMPT: usize = 30;
@@ -47,6 +48,8 @@ fn valor(bruto: &str) -> String {
 
 /// YAML mínimo (`chave: valor`, uma linha): basta para nome e descrição.
 pub fn frontmatter(texto: &str) -> (BTreeMap<String, String>, String) {
+    // BOM do UTF-8 (editores do Windows) esconderia o `---` inicial
+    let texto = texto.strip_prefix('\u{feff}').unwrap_or(texto);
     let Some(m) = FRONT.captures(texto) else { return (BTreeMap::new(), texto.to_string()) };
     let mut campos = BTreeMap::new();
     for linha in m[1].lines() {
@@ -224,4 +227,24 @@ pub fn skill_tool(catalogo: Arc<parking_lot::RwLock<SkillCatalog>>) -> Tool {
         obj(json!({"nome": {"type": "string"}}), &["nome"]),
         move |a| Ok(catalogo.read().load(&a.s("nome")?)),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frontmatter_aceita_crlf_e_bom() {
+        let (c, corpo) = frontmatter("\u{feff}---\r\nname: minha-skill\r\ndescription: \"faz algo\"\r\n---\r\ncorpo aqui\r\n");
+        assert_eq!(c.get("name").map(String::as_str), Some("minha-skill"));
+        assert_eq!(c.get("description").map(String::as_str), Some("faz algo"));
+        assert_eq!(corpo.trim(), "corpo aqui");
+    }
+
+    #[test]
+    fn frontmatter_sem_cabecalho_devolve_texto() {
+        let (c, corpo) = frontmatter("só texto");
+        assert!(c.is_empty());
+        assert_eq!(corpo, "só texto");
+    }
 }

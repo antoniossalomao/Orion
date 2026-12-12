@@ -75,6 +75,34 @@ impl Export {
         Ok(raw)
     }
 
+    /// `search_context` à parte: a busca abre o SQLite e chama o embedder (HTTP bloqueante), então roda
+    /// fora do executor async.
+    async fn buscar_contexto(&self, row: &serde_json::Map<String, Value>, args: &Value) -> Result<Value, &'static str> {
+        let pid = row["project_id"].as_str().map(String::from);
+        let (mem, q) = (self.memory.clone(), args["query"].as_str().unwrap_or("").to_string());
+        let hits = tokio::task::spawn_blocking(move || with_scope(DataScope::project(pid, false), || mem.search(&q, 15, &[Kind::Fact, Kind::Chunk])))
+            .await
+            .map_err(|_| "export_operation_unavailable")?
+            .map_err(|_| "export_operation_unavailable")?;
+        let itens: Vec<Value> = hits
+            .iter()
+            .filter(|h| self.policy.path_guard.check_read(&h.source).is_none())
+            .map(|h| json!({"kind": h.kind.as_str(), "id": h.id, "text": h.text.chars().take(1200).collect::<String>(), "source": h.source}))
+            .collect();
+        Ok(json!({"items": itens, "external_content": true}))
+    }
+
+    async fn chamar(&self, ctx: &Ctx, permissao: &str, name: &str, esquema: &Value, args: Value) -> Result<String, &'static str> {
+        let row = self.permitido(ctx, permissao, name)?;
+        let args = if args.is_null() { json!({}) } else { args };
+        let valido = jsonschema::validator_for(esquema).map(|v| v.is_valid(&args)).map_err(|_| "export_operation_unavailable")?;
+        if !valido {
+            return Err("export_operation_unavailable");
+        }
+        let v = if name == "search_context" { self.buscar_contexto(&row, &args).await? } else { self.dados(&row, name, &args)? };
+        Self::serializar(&v)
+    }
+
     fn dados(&self, row: &serde_json::Map<String, Value>, op: &str, args: &Value) -> Result<Value, &'static str> {
         let pid = row["project_id"].as_str().map(String::from);
         fn falha<E>(_: E) -> &'static str {
@@ -84,12 +112,6 @@ impl Export {
         let bloqueado = |fonte: &str| self.policy.path_guard.check_read(fonte).is_some();
         with_scope(DataScope::project(pid.clone(), false), || -> Result<Value, &'static str> {
             match op {
-                "search_context" => {
-                    let q = args["query"].as_str().unwrap_or("");
-                    let hits = self.memory.search(q, 15, &[Kind::Fact, Kind::Chunk]).map_err(falha)?;
-                    let itens: Vec<Value> = hits.iter().filter(|h| !bloqueado(&h.source)).map(|h| json!({"kind": h.kind.as_str(), "id": h.id, "text": corta(&h.text, 1200), "source": h.source})).collect();
-                    Ok(json!({"items": itens, "external_content": true}))
-                }
                 "list_facts" => {
                     let rows = self.memory.query("SELECT id,substr(text,1,1200) AS text,source,created_at,updated_at FROM facts WHERE project_id IS ? ORDER BY updated_at DESC LIMIT 15", &[&pid]).map_err(falha)?;
                     Ok(json!({"items": rows.iter().filter(|r| !bloqueado(r["source"].as_str().unwrap_or(""))).collect::<Vec<_>>()}))
@@ -153,15 +175,7 @@ impl Handler for Export {
     fn call_tool<'a>(&'a self, ctx: &'a Ctx, name: &'a str, args: Value) -> BoxFuture<'a, RpcResult<Value>> {
         Box::pin(async move {
             let Some((_, permissao, _, esquema)) = ferramentas().into_iter().find(|t| t.0 == name) else { return Ok(indisponivel()) };
-            let r = (|| -> Result<String, &'static str> {
-                let row = self.permitido(ctx, permissao, name)?;
-                let args = if args.is_null() { json!({}) } else { args };
-                let validador = jsonschema::validator_for(&esquema).map_err(|_| "export_operation_unavailable")?;
-                if !validador.is_valid(&args) {
-                    return Err("export_operation_unavailable");
-                }
-                Self::serializar(&self.dados(&row, name, &args)?)
-            })();
+            let r = self.chamar(ctx, permissao, name, &esquema, args).await;
             Ok(match r {
                 Ok(t) => json!({"content": [{"type": "text", "text": t}]}),
                 Err(_) => indisponivel(),

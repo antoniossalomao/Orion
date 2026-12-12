@@ -28,6 +28,8 @@ fn arqs_de(v: &Value) -> Vec<Arq> {
 #[component]
 pub fn Arquivadas(link: Signal<Link>, en: bool, on_desarquivar: EventHandler<(String, String)>) -> Element {
     let mut lista = use_signal(Vec::<Arq>::new);
+    // apagar é de vez: o primeiro clique só pede confirmação na própria linha
+    let mut apagando = use_signal(|| None::<String>);
     use_hook(|| {
         spawn(async move {
             let l = link.peek().clone();
@@ -43,7 +45,8 @@ pub fn Arquivadas(link: Signal<Link>, en: bool, on_desarquivar: EventHandler<(St
                 div { class: "pg-rows",
                     for a in itens.iter() {
                         {
-                            let (i1, i2, t1) = (a.id.clone(), a.id.clone(), a.t.clone());
+                            let (i1, i2, i3, t1) = (a.id.clone(), a.id.clone(), a.id.clone(), a.t.clone());
+                            let confirmando = apagando.read().as_deref() == Some(a.id.as_str());
                             rsx! {
                                 div { class: "pg-li", key: "{a.id}",
                                     div { class: "pg-lx", div { class: "pg-lt", "{a.t}" } div { class: "pg-ld", "{a.proj} · {a.quando}" } }
@@ -53,10 +56,16 @@ pub fn Arquivadas(link: Signal<Link>, en: bool, on_desarquivar: EventHandler<(St
                                             lista.write().retain(|x| x.id != i1);
                                             on_desarquivar.call((i1.clone(), t1.clone()));
                                         }, {tr(en, "Desarquivar", "Unarchive")} }
-                                        button { class: "icon-btn", title: tr(en, "Apagar de vez", "Delete for good"), onclick: move |_| {
-                                            link.peek().notify("apagar_arquivada", json!({"id": i2.clone()}));
-                                            lista.write().retain(|x| x.id != i2);
-                                        }, {ic("trash")} }
+                                        if confirmando {
+                                            button { class: "btn ghost danger sm", onclick: move |_| {
+                                                link.peek().notify("apagar_arquivada", json!({"id": i2.clone()}));
+                                                lista.write().retain(|x| x.id != i2);
+                                                apagando.set(None);
+                                            }, {tr(en, "Apagar de vez", "Delete for good")} }
+                                            button { class: "btn ghost sm", onclick: move |_| apagando.set(None), {tr(en, "Cancelar", "Cancel")} }
+                                        } else {
+                                            button { class: "icon-btn", title: tr(en, "Apagar de vez", "Delete for good"), onclick: move |_| apagando.set(Some(i3.clone())), {ic("trash")} }
+                                        }
                                     }
                                 }
                             }

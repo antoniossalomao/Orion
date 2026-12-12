@@ -172,7 +172,10 @@ async fn socket_voz(st: Estado, origem_ok: bool, ja_auth: Option<bool>, socket: 
                     "stop" => {
                         acumulando = false;
                         let audio = std::mem::take(&mut buffer);
-                        if !audio.is_empty() {
+                        if !audio.is_empty() && tarefa.as_ref().is_some_and(|t| !t.is_finished()) {
+                            // um turno por vez, como no áudio direto: o anterior não é largado rodando
+                            let _ = tx.lock().await.send(Message::Text(json!({"type": "error", "msg": "ainda estou no turno anterior"}).to_string())).await;
+                        } else if !audio.is_empty() {
                             let canal = WsCanal { tx: tx.clone() };
                             let (ag, tr, sp, md, vz, falar) = (
                                 Some(agent.clone()),

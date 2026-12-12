@@ -36,9 +36,7 @@ fn validar_escopo(st: &Estado, scope: &str) -> ApiResult<()> {
     Ok(())
 }
 
-fn em_thread<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> impl std::future::Future<Output = ApiResult<T>> {
-    async move { tokio::task::spawn_blocking(f).await.map_err(|e| ApiError::from(anyhow::anyhow!(e))) }
-}
+async fn em_thread<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> ApiResult<T> { tokio::task::spawn_blocking(f).await.map_err(|e| ApiError::from(anyhow::anyhow!(e))) }
 
 fn zip_corpo(headers: &HeaderMap, corpo: &Bytes) -> ApiResult<()> {
     let tipo = headers.get("content-type").and_then(|h| h.to_str().ok()).unwrap_or("").split(';').next().unwrap_or("").trim().to_string();

@@ -54,8 +54,9 @@ pub enum ErroProcesso {
 
 /// Roda o argv sem shell, sem entrada padrão, com ambiente limpo e tempo-limite.
 pub fn rodar(argv: &[String], cwd: Option<&Path>, timeout: Duration, env: Option<HashMap<String, String>>) -> Result<Saida, ErroProcesso> {
-    let mut cmd = Command::new(&argv[0]);
-    cmd.args(&argv[1..]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let Some((exe, args)) = argv.split_first() else { return Err(ErroProcesso::Io(std::io::Error::other("comando vazio"))) };
+    let mut cmd = Command::new(exe);
+    cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     if let Some(c) = cwd {
         cmd.current_dir(c);
     }

@@ -39,9 +39,10 @@ pub fn so_um_link(texto: &str) -> Option<String> {
     (SO_LINK.is_match(t) && t.chars().count() <= MAX_URL).then(|| t.to_string())
 }
 
+/// Link http(s) sem espaço nem quebra de linha (o link vai para o cabeçalho da nota no vault).
 pub fn url_valida(bruta: &str) -> R<String> {
     let url = bruta.trim();
-    let ok = url::Url::parse(url).ok().is_some_and(|u| ["http", "https"].contains(&u.scheme()) && u.host_str().is_some()) && url.chars().count() <= MAX_URL && !url.contains(' ');
+    let ok = url::Url::parse(url).ok().is_some_and(|u| ["http", "https"].contains(&u.scheme()) && u.host_str().is_some()) && url.chars().count() <= MAX_URL && !url.chars().any(|c| c.is_whitespace() || c.is_control());
     if ok { Ok(url.into()) } else { Err(LerDepoisError("link inválido (só http e https)".into())) }
 }
 
@@ -122,6 +123,30 @@ impl LerDepois {
         let me = self.clone();
         tokio::spawn(async move {
             let _ = me.processar(rid).await;
+        });
+    }
+
+    /// Na subida, retoma o que ficou `pendente` (o Orion fechou no meio, ou o pânico estava ligado quando
+    /// o link chegou), um de cada vez. Só com vault e web ligados; `processar` confere o pânico de novo.
+    pub fn retomar_pendentes(self: &Arc<Self>) {
+        if self.vault.is_none() || !self.web {
+            return;
+        }
+        let ids: Vec<i64> = self
+            .memory
+            .query("SELECT id FROM read_later WHERE status='pendente' ORDER BY id LIMIT 50", &[])
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|r| r["id"].as_i64())
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
+        let me = self.clone();
+        tokio::spawn(async move {
+            for rid in ids {
+                let _ = me.processar(rid).await;
+            }
         });
     }
 
@@ -208,5 +233,20 @@ impl LerDepois {
             Ok(())
         })?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn url_valida_recusa_quebra_de_linha_e_esquema_estranho() {
+        assert!(url_valida(" https://exemplo.com/a ").is_ok());
+        assert!(url_valida("https://exemplo.com/a\nfonte: x").is_err());
+        assert!(url_valida("https://exemplo.com/a b").is_err());
+        assert!(url_valida("file:///etc/passwd").is_err());
+        assert!(e_video("https://www.youtube.com/watch?v=1"));
+        assert!(!e_video("https://notyoutube.com/x"));
     }
 }

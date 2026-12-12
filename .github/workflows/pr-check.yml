@@ -36,7 +36,11 @@ jobs:
       CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      # A versão vem do Orion_Rust/rust-toolchain.toml (1.97.0); `stable` compilaria com outra versão.
+      - name: Toolchain do rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          rustc -Vv
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: Orion_Rust -> C:/t

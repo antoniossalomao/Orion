@@ -227,8 +227,10 @@ pub async fn conversation_context(
         Some(pid) => st.memory.project_preferences(pid)?,
         None => Default::default(),
     };
+    // a janela mostra o nome do projeto no painel de contexto
+    let project_name = session.project_id.as_deref().and_then(|pid| Projects::new(st.memory.clone()).get(pid).ok()).and_then(|p| p["name"].as_str().map(str::to_owned));
     Ok(Json(
-        json!({"session_id":sid,"project_id":session.project_id,"pinned_messages":pins,"annotations":st.memory.message_annotations(&sid)?,"summary":summary,"compacted":summary.is_some(),"references":references,"preferences":preferences,"pinned_limit_chars":8000,"reference_limit_chars":24000,"external_context":!pins.is_empty() || !references.is_empty()}),
+        json!({"session_id":sid,"project_id":session.project_id,"project_name":project_name,"pinned_messages":pins,"annotations":st.memory.message_annotations(&sid)?,"summary":summary,"compacted":summary.is_some(),"references":references,"preferences":preferences,"pinned_limit_chars":8000,"reference_limit_chars":24000,"external_context":!pins.is_empty() || !references.is_empty()}),
     ))
 }
 
@@ -367,14 +369,14 @@ pub async fn voce_fez_exportar(_: Admin, State(st): State<Estado>, Json(q): Json
 /// Resumo semanal (atividade, pendências, decisões, agenda e foco), montado agora e sem modelo.
 pub async fn weekly_summary(_: Admin, State(st): State<Estado>) -> Json<Value> {
     let agora = orion_core::util::agora();
-    let markdown = orion_core::briefing::build_weekly_md(&st.ops, &st.memory, agora, "Antônio", None);
+    let markdown = orion_core::briefing::build_weekly_md(&st.ops, &st.memory, agora, &crate::estado::nome_atual(&st.settings.data_dir), None);
     Json(json!({"markdown": markdown}))
 }
 
 /// Grava o resumo semanal no vault, só por clique seu e sem sobrescrever a nota da semana.
 pub async fn weekly_summary_export(_: Admin, State(st): State<Estado>) -> ApiResult<Json<Value>> {
     let agora = orion_core::util::agora();
-    let markdown = orion_core::briefing::build_weekly_md(&st.ops, &st.memory, agora, "Antônio", None);
+    let markdown = orion_core::briefing::build_weekly_md(&st.ops, &st.memory, agora, &crate::estado::nome_atual(&st.settings.data_dir), None);
     let hoje = Local::now();
     // A nota é da semana ISO em que você está; o nome do arquivo usa a segunda-feira dela.
     let segunda = hoje.date_naive() - chrono::Duration::days(chrono::Datelike::weekday(&hoje).num_days_from_monday() as i64);

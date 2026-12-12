@@ -109,13 +109,17 @@ impl Nuvem {
     async fn rodar(&self, argv: &[String], pasta: &std::path::Path) -> Result<Option<Saida>, NuvemError> {
         let mut cmd = Command::new(&argv[0]);
         cmd.args(&argv[1..]).current_dir(pasta).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+        #[cfg(windows)]
+        {
+            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: sem janela de console piscando
+        }
         for (k, _) in std::env::vars() {
             if k.starts_with("ORION_") {
                 cmd.env_remove(k);
             }
         }
         let mut filho = cmd.spawn().map_err(|e| erro(500, format!("não executou: {e}")))?;
-        let (mut so, mut se) = (filho.stdout.take().unwrap(), filho.stderr.take().unwrap());
+        let (Some(mut so), Some(mut se)) = (filho.stdout.take(), filho.stderr.take()) else { return Err(erro(500, "saída da CLI indisponível")) };
         let ler = async {
             let (mut a, mut b) = (Vec::new(), Vec::new());
             let _ = tokio::join!(so.read_to_end(&mut a), se.read_to_end(&mut b));
@@ -222,7 +226,9 @@ impl Nuvem {
         if texto.is_empty() || texto.chars().count() > MAX_TEXTO {
             return Err(erro(422, format!("a mensagem precisa ter de 1 a {MAX_TEXTO} caracteres")));
         }
-        let argv = vec![Self::exe("claude")?, "-p".into(), texto.to_string(), "--cloud".into(), t.id.clone(), "--output-format".into(), "json".into()];
+        // mensagem iniciada por "-" viraria opção da CLI (o mesmo cuidado do "Tarefa:" em `criar`)
+        let texto = if texto.starts_with('-') { format!("Mensagem: {texto}") } else { texto.to_string() };
+        let argv = vec![Self::exe("claude")?, "-p".into(), texto, "--cloud".into(), t.id.clone(), "--output-format".into(), "json".into()];
         let Some(s) = self.rodar(&argv, &PathBuf::from(&t.pasta)).await? else {
             return Err(erro(504, "tempo-limite ao enviar a mensagem"));
         };

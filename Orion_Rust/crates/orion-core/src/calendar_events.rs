@@ -72,7 +72,7 @@ impl Events {
             async move {
                 let escopo = orion_store::current_scope();
                 let Some(sessao) = escopo.session_id.clone() else { return Ok(json!({"ok": false, "code": "proposal_session_required"})) };
-                let ev = Event::parse(&Value::Object(a.0), false).map_err(|m| ToolError::valor(m))?;
+                let ev = Event::parse(&Value::Object(a.0), false).map_err(ToolError::valor)?;
                 let row = e.criar(&sessao, &ev, escopo.project_id.as_deref());
                 Ok(match row {
                     Ok(r) => json!({"ok": true, "proposal": r, "action": "Abra Agenda em Integrações para revisar. Nenhum evento foi criado."}),

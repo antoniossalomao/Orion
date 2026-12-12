@@ -375,6 +375,41 @@ pub fn default_models(pc: &PcInfo) -> Vec<LocalModel> {
     out
 }
 
+/// Pasta de um local conhecido do Windows (`%ProgramFiles%`, `%ProgramData%`), com o padrão de C: se a
+/// variável faltar: o Windows pode estar instalado em outra unidade.
+fn known_dir(var: &str, fallback: &str) -> PathBuf {
+    std::env::var_os(var).filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| PathBuf::from(fallback))
+}
+
+/// `%ProgramFiles%\Orion`.
+pub fn default_app_dir() -> PathBuf {
+    known_dir("ProgramFiles", r"C:\Program Files").join("Orion")
+}
+
+/// `%ProgramData%\Orion`.
+pub fn default_data_dir() -> PathBuf {
+    known_dir("ProgramData", r"C:\ProgramData").join("Orion")
+}
+
+/// A pasta fica dentro de `%ProgramFiles%` (ou `%ProgramW6432%`), cuja permissão padrão já impede
+/// que um usuário comum troque os arquivos do app.
+pub fn under_program_files(dir: &Path) -> bool {
+    let dir = dir.to_string_lossy().to_lowercase();
+    ["ProgramFiles", "ProgramW6432"].iter().filter_map(std::env::var_os).any(|base| {
+        let base = base.to_string_lossy().trim_end_matches('\\').to_lowercase();
+        !base.is_empty() && dir.strip_prefix(&base).is_some_and(|rest| rest.starts_with('\\'))
+    })
+}
+
+/// Teto de caracteres da pasta do app: o comando da tarefa agendada (`schtasks /TR`) aceita só 261.
+pub const MAX_APP_DIR_CHARS: usize = 150;
+/// Teto da pasta dos modelos: nome do arquivo e `.part` ainda cabem nos 260 caracteres clássicos.
+pub const MAX_MODELS_DIR_CHARS: usize = 180;
+
+pub fn path_chars(dir: &Path) -> usize {
+    dir.to_string_lossy().chars().count()
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct SetupChoices {
     pub language: Language,
@@ -391,16 +426,24 @@ pub struct SetupChoices {
     pub send_crash_reports: bool,
 }
 
-/// O instalador roda elevado e cria a pasta de dados com o ACL herdado de `C:\ProgramData`: o grupo
-/// Usuários só lê. O Orion abre sem elevação e precisa gravar `orion.db` ali ("Acesso negado", os error 5).
-/// SID `S-1-5-32-545` (Usuários) não depende do idioma do Windows.
-// ponytail: Usuários em geral; pasta por usuário se o perfil compartilhado virar problema de privacidade.
+/// O instalador roda elevado e cria a pasta de dados com o ACL herdado de `C:\ProgramData`: usuário comum
+/// só lê. O Orion abre sem elevação e precisa gravar `orion.db` ali ("Acesso negado", os error 5).
+/// A escrita vai só para a conta que instalou (a mesma que usa o Orion), não para o grupo Usuários:
+/// a pasta guarda `orion.key` e o banco, e outro usuário local não pode trocá-los.
+// ponytail: se quem eleva o UAC for outra conta de administrador, a escrita vai para ela; aí basta
+// rodar o instalador pela conta que vai usar o Orion.
 #[cfg(windows)]
 fn liberar_pasta_de_dados(dir: &Path) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
+    let user = std::env::var("USERNAME").ok().filter(|u| !u.trim().is_empty())
+        .ok_or_else(|| format!("falha ao liberar {}: conta do Windows desconhecida", dir.display()))?;
+    let conta = match std::env::var("USERDOMAIN").ok().filter(|d| !d.trim().is_empty()) {
+        Some(d) => format!("{d}\\{user}"),
+        None => user,
+    };
     let out = std::process::Command::new("icacls")
         .arg(dir)
-        .args(["/grant", "*S-1-5-32-545:(OI)(CI)M"])
+        .args(["/grant", &format!("{conta}:(OI)(CI)M")])
         .creation_flags(0x0800_0000)
         .output()
         .map_err(|e| format!("falha ao liberar {}: {e}", dir.display()))?;
@@ -413,9 +456,9 @@ impl SetupChoices {
     pub fn new(pc: &PcInfo) -> Self {
         Self {
             language: Language::PtBr,
-            app_dir: PathBuf::from(r"C:\Program Files\Orion"),
+            app_dir: default_app_dir(),
             models_dir: pc.suggested_models_dir(),
-            data_dir: PathBuf::from(r"C:\ProgramData\Orion"),
+            data_dir: default_data_dir(),
             models: default_models(pc),
             start_with_windows: false,
             enable_voice: false,
@@ -548,6 +591,42 @@ impl InstallPlan {
         Ok(existed)
     }
 
+    /// Copia `orion.exe`, `orion-llama.exe` e o próprio instalador (que vira o desinstalador) e
+    /// devolve o SHA-256 de cada um para o manifesto.
+    fn copy_bundle(&mut self, bundle: &Path, executable: &Path, app_dir: &Path, choices: &SetupChoices) -> Result<Vec<InstalledFile>, String> {
+        let mut copied = Vec::new();
+        for (name, source) in [
+            ("orion.exe", bundle.join("orion.exe")),
+            ("orion-llama.exe", bundle.join("orion-llama.exe")),
+            // o próprio instalador vira o desinstalador (Apps instalados chama `--uninstall`)
+            (register::UNINSTALLER, executable.to_path_buf()),
+        ] {
+            // Pacote só com APIs instala sem worker/sem download de pesos;
+            // selecionar um modelo local continua exigindo pacote completo
+            // (REGRAS.md: opt-in não liga sozinho).
+            if name == "orion-llama.exe" && !source.exists() && choices.selected_models_count() == 0 && !choices.enable_voice && choices.wake_bundle.trim().is_empty() {
+                continue;
+            }
+            let mut input = std::fs::File::open(&source).map_err(|_| format!("O pacote precisa incluir {name}"))?;
+            let destination = app_dir.join(name);
+            let mut output = std::fs::OpenOptions::new().write(true).create_new(true).open(&destination).map_err(|e| {
+                if e.kind() == std::io::ErrorKind::AlreadyExists {
+                    format!("já existe {name} em {}; escolha uma pasta vazia ou apague o arquivo antigo", app_dir.display())
+                } else {
+                    format!("falha ao copiar {name}: {e}")
+                }
+            })?;
+            self.created_paths.push(destination.clone());
+            std::io::copy(&mut input, &mut output).map_err(|e| format!("falha ao copiar {name}: {e}"))?;
+            output.sync_all().map_err(|e| format!("falha ao copiar {name}: {e}"))?;
+            copied.push(name);
+        }
+        copied
+            .into_iter()
+            .map(|n| register::sha256_file(&app_dir.join(n)).map(|sha256| InstalledFile { name: n.into(), sha256 }).map_err(|e| e.to_string()))
+            .collect()
+    }
+
     pub fn install_models(&mut self, choices: &SetupChoices, cancel: &std::sync::atomic::AtomicBool, progress: &dyn Fn(u64, u64)) -> Result<String, String> {
         let models_dir = self.map_path(&choices.models_dir);
         let data_dir = self.map_path(&choices.data_dir);
@@ -651,9 +730,17 @@ impl InstallPlan {
         match index {
             0 => {
                 std::fs::create_dir_all(&app_dir).map_err(|e| format!("falha ao criar {}: {e}", app_dir.display()))?;
-                if std::fs::read_dir(&app_dir).is_ok_and(|mut entries| entries.next().is_none()) { self.created_paths.push(app_dir.clone()); }
+                let empty = std::fs::read_dir(&app_dir).is_ok_and(|mut entries| entries.next().is_none());
+                if empty { self.created_paths.push(app_dir.clone()); }
                 let manifest = app_dir.join(register::MANIFEST);
                 if manifest.exists() { return Err("Orion já instalado nesta pasta; escolha uma pasta nova para preservar a instalação existente".into()); }
+                if self.real() && !under_program_files(&choices.app_dir) {
+                    // a tarefa de atualização roda como SYSTEM: a pasta do app não pode aceitar escrita de usuário comum
+                    if !empty {
+                        return Err(format!("Fora de Arquivos de Programas o Orion precisa de uma pasta nova ou vazia; {} já tem arquivos", app_dir.display()));
+                    }
+                    register::harden_app_dir(&app_dir).map_err(|e| format!("falha ao proteger a pasta do app: {e}"))?;
+                }
                 let info = InstallManifest {
                     version: env!("CARGO_PKG_VERSION").into(),
                     app_dir: choices.app_dir.clone(),
@@ -668,34 +755,12 @@ impl InstallPlan {
                 if self.real() {
                     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
                     let (bundle, temporaria) = obter_pacote(executable.parent().ok_or("pasta do instalador ausente")?, &orion_updater::HttpFetch)?;
-                    let mut copied = Vec::new();
-                    for (name, source) in [
-                        ("orion.exe", bundle.join("orion.exe")),
-                        ("orion-llama.exe", bundle.join("orion-llama.exe")),
-                        // o próprio instalador vira o desinstalador (Apps instalados chama `--uninstall`)
-                        (register::UNINSTALLER, executable.clone()),
-                    ] {
-                        // Pacote só com APIs instala sem worker/sem download de pesos;
-                        // selecionar um modelo local continua exigindo pacote completo
-                        // (REGRAS.md: opt-in não liga sozinho).
-                        if name == "orion-llama.exe" && !source.exists() && choices.selected_models_count() == 0 && !choices.enable_voice && choices.wake_bundle.trim().is_empty() {
-                            continue;
-                        }
-                        let mut input = std::fs::File::open(&source).map_err(|_| format!("O pacote precisa incluir {name}"))?;
-                        let destination = app_dir.join(name);
-                        let mut output = std::fs::OpenOptions::new().write(true).create_new(true).open(&destination).map_err(|e| e.to_string())?;
-                        self.created_paths.push(destination.clone());
-                        std::io::copy(&mut input, &mut output).map_err(|e| e.to_string())?;
-                        output.sync_all().map_err(|e| e.to_string())?;
-                        copied.push(name);
-                    }
-                    let files: Vec<InstalledFile> = copied
-                        .into_iter()
-                        .map(|n| register::sha256_file(&app_dir.join(n)).map(|sha256| InstalledFile { name: n.into(), sha256 }).map_err(|e| e.to_string()))
-                        .collect::<Result<_, _>>()?;
+                    let copia = self.copy_bundle(&bundle, &executable, &app_dir, choices);
+                    // a pasta baixada some mesmo se a cópia falhar no meio
                     if let Some(t) = temporaria {
                         let _ = std::fs::remove_dir_all(t);
                     }
+                    let files = copia?;
                     self.update_manifest(&app_dir, |m| m.files = files)?;
                 }
                 Ok(format!("App preparado em {}", app_dir.display()))
@@ -814,6 +879,24 @@ impl InstallPlan {
             let _ = self.write_replace(&path, &bytes);
         }
     }
+}
+
+/// "Mostrar animações" desligado no Windows (`SPI_GETCLIENTAREAANIMATION`); fora do Windows, falso.
+#[cfg(windows)]
+fn windows_reduce_motion() -> bool {
+    #[link(name = "user32")]
+    extern "system" {
+        fn SystemParametersInfoW(action: u32, param: u32, pv_param: *mut std::ffi::c_void, win_ini: u32) -> i32;
+    }
+    let mut enabled: i32 = 1;
+    // SAFETY: `enabled` é um BOOL válido durante a chamada; SPI_GETCLIENTAREAANIMATION (0x1042) só escreve nele.
+    let ok = unsafe { SystemParametersInfoW(0x1042, 0, &mut enabled as *mut i32 as *mut std::ffi::c_void, 0) };
+    ok != 0 && enabled == 0
+}
+
+#[cfg(not(windows))]
+fn windows_reduce_motion() -> bool {
+    false
 }
 
 #[cfg(test)]
@@ -961,24 +1044,6 @@ mod tests {
         assert_eq!(config["ORION_WAKE_ENABLED"], false);
         plan.rollback();
     }
-}
-
-/// "Mostrar animações" desligado no Windows (`SPI_GETCLIENTAREAANIMATION`); fora do Windows, falso.
-#[cfg(windows)]
-fn windows_reduce_motion() -> bool {
-    #[link(name = "user32")]
-    extern "system" {
-        fn SystemParametersInfoW(action: u32, param: u32, pv_param: *mut std::ffi::c_void, win_ini: u32) -> i32;
-    }
-    let mut enabled: i32 = 1;
-    // SAFETY: `enabled` é um BOOL válido durante a chamada; SPI_GETCLIENTAREAANIMATION (0x1042) só escreve nele.
-    let ok = unsafe { SystemParametersInfoW(0x1042, 0, &mut enabled as *mut i32 as *mut std::ffi::c_void, 0) };
-    ok != 0 && enabled == 0
-}
-
-#[cfg(not(windows))]
-fn windows_reduce_motion() -> bool {
-    false
 }
 
 #[cfg(test)]

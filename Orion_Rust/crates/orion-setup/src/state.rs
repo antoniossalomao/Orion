@@ -276,6 +276,9 @@ impl SetupState {
         if protected_dir(&dir) {
             return Err(self.protected_message());
         }
+        if crate::system::path_chars(&dir) > crate::system::MAX_APP_DIR_CHARS {
+            return Err(self.too_long(crate::system::MAX_APP_DIR_CHARS));
+        }
         self.choices.app_dir = dir;
         Ok(())
     }
@@ -286,12 +289,23 @@ impl SetupState {
         if protected_dir(&dir) {
             return Err(self.protected_message());
         }
+        if crate::system::path_chars(&dir) > crate::system::MAX_MODELS_DIR_CHARS {
+            return Err(self.too_long(crate::system::MAX_MODELS_DIR_CHARS));
+        }
         let raw = dir.to_string_lossy().to_ascii_uppercase();
         if let Some(i) = self.pc.disks.iter().position(|d| !d.mount.is_empty() && raw.starts_with(&d.mount.to_ascii_uppercase())) {
             self.selected_disk_idx = i;
         }
         self.choices.models_dir = dir;
         Ok(())
+    }
+
+    /// Caminho longo demais: a tarefa agendada (`schtasks /TR`) e os downloads `.part` não caberiam.
+    fn too_long(&self, max: usize) -> String {
+        match self.choices.language {
+            Language::PtBr => format!("Caminho longo demais (máximo de {max} caracteres). Escolha uma pasta mais curta."),
+            Language::En => format!("Path too long (at most {max} characters). Choose a shorter folder."),
+        }
     }
 
     fn protected_message(&self) -> String {
@@ -564,6 +578,16 @@ mod tests {
         app.toggle_model(VISION_PACK);
         assert!(app.choices.enable_gestures);
         assert!(app.choices.models.iter().any(|m| m.id == VISION_PACK && m.selected));
+    }
+
+    #[test]
+    fn pasta_com_caminho_longo_e_recusada() {
+        let mut app = SetupState::new_prototype_reference();
+        let antes = app.choices.app_dir.clone();
+        let longa = std::env::temp_dir().join("a".repeat(200));
+        assert!(app.choose_app_dir(&longa).is_err());
+        assert_eq!(app.choices.app_dir, antes);
+        assert!(app.choose_models_dir(&longa).is_err());
     }
 
     #[test]

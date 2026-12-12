@@ -108,6 +108,8 @@ try {
   & "$bin\signtool.exe" sign /fd SHA256 /f $env:ORION_PFX /p $env:ORION_PFX_PASSWORD $env:ORION_MSIX | Out-Null
   if ($LASTEXITCODE -ne 0) { throw 'signtool falhou' }
   Add-AppxPackage -Path $env:ORION_MSIX -ExternalLocation $env:ORION_APPDIR
+  # a chave privada só serve para assinar este pacote: sai do repositório do usuário; fica só o certificado público confiado
+  Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)" -DeleteKey -ErrorAction SilentlyContinue
   "OK:$($cert.Thumbprint)"
 } catch {
   if ($cert) {

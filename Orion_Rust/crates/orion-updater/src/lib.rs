@@ -87,7 +87,12 @@ impl Fetch for HttpFetch {
         if !url.starts_with("https://") {
             return Err(UpdateError::Fetch(format!("só HTTPS é aceito: {url}")));
         }
-        let client = reqwest::blocking::Client::builder().timeout(std::time::Duration::from_secs(300)).build().map_err(|e| UpdateError::Fetch(e.to_string()))?;
+        // O teto vale para o download inteiro: 5 minutos derrubavam o orion.exe em conexão lenta.
+        let client = reqwest::blocking::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(30))
+            .timeout(std::time::Duration::from_secs(3600))
+            .build()
+            .map_err(|e| UpdateError::Fetch(e.to_string()))?;
         let resp = client.get(url).send().and_then(|r| r.error_for_status()).map_err(|e| UpdateError::Fetch(e.to_string()))?;
         let mut out = Vec::new();
         resp.take(max_bytes + 1).read_to_end(&mut out).map_err(|e| UpdateError::Fetch(e.to_string()))?;
@@ -127,9 +132,13 @@ pub fn verify_feed(feed_bytes: &[u8], signature: &str, public_key_text: &str) ->
     if parse_version(&feed.version).is_none() {
         return Err(UpdateError::BadFeed(format!("versão {:?}", feed.version)));
     }
-    for f in &feed.files {
+    for (i, f) in feed.files.iter().enumerate() {
         if !ALLOWED_FILES.contains(&f.name.as_str()) {
             return Err(UpdateError::BadFeed(format!("arquivo não permitido: {}", f.name)));
+        }
+        // nome repetido faria a troca apagar o `.bak` do original
+        if feed.files[..i].iter().any(|g| g.name == f.name) {
+            return Err(UpdateError::BadFeed(format!("arquivo repetido: {}", f.name)));
         }
         if !f.url.starts_with("https://") || f.bytes == 0 || f.bytes > MAX_FILE_BYTES || f.sha256.len() != 64 || !f.sha256.chars().all(|c| c.is_ascii_hexdigit()) {
             return Err(UpdateError::BadFeed(format!("entrada inválida para {}", f.name)));
@@ -413,7 +422,19 @@ fn registrar_versao(app_dir: &Path, feed: &Feed) -> Result<()> {
             }
         }
     }
-    io(std::fs::write(&path, serde_json::to_vec_pretty(&m).map_err(|e| UpdateError::Io(e.to_string()))?))
+    io(write_atomic(&path, &serde_json::to_vec_pretty(&m).map_err(|e| UpdateError::Io(e.to_string()))?))
+}
+
+/// Grava por arquivo temporário + renomeação: queda no meio não deixa o manifesto pela metade
+/// (sem ele a desinstalação não sabe o que remover).
+fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(&tmp, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
 }
 
 /// Devolve os arquivos `.bak` de uma atualização anterior. Devolve quantos voltaram.
@@ -453,7 +474,7 @@ pub fn rollback(app_dir: &Path) -> Result<usize> {
         if let Some(v) = m.get("previous_version").cloned().filter(|v| v.is_string()) {
             m["version"] = v;
         }
-        io(std::fs::write(&path, serde_json::to_vec_pretty(&m).map_err(|e| UpdateError::Io(e.to_string()))?))?;
+        io(write_atomic(&path, &serde_json::to_vec_pretty(&m).map_err(|e| UpdateError::Io(e.to_string()))?))?;
     }
     Ok(n)
 }

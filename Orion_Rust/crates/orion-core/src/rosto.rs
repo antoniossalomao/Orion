@@ -74,6 +74,10 @@ pub fn media(vetores: &[Vec<f64>]) -> Result<Vec<f64>, RostoError> {
         return Err(RostoError("vetor de rosto nulo".into()));
     }
     let dim = vetores[0].len();
+    // dimensões diferentes estourariam o índice abaixo
+    if vetores.iter().any(|v| v.len() != dim) {
+        return Err(RostoError("vetores de rosto com tamanhos diferentes".into()));
+    }
     let mut acc = vec![0.0; dim];
     for v in vetores {
         let u = normalizar(v)?;
@@ -373,13 +377,13 @@ mod tests {
                     let base = if y < 16 {
                         180 // testa clara
                     } else if y < 32 {
-                        if (x >= 12 && x <= 24) || (x >= 40 && x <= 52) {
+                        if (12..=24).contains(&x) || (40..=52).contains(&x) {
                             50 + variacao // órbitas/olhos escuros
                         } else {
                             160 // centro/nariz alto
                         }
                     } else if y < 48 {
-                        if x >= 26 && x <= 38 {
+                        if (26..=38).contains(&x) {
                             200 // ponte nasal clara
                         } else {
                             140 // bochechas

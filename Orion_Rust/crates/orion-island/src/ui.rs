@@ -108,9 +108,11 @@ pub fn DeskIsland(data: DeskData, on_act: EventHandler<DeskAct>) -> Element {
     } else {
         tr(en, "Estou por aqui", "Here with you")
     };
+    // com resposta a caminho o Enter não manda outro pedido (o botão Enviar já vira Parar)
+    let streaming = state.streaming;
     let mut send = move |_: ()| {
         let text = draft.peek().trim().to_string();
-        if !text.is_empty() {
+        if !text.is_empty() && !streaming {
             draft.set(String::new());
             on_act.call(DeskAct::Send(text));
         }

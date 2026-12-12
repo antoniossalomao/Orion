@@ -231,13 +231,13 @@ impl Accounts {
         }
         if disable_only {
             self.memory.tx(|c| Ok(c.execute("UPDATE oauth_accounts SET state='unauthorized' WHERE id=?", [id])?)).map_err(mcp)?;
-        } else {
-            let rev = row["revision"].as_str().unwrap_or("").to_uppercase();
-            for kind in ["TOKENS", "CLIENT", "METADATA"] {
-                let k = format!("ORION_ACCOUNT_{}_{}_{}", id.to_uppercase(), rev, kind);
-                // identidade revogada antes de limpar o cofre: falha aqui não reabre acesso
-                let _ = tokio::task::spawn_blocking(move || set_secret(&k, "")).await;
-            }
+        }
+        // a revisão antiga já não vale em nenhum dos dois casos: os tokens dela não ficam órfãos no cofre
+        let rev = row["revision"].as_str().unwrap_or("").to_uppercase();
+        for kind in ["TOKENS", "CLIENT", "METADATA"] {
+            let k = format!("ORION_ACCOUNT_{}_{}_{}", id.to_uppercase(), rev, kind);
+            // identidade revogada antes de limpar o cofre: falha aqui não reabre acesso
+            let _ = tokio::task::spawn_blocking(move || set_secret(&k, "")).await;
         }
         Ok(self.public(&self.row(id)?))
     }

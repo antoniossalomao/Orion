@@ -51,16 +51,36 @@ pub fn map_arquivadas(v: &Value) -> Value {
     )
 }
 
-/// Tarefas da nuvem → linhas da página; a ordem fica guardada para os avisos por posição.
-pub fn map_nuvem(v: &Value) -> (Value, Vec<String>) {
-    let ts = arr(&v["tarefas"]);
-    let ids = ts.iter().map(|t| s(t, "id").to_string()).collect();
-    let rows = ts
-        .iter()
-        .map(|t| json!({"svc":s(t,"servico"),"t":s(t,"titulo"),"proj":"","running":matches!(s(t,"estado"),"rodando"|"running"|"pendente"),
-            "at":"","link":s(t,"url")}))
-        .collect();
-    (Value::Array(rows), ids)
+/// A tarefa da nuvem ainda está rodando? O Codex recém-enviado também conta (o estado dele vem da CLI na
+/// próxima lista); o Claude fica "enviada" para sempre e já pode ser trazido pelo teleporte.
+fn nuvem_rodando(t: &Value) -> bool {
+    let estado = s(t, "estado").to_lowercase();
+    matches!(estado.as_str(), "rodando" | "running" | "pendente" | "pending" | "in_progress" | "queued") || (estado == "enviada" && s(t, "servico") == "codex")
+}
+
+/// Tarefas da nuvem → linhas da página: as que rodam vão em `tarefas` (botão Cancelar) e as paradas em
+/// `itens` (Trazer e Descartar). Os ids de cada lista ficam guardados na ordem, porque os avisos chegam por posição.
+pub fn map_nuvem(v: &Value) -> Nuvem {
+    let mut n = Nuvem { tarefas: vec![], ids_tarefas: vec![], itens: vec![], ids_itens: vec![] };
+    for t in arr(&v["tarefas"]) {
+        let id = s(t, "id").to_string();
+        if nuvem_rodando(t) {
+            n.tarefas.push(json!({"svc":s(t,"servico"),"t":s(t,"titulo"),"proj":"","running":true,"at":"","link":s(t,"url")}));
+            n.ids_tarefas.push(id);
+        } else {
+            n.itens.push(json!({"t":s(t,"titulo"),"svc":s(t,"servico"),"url":s(t,"url"),"estado":s(t,"estado")}));
+            n.ids_itens.push(id);
+        }
+    }
+    n
+}
+
+/// Tarefas da nuvem separadas para a página Segundo plano.
+pub struct Nuvem {
+    pub tarefas: Vec<Value>,
+    pub ids_tarefas: Vec<String>,
+    pub itens: Vec<Value>,
+    pub ids_itens: Vec<String>,
 }
 
 impl Janela {
@@ -98,15 +118,27 @@ impl Janela {
             "arquivar" => self.api.patch(&format!("/sessoes/{}", s(arg, "id")), json!({"arquivada":true})).await.map(|_| Value::Null),
             "apagar" => self.api.delete(&format!("/sessoes/{}", s(arg, "id"))).await.map(|_| Value::Null),
             "nuvem_listar" => self.nuvem_listar().await,
-            "nuvem_cancelar" | "nuvem_descartar" => match self.nuvem_id(arg) {
-                Some(id) => self.api.delete(&format!("/nuvem/{id}")).await.map(|_| Value::Null),
-                None => Ok(Value::Null),
+            // Cancelar vem da lista das que rodam; Trazer e Descartar, da lista das paradas (`itens`)
+            "nuvem_cancelar" => match self.nuvem_id(arg, false) {
+                Some(id) => self.api.delete(&format!("/nuvem/{}", enc(&id))).await.map(|_| Value::Null),
+                None => Err("Essa tarefa saiu da lista: abra a página de novo.".into()),
             },
-            "nuvem_trazer" => match self.nuvem_id(arg) {
-                Some(id) => self.api.post(&format!("/nuvem/{id}/trazer"), json!({})).await.map(|_| Value::Null),
-                None => Ok(Value::Null),
+            "nuvem_descartar" => match self.nuvem_id(arg, true) {
+                Some(id) => self.api.delete(&format!("/nuvem/{}", enc(&id))).await.map(|_| Value::Null),
+                None => Err("Essa tarefa saiu da lista: abra a página de novo.".into()),
             },
-            "nuvem_nova" => Err("Abra a tarefa na nuvem pela conversa: peça ao Orion.".into()),
+            "nuvem_trazer" => match self.nuvem_id(arg, true) {
+                Some(id) => self.api.post(&format!("/nuvem/{}/trazer", enc(&id)), json!({})).await,
+                None => Err("Essa tarefa saiu da lista: abra a página de novo.".into()),
+            },
+            // só por pedido seu, com serviço e tarefa escritos (a rota recusa o resto)
+            "nuvem_nova" => match (s(arg, "servico"), s(arg, "tarefa").trim()) {
+                ("", _) | (_, "") => Err("Diga o serviço e a tarefa: na conversa, /nuvem claude <tarefa> ou /nuvem codex <tarefa>.".into()),
+                (servico, tarefa) => {
+                    let env = Some(s(arg, "env").trim()).filter(|e| !e.is_empty());
+                    self.api.post("/nuvem", json!({"servico":servico,"tarefa":tarefa,"env":env})).await
+                }
+            },
             "maestro_aprovar" => self.api.post(&format!("/maestro/{}/aprovar", s(arg, "id")), json!({})).await.map(|_| Value::Null),
             "maestro_cancelar" => self.api.post(&format!("/maestro/{}/cancelar", s(arg, "id")), json!({})).await.map(|_| Value::Null),
             "maestro_apagar" => self.api.delete(&format!("/maestro/{}", s(arg, "id"))).await.map(|_| Value::Null),
@@ -114,7 +146,8 @@ impl Janela {
                 self.api.camera_close();
                 Ok(Value::Null)
             }
-            "visao_instalar" => Err("A instalação dos recursos de visão ainda não tem botão nesta janela.".into()),
+            // o clique é o pedido; o download roda no núcleo e a câmera usa os recursos quando terminar
+            "visao_instalar" => self.api.post("/modelos-locais/visao/baixar", json!({})).await.map(|_| json!({"aviso":"Baixando os recursos de visão."})),
             "abrir_url" => {
                 let u = s(arg, "url");
                 if u.starts_with("https://") {
@@ -126,27 +159,33 @@ impl Janela {
         })
     }
 
-    fn nuvem_id(&self, arg: &Value) -> Option<String> {
+    /// Id da tarefa: o próprio `id`, se veio, ou a posição `i` na lista da última leitura (`itens` ou `tarefas`).
+    fn nuvem_id(&self, arg: &Value, parada: bool) -> Option<String> {
+        if let Some(id) = arg["id"].as_str().filter(|x| !x.is_empty()) {
+            return Some(id.to_string());
+        }
         let i = arg["i"].as_u64()? as usize;
-        self.nuvem.lock().get(i).cloned()
+        let lista = if parada { self.nuvem_itens.lock() } else { self.nuvem.lock() };
+        lista.get(i).cloned()
     }
 
     async fn nuvem_listar(&self) -> Result<Value, String> {
         let t = self.api.get("/nuvem").await.unwrap_or(Value::Null);
-        let (tarefas, ids) = map_nuvem(&t);
-        *self.nuvem.lock() = ids;
+        let n = map_nuvem(&t);
+        *self.nuvem.lock() = n.ids_tarefas;
+        *self.nuvem_itens.lock() = n.ids_itens;
         let m = self.api.get("/maestro").await.unwrap_or(Value::Null);
         let missoes: Vec<Value> = arr(&m["missoes"])
             .iter()
             .map(|x| json!({"id":s(x,"id"),"pedido":s(x,"pedido"),"estado":s(x,"estado"),"resumo":s(x,"resumo"),
                 "erro":s(x,"erro"),"resultado":s(x,"resultado"),"subtarefas":x["subtarefas"].clone()}))
             .collect();
-        Ok(json!({"tarefas":tarefas,"missoes":missoes,"itens":[]}))
+        Ok(json!({"tarefas":n.tarefas,"missoes":missoes,"itens":n.itens}))
     }
 
     /// Caminho de nota dentro do vault: relativo, sem `..`, `.md` e fora das pastas ocultas (`.git`, `.obsidian`).
     async fn caminho_nota(&self, path: &str) -> Result<std::path::PathBuf, String> {
-        let st = self.api.get("/vault/status").await?;
+        let raiz = self.raiz_do_vault().await?;
         let rel = std::path::Path::new(path);
         let ok = !path.is_empty()
             && path.ends_with(".md")
@@ -154,10 +193,6 @@ impl Janela {
             && rel.components().all(|c| matches!(c, std::path::Component::Normal(p) if !p.to_string_lossy().starts_with('.')));
         if !ok {
             return Err("Caminho de nota inválido.".into());
-        }
-        let raiz = std::path::PathBuf::from(s(&st, "path"));
-        if !raiz.is_absolute() {
-            return Err("O vault não está configurado.".into());
         }
         let alvo = raiz.join(rel);
         // atalho (symlink) dentro do vault não leva a nota para fora dele
@@ -167,6 +202,21 @@ impl Janela {
             }
         }
         Ok(alvo)
+    }
+
+    /// Raiz do vault. `/vault/status` reindexa o vault inteiro, então o caminho fica guardado até a
+    /// configuração mudar (`cfg_set` e `cfg_action` limpam).
+    async fn raiz_do_vault(&self) -> Result<std::path::PathBuf, String> {
+        if let Some(r) = self.vault_raiz.lock().clone() {
+            return Ok(r);
+        }
+        let st = self.api.get("/vault/status").await?;
+        let raiz = std::path::PathBuf::from(s(&st, "path"));
+        if !raiz.is_absolute() {
+            return Err("O vault não está configurado.".into());
+        }
+        *self.vault_raiz.lock() = Some(raiz.clone());
+        Ok(raiz)
     }
 
     /// Grava uma nota que já existe (nunca cria nem sai do vault) e recusa texto com segredo (REGRAS.md: o vault não guarda chaves).
@@ -224,9 +274,13 @@ impl Janela {
     }
 
     /// Painel de contexto do chat: só o que o núcleo sabe da conversa; o resto fica vazio (nunca exemplo).
+    /// `/sessoes/:id/contexto` não diz o modelo nem o uso da janela: esses campos não vão (a tela esconde).
     async fn contexto(&self, conv: &str) -> Result<Value, String> {
         let id = self.alias.lock().get(conv).cloned().unwrap_or_else(|| conv.to_string());
-        let c = self.api.get(&format!("/sessoes/{id}/contexto")).await.unwrap_or(Value::Null);
+        if id.is_empty() || id.starts_with("novo-") {
+            return Ok(json!({}));
+        }
+        let c = self.api.get(&format!("/sessoes/{}/contexto", enc(&id))).await.unwrap_or(Value::Null);
         let pct = c["uso_pct"].as_u64().or(c["used_pct"].as_u64()).unwrap_or(0);
         let (diff, pendentes, diff_id) = self.diff_pendente(&id).await;
         let (nome, raiz) = self.projeto(s(&c, "project_id")).await;
@@ -272,12 +326,19 @@ mod tests {
     }
 
     #[test]
-    fn nuvem_guarda_ids_na_ordem() {
-        let (rows, ids) = map_nuvem(&json!({"tarefas":[{"id":"a","servico":"codex","titulo":"T","estado":"rodando"},{"id":"b","servico":"claude","titulo":"U","estado":"pronta"}]}));
-        assert_eq!(ids, ["a", "b"]);
-        assert_eq!(rows[0]["running"], true);
-        assert_eq!(rows[1]["running"], false);
+    fn nuvem_separa_as_que_rodam_das_paradas_com_ids_na_ordem() {
+        let n = map_nuvem(&json!({"tarefas":[
+            {"id":"a","servico":"codex","titulo":"T","estado":"rodando"},
+            {"id":"b","servico":"claude","titulo":"U","estado":"pronta","url":"https://x"},
+            {"id":"c","servico":"codex","titulo":"V","estado":"enviada"},
+            {"id":"d","servico":"claude","titulo":"W","estado":"enviada"}]}));
+        assert_eq!(n.ids_tarefas, ["a", "c"]);
+        assert_eq!(n.ids_itens, ["b", "d"], "Trazer e Descartar resolvem pela posição nesta lista");
+        assert_eq!(n.tarefas[0]["running"], true);
+        assert_eq!(n.itens[0]["url"], "https://x");
+        assert_eq!(n.itens[1]["estado"], "enviada");
     }
+
 
     #[test]
     fn arquivadas_e_fatos_mapeiam_campos() {

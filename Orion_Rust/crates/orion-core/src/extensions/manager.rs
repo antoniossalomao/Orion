@@ -32,10 +32,7 @@ impl From<SkillError> for PluginError {
 
 pub fn public_plugin(row: &Map<String, Value>) -> Value {
     let m = &row["manifest"];
-    let origem = match row["origin"].as_str() {
-        Some(o @ ("local" | "orion" | "catalogo")) => o,
-        _ => "imported",
-    };
+    let origem = row["origin"].as_str().unwrap_or("imported");
     let conexoes: Vec<Value> = m["mcp"].as_array().map(|a| a.iter().map(|c| json!({"id": c["id"], "transport": c["transport"], "tools": c["tools"]})).collect()).unwrap_or_default();
     json!({"id": row["id"], "state": row["state"], "selected_digest": row["selected_digest"], "previous_digest": row["previous_digest"],
            "version": row["version"], "error": row["error"], "name": m["name"], "description": m["description"], "license": m["license"],
@@ -43,9 +40,9 @@ pub fn public_plugin(row: &Map<String, Value>) -> Value {
 }
 
 fn python() -> PathBuf {
-    std::env::var_os("PATH")
-        .and_then(|p| std::env::split_paths(&p).map(|d| d.join("python3")).find(|c| c.is_file()))
-        .unwrap_or_else(|| PathBuf::from("/usr/bin/python3"))
+    // no Windows o binário é `python.exe` (PATHEXT) e não existe `/usr/bin`; sem achar, o caminho relativo
+    // é recusado por `parse_config` (executável precisa ser absoluto) em vez de rodar outra coisa
+    ["python3", "python"].iter().find_map(|n| crate::util::which(n)).unwrap_or_else(|| PathBuf::from(if cfg!(windows) { "python.exe" } else { "/usr/bin/python3" }))
 }
 
 /// Revisão já concedida nesta sessão; só usada para substituir o núcleo em processo.
@@ -191,7 +188,9 @@ impl PluginManager {
             return Err(perr("plugin_review_required"));
         }
         let (inst_root, i_id, i_digest) = (&self.installer, id.to_string(), digest.to_string());
-        let root = tokio::task::block_in_place(|| inst_root.bundle(&i_id, &i_digest))?;
+        // `block_in_place` entra em pânico no runtime de uma thread (testes, CLI): lá roda direto
+        let multi = matches!(tokio::runtime::Handle::try_current().map(|h| h.runtime_flavor()), Ok(tokio::runtime::RuntimeFlavor::MultiThread));
+        let root = if multi { tokio::task::block_in_place(|| inst_root.bundle(&i_id, &i_digest)) } else { inst_root.bundle(&i_id, &i_digest) }?;
         let manifest = PluginManifest::from_value(&row["manifest"])?;
         for d in &manifest.dependencies {
             let inst = self.store.get(&d.id)?;

@@ -271,8 +271,6 @@ impl VaultManager {
         Ok(result)
     }
 
-    /// F09.05: exporta o "Você fez" do dia para `03 Recursos/Orion/Memória/Diário/<data> - Você fez[ - <projeto>].md`.
-    /// Nunca sobrescreve (se já existe, devolve `unchanged`) e não faz commit nem push.
     /// F06.15: grava (ou substitui) um relatório em `03 Recursos/Relatórios de Mudanças`. Devolve o caminho.
     /// F02.24: com segredo ou dado pessoal no texto, nada é gravado.
     pub fn publish_report(&self, name: &str, markdown: &str) -> Result<String, VaultError> {
@@ -288,13 +286,21 @@ impl VaultManager {
     pub fn append_report(&self, name: &str, header: &str, line: &str) -> Result<String, VaultError> {
         let rel = Path::new("03 Recursos").join("Relatórios de Mudanças").join(format!("{}.md", crate::note::sanitize_filename(name)));
         let target = crate::safe_path::checked(&self.config.path, &rel, true)?;
-        let current = std::fs::read_to_string(&target).unwrap_or_else(|_| header.to_string());
+        // só arquivo inexistente começa pelo cabeçalho: erro de leitura (ex.: texto fora de UTF-8)
+        // não pode virar sobrescrita do relatório que já existe
+        let current = match std::fs::read_to_string(&target) {
+            Ok(c) => c,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => header.to_string(),
+            Err(e) => return Err(e.into()),
+        };
         let md = format!("{current}{line}\n");
         SecretScanner::scan(&md).map_err(|e| VaultError::SecretDetected(e.to_string()))?;
         replace_note(&target, &md)?;
         Ok(rel.to_string_lossy().replace('\\', "/"))
     }
 
+    /// F09.05: exporta o "Você fez" do dia para `03 Recursos/Orion/Memória/Diário/<data> - Você fez[ - <projeto>].md`.
+    /// Nunca sobrescreve (se já existe, devolve `unchanged`) e não faz commit nem push.
     pub fn save_daily_report(&self, date_str: &str, hora: &str, scope: Option<&str>, markdown: &str) -> Result<SyncResult, VaultError> {
         chrono::NaiveDate::parse_from_str(date_str, "%Y-%m-%d").map_err(|_| VaultError::InvalidFormat("data inválida; use AAAA-MM-DD".into()))?;
         if chrono::NaiveTime::parse_from_str(hora, "%H:%M").is_err() {
@@ -623,9 +629,10 @@ fn walk_md_files(dir: &Path) -> Result<Vec<PathBuf>, std::io::Error> {
     let mut files = Vec::new();
     if dir.is_dir() {
         for entry in std::fs::read_dir(dir)? {
-            let entry = entry?;
+            // uma entrada ou subpasta sem permissão não derruba a indexação do vault inteiro
+            let Ok(entry) = entry else { continue };
             let p = entry.path();
-            let meta = std::fs::symlink_metadata(&p)?;
+            let Ok(meta) = std::fs::symlink_metadata(&p) else { continue };
             if meta.file_type().is_symlink() {
                 continue;
             }
@@ -639,7 +646,10 @@ fn walk_md_files(dir: &Path) -> Result<Vec<PathBuf>, std::io::Error> {
             if meta.is_dir() {
                 let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
                 if !name.starts_with('.') {
-                    files.extend(walk_md_files(&p)?);
+                    match walk_md_files(&p) {
+                        Ok(sub) => files.extend(sub),
+                        Err(e) => tracing::warn!("vault: pasta ignorada na indexação ({})", e.kind()),
+                    }
                 }
             } else if p.extension().and_then(|s| s.to_str()) == Some("md") {
                 files.push(p);
@@ -647,6 +657,24 @@ fn walk_md_files(dir: &Path) -> Result<Vec<PathBuf>, std::io::Error> {
         }
     }
     Ok(files)
+}
+
+/// Links `[[Nota]]` escritos no frontmatter (propriedades como `projeto: "[[Orion]]"`). O parser só
+/// extrai os do corpo, mas uma nota ligada por propriedade não é uma ilha.
+fn frontmatter_links(raw: &str) -> Vec<String> {
+    let Some(rest) = raw.strip_prefix("---\n").or_else(|| raw.strip_prefix("---\r\n")) else { return vec![] };
+    let Some(end) = rest.find("\n---") else { return vec![] };
+    let mut links = vec![];
+    let mut texto = &rest[..end];
+    while let Some(i) = texto.find("[[") {
+        let Some(j) = texto[i + 2..].find("]]") else { break };
+        let alvo = texto[i + 2..i + 2 + j].trim();
+        if !alvo.is_empty() {
+            links.push(alvo.to_string());
+        }
+        texto = &texto[i + 2 + j + 2..];
+    }
+    links
 }
 
 /// Tipos da tela Memória, na ordem das cores e dos filtros dela.
@@ -766,23 +794,4 @@ mod tests {
         assert_eq!(graph_kind("", "03 Recursos/Orion/Memória/2026-10-17 conversa.md"), 5);
         assert_eq!(graph_kind("", "Notas soltas.md"), 4);
     }
-}
-
-
-/// Links `[[Nota]]` escritos no frontmatter (propriedades como `projeto: "[[Orion]]"`). O parser só
-/// extrai os do corpo, mas uma nota ligada por propriedade não é uma ilha.
-fn frontmatter_links(raw: &str) -> Vec<String> {
-    let Some(rest) = raw.strip_prefix("---\n").or_else(|| raw.strip_prefix("---\r\n")) else { return vec![] };
-    let Some(end) = rest.find("\n---") else { return vec![] };
-    let mut links = vec![];
-    let mut texto = &rest[..end];
-    while let Some(i) = texto.find("[[") {
-        let Some(j) = texto[i + 2..].find("]]") else { break };
-        let alvo = texto[i + 2..i + 2 + j].trim();
-        if !alvo.is_empty() {
-            links.push(alvo.to_string());
-        }
-        texto = &texto[i + 2 + j + 2..];
-    }
-    links
 }

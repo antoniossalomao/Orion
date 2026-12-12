@@ -73,6 +73,8 @@ pub fn SettingsPane(init: Value, link: Link, page: Option<String>, on_escape: Ev
     let mut page = use_signal(|| page.as_deref().and_then(model::page).map_or("geral", |p| p.id));
     let mut query = use_signal(String::new);
     let mut toast = use_signal(|| None::<String>);
+    // cada aviso tem um número: o temporizador de um aviso antigo não apaga o aviso novo
+    let mut toast_seq = use_signal(|| 0u64);
     let mut confirm = use_signal(|| None::<(&'static str, &'static str)>);
     // diálogo que pede texto antes da ação (chave, servidor MCP) e o que já foi digitado nele
     let mut asking = use_signal(|| None::<(&'static str, Ask)>);
@@ -87,7 +89,9 @@ pub fn SettingsPane(init: Value, link: Link, page: Option<String>, on_escape: Ev
         let link = link.clone();
         move |(name, arg): (String, Value)| {
             let link = link.clone();
-            dioxus::core::spawn_forever(async move {
+            // tarefa presa a este painel (o `Callback` roda no escopo dele): se a página fecha, a ação no
+            // principal termina sozinha e ninguém escreve em sinal já descartado
+            spawn(async move {
                 let r = tokio::task::spawn_blocking(move || link.action(&name, arg)).await.unwrap_or_else(|e| Err(e.to_string()));
                 let reply = match r {
                     Ok(v) => Reply::parse(&v),
@@ -100,9 +104,13 @@ pub fn SettingsPane(init: Value, link: Link, page: Option<String>, on_escape: Ev
                     picking.set(reply.pick);
                 }
                 if let Some(t) = reply.toast {
+                    let n = *toast_seq.peek() + 1;
+                    toast_seq.set(n);
                     toast.set(Some(t));
                     tokio::time::sleep(std::time::Duration::from_millis(2600)).await;
-                    toast.set(None);
+                    if *toast_seq.peek() == n {
+                        toast.set(None);
+                    }
                 }
             });
         }
@@ -389,7 +397,9 @@ fn ItemView(
                             // o principal recebe o texto ao sair do campo, não a cada tecla (instruções extras reconfiguram o núcleo)
                             input { class: "sinp", r#type: if secret { "password" } else { "text" }, placeholder: ph, value: "{values.read().text(k)}",
                                 oninput: move |e: FormEvent| values.write().set(k, json!(e.value())),
-                                onchange: { let link = link.clone(); move |e: FormEvent| link.set(k, json!(e.value())) } }
+                                onchange: { let link = link.clone(); move |e: FormEvent| link.set(k, json!(e.value())) },
+                                // Esc fecha as Configurações antes do campo perder o foco: manda o texto já, para não se perder
+                                onkeydown: { let link = link.clone(); move |e: KeyboardEvent| if matches!(e.key(), Key::Escape | Key::Enter) { link.set(k, json!(values.peek().text(k))) } } }
                         },
                         Ctl::Btns(bs) => rsx! {
                             for (name, label, kind) in bs.iter() {

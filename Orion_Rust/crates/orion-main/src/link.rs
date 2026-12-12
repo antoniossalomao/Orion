@@ -146,6 +146,11 @@ impl Link {
                 let todas = [("Decisões da interface", "01 Projetos/Orion"), ("Orion - Arquitetura", "01 Projetos/Orion"), ("Resumo da semana", "Recursos/Claude/Conversas")];
                 json!(todas.iter().filter(|(t, _)| t.to_lowercase().contains(&q)).map(|(t, f)| json!({"title":t,"folder":f,"path":format!("{f}/{t}.md")})).collect::<Vec<_>>())
             }
+            // a prévia do editor usa a nota de exemplo; o núcleo real devolve `{path,text}`
+            "nota" => {
+                let n = crate::notes::Note::sample(arg["path"].as_str().unwrap_or(""));
+                json!({"path": n.path, "text": n.text})
+            }
             "captura" => {
                 sleep(Duration::from_millis(150)).await;
                 Value::Null

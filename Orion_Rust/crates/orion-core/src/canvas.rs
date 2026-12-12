@@ -221,10 +221,14 @@ impl CanvasStore {
     /// Muda sob a trava e grava. `f` devolve o resultado ou o motivo da recusa.
     /// A gravação acontece com a trava ainda tomada: duas mudanças simultâneas nunca gravam fora de ordem
     /// nem escrevem o mesmo arquivo temporário ao mesmo tempo.
+    /// A mudança é feita numa cópia e só vale depois de gravada: recusa no meio ou falha do disco não deixa
+    /// a memória diferente do arquivo.
     fn edit<T>(&self, f: impl FnOnce(&mut Data) -> Result<T, CanvasError>) -> Result<T, CanvasError> {
         let mut g = self.d.lock();
-        let r = f(&mut g)?;
-        self.save(&g)?;
+        let mut novo = g.clone();
+        let r = f(&mut novo)?;
+        self.save(&novo)?;
+        *g = novo;
         Ok(r)
     }
 

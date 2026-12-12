@@ -90,17 +90,25 @@ impl SleepCycle {
         Ok(SleepCycle { memory, ops, gateway, hm: (h, m), min_new: 6, max_chars: 8000, sonhos: false })
     }
 
-    pub fn devida(&self) -> bool {
+    /// Data (AAAAMMDD) da noite cuja janela está aberta agora. A janela pode atravessar a meia-noite
+    /// (ex.: 23:00 + 6 h): depois da meia-noite ainda vale a noite de ontem.
+    fn noite_aberta(&self) -> Option<i64> {
         let dt = crate::util::local(self.memory.now());
-        let Some(alvo) = dt.with_hour(self.hm.0).and_then(|d| d.with_minute(self.hm.1)).and_then(|d| d.with_second(0)) else { return false };
+        let hoje = dt.with_hour(self.hm.0).and_then(|d| d.with_minute(self.hm.1)).and_then(|d| d.with_second(0)).and_then(|d| d.with_nanosecond(0))?;
+        let alvo = if dt < hoje { hoje - chrono::Duration::days(1) } else { hoje };
         if dt < alvo || (dt - alvo).num_seconds() as f64 > JANELA_H * 3600.0 {
-            return false;
+            return None;
         }
-        self.memory.counter_get("sono:ultimo") < dt.format("%Y%m%d").to_string().parse::<i64>().unwrap_or(0)
+        alvo.format("%Y%m%d").to_string().parse::<i64>().ok()
+    }
+
+    pub fn devida(&self) -> bool {
+        self.noite_aberta().is_some_and(|noite| self.memory.counter_get("sono:ultimo") < noite)
     }
 
     pub async fn run(&self) -> SleepResult {
-        let hoje: i64 = crate::util::local(self.memory.now()).format("%Y%m%d").to_string().parse().unwrap_or(0);
+        // a marca é a da noite da janela (não a data do relógio), para não pular a noite seguinte
+        let hoje: i64 = self.noite_aberta().unwrap_or_else(|| crate::util::local(self.memory.now()).format("%Y%m%d").to_string().parse().unwrap_or(0));
         let _ = self.memory.counter_set("sono:ultimo", hoje); // marca antes: falha não repete a noite toda
         let (me, m2) = (self.clone_parts(), self.clone_parts());
         let dups = tokio::task::spawn_blocking(move || me.duplicados()).await.unwrap_or(0);

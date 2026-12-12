@@ -65,7 +65,9 @@ async fn run_cancellable(argv: &[String], cwd: &std::path::Path, timeout: Durati
 pub fn argv_do_shell(cmd: &str, windows: bool) -> Option<Vec<String>> {
     if windows {
         let exe = which("pwsh").or_else(|| which("powershell"))?;
-        return Some(vec![exe.to_string_lossy().into(), "-NoProfile".into(), "-NonInteractive".into(), "-Command".into(), cmd.into()]);
+        // saída em UTF-8: sem isso o console usa a página de código OEM e os acentos chegam quebrados
+        let cmd = format!("[Console]::OutputEncoding=[Text.Encoding]::UTF8;{cmd}");
+        return Some(vec![exe.to_string_lossy().into(), "-NoProfile".into(), "-NonInteractive".into(), "-Command".into(), cmd]);
     }
     let exe = which("sh")?;
     Some(vec![exe.to_string_lossy().into(), "-c".into(), cmd.into()])

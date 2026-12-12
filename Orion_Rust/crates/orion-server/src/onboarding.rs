@@ -263,7 +263,7 @@ pub fn finish(s: &Settings, request: Value) -> anyhow::Result<Value> {
             orion_store::Store::open(&stage.path().join("orion.db"))?
         };
         #[cfg(not(feature = "sqlcipher"))]
-        let store = orion_store::Store::open(&stage.path().join("orion.db"))?;
+        let store = orion_store::Store::open(stage.path().join("orion.db"))?;
         store.conn().execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")?;
     }
     create_file(&stage.path().join(FILE), &serde_json::to_vec_pretty(&profile)?)?;
@@ -280,7 +280,7 @@ pub fn finish(s: &Settings, request: Value) -> anyhow::Result<Value> {
     files.push(FILE.into());
     let recovery = zeroize::Zeroizing::new(format!(
         "ORION — RECUPERAÇÃO\nUsuário: {}\nCódigo: {}\n\nGuarde este arquivo fora do computador. Nunca envie o código a outra pessoa.\n",
-        profile.user, &*keys.recovery_code
+        profile.user, *keys.recovery_code
     ));
     if let Some(file) = form.recovery_file() {
         create_file(&file, recovery.as_bytes())?;
@@ -364,7 +364,7 @@ pub async fn test_connection(body: Value) -> Result<Value, String> {
         // serviços de voz, embeddings e imagem: só uma consulta barata de conta ou um texto mínimo
         "elevenlabs" => client.get("https://api.elevenlabs.io/v1/user").header("xi-api-key", &*key),
         "assemblyai" => client.get("https://api.assemblyai.com/v2/transcript?limit=1").header("authorization", &*key),
-        "deepgram" => client.get("https://api.deepgram.com/v1/auth/token").header("authorization", format!("Token {}", &*key)),
+        "deepgram" => client.get("https://api.deepgram.com/v1/auth/token").header("authorization", format!("Token {}", *key)),
         "gladia" => client.get("https://api.gladia.io/v2/pre-recorded?limit=1").header("x-gladia-key", &*key),
         "stability" => client.get("https://api.stability.ai/v1/user/account").bearer_auth(&*key),
         "jina" => client.post("https://api.jina.ai/v1/embeddings").bearer_auth(&*key).json(&json!({"model": "jina-embeddings-v3", "task": "retrieval.query", "dimensions": 64, "input": ["ok"]})),
@@ -377,12 +377,11 @@ pub async fn test_connection(body: Value) -> Result<Value, String> {
             if !key.chars().all(|c| c.is_ascii_alphanumeric() || ":_-".contains(c)) {
                 return Err("token do bot inválido".into());
             }
-            client.get(format!("https://api.telegram.org/bot{}/getMe", &*key))
+            client.get(format!("https://api.telegram.org/bot{}/getMe", *key))
         }
         // provedores de chat do catálogo: lista de modelos no formato da OpenAI
         outro => {
-            let id = if outro == "google" { "gemini" } else { outro };
-            let Some(c) = orion_ai::provedores::catalogado(id) else { return Err("integração desconhecida".into()) };
+            let Some(c) = orion_ai::provedores::catalogado(outro) else { return Err("integração desconhecida".into()) };
             let base = orion_ai::provedores::resolver(c.base_url);
             if base.contains('{') || !base.starts_with("https://") {
                 return Err("falta o endereço deste provedor (conta, região ou broker) no .env".into());
@@ -395,6 +394,62 @@ pub async fn test_connection(body: Value) -> Result<Value, String> {
         return Err(format!("a conexão foi recusada (HTTP {}); confira a chave e as permissões", resp.status().as_u16()));
     }
     Ok(json!({"ok":true}))
+}
+
+/// A senha abre a chave de backup também quando a pessoa desmarca a cifra do banco.
+pub fn unlock(s: &Settings, password: &str) -> anyhow::Result<()> {
+    if Profile::load(&s.data_dir)?.is_some() {
+        let path = if orion_core::dbopen::is_encrypted(&s.db_path()) {
+            s.data_dir.join(dbkey::KEY_FILE)
+        } else {
+            s.data_dir.join("orion-recovery.key")
+        };
+        let key = dbkey::KeyFile::load(&path)?.unlock_password(password)?;
+        *BACKUP_KEY.lock() = Some(key);
+    }
+    if orion_core::dbopen::is_encrypted(&s.db_path()) {
+        orion_core::dbopen::unlock_with_password(&s.db_path(), password)?;
+    } else if login_protegido(s) {
+        // banco em claro: a senha de login é a única barreira, então precisa conferir
+        let auth = AuthService::open(&s.auth_db_path(), &s.auth_user, 3600.0)?;
+        anyhow::ensure!(auth.check_password(password), "senha incorreta");
+    }
+    Ok(())
+}
+
+/// Existe senha de login gravada? Mesmo sem `onboarding.json`, o app nunca abre o núcleo sem pedi-la.
+pub fn login_protegido(s: &Settings) -> bool {
+    s.auth_db_path().exists() && AuthService::open(&s.auth_db_path(), &s.auth_user, 3600.0).is_ok_and(|a| a.has_password())
+}
+
+pub fn start_backup(s: &Settings, store: std::sync::Arc<orion_store::Store>, modos: std::sync::Arc<orion_core::modos::Modos>) -> Option<tokio::task::JoinHandle<()>> {
+    let profile = Profile::load(&s.data_dir).ok().flatten()?;
+    let folder = if s.data_dir.join(orion_core::runtime_preferences::FILE).is_file(){s.backup_dir.clone()}else{s.backup_dir.clone().or_else(||profile.backup.clone()).or_else(||profile.drive_backup.then(||s.data_dir.join("backups")))}?;
+    if BACKUP_KEY.lock().is_none() {
+        return None;
+    }
+    let data = s.data_dir.clone();
+    let keep = s.backup_keep.max(1);
+    Some(tokio::spawn(async move {
+        loop {
+            if modos.panico() {
+                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                continue;
+            }
+            let Some(key) = BACKUP_KEY.lock().clone() else { break };
+            let (db, data, folder) = (store.clone(), data.clone(), folder.clone());
+            match tokio::task::spawn_blocking(move || orion_core::onboarding_backup::save(&db, &data, &folder, &key, keep)).await {
+                Ok(Ok(path)) if profile.drive_backup && !modos.panico() => {
+                    if crate::onboarding_drive::upload(&path).await.is_err() {
+                        tracing::warn!("backup local preservado; conexão com Google Drive precisa ser verificada");
+                    }
+                }
+                Ok(Ok(_)) => {}
+                _ => tracing::warn!("não foi possível concluir o backup local"),
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(86400)).await;
+        }
+    }))
 }
 
 #[cfg(test)]
@@ -453,60 +508,4 @@ mod tests {
     async fn teste_recusa_provedor_arbitrario_sem_enviar_segredo() {
         assert!(test_connection(json!({"provider":"https://externo","key":"chave-de-teste"})).await.is_err());
     }
-}
-
-/// A senha abre a chave de backup também quando a pessoa desmarca a cifra do banco.
-pub fn unlock(s: &Settings, password: &str) -> anyhow::Result<()> {
-    if Profile::load(&s.data_dir)?.is_some() {
-        let path = if orion_core::dbopen::is_encrypted(&s.db_path()) {
-            s.data_dir.join(dbkey::KEY_FILE)
-        } else {
-            s.data_dir.join("orion-recovery.key")
-        };
-        let key = dbkey::KeyFile::load(&path)?.unlock_password(password)?;
-        *BACKUP_KEY.lock() = Some(key);
-    }
-    if orion_core::dbopen::is_encrypted(&s.db_path()) {
-        orion_core::dbopen::unlock_with_password(&s.db_path(), password)?;
-    } else if login_protegido(s) {
-        // banco em claro: a senha de login é a única barreira, então precisa conferir
-        let auth = AuthService::open(&s.auth_db_path(), &s.auth_user, 3600.0)?;
-        anyhow::ensure!(auth.check_password(password), "senha incorreta");
-    }
-    Ok(())
-}
-
-/// Existe senha de login gravada? Mesmo sem `onboarding.json`, o app nunca abre o núcleo sem pedi-la.
-pub fn login_protegido(s: &Settings) -> bool {
-    s.auth_db_path().exists() && AuthService::open(&s.auth_db_path(), &s.auth_user, 3600.0).is_ok_and(|a| a.has_password())
-}
-
-pub fn start_backup(s: &Settings, store: std::sync::Arc<orion_store::Store>, modos: std::sync::Arc<orion_core::modos::Modos>) -> Option<tokio::task::JoinHandle<()>> {
-    let profile = Profile::load(&s.data_dir).ok().flatten()?;
-    let folder = if s.data_dir.join(orion_core::runtime_preferences::FILE).is_file(){s.backup_dir.clone()}else{s.backup_dir.clone().or_else(||profile.backup.clone()).or_else(||profile.drive_backup.then(||s.data_dir.join("backups")))}?;
-    if BACKUP_KEY.lock().is_none() {
-        return None;
-    }
-    let data = s.data_dir.clone();
-    let keep = s.backup_keep.max(1);
-    Some(tokio::spawn(async move {
-        loop {
-            if modos.panico() {
-                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
-                continue;
-            }
-            let Some(key) = BACKUP_KEY.lock().clone() else { break };
-            let (db, data, folder) = (store.clone(), data.clone(), folder.clone());
-            match tokio::task::spawn_blocking(move || orion_core::onboarding_backup::save(&db, &data, &folder, &key, keep)).await {
-                Ok(Ok(path)) if profile.drive_backup && !modos.panico() => {
-                    if crate::onboarding_drive::upload(&path).await.is_err() {
-                        tracing::warn!("backup local preservado; conexão com Google Drive precisa ser verificada");
-                    }
-                }
-                Ok(Ok(_)) => {}
-                _ => tracing::warn!("não foi possível concluir o backup local"),
-            }
-            tokio::time::sleep(std::time::Duration::from_secs(86400)).await;
-        }
-    }))
 }

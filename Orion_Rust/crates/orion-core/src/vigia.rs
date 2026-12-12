@@ -174,9 +174,7 @@ pub fn sinais_padrao(bt_alvo: &str, rostos: Option<&Rostos>, dispositivo: i32, a
             }
         }
     }
-    let mut s = sinais_do_sistema(bt_alvo, rosto_presente);
-    s.ocioso_s = ocioso;
-    s
+    sinais_do_sistema(bt_alvo, ocioso, rosto_presente)
 }
 
 #[cfg(test)]

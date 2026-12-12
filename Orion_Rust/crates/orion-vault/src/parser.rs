@@ -91,11 +91,10 @@ impl VaultParser {
     /// Separa o frontmatter YAML do corpo Markdown.
     fn extract_frontmatter(content: &str) -> (NoteFrontmatter, String) {
         let trimmed = content.trim_start();
-        if trimmed.starts_with("---") {
-            let after_first = &trimmed[3..];
+        if let Some(after_first) = trimmed.strip_prefix("---") {
             if let Some(end_idx) = after_first.find("\n---") {
                 let yaml_str = &after_first[..end_idx].trim();
-                let body = after_first[end_idx + 4..].trim_start_matches(|c| c == '\r' || c == '\n').to_string();
+                let body = after_first[end_idx + 4..].trim_start_matches(['\r', '\n']).to_string();
 
                 if let Ok(fm) = serde_yaml::from_str::<NoteFrontmatter>(yaml_str) {
                     return (fm, body);

@@ -41,6 +41,24 @@ pub fn limpar_resumo(bruto: &str) -> Option<String> {
     Some(texto)
 }
 
+/// Falas em ordem até somar `MAX_ENTRADA` caracteres. Se a primeira sozinha já passa do limite, ela entra
+/// cortada (nunca volta vazio com fala na entrada), para quem indexa `falas[linhas.len() - 1]` não estourar.
+fn caber_na_entrada(falas: impl Iterator<Item = String>) -> Vec<String> {
+    let (mut linhas, mut usado) = (vec![], 0usize);
+    for linha in falas {
+        let n = linha.chars().count();
+        if usado + n > MAX_ENTRADA {
+            if linhas.is_empty() {
+                linhas.push(linha.chars().take(MAX_ENTRADA).collect());
+            }
+            break;
+        }
+        usado += n;
+        linhas.push(linha);
+    }
+    linhas
+}
+
 pub struct Compactor {
     pub memory: Arc<Store>,
     gateway: Arc<dyn Completer>,
@@ -122,16 +140,10 @@ impl Compactor {
         }
         let falas = self.fora_da_janela(session_id);
         let anterior = self.memory.get_summary(session_id)?;
-        let (mut linhas, mut usado) = (vec![], 0usize);
-        for (_, papel, texto) in &falas {
+        let linhas = caber_na_entrada(falas.iter().map(|(_, papel, texto)| {
             let quem = if papel == "user" { "Antônio" } else { "Orion" };
-            let linha = format!("{quem}: {}", texto.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(900).collect::<String>());
-            if usado + linha.chars().count() > MAX_ENTRADA {
-                break;
-            }
-            usado += linha.chars().count();
-            linhas.push(linha);
-        }
+            format!("{quem}: {}", texto.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(900).collect::<String>())
+        }));
         if linhas.is_empty() {
             return Ok(false);
         }
@@ -215,13 +227,9 @@ impl Compactor {
         if falas.is_empty() {
             return Ok(false);
         }
-        let (mut linhas, mut usado) = (vec![], 0usize);
-        for (_, linha) in &falas {
-            if usado + linha.chars().count() > MAX_ENTRADA {
-                break;
-            }
-            usado += linha.chars().count();
-            linhas.push(linha.clone());
+        let linhas = caber_na_entrada(falas.iter().map(|(_, linha)| linha.clone()));
+        if linhas.is_empty() {
+            return Ok(false);
         }
         let ate = falas[linhas.len() - 1].0;
         let mut corpo = String::new();
@@ -241,5 +249,25 @@ impl Compactor {
         let v = json!({"texto": texto, "ate": ate, "modelo": self.model, "em": self.memory.now()});
         self.memory.meta_set(&format!("{FINAL}{session_id}"), Some(&v.to_string()))?;
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn primeira_fala_grande_entra_cortada() {
+        let grande = "a".repeat(MAX_ENTRADA + 50);
+        let linhas = caber_na_entrada(vec![grande, "b".into()].into_iter());
+        assert_eq!(linhas.len(), 1);
+        assert_eq!(linhas[0].chars().count(), MAX_ENTRADA);
+    }
+
+    #[test]
+    fn para_no_limite_e_sem_fala_volta_vazio() {
+        let meia = "a".repeat(MAX_ENTRADA / 2);
+        assert_eq!(caber_na_entrada(vec![meia.clone(), meia.clone(), "c".into()].into_iter()).len(), 2);
+        assert!(caber_na_entrada(std::iter::empty()).is_empty());
     }
 }

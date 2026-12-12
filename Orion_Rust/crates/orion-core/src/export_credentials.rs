@@ -11,10 +11,6 @@ use parking_lot::Mutex;
 
 pub const PERMISSOES: [&str; 4] = ["search", "facts", "sources", "artifacts"];
 
-#[derive(Debug, Clone, thiserror::Error)]
-#[error("{0}")]
-pub struct ExportError(pub String);
-
 pub struct ExportCredentials {
     memory: Arc<Store>,
     requests: Mutex<HashMap<String, VecDeque<Instant>>>,

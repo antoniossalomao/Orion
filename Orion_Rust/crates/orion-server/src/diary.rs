@@ -156,7 +156,7 @@ fn build(memory: &Arc<Store>, vault: &Path, imagens: &Path, sid: &str) -> anyhow
         date_str: started.format("%Y-%m-%d").to_string(),
         time_str: started.format("%H:%M").to_string(),
         project_name: project,
-        title: title,
+        title,
         summary: if summary.is_empty() { "Conversa do Orion".into() } else { summary },
         tags: vec!["orion".into(), "diario".into(), "conversa".into()],
         dialogue_markdown: dialogue,
@@ -262,10 +262,17 @@ pub fn hook(memory: Arc<Store>, vault: PathBuf, imagens: PathBuf, enabled: Arc<s
         }
         let (memory, vault, imagens, running, sid) = (memory.clone(), vault.clone(), imagens.clone(), running.clone(), sid.to_string());
         tokio::task::spawn_blocking(move || {
+            // libera a conversa mesmo se `save` entrar em pânico; senão ela ficaria marcada para sempre
+            struct Libera(Arc<Mutex<HashSet<String>>>, String);
+            impl Drop for Libera {
+                fn drop(&mut self) {
+                    self.0.lock().remove(&self.1);
+                }
+            }
+            let _libera = Libera(running, sid.clone());
             if let Err(e) = save(&memory, &vault, &imagens, &sid) {
                 tracing::warn!("diário do vault adiado: {e}");
             }
-            running.lock().remove(&sid);
         });
     })
 }

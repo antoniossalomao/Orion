@@ -1,7 +1,7 @@
 """Onboarding F10: 7 etapas, validações (vault inválido, senha fraca), interrupção e retomada."""
 import perfil
 from app import Orion
-from qa_lib import atalho, digitar, ver_texto, foco, esperar_janela
+from qa_lib import atalho, digitar, ver_texto, foco
 
 
 def executar(s, ctx):

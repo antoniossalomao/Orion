@@ -83,6 +83,10 @@ pub struct ScriptRunner {
 
 #[cfg(unix)]
 fn matar_grupo(pid: u32) {
+    // pid 0 viraria kill(0): o grupo do próprio Orion
+    if pid == 0 {
+        return;
+    }
     // SAFETY: kill(2) com o grupo de um processo que nós mesmos criamos em nova sessão.
     unsafe {
         libc::kill(-(pid as i32), libc::SIGKILL);

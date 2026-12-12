@@ -145,7 +145,7 @@ impl Projects {
             c.execute("UPDATE sessions SET last_active_at=? WHERE id=?", rusqlite_params(&[&self.memory.now(), &session_id]))?;
             Ok(())
         })?;
-        Ok(self.memory.get_session(session_id)?.ok_or_else(|| ProjectError("session_not_found".into()))?)
+        self.memory.get_session(session_id)?.ok_or_else(|| ProjectError("session_not_found".into()))
     }
 
     pub fn activate(&self, channel: &str, project_id: Option<&str>) -> R<Session> {

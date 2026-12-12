@@ -83,6 +83,8 @@ pub struct AmbientSynth {
     rev_idx_c: usize,
     lp_state: f32,
     lp_alpha: f32,
+    /// Amostras tocadas: o tempo sai daqui, porque somar `dt` num f32 congela o relógio depois de ~8 min.
+    samples: u64,
     elapsed_s: f32,
     closing: bool,
     close_elapsed_s: f32,
@@ -125,6 +127,7 @@ impl AmbientSynth {
             rev_idx_c: 0,
             lp_state: 0.0,
             lp_alpha,
+            samples: 0,
             elapsed_s: 0.0,
             closing: false,
             close_elapsed_s: 0.0,
@@ -152,7 +155,8 @@ impl AmbientSynth {
 
     pub fn next_sample(&mut self) -> f32 {
         let dt = 1.0 / self.sample_rate;
-        self.elapsed_s += dt;
+        self.samples += 1;
+        self.elapsed_s = (self.samples as f64 / self.sample_rate as f64) as f32;
         if self.closing {
             self.close_elapsed_s += dt;
         }
@@ -389,5 +393,18 @@ mod tests {
             let _ = s.next_sample();
         }
         assert!(s.current_envelope() <= 1e-5);
+    }
+
+    #[test]
+    fn relogio_nao_congela_em_instalacao_longa() {
+        let sr = 48_000;
+        let mut s = AmbientSynth::new(sr);
+        s.samples = sr as u64 * 600;
+        let antes = s.last_step_idx;
+        for _ in 0..sr {
+            let _ = s.next_sample();
+        }
+        assert!(s.elapsed_s > 600.5);
+        assert_ne!(s.last_step_idx, antes, "o arpejo continua depois de 10 minutos");
     }
 }

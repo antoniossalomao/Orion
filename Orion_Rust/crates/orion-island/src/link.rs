@@ -66,14 +66,17 @@ pub enum Incoming {
 }
 
 pub fn parse_incoming(line: &str) -> Option<Incoming> {
-    let v: Value = serde_json::from_str(line.trim()).ok()?;
+    parse_value(&serde_json::from_str(line.trim()).ok()?)
+}
+
+fn parse_value(v: &Value) -> Option<Incoming> {
     Some(match v["ev"].as_str()? {
         "logged" => Incoming::Desk(Event::Logged(v["value"].as_bool()?)),
         "context" => Incoming::Desk(Event::Context { desktop: v["desktop"].as_bool()?, locked: v["locked"].as_bool()? }),
         "focus" => Incoming::Desk(Event::Focus(v["value"].as_bool()?)),
         "wake" => Incoming::Desk(Event::Wake),
         "collapse" => Incoming::Desk(Event::Collapse),
-        "state" => Incoming::State(State::from_json(&v)),
+        "state" => Incoming::State(State::from_json(v)),
         "face" => Incoming::Face(FaceView::from_json(&v["face"])),
         "main_focus" => Incoming::Desk(Event::MainFocus(v["value"].as_bool()?)),
         "hidden" => Incoming::Desk(Event::Hidden(v["value"].as_bool()?)),
@@ -96,9 +99,11 @@ pub fn connect() -> Result<(Value, UnboundedReceiver<Incoming>), String> {
     let init: Value = serde_json::from_str(first.trim()).map_err(|e| e.to_string())?;
     let init = init.get("init").cloned().ok_or("falta a linha init")?;
     let (tx, rx) = unbounded_channel();
+    // `json_lines` pula linha que não é UTF-8 nem JSON; com `lines()` uma linha estranha encerrava a leitura
+    // e a ilha parava de receber eventos calada
     std::thread::spawn(move || {
-        for line in std::io::stdin().lock().lines().map_while(Result::ok) {
-            if let Some(m) = parse_incoming(&line) {
+        for v in orion_ui::ipc::json_lines(std::io::stdin().lock()) {
+            if let Some(m) = parse_value(&v) {
                 if tx.send(m).is_err() {
                     break;
                 }

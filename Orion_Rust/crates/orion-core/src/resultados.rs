@@ -79,7 +79,11 @@ impl Library {
             let prov = self.memory.add_artifact(session_id, kind, &nome, "", meta.len() as i64, tool)?;
             let id = prov["id"].as_i64().unwrap_or(0);
             let guardado = format!("{id}-{nome}");
-            std::fs::copy(origem, self.pasta.join(&guardado))?;
+            if let Err(e) = std::fs::copy(origem, self.pasta.join(&guardado)) {
+                // sem a cópia, a linha ficaria órfã na biblioteca
+                let _ = self.memory.delete_artifact(id);
+                return Err(e.into());
+            }
             self.memory.tx(|c| {
                 c.execute("UPDATE library_results SET stored=? WHERE id=?", orion_store::rusqlite::params![guardado, id])?;
                 Ok(())

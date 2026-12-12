@@ -1278,6 +1278,43 @@ fn SettingsHost(ctx: Ctx) -> Element {
             av.set(a);
         }
     });
+    // Resposta de `cfg_set` com algo a mostrar (falha, aviso ou valor recusado): chega da tarefa por um sinal
+    // sincronizado. Falha ou valor recusado relê os valores do núcleo e refaz o painel na mesma página, para o
+    // interruptor voltar ao valor real.
+    let resposta = use_signal_sync(|| None::<(String, Result<Value, String>)>);
+    let mut rev = use_signal(|| 0u64);
+    let mut pagina = use_signal(|| None::<String>);
+    let mut aviso = use_signal(|| None::<String>);
+    let l_reload = link.clone();
+    use_effect(move || {
+        let Some((key, r)) = resposta.read().clone() else { return };
+        let msg = match &r {
+            Err(e) => Some(e.clone()),
+            Ok(v) => v["toast"].as_str().map(str::to_string),
+        };
+        if let Some(m) = msg {
+            aviso.set(Some(m.clone()));
+            spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(3200)).await;
+                if aviso.peek().as_deref() == Some(m.as_str()) {
+                    aviso.set(None);
+                }
+            });
+        }
+        if r.is_err() || r.as_ref().is_ok_and(|v| v["values"].is_object()) {
+            let l = l_reload.clone();
+            spawn(async move {
+                if let Ok(v) = l.call("cfg_values", Value::Null).await {
+                    if v.is_object() {
+                        values.set(Some(v));
+                        pagina.set(settings_page_of(&key).map(str::to_string));
+                        let n = *rev.peek() + 1;
+                        rev.set(n);
+                    }
+                }
+            });
+        }
+    });
     // Nome novo (Configurações › Conta) vale na saudação sem reabrir.
     let apelido = use_signal_sync(|| None::<String>);
     use_effect(move || {
@@ -1298,7 +1335,18 @@ fn SettingsHost(ctx: Ctx) -> Element {
                 let mut a = apelido;
                 a.set(Some(n));
             }
-            l_set.notify("cfg_set", json!({"key":key,"value":value}))
+            // a resposta volta: falha não fica calada com o interruptor no valor errado
+            let (l, key) = (l_set.clone(), key.to_string());
+            let mut r = resposta;
+            dioxus::core::spawn_forever(async move {
+                let out = l.call("cfg_set", json!({"key":key,"value":value})).await;
+                if matches!(&out, Ok(v) if v.is_null()) {
+                    return;
+                }
+                if let Ok(mut w) = r.try_write() {
+                    *w = Some((key, out));
+                }
+            });
         }),
         action: std::sync::Arc::new(move |name, arg| {
             let r = tokio::runtime::Handle::current().block_on(l_act.call("cfg_action", json!({"name":name,"arg":arg})));
@@ -1318,22 +1366,54 @@ fn SettingsHost(ctx: Ctx) -> Element {
         Some(_) => json!({"values":{"call":ctx.name.read().clone(),"tools.0":true,"auto":false}}),
         None => return rsx! {},
     };
+    let n = *rev.read();
     rsx! {
         div { class: "scrim", onclick: move |_| open.set(false),
             div { class: "setwrap", role: "dialog", aria_modal: "true", onclick: move |e| e.stop_propagation(),
                 // fechar visível: além de Esc e do clique fora, um X no canto como nos outros modais
                 button { class: "icon-btn set-x", aria_label: tr(ctx.en, "Fechar Configurações (Esc)", "Close Settings (Esc)"), title: tr(ctx.en, "Fechar (Esc)", "Close (Esc)"),
                     onclick: move |_| open.set(false), {icon("x")} }
-                orion_settings::ui::SettingsPane { init, link: orion_settings::link::Link::hosted(bridge), page: None, on_escape: move |()| open.set(false) }
+                orion_settings::ui::SettingsPane { key: "{n}", init, link: orion_settings::link::Link::hosted(bridge), page: pagina.read().clone(), on_escape: move |()| open.set(false) }
             }
         }
+        if let Some(t) = aviso.read().clone() { div { class: "ov-toast", role: "status", "{t}" } }
     }
+}
+
+/// Página das Configurações que tem a chave (o painel refeito volta nela).
+fn settings_page_of(key: &str) -> Option<&'static str> {
+    use orion_settings::model::{Ctl, Item};
+    orion_settings::model::pages()
+        .find(|p| {
+            p.sections.iter().any(|s| {
+                s.items.iter().any(|i| {
+                    let i = match i {
+                        Item::Adv(inner) => *inner,
+                        i => i,
+                    };
+                    match i {
+                        Item::Row { ctl: Ctl::Switch(k, _) | Ctl::Seg(k, _, _) | Ctl::Text(k, _, _), .. } => *k == key,
+                        Item::Matrix(rows) => rows.iter().any(|r| r.1.iter().flatten().any(|k| *k == key)),
+                        _ => false,
+                    }
+                })
+            })
+        })
+        .map(|p| p.id)
 }
 
 #[cfg(test)]
 mod tests {
     use super::Look;
     use serde_json::json;
+
+    #[test]
+    fn chave_das_configuracoes_acha_a_pagina() {
+        let p = super::settings_page_of("voice.wake").expect("a palavra de ativação está numa página");
+        assert!(orion_settings::model::page(p).is_some());
+        assert!(super::settings_page_of("tg.2").is_some(), "chave da matriz de avisos");
+        assert_eq!(super::settings_page_of("nao-existe"), None);
+    }
 
     #[test]
     fn aparencia_vira_classes_da_janela() {

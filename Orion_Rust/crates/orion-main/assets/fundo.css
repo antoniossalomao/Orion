@@ -82,6 +82,7 @@
 .mz-node.moldura { background: transparent; border: 1px dashed var(--line2); box-shadow: none; } .mz-node.moldura .mz-nh { border: 0; }
 .mz-nh { flex: none; height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--line); font: 400 12px var(--mono); color: var(--ink2); cursor: grab; border-radius: 14px 14px 0 0; }
 .mz-node.moldura .mz-nh { height: 30px; color: var(--mute); text-transform: uppercase; letter-spacing: .04em; font-size: 11.5px; }
+.mz-lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mz-nh .mz-dot { display: block; width: 7px; height: 7px; border-radius: 50%; flex: none; }
 .mz-nh .mz-by { font: 400 11px var(--font); color: var(--acc); } .mz-x { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; color: var(--mute); } .mz-x:hover { background: rgba(255,255,255,.07); color: var(--ink); }
 .mz-x .gi, .mz-x .gi svg { width: 13px; height: 13px; }

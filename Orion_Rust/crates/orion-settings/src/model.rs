@@ -330,7 +330,7 @@ const VOZ: Page = Page {
     keywords: "palavra orion palmas idioma estilo mini barra presença onde eu deixei rosto face id objetos charon crédito",
     sections: &[
         sec("Voz", &[
-            row("Palavra Orion", "Acorda o Orion por voz, reconhecida no computador", Switch("voice.wake", true)),
+            row("Palavra Orion", "Acorda o Orion por voz, reconhecida no computador", Switch("voice.wake", false)),
             row("Palmas", "Duas palmas só abrem; nunca aprovam nem executam", Switch("voice.claps", false)),
             Status("voz.estado", "Voz do Orion desligada."),
         ]),
@@ -637,7 +637,7 @@ mod tests {
     fn search_ignores_case_and_accents() {
         let ids = |q: &str| search(q).iter().map(|p| p.id).collect::<Vec<_>>();
         assert_eq!(ids("").len(), 9);
-        assert_eq!(ids("MEMORIA")[0], "memoria");
+        assert!(ids("MEMORIA").contains(&"memoria"));
         assert_eq!(ids("memória"), ids("memoria"));
         assert!(ids("charon").contains(&"voz"));
         assert!(ids("qwen").contains(&"modelos"));

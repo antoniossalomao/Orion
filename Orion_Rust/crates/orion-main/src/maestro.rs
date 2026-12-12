@@ -9,7 +9,7 @@
 //! `canvas_tamanho`, `canvas_novo`, `canvas_apagar`, `canvas_seta`, `canvas_nota`, `canvas_titulo`, `canvas_agente`,
 //! `canvas_espaco`, `maestro_planejar {pedido,maestro}`, `maestro_cancelar {id}`, `abrir_url {url}`.
 use crate::link::Link;
-use crate::lista::{ic, load, s, spin, tr};
+use crate::lista::{copy_text, ic, load, s, spin, tr};
 use crate::model::bold_spans;
 use dioxus::html::geometry::WheelDelta;
 use dioxus::prelude::*;
@@ -331,11 +331,30 @@ struct Cv {
     mission_in: Signal<String>,
     menu: Signal<bool>,
     rename: Signal<Option<String>>,
+    /// Última mudança local mandada ao núcleo; a leitura periódica espera ela assentar para não desfazer o que a pessoa digita.
+    touched: Signal<Option<std::time::Instant>>,
 }
 
 impl Cv {
     fn notify(&self, op: &str, arg: Value) {
+        let mut touched = self.touched;
+        touched.set(Some(std::time::Instant::now()));
         self.link.peek().notify(op, arg);
+    }
+
+    /// Sem mudança local nos últimos 3 s: a leitura do núcleo pode substituir o canvas.
+    fn settled(&self) -> bool {
+        self.touched.peek().is_none_or(|t| t.elapsed() >= Duration::from_secs(3))
+    }
+
+    /// Apaga o espaço atual e os nós dele; volta para o primeiro espaço que sobrar.
+    fn drop_space(mut self) {
+        let c = self.cur.peek().clone();
+        self.notify("canvas_espaco", json!({"op":"apagar","id":c}));
+        self.spaces.write().retain(|s| s.id != c);
+        self.nodes.write().retain(|n| n.space != c);
+        let first = self.spaces.peek().first().map(|s| s.id.clone()).unwrap_or_default();
+        self.cur.set(first);
     }
 
     fn upd(mut self, id: &str, f: impl FnOnce(&mut Node)) {
@@ -597,7 +616,10 @@ pub fn Maestro(link: Signal<Link>, en: bool) -> Element {
         mission_in: use_signal(String::new),
         menu: use_signal(|| false),
         rename: use_signal(|| None),
+        touched: use_signal(|| None),
     };
+    // pedido de confirmação antes de apagar um espaço com nós
+    let mut space_confirm = use_signal(|| false);
     use_hook(move || {
         let cv = cv;
         spawn(async move {
@@ -611,11 +633,13 @@ pub fn Maestro(link: Signal<Link>, en: bool) -> Element {
                 // o servidor atualiza as missões do Maestro; só aplica quando nada está sendo arrastado
                 loop {
                     tokio::time::sleep(Duration::from_secs(2)).await;
-                    if cv.drag.peek().is_some() || !cv.busy.peek().is_empty() {
+                    if cv.drag.peek().is_some() || !cv.busy.peek().is_empty() || !cv.settled() {
                         continue;
                     }
+                    let before = *cv.touched.peek();
                     if let Ok(v) = l.call("canvas_carregar", Value::Null).await {
-                        if !v.is_null() {
+                        // mudança local durante a leitura: a resposta já nasceu velha
+                        if !v.is_null() && *cv.touched.peek() == before {
                             cv.apply(&v);
                         }
                     }
@@ -644,6 +668,7 @@ pub fn Maestro(link: Signal<Link>, en: bool) -> Element {
     let sel_edge = cv.sel_edge.read().clone();
     let running = cv.missions.read().iter().find(|m| ["planejando", "rodando", "integrando"].contains(&m.state.as_str())).cloned();
     let spaces = cv.spaces.read().clone();
+    let cur_name = spaces.iter().find(|s| s.id == cur).map(|s| s.name.clone()).unwrap_or_default();
     let maestro = cv.maestro.read().clone();
     let maestro_name = AGENTS.iter().find(|a| a.0 == maestro).map(|a| a.1).unwrap_or("Claude");
     let drag = cv.drag.read().clone();
@@ -691,11 +716,11 @@ pub fn Maestro(link: Signal<Link>, en: bool) -> Element {
                     if spaces.len() > 1 {
                         button { class: "icon-btn mz-sm", title: tr(en, "Apagar o espaço", "Delete space"), onclick: move |_| {
                             let c = cv.cur.peek().clone();
-                            cv.notify("canvas_espaco", json!({"op":"apagar","id":c}));
-                            cv.spaces.write().retain(|s| s.id != c);
-                            cv.nodes.write().retain(|n| n.space != c);
-                            let first = cv.spaces.peek().first().map(|s| s.id.clone()).unwrap_or_default();
-                            cv.cur.set(first);
+                            if cv.nodes.peek().iter().any(|n| n.space == c) {
+                                space_confirm.set(true);
+                            } else {
+                                cv.drop_space();
+                            }
                         }, {ic("trash")} }
                     }
                     button { class: "icon-btn mz-sm", title: tr(en, "Novo espaço", "New space"), onclick: move |_| {
@@ -857,7 +882,13 @@ pub fn Maestro(link: Signal<Link>, en: bool) -> Element {
                     span { class: "icon-btn", title: tr(en, "Ctrl+roda: zoom · arrastar o vazio: mover · Delete: apagar · duplo clique: nota", "Ctrl+wheel: zoom · drag empty space: move · Delete: remove · double-click: note"), {ic("keys")} }
                 }
                 Minimap { here: here.clone(), sel: sel.clone(), vx: -px / z, vy: -py / z, vw: sw / z, vh: sh / z }
-                if let Some(ids) = confirm {
+                if space_confirm() {
+                    div { class: "mz-ctx", onmousedown: move |e| e.stop_propagation(),
+                        span { {format!("{} “{}” {}", tr(en, "Apagar o espaço", "Delete space"), cur_name, tr(en, "e todos os nós dele?", "and all of its nodes?"))} }
+                        button { class: "btn ghost danger sm", onclick: move |_| { space_confirm.set(false); cv.drop_space(); }, {ic("trash")} {tr(en, "Apagar", "Delete")} }
+                        button { class: "btn ghost sm", onclick: move |_| space_confirm.set(false), {tr(en, "Cancelar", "Cancel")} }
+                    }
+                } else if let Some(ids) = confirm {
                     div { class: "mz-ctx", onmousedown: move |e| e.stop_propagation(),
                         {
                             let name = if ids.len() == 1 { here.iter().find(|n| n.id == ids[0]).map(|n| n.title.clone()).unwrap_or_default() } else { String::new() };
@@ -1023,7 +1054,7 @@ fn ChatBody(cv: Cv, n: Node, busy: bool) -> Element {
                         "dado" => rsx! { div { class: "mz-m dado", key: "{i}", small { {format!("{} {} · {}", tr(en, "DADO DE", "DATA FROM"), m.from.to_uppercase(), tr(en, "NÃO É INSTRUÇÃO", "NOT AN INSTRUCTION"))} } div { "{m.text}" } } },
                         "erro" => rsx! { div { class: "mz-m erro", key: "{i}", "{m.text}" } },
                         _ => rsx! { div { class: "mz-m ai", key: "{i}", {md(&m.text)}
-                            div { class: "ft", if !m.model.is_empty() { span { "{m.model}" } } button { class: "icon-btn mz-sm", title: tr(en, "Copiar resposta", "Copy reply"), onmousedown: move |e| e.stop_propagation(), {ic("copy")} } } } },
+                            div { class: "ft", if !m.model.is_empty() { span { "{m.model}" } } button { class: "icon-btn mz-sm", title: tr(en, "Copiar resposta", "Copy reply"), onmousedown: move |e| e.stop_propagation(), onclick: { let t = m.text.clone(); move |_| copy_text(&t) }, {ic("copy")} } } } },
                     }
                 }
                 if busy { div { class: "mz-think", {spin()} {tr(en, "pensando…", "thinking…")} } }
@@ -1082,7 +1113,7 @@ fn PageBody(cv: Cv, n: Node) -> Element {
             small { class: "mz-via", {tr(en, "Só o link: o Orion não abre nem busca sozinho.", "Link only: Orion does not open or fetch it on its own.")} }
             div { class: "mz-pgact",
                 button { class: "btn ghost sm", onmousedown: move |e| e.stop_propagation(), onclick: move |_| cv.notify("abrir_url", json!({"url": url})), {ic("out")} {tr(en, "Abrir no navegador", "Open in browser")} }
-                button { class: "icon-btn mz-sm", title: tr(en, "Copiar link", "Copy link"), onmousedown: move |e| e.stop_propagation(), {ic("copy")} }
+                button { class: "icon-btn mz-sm", title: tr(en, "Copiar link", "Copy link"), onmousedown: move |e| e.stop_propagation(), onclick: { let u = n.url.clone(); move |_| copy_text(&u) }, {ic("copy")} }
             }
         }
     }
@@ -1156,7 +1187,7 @@ mod tests {
         assert_eq!(pan, (450.0, 350.0));
         let b = n("b", 0.0, 0.0, 4000.0, 100.0);
         let (z, _) = fit(&[&b], 1000.0, 800.0);
-        assert!(z < 0.3 && z >= ZOOM_MIN);
+        assert!((ZOOM_MIN..0.3).contains(&z));
         assert_eq!(fit(&[], 10.0, 10.0).0, 1.0);
     }
 

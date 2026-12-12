@@ -139,6 +139,13 @@ pub fn ler_manifesto(pasta: &Path) -> R<Manifesto> {
     if m.version.is_empty() || m.version.chars().count() > 32 || m.description.is_empty() || m.description.chars().count() > 300 {
         return Err(inv("version (1–32) ou description (1–300) fora do limite"));
     }
+    // a pasta de skills fica dentro do pacote: fora dele o hash da concessão não a cobriria
+    if let Some(sk) = m.skills.as_deref() {
+        let rel = Path::new(sk);
+        if sk.is_empty() || rel.is_absolute() || !rel.components().all(|c| matches!(c, std::path::Component::Normal(_))) {
+            return Err(inv("skills: caminho relativo dentro do plugin"));
+        }
+    }
     for (n, cfg) in &m.mcp {
         if !NOME_SERVIDOR.is_match(n) {
             return Err(inv(&format!("mcp.{n}: nome de servidor inválido (minúsculas/dígitos, até 11)")));
@@ -309,4 +316,24 @@ pub fn describe(p: &Plugin) -> Value {
         .collect();
     json!({"nome": p.nome, "versao": p.versao, "descricao": p.descricao, "skills": p.skills, "servidores": servidores,
            "estado": if p.concedido { "ativo" } else if p.mudou { "mudou" } else { "sem_concessao" }})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn manifesto(pasta: &Path, skills: &str) {
+        fs::write(pasta.join("plugin.json"), format!(r#"{{"name": "teste", "version": "1", "description": "d", "skills": {skills}}}"#)).unwrap();
+    }
+
+    #[test]
+    fn skills_fora_do_pacote_e_recusada() {
+        let d = tempfile::tempdir().unwrap();
+        for ruim in [r#""../fora""#, r#""/etc""#, r#""""#, r#""a/../../b""#] {
+            manifesto(d.path(), ruim);
+            assert!(ler_manifesto(d.path()).is_err(), "{ruim}");
+        }
+        manifesto(d.path(), r#""minhas/skills""#);
+        assert!(ler_manifesto(d.path()).is_ok());
+    }
 }

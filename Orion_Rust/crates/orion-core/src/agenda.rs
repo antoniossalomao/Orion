@@ -77,7 +77,7 @@ impl AgendaDoDia {
         args.insert("time_max".into(), json!(tz(fim)));
         let res = match (self.call)(&self.tool, args) {
             Ok(r) => r,
-            Err(e) => return Some(self.falha(&e.to_string().split(':').next().unwrap_or("Exception").to_string())),
+            Err(e) => return Some(self.falha(e.to_string().split(':').next().unwrap_or("Exception"))),
         };
         if res.get("erro").is_some() {
             return Some(self.falha("erro do servidor MCP"));

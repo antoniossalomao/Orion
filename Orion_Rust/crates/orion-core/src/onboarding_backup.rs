@@ -129,7 +129,7 @@ pub fn restore(backup: &Path, target: &Path, password: &str, recovery: bool, new
     #[cfg(not(feature = "sqlcipher"))]
     ensure!(!encrypted, "este build não abre bancos SQLCipher");
     if !encrypted {
-        drop(orion_store::Store::open(&stage.path().join("orion.db"))?);
+        drop(orion_store::Store::open(stage.path().join("orion.db"))?);
     }
     {
         let auth = crate::auth::AuthService::open(&stage.path().join("auth.db"), &local_profile.user, 30.0 * 86400.0)?;
@@ -169,7 +169,7 @@ mod tests {
             hello: false,
         };
         std::fs::write(data.join(crate::onboarding::FILE), serde_json::to_vec(&profile).unwrap()).unwrap();
-        let store = orion_store::Store::open(&data.join("orion.db")).unwrap();
+        let store = orion_store::Store::open(data.join("orion.db")).unwrap();
         store
             .conn()
             .execute_batch("CREATE TABLE prova(v TEXT);INSERT INTO prova VALUES('dado-pessoal-de-teste')")
@@ -180,7 +180,7 @@ mod tests {
         let target = dir.path().join("restaurado");
         restore(&archive, &target, &keys.recovery_code, true, "nova-senha-do-teste").unwrap();
         assert!(restore(&archive, &target, &keys.recovery_code, true, "nova-senha-do-teste").is_err());
-        let restored = orion_store::Store::open(&target.join("orion.db")).unwrap();
+        let restored = orion_store::Store::open(target.join("orion.db")).unwrap();
         let value: String = restored.conn().query_row("SELECT v FROM prova", [], |r| r.get(0)).unwrap();
         assert_eq!(value, "dado-pessoal-de-teste");
     }

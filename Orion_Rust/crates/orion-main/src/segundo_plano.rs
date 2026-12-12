@@ -138,27 +138,43 @@ pub fn SegundoPlano(link: Signal<Link>, en: bool) -> Element {
     let mut missoes = use_signal(Vec::<Missao>::new);
     let mut itens = use_signal(Vec::<Item>::new);
     let mut aberta = use_signal(|| None::<String>);
-    use_hook(|| {
+    let mut erro = use_signal(|| None::<String>);
+    // lê tudo de novo; mantém aberta a missão que a pessoa abriu, se ela ainda existir
+    let recarregar = move || {
         spawn(async move {
             let l = link.peek().clone();
             let v = load(l, "nuvem_listar", sample).await;
             tarefas.set(tarefas_de(&v));
             let m = missoes_de(&v);
-            aberta.set(m.first().map(|x| x.id.clone()));
+            let manter = aberta.peek().clone().filter(|id| m.iter().any(|x| &x.id == id));
+            aberta.set(manter.or_else(|| m.first().map(|x| x.id.clone())));
             missoes.set(m);
             itens.set(itens_de(&v));
         });
-    });
+    };
+    use_hook(recarregar);
     let notify = move |op: &'static str, arg: Value| link.peek().notify(op, arg);
+    // ações das missões: espera o núcleo, mostra a falha e relê o estado (antes os botões ficavam iguais)
+    let agir = move |op: &'static str, arg: Value| {
+        spawn(async move {
+            let l = link.peek().clone();
+            match l.call(op, arg).await {
+                Ok(_) => erro.set(None),
+                Err(e) => erro.set(Some(e)),
+            }
+            recarregar();
+        });
+    };
     let (ts, ms, is) = (tarefas.read().clone(), missoes.read().clone(), itens.read().clone());
     let vazio = ts.is_empty() && is.is_empty();
-    let acao = rsx! { button { class: "btn ghost", onclick: move |_| notify("nuvem_nova", Value::Null), {ic("cloud")} {tr(en, "Nova tarefa", "New task")} } };
+    let acao = rsx! { button { class: "btn ghost", onclick: move |_| agir("nuvem_nova", Value::Null), {ic("cloud")} {tr(en, "Nova tarefa", "New task")} } };
     rsx! {
         ListPage { title: tr(en, "Segundo plano", "Background").to_string(), desc: tr(en, "Tarefas longas que o Orion faz sozinho: só lê e propõe, dentro do tempo e dos passos que você deu. Crie com /tarefa.", "Long tasks Orion runs on its own: it only reads and proposes, within the time and steps you gave. Create one with /task.").to_string(), action: Some(acao),
+            if let Some(e) = erro() { p { class: "bg-err", "{e}" } }
             if !ms.is_empty() {
                 div { class: "bg-sec",
                     h2 { "Maestro" }
-                    p { {tr(en, "O Sonnet divide o pedido, distribui entre os agentes e junta o resultado. Plano com CLI espera sua aprovação.", "Sonnet splits the request, hands it to the agents and merges the result. A CLI plan waits for your approval.")} }
+                    p { {tr(en, "O Maestro divide o pedido, distribui entre os agentes e junta o resultado. Plano com CLI espera sua aprovação.", "Maestro splits the request, hands it to the agents and merges the result. A CLI plan waits for your approval.")} }
                 }
                 div { class: "bg-cards",
                     for m in ms.iter() {
@@ -187,14 +203,14 @@ pub fn SegundoPlano(link: Signal<Link>, en: bool) -> Element {
                                         }
                                         div { class: "bg-act",
                                             if espera || m.estado == "interrompida" {
-                                                button { class: "btn primary sm", onclick: move |_| notify("maestro_aprovar", json!({"id": i1.clone()})), {tr(en, "Aprovar", "Approve")} }
+                                                button { class: "btn primary sm", onclick: move |_| agir("maestro_aprovar", json!({"id": i1.clone()})), {tr(en, "Aprovar", "Approve")} }
                                             }
                                             if ativa || espera {
-                                                button { class: "btn ghost sm", onclick: move |_| notify("maestro_cancelar", json!({"id": i2.clone()})), {tr(en, "Cancelar", "Cancel")} }
+                                                button { class: "btn ghost sm", onclick: move |_| agir("maestro_cancelar", json!({"id": i2.clone()})), {tr(en, "Cancelar", "Cancel")} }
                                             } else {
                                                 button { class: "icon-btn", title: tr(en, "Apagar", "Delete"), onclick: move |_| {
-                                                    notify("maestro_apagar", json!({"id": i3.clone()}));
                                                     missoes.write().retain(|x| x.id != i3);
+                                                    agir("maestro_apagar", json!({"id": i3.clone()}));
                                                 }, {ic("trash")} }
                                             }
                                             button { class: "icon-btn", title: if open { tr(en, "Fechar", "Close") } else { tr(en, "Ver", "View") },
@@ -282,7 +298,10 @@ pub fn SegundoPlano(link: Signal<Link>, en: bool) -> Element {
                                         button { class: "btn ghost sm", onclick: move |_| notify("nuvem_trazer", json!({"i": i})), {tr(en, "Trazer", "Bring back")} }
                                         button { class: "btn ghost sm", onclick: move |_| {
                                             notify("nuvem_descartar", json!({"i": i}));
-                                            itens.write().remove(i);
+                                            // dois cliques antes do redesenho não podem tirar além do fim da lista
+                                            if i < itens.peek().len() {
+                                                itens.write().remove(i);
+                                            }
                                         }, {tr(en, "Descartar", "Discard")} }
                                     }
                                 }

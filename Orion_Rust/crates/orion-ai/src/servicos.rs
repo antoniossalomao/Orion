@@ -58,6 +58,8 @@ fn chamar(
         if tentativa == tentativas {
             return Err(format!("{provedor} indisponível depois de {} tentativas ({erro})", tentativa + 1));
         }
+        // `Retry-After` vem de fora: infinito ou enorme travaria a thread (ou daria pânico)
+        let ra = if ra.is_finite() { ra.clamp(0.0, 60.0) } else { 0.0 };
         std::thread::sleep(Duration::from_secs_f64((espera_s * 2f64.powi(tentativa as i32)).max(ra)));
     }
     Err("inalcançável".into())
@@ -334,8 +336,10 @@ pub fn transcrever(provedor: &str, chave: &str, modelo: &str, audio: &[u8], arqu
     let texto = match provedor {
         "deepgram" => {
             let modelo = if modelo.is_empty() { "nova-3" } else { modelo };
-            let url = format!("{}/v1/listen?model={modelo}&language=pt-BR&smart_format=true", b(DEEPGRAM_BASE));
-            let montar = || c.post(&url).header("authorization", format!("Token {chave}")).header("content-type", mime).body(audio.to_vec());
+            // o modelo vem da configuração: vai escapado na query, nunca colado na URL
+            let mut url = reqwest::Url::parse(&format!("{}/v1/listen", b(DEEPGRAM_BASE))).map_err(|_| "endereço da transcrição inválido".to_string())?;
+            url.query_pairs_mut().append_pair("model", modelo).append_pair("language", "pt-BR").append_pair("smart_format", "true");
+            let montar = || c.post(url.clone()).header("authorization", format!("Token {chave}")).header("content-type", mime).body(audio.to_vec());
             let (corpo, _) = chamar("deepgram", "transcribe", modelo, "audio", 1, 1.0, &montar, audio.len())?;
             let v: Value = serde_json::from_slice(&corpo).map_err(|_| "resposta da transcrição inválida".to_string())?;
             v["results"]["channels"][0]["alternatives"][0]["transcript"].as_str().unwrap_or("").to_string()

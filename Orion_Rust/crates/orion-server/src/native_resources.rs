@@ -196,7 +196,8 @@ async fn run(
         json!({"role":"system","content":"Você é Orion. Converse por voz em português. Esta sessão é temporária e não tem memória, ferramentas nem capacidade de aprovar ações. Não alegue executar ações."}),
     ];
     loop {
-        if session.stop.load(Ordering::SeqCst) || st.modos.panico() || locked() {
+        // na conversa ao vivo, `finish` encerra a sessão: sem isso a captura volta vazia e o laço gira sem parar
+        if session.stop.load(Ordering::SeqCst) || (live && session.finish.load(Ordering::SeqCst)) || st.modos.panico() || locked() {
             *session.state.lock() = json!({"status":"stopped"});
             break;
         }

@@ -454,6 +454,18 @@ fn devida_so_na_janela_e_uma_vez_por_dia() {
     assert!(SleepCycle::new(s.store.clone(), s.ops.clone(), None, "25:00").is_err());
 }
 
+#[test]
+fn janela_que_atravessa_a_meia_noite_vale_para_a_noite_anterior() {
+    let s = sono();
+    let c = SleepCycle::new(s.store.clone(), s.ops.clone(), None, "23:00").unwrap();
+    s.rel.set(hora(1, 0)); // 08/10 01:00: ainda na janela da noite de 07/10
+    assert!(c.devida());
+    s.store.counter_set("sono:ultimo", 20261007).unwrap();
+    assert!(!c.devida());
+    s.rel.set(hora(23, 30)); // a noite de 08/10 continua devida
+    assert!(c.devida());
+}
+
 #[tokio::test]
 async fn sono_grava_relacoes_e_padroes_e_avanca_a_marca() {
     let s = sono();

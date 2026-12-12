@@ -1,7 +1,7 @@
 //! Aprovações, Projetos e Rotinas em Dioxus, fiéis às telas anteriores (iced `views/pages.rs`).
 //! Dados vêm de `init.approvals|acts|projects_full|routines` (núcleo, fase 2) ou de exemplo na prévia.
 //! Operações novas no protocolo: `aprovar {id,allow}`, `desfazer {id}`, `projeto_criar {…}`, `rotina_rodar {id}`,
-//! `rotina_ativar {id,on}`, `rotina_criar {…}`, `abrir_projeto {name}`.
+//! `rotina_ativar {id,on}`, `rotina_criar {…}` (abrir um projeto é local: conversa nova nele).
 use crate::link::Link;
 use crate::ui::Launch;
 use dioxus::prelude::*;

@@ -170,7 +170,7 @@ pub async fn baixar_documento(_: Admin, State(st): State<Estado>, Path(id): Path
     let Some(r) = r.first() else { return erro(404, "document_not_found") };
     let nome = r["name"].as_str().unwrap_or("").to_string();
     let raw: Vec<u8> = st.memory.conn().query_row("SELECT raw FROM uploads WHERE id=?", [&id], |r| r.get(0)).map_err(orion_store::StoreError::from)?;
-    let cod: String = nome.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~/".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+    let cod: String = nome.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
     Ok(Response::builder()
         .header("content-type", "application/octet-stream")
         .header("content-disposition", format!("attachment; filename*=UTF-8''{cod}"))
@@ -330,7 +330,7 @@ pub async fn artefato_baixar(_: Admin, State(st): State<Estado>, Path(id): Path<
     let (row, _, conteudo) = Artifacts::new(st.memory.clone()).read(&id, q.project_id.as_deref(), q.version).map_err(art)?;
     let (mime, ext) = artifacts::mime_de(row["kind"].as_str().unwrap_or(""));
     let nome = format!("{}{ext}", row["title"].as_str().unwrap_or(""));
-    let cod: String = nome.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~/".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+    let cod: String = nome.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
     Ok(Response::builder()
         .header("content-type", mime)
         .header("content-disposition", format!("attachment; filename*=UTF-8''{cod}"))

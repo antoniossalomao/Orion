@@ -278,9 +278,10 @@ impl Executor {
         if !self.rodando.lock().insert(nome.to_string()) {
             return Resultado::novo(nome, "recusada", "essa rotina já está rodando");
         }
-        let r = self.rodar(&c, &rotina, origem).await;
-        self.rodando.lock().remove(nome);
-        r
+        // a marca sai no Drop: se o pedido for cancelado no meio (cliente fechou a conexão), a rotina
+        // não fica "já rodando" até reiniciar o Orion
+        let _vez = Rodando(&self.rodando, nome.to_string());
+        self.rodar(&c, &rotina, origem).await
     }
 
     async fn rodar(&self, c: &Carregada, rotina: &Rotina, origem: &str) -> Resultado {
@@ -376,6 +377,14 @@ impl Executor {
             "reason": format!("{nome}: {}; origem={origem}", res.status).chars().take(200).collect::<String>(),
         }));
         res
+    }
+}
+
+struct Rodando<'a>(&'a Mutex<HashSet<String>>, String);
+
+impl Drop for Rodando<'_> {
+    fn drop(&mut self) {
+        self.0.lock().remove(&self.1);
     }
 }
 

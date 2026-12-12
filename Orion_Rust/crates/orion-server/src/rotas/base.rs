@@ -80,7 +80,8 @@ pub fn describe(agent_ready: bool, admin: bool, voice: bool, tts: bool) -> Value
         u.insert("message_edit".into(), json!(motivo));
     }
     if !admin {
-        for (k, _) in lista.iter().take(31).filter(|(k, _)| *k != "chat") {
+        // chat, prévia de HTML, voz e fala já têm motivo próprio acima
+        for (k, _) in lista.iter().filter(|(k, _)| !matches!(*k, "chat" | "html_preview" | "voice" | "tts")) {
             u.insert((*k).into(), json!("auth_not_configured"));
         }
     }
@@ -288,4 +289,29 @@ pub async fn second_factor(
     let mut r = Json(json!({"ok": true})).into_response();
     abrir_sessao(&mut r, &st, &headers, &token);
     Ok(r)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::describe;
+
+    #[test]
+    fn sem_login_tudo_fica_indisponivel_menos_voz_e_fala() {
+        let d = describe(false, false, false, false);
+        assert_eq!(d["unavailable"]["sessions"], "auth_not_configured");
+        assert_eq!(d["unavailable"]["html_preview"], "desktop_validation_pending");
+        assert_eq!(d["unavailable"]["mcp_export"], "auth_not_configured");
+        assert_eq!(d["unavailable"]["chat"], "auth_not_configured");
+        assert_eq!(d["unavailable"]["voice"], "not_implemented");
+        assert_eq!(d["unavailable"]["tts"], "not_implemented");
+    }
+
+    #[test]
+    fn voz_e_fala_prontas_saem_da_lista_de_indisponiveis() {
+        let d = describe(true, true, true, true);
+        assert_eq!(d["features"]["voice"], true);
+        assert!(d["unavailable"].get("voice").is_none());
+        assert!(d["unavailable"].get("tts").is_none());
+        assert!(d["unavailable"].get("sessions").is_none());
+    }
 }

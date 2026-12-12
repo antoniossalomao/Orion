@@ -87,8 +87,9 @@ pub async fn anexar(api: &Api, projeto: Option<String>) -> Result<Value, String>
     for tentativa in 0..=tentativas {
         match s(&v, "status") {
             "ready" => return Ok(json!({"id": id, "name": s(&v, "name"), "kind": classe})),
-            "failed" => return Err("Não foi possível extrair o documento".into()),
             "error" if classe == "audio" => return Err(format!("Não foi possível transcrever o áudio: {}", s(&v, "error"))),
+            // o núcleo marca a falha de extração como `error` (`documents::rodar`)
+            "error" | "failed" => return Err("Não foi possível extrair o documento".into()),
             _ => {}
         }
         if tentativa == tentativas {

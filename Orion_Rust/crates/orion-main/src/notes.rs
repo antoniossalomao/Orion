@@ -116,12 +116,10 @@ impl Note {
         Self { path: path.into(), text: text.into(), original: text.into() }
     }
 
-    /// Resposta do núcleo a `nota {path}`: `{"path","text"}`. Sem texto, usa a nota de exemplo.
+    /// Resposta do núcleo a `nota {path}`: `{"path","text"}`. Sem texto, abre vazia no caminho pedido:
+    /// o exemplo nunca entra no editor de uma nota real (Salvar gravaria o texto de exemplo no vault).
     pub fn from_json(v: &Value, asked: &str) -> Self {
-        match v["text"].as_str() {
-            Some(t) => Note::new(v["path"].as_str().unwrap_or(asked), t),
-            None => Note::sample(asked),
-        }
+        Note::new(v["path"].as_str().unwrap_or(asked), v["text"].as_str().unwrap_or(""))
     }
 
     pub fn sample(path: &str) -> Self {
@@ -472,8 +470,10 @@ mod tests {
         assert!(!n.dirty());
         n.text.push('b');
         assert!(n.dirty());
-        // sem texto do núcleo, abre a nota de exemplo no caminho pedido
-        assert_eq!(Note::from_json(&Value::Null, "p/q.md").path, "p/q.md");
+        // sem texto do núcleo, abre vazia no caminho pedido e sem nada para salvar
+        let vazia = Note::from_json(&Value::Null, "p/q.md");
+        assert_eq!(vazia.path, "p/q.md");
+        assert!(vazia.text.is_empty() && !vazia.dirty());
         assert_eq!(Note::from_json(&json!({"path":"a.md","text":"oi"}), "p").text, "oi");
     }
 

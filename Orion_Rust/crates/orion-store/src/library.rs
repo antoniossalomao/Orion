@@ -236,10 +236,6 @@ impl Store {
         })
     }
 
-    pub fn last_screen_text(&self) -> Option<String> {
-        self.conn().query_row("SELECT text FROM screen_log ORDER BY id DESC LIMIT 1", [], |r| r.get(0)).ok()
-    }
-
     pub fn search_screen(&self, query: &str, limit: i64, dias: i64) -> Result<Vec<Value>> {
         let Some(q) = fts_query(query) else { return Ok(vec![]) };
         let desde = self.now() - (dias * 86400) as f64;

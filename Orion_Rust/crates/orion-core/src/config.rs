@@ -15,7 +15,6 @@ pub const LOCAIS: [&str; 3] = ["127.0.0.1", "localhost", "::1"];
 
 static HHMM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([01]\d|2[0-3]):[0-5]\d$").unwrap());
 static DND: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$").unwrap());
-static CLAP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(abrir|abrir_e_ouvir|rotina:[a-z0-9_-]{1,32})$").unwrap());
 
 #[derive(Debug, thiserror::Error)]
 #[error("configuração inválida: {0}")]
@@ -281,7 +280,7 @@ impl Env {
         // REGRAS.md: opt-in não liga sozinho. Só escolhas concluídas do orion-setup viram padrões.
         let installed = m.get("ORION_LOCAL_CONFIG").map(PathBuf::from);
         if let Some(values) = local_defaults(installed.as_deref()) {
-            for key in ["ORION_DATA_DIR", "ORION_LOCAL_MODEL_PATH", "ORION_LOCAL_MODEL_GPU", "ORION_LOCAL_STT_MODEL", "ORION_LOCAL_STT_GPU", "ORION_VOICE_ENABLED", "ORION_VOICE_BARGE_IN", "ORION_WAKE_ENABLED", "ORION_WAKE_MODEL", "ORION_WAKE_THRESHOLD", "ORION_OBJECT_MODEL"] {
+            for key in ["ORION_DATA_DIR", "ORION_LOCAL_MODEL_PATH", "ORION_LOCAL_MODEL_GPU", "ORION_LOCAL_STT_MODEL", "ORION_LOCAL_STT_GPU", "ORION_VOICE_ENABLED", "ORION_VOICE_BARGE_IN", "ORION_WAKE_ENABLED", "ORION_WAKE_ENGINE", "ORION_CLAP_ENABLED", "ORION_WAKE_MODEL", "ORION_WAKE_THRESHOLD", "ORION_OBJECT_MODEL"] {
                 if let Some(value) = values.get(key) {
                     let value = value.as_str().map(String::from).unwrap_or_else(|| value.to_string());
                     m.entry(key.into()).or_insert(value);
@@ -365,10 +364,6 @@ impl Settings {
         Self::from_env(&Env::carregar(None))
     }
 
-    pub fn load_from(dotenv: &Path) -> R<Self> {
-        Self::from_env(&Env::carregar(Some(dotenv)))
-    }
-
     fn from_env(e: &Env) -> R<Self> {
         let provedores = parse_provedores(&e.s("provedores", "")).map_err(ConfigError)?;
         let admin_token = e.s("admin_token", "");
@@ -404,9 +399,12 @@ impl Settings {
         if !dnd_at.is_empty() && !DND.is_match(&dnd_at) {
             return erro("ORION_DND_AT precisa ser HH:MM-HH:MM (ex.: 22:30-07:00)");
         }
-        let clap_action = e.s("clap_action", "abrir").trim().to_string();
-        if !CLAP.is_match(&clap_action) {
-            return erro("ORION_CLAP_ACTION: use abrir, abrir_e_ouvir ou rotina:<nome>");
+        // REGRAS.md: palmas só abrem; nunca aprovam nem executam. Valor antigo (`abrir_e_ouvir`,
+        // `rotina:<nome>`) vira `abrir` com aviso, sem impedir o Orion de subir.
+        let mut clap_action = e.s("clap_action", "abrir").trim().to_string();
+        if clap_action != "abrir" {
+            tracing::warn!("ORION_CLAP_ACTION={clap_action:?} ignorado: as palmas só abrem o Orion (usando 'abrir')");
+            clap_action = "abrir".into();
         }
         let local_url = e.s("local_url", "http://127.0.0.1:11434/v1").trim().to_string();
         {
@@ -488,7 +486,8 @@ impl Settings {
             camera: e.b("camera", false)?,
             camera_device: e.num("camera_device", 0u32, Some(0), Some(16))?,
             camera_watch: e.b("camera_watch", false)?,
-            vision_order: e.s("vision_order", "gemini,claude,codex,gemini_cli"),
+            // "vision" é a API gratuita do Gemini; "gemini" é a CLI (visao_cli::ordem)
+            vision_order: e.s("vision_order", "vision,claude,codex,gemini,local"),
             object_model: e.path_opt("object_model"),
             face_model: e.path_opt("face_model"),
             translator_langs: e.s("translator_langs", "por+eng+spa"),
@@ -688,5 +687,25 @@ impl Settings {
             gemini_dia: self.quota_gemini_dia,
             brave_mes: self.quota_brave_mes,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn padroes_respeitam_opt_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = Env(HashMap::from([("ORION_DATA_DIR".to_string(), dir.path().to_string_lossy().into_owned())]));
+        let s = Settings::from_env(&env).unwrap();
+        // REGRAS.md: opt-in não liga sozinho. Sem configuração, palavra de ativação e palmas ficam
+        // desligadas; o instalador grava ORION_WAKE_ENABLED/ORION_CLAP_ENABLED=true (decisão de 11/12/2026).
+        assert!(!s.wake_enabled && !s.clap_enabled);
+        assert_eq!(s.clap_action, "abrir");
+        assert!(!s.voice_enabled && !s.screen_memory && !s.camera && !s.camera_watch && !s.vision_tools);
+        assert!(!s.desktop_tools && !s.web_tools && !s.subtitles && !s.presence_enabled && !s.nuvem);
+        assert_eq!(s.host, "127.0.0.1");
+        assert!(crate::visao_cli::ordem(&s.vision_order).contains(&"vision".to_string()));
     }
 }

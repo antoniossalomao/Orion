@@ -97,22 +97,6 @@ impl Store {
         )
     }
 
-    /// Só apaga o que veio de upload; nota do vault não é daqui.
-    pub fn remove_document_id(&self, doc_id: i64, prefix: &str) -> Result<bool> {
-        self.tx(|c| {
-            let r: Option<(i64, String)> = c
-                .query_row("SELECT id, source FROM documents WHERE id=?", [doc_id], |r| Ok((r.get(0)?, r.get(1)?)))
-                .optional()?;
-            match r {
-                Some((id, source)) if source.starts_with(prefix) => {
-                    self.delete_document_in(c, id)?;
-                    Ok(true)
-                }
-                _ => Ok(false),
-            }
-        })
-    }
-
     pub fn remove_document(&self, source: &str) -> Result<bool> {
         let projeto = current().project_id;
         let source = match &projeto {
@@ -207,6 +191,11 @@ impl Store {
             rows.filter_map(|r| r.ok()).map(|s| s.get(prefixo.len()..).unwrap_or("").to_string()).collect()
         };
         for fonte in antigos {
+            // só nota do vault sai daqui: upload (`upload:...`) e outras fontes com esquema não
+            // vêm desta pasta e sumiriam a cada reindexação
+            if !fonte_do_vault(&fonte) {
+                continue;
+            }
             if !vistos.contains(&fonte) && self.remove_document(&fonte)? {
                 contagem.removed += 1;
             }
@@ -304,6 +293,12 @@ impl Store {
     }
 }
 
+/// Fonte que pode ter vindo de `listar_md`: caminho relativo `.md` sem esquema (`upload:`, `repo:`...).
+fn fonte_do_vault(fonte: &str) -> bool {
+    let primeiro = fonte.split('/').next().unwrap_or("");
+    fonte.ends_with(".md") && !primeiro.contains(':')
+}
+
 fn listar_md(raiz: &Path, pasta: &Path, out: &mut Vec<(String, std::path::PathBuf)>) {
     let Ok(dir) = std::fs::read_dir(pasta) else { return };
     for e in dir.flatten() {
@@ -320,5 +315,34 @@ fn listar_md(raiz: &Path, pasta: &Path, out: &mut Vec<(String, std::path::PathBu
                 out.push((rel, p));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reindexar_o_vault_nao_apaga_upload_pessoal() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = dir.path().join("vault");
+        std::fs::create_dir_all(&vault).unwrap();
+        std::fs::write(vault.join("a.md"), "nota do vault").unwrap();
+        let s = Store::open(dir.path().join("orion.db")).unwrap();
+        s.index_document("upload:abc/relatorio.md", "relatorio.md", "conteúdo enviado pela interface").unwrap();
+        s.index_document("velha.md", "velha", "nota que saiu do vault").unwrap();
+        let c = s.index_vault(&vault).unwrap();
+        assert_eq!((c.new, c.removed), (1, 1));
+        let fontes: Vec<String> = s.list_documents("").unwrap().iter().map(|d| d["source"].as_str().unwrap().to_string()).collect();
+        assert!(fontes.contains(&"upload:abc/relatorio.md".to_string()), "upload sumiu: {fontes:?}");
+        assert!(!fontes.contains(&"velha.md".to_string()));
+    }
+
+    #[test]
+    fn fonte_do_vault_reconhece_so_caminho_relativo_md() {
+        assert!(fonte_do_vault("pasta/nota.md"));
+        assert!(!fonte_do_vault("upload:1/nota.md"));
+        assert!(!fonte_do_vault("repo:orion/README.md"));
+        assert!(!fonte_do_vault("audio.txt"));
     }
 }

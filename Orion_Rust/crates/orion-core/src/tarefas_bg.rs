@@ -82,6 +82,8 @@ pub struct TarefasBg {
     modos: Option<Arc<Modos>>,
     tarefas: Mutex<HashMap<i64, JoinHandle<()>>>,
     drenagem: Mutex<()>,
+    /// Ler-modificar-gravar das propostas: dois cliques ao mesmo tempo não apagam a decisão um do outro.
+    decisoes: Mutex<()>,
     retentativa: std::sync::atomic::AtomicBool,
 }
 
@@ -96,7 +98,7 @@ fn linha(r: &serde_json::Map<String, Value>) -> Value {
 
 impl TarefasBg {
     pub fn new(memory: Arc<Store>, ops: Arc<Operations>, agent: Arc<Agent>, custos: Option<Arc<Custos>>, modos: Option<Arc<Modos>>) -> Self {
-        TarefasBg { memory, ops, agent, custos, modos, tarefas: Mutex::new(HashMap::new()), drenagem: Mutex::new(()), retentativa: std::sync::atomic::AtomicBool::new(false) }
+        TarefasBg { memory, ops, agent, custos, modos, tarefas: Mutex::new(HashMap::new()), drenagem: Mutex::new(()), decisoes: Mutex::new(()), retentativa: std::sync::atomic::AtomicBool::new(false) }
     }
 
     pub fn criar(self: &Arc<Self>, objetivo: &str, max_passos: i64, max_min: i64) -> Result<Value, TarefaBgError> {
@@ -293,6 +295,7 @@ impl TarefasBg {
         if !["aceitar", "descartar"].contains(&acao) {
             return recusa("ação inválida", 422);
         }
+        let _decidindo = self.decisoes.lock();
         let tarefa = self.obter(tid)?;
         let mut propostas = tarefa["proposals"].as_array().cloned().unwrap_or_default();
         if indice < 0 || indice as usize >= propostas.len() {

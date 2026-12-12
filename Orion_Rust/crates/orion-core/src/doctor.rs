@@ -53,6 +53,10 @@ fn banco(s: &Settings) -> Checagem {
     if !p.exists() {
         return c("banco da memória", Nivel::Aviso, "ainda não existe (nasce no primeiro uso)");
     }
+    // SQLCipher não abre sem a chave: ler em claro daria "ilegível" falso
+    if crate::dbopen::is_encrypted(&p) {
+        return c("banco da memória", Nivel::Ok, "cifrado (SQLCipher); a integridade é conferida ao destravar");
+    }
     let r = (|| -> Result<(u32, bool), rusqlite::Error> {
         let con = rusqlite::Connection::open_with_flags(&p, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         let v: String = con.query_row("SELECT value FROM meta WHERE key='schema_version'", [], |r| r.get(0))?;
@@ -174,7 +178,8 @@ fn mcp(s: &Settings) -> Checagem {
 
 fn backup(s: &Settings) -> Checagem {
     let pasta = s.effective_backup_dir();
-    let mut dbs: Vec<std::time::SystemTime> = std::fs::read_dir(&pasta).map(|rd| rd.flatten().filter(|e| e.path().extension().is_some_and(|x| x == "db")).filter_map(|e| e.metadata().ok()?.modified().ok()).collect()).unwrap_or_default();
+    // `.db` do `orion backup` e `.orion-backup` do backup cifrado do primeiro uso
+    let mut dbs: Vec<std::time::SystemTime> = std::fs::read_dir(&pasta).map(|rd| rd.flatten().filter(|e| e.path().extension().is_some_and(|x| x == "db" || x == "orion-backup")).filter_map(|e| e.metadata().ok()?.modified().ok()).collect()).unwrap_or_default();
     if dbs.is_empty() {
         return c("backup", Nivel::Aviso, format!("nenhum backup em {} (`orion backup`)", pasta.display()));
     }

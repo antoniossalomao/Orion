@@ -100,7 +100,7 @@ fn conferir(texto: &str, meta: &orion_vault::NoteMetadata, stems: &HashSet<Strin
         .wikilinks
         .iter()
         .filter(|l| {
-            let alvo = l.split(['|', '#']).next().unwrap_or("").trim().rsplit('/').next().unwrap_or("").trim().to_lowercase();
+            let alvo = alvo_do_link(l);
             !alvo.is_empty() && !stems.contains(&alvo)
         })
         .count();
@@ -108,6 +108,13 @@ fn conferir(texto: &str, meta: &orion_vault::NoteMetadata, stems: &HashSet<Strin
         achados.push(format!("{quebrados} link(s) quebrado(s)"));
     }
     achados
+}
+
+/// Nome da nota que um wikilink aponta, como o `file_stem` minúsculo: sem alias, âncora, pasta e `.md`.
+fn alvo_do_link(link: &str) -> String {
+    let nome = link.split(['|', '#']).next().unwrap_or("").trim().rsplit('/').next().unwrap_or("").trim().to_lowercase();
+    // `[[Nota.md]]` aponta a mesma nota que `[[Nota]]`
+    nome.strip_suffix(".md").map(str::to_string).unwrap_or(nome)
 }
 
 fn registrar(ops: &Operations, rel: &str, agente: &str, achados: &[String]) {
@@ -124,5 +131,19 @@ fn registrar(ops: &Operations, rel: &str, agente: &str, achados: &[String]) {
     tracing::info!(target: "orion.audit", "vault_escrita_externa agente={agente} nota={rel} achados={}", achados.len());
     if !achados.is_empty() {
         let _ = ops.notify("vault_externo", &format!("Nota escrita por {agente} com problema: {rel} ({motivo})."), Some(&format!("vault:{rel}")), false);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::alvo_do_link;
+
+    #[test]
+    fn alvo_do_link_ignora_alias_ancora_pasta_e_extensao() {
+        assert_eq!(alvo_do_link("Pasta/Nota|apelido"), "nota");
+        assert_eq!(alvo_do_link("Nota#Seção"), "nota");
+        assert_eq!(alvo_do_link("Nota.md"), "nota");
+        assert_eq!(alvo_do_link(" v1.2 Plano "), "v1.2 plano");
+        assert_eq!(alvo_do_link("|só alias"), "");
     }
 }

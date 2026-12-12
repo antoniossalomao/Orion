@@ -51,7 +51,11 @@ pub async fn connect(body: Value) -> anyhow::Result<Value> {
         loop {
             let (mut stream, _) = listener.accept().await?;
             let mut bytes = vec![0u8; 8192];
-            let n = tokio::time::timeout(std::time::Duration::from_secs(5), stream.read(&mut bytes)).await??;
+            // pré-conexão do navegador (não manda nada) ou pedido estranho não derruba a espera
+            let n = match tokio::time::timeout(std::time::Duration::from_secs(5), stream.read(&mut bytes)).await {
+                Ok(Ok(n)) if n > 0 => n,
+                _ => continue,
+            };
             let request = String::from_utf8_lossy(&bytes[..n]);
             let path = request
                 .lines()
@@ -59,7 +63,7 @@ pub async fn connect(body: Value) -> anyhow::Result<Value> {
                 .and_then(|l| l.strip_prefix("GET "))
                 .and_then(|l| l.split_once(' ').map(|p| p.0))
                 .unwrap_or("");
-            let parsed = url::Url::parse(&format!("http://127.0.0.1{path}"))?;
+            let Ok(parsed) = url::Url::parse(&format!("http://127.0.0.1{path}")) else { continue };
             let args = parsed.query_pairs().into_owned().collect::<std::collections::HashMap<_, _>>();
             let valid = parsed.path() == "/oauth/google" && args.get("state") == Some(&state);
             let text = if valid {
@@ -73,7 +77,8 @@ pub async fn connect(body: Value) -> anyhow::Result<Value> {
                 text.len(),
                 text
             );
-            stream.write_all(reply.as_bytes()).await?;
+            // aba fechada antes da resposta não invalida o código recebido
+            let _ = stream.write_all(reply.as_bytes()).await;
             if valid {
                 ensure!(!args.contains_key("error"), "autorização Google cancelada");
                 break Ok::<String, anyhow::Error>(args.get("code").context("Google não devolveu código de autorização")?.clone());

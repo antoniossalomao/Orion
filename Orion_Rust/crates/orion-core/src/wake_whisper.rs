@@ -7,7 +7,7 @@
 
 use crate::wake::{rms, Detector, FRAME_BYTES, SAMPLE_RATE};
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::Arc;
 
@@ -22,8 +22,10 @@ const MIN_AUDIO_S: f64 = 1.2; // o whisper.cpp recusa menos de 1 s; completa com
 const PISO_RMS: f64 = 350.0;
 
 pub struct WhisperWake {
-    tx: SyncSender<Vec<u8>>,
+    tx: SyncSender<(u64, Vec<u8>)>,
     achou: Arc<AtomicBool>,
+    /// Sobe a cada `reset`: trecho na fila de antes da pausa não ativa depois dela.
+    epoca: Arc<AtomicU64>,
     pre: VecDeque<Vec<u8>>,
     trecho: Vec<u8>,
     falando: bool,
@@ -34,30 +36,36 @@ pub struct WhisperWake {
 
 impl WhisperWake {
     pub fn new(transcrever: Transcribe) -> Self {
-        let (tx, rx) = sync_channel::<Vec<u8>>(2);
+        let (tx, rx) = sync_channel::<(u64, Vec<u8>)>(2);
         let achou = Arc::new(AtomicBool::new(false));
         let flag = achou.clone();
+        let epoca = Arc::new(AtomicU64::new(0));
+        let epoca_atual = epoca.clone();
         std::thread::Builder::new()
             .name("orion-wake-whisper".into())
             .spawn(move || {
                 // Termina sozinha quando o detector é descartado (o canal fecha).
-                while let Ok(mut pcm) = rx.recv() {
+                while let Ok((epoca_trecho, mut pcm)) = rx.recv() {
+                    if epoca_trecho != epoca_atual.load(Ordering::SeqCst) {
+                        continue;
+                    }
                     let minimo = (SAMPLE_RATE as f64 * MIN_AUDIO_S) as usize * 2;
                     if pcm.len() < minimo {
                         pcm.resize(minimo, 0);
                     }
-                    if transcrever(&pcm).is_some_and(|t| contem_orion(&t)) {
+                    // reset durante a transcrição também descarta o resultado
+                    if transcrever(&pcm).is_some_and(|t| contem_orion(&t)) && epoca_trecho == epoca_atual.load(Ordering::SeqCst) {
                         flag.store(true, Ordering::SeqCst);
                     }
                 }
             })
             .ok();
-        Self { tx, achou, pre: VecDeque::new(), trecho: Vec::new(), falando: false, quadros_fala: 0, quadros_silencio: 0, ruido: PISO_RMS / 3.0 }
+        Self { tx, achou, epoca, pre: VecDeque::new(), trecho: Vec::new(), falando: false, quadros_fala: 0, quadros_silencio: 0, ruido: PISO_RMS / 3.0 }
     }
 
     fn fechar(&mut self) {
         if self.quadros_fala >= MIN_FALA {
-            let _ = self.tx.try_send(std::mem::take(&mut self.trecho)); // fila cheia: descarta, nunca bloqueia
+            let _ = self.tx.try_send((self.epoca.load(Ordering::SeqCst), std::mem::take(&mut self.trecho))); // fila cheia: descarta, nunca bloqueia
         }
         self.trecho.clear();
         self.falando = false;
@@ -68,6 +76,7 @@ impl WhisperWake {
 
 impl Detector for WhisperWake {
     fn reset(&mut self) {
+        self.epoca.fetch_add(1, Ordering::SeqCst);
         self.pre.clear();
         self.trecho.clear();
         self.falando = false;
@@ -207,6 +216,26 @@ mod tests {
         assert!(achou || esperar(&mut d));
         assert_eq!(chamadas.lock().len(), 1);
         assert!(chamadas.lock()[0] >= (SAMPLE_RATE as f64 * MIN_AUDIO_S) as usize * 2);
+    }
+
+    #[test]
+    fn deteccao_de_antes_do_reset_nao_ativa_depois() {
+        let (liberar, espera) = std::sync::mpsc::channel::<()>();
+        let espera = parking_lot::Mutex::new(espera);
+        let mut d = WhisperWake::new(Arc::new(move |_| {
+            let _ = espera.lock().recv_timeout(Duration::from_secs(5));
+            Some("Órion".into())
+        }));
+        for _ in 0..20 {
+            d.feed(&quadro(6000));
+        }
+        for _ in 0..FIM_SILENCIO + 1 {
+            d.feed(&quadro(10));
+        }
+        // pausa (pânico, não perturbe) enquanto o trecho ainda está no Whisper
+        d.reset();
+        liberar.send(()).unwrap();
+        assert!(!esperar(&mut d));
     }
 
     #[test]

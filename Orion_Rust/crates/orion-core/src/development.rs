@@ -22,13 +22,9 @@ pub struct Development {
     git: Option<PathBuf>,
 }
 
-fn no_path(nome: &str) -> Option<PathBuf> {
-    std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join(nome)).find(|c| c.is_file()))
-}
-
 impl Development {
     pub fn registrar(memory: Arc<Store>, registry: &parking_lot::RwLock<crate::tools::registry::ToolRegistry>, policy: Arc<PolicyEngine>) -> Arc<Self> {
-        let d = Arc::new(Development { memory, policy: policy.clone(), git: no_path("git") });
+        let d = Arc::new(Development { memory, policy: policy.clone(), git: crate::util::which("git") }); // no Windows o binário é `git.exe` (PATHEXT)
         let _ = policy.register_tool(ToolSpec { external: true, ..ToolSpec::new("consultar_git_projeto", Risk::Read) }, None);
         let d2 = d.clone();
         let t = Tool::sync(
@@ -143,7 +139,7 @@ impl Development {
             let nomes = String::from_utf8(nomes).map_err(|_| MCPError::new("git_command_failed"))?;
             for nome in nomes.split('\0').filter(|n| !n.is_empty()) {
                 let p = root.join(nome);
-                let fora = p.canonicalize().map_or(false, |r| !r.starts_with(&root));
+                let fora = p.canonicalize().is_ok_and(|r| !r.starts_with(&root));
                 if fora || fs::symlink_metadata(&p).is_ok_and(|m| m.file_type().is_symlink()) || self.policy.path_guard.check_read(&p.to_string_lossy()).is_some() {
                     return Err(MCPError::new("git_diff_secret_or_link_denied"));
                 }

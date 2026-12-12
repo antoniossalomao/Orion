@@ -14,7 +14,6 @@ name = "orion-setup"
 path = "src/main.rs"
 
 [dependencies]
-anyhow.workspace = true
 orion-local.workspace = true
 orion-sky = { workspace = true, features = ["iced"] }
 orion-ui = { path = "../orion-ui" }
@@ -30,7 +29,6 @@ sha2.workspace = true
 hex.workspace = true
 rand.workspace = true
 sysinfo.workspace = true
-thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

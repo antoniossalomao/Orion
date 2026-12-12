@@ -397,11 +397,6 @@ impl OrionSky {
         }
     }
 
-    pub fn set_pointer_normalized(&mut self, nx: f32, ny: f32) {
-        self.pointer_tx = nx.clamp(-0.5, 0.5);
-        self.pointer_ty = ny.clamp(-0.5, 0.5);
-    }
-
     pub fn notify_step(&mut self, step_1_based: usize) {
         let target_lit = step_1_based.min(4);
         if target_lit > self.lit {
@@ -414,17 +409,6 @@ impl OrionSky {
         if self.size != (width, height) {
             self.size = (width, height);
             self.base_backdrop = Arc::new(build_deep_sky_backdrop(width, height, &self.dust, self.pixel_scale));
-        }
-    }
-
-    /// Densidade do quadro (1 = um pixel por ponto, como no instalador). Em tela de alta densidade o
-    /// quadro tem mais pixels e as estrelas mantêm o tamanho aparente; refaz o fundo quando muda.
-    pub fn set_pixel_scale(&mut self, scale: f32) {
-        let scale = scale.clamp(0.25, 8.0);
-        if (self.pixel_scale - scale).abs() > 1e-3 {
-            self.pixel_scale = scale;
-            let (w, h) = self.size;
-            self.base_backdrop = Arc::new(build_deep_sky_backdrop(w, h, &self.dust, scale));
         }
     }
 
@@ -527,12 +511,6 @@ impl OrionSky {
     pub fn render_image_handle(&self) -> iced_image::Handle {
         let (w, h) = self.size;
         iced_image::Handle::from_rgba(w, h, self.render_raw_rgba(w, h))
-    }
-
-    /// Quadro atual em RGBA cru, no tamanho de `set_size`: para quem sobe os pixels direto para a GPU.
-    pub fn render_frame(&self) -> (u32, u32, Vec<u8>) {
-        let (w, h) = self.size;
-        (w, h, self.render_raw_rgba(w, h))
     }
 
     /// Renderiza o quadro atual em um `RgbaImage` usando os sprites 128×128 e composição `lighter`.

@@ -241,7 +241,9 @@ pub fn parse_plan(text: &str, clis: &[String]) -> Result<Plan, String> {
         }
         // só subtarefas anteriores já estão no mapa: sem ciclo e sem referência para frente
         let mut depends_on: Vec<String> = it["depende"].as_array().map(|d| d.iter().filter_map(Value::as_str).filter_map(|x| ids.get(x).cloned()).collect()).unwrap_or_default();
-        depends_on.dedup();
+        // `dedup` só tira repetidos vizinhos; aqui some qualquer repetição, mantendo a ordem
+        let mut vistos = std::collections::HashSet::new();
+        depends_on.retain(|d| vistos.insert(d.clone()));
         let title = truncate(it["titulo"].as_str().unwrap_or("").trim(), 80);
         if let Some(original) = it["id"].as_str().filter(|o| !o.is_empty()) {
             ids.entry(original.to_string()).or_insert_with(|| id.clone());
@@ -403,7 +405,7 @@ impl Maestro {
                 None => Ok((ORION.to_string(), text)),
             };
         }
-        let Some(d) = self.delegator.clone().filter(|_| clis.iter().any(|c| *c == who) || who == "claude") else {
+        let Some(d) = self.delegator.clone().filter(|_| clis.contains(&who) || who == "claude") else {
             return Err(format!("o Maestro escolhido ({who}) não está instalado: troque em Configurações > Terminais"));
         };
         let r = tokio::task::spawn_blocking(move || {
@@ -446,6 +448,7 @@ impl Maestro {
                 }) {
                     self.notify(&m, "o plano falhou");
                 }
+                self.tasks.lock().remove(&id);
             }
             Ok((plan, who)) => {
                 let needs_approval = plan.subtasks.iter().any(|s| s.agent_name != ORION);
@@ -509,6 +512,10 @@ impl Maestro {
                 return;
             }
             let Some(m) = self.missions.lock().get(&id).cloned() else { return };
+            // cancelada (ou mudada por outra rota) no meio: não integra por cima do estado novo
+            if m.state != "rodando" {
+                return;
+            }
             // dependência que falhou derruba quem depende dela
             let failed: Vec<String> = m.subtasks.iter().filter(|s| ["falhou", "pulada"].contains(&s.state.as_str())).map(|s| s.id.clone()).collect();
             let skip: Vec<String> = m.subtasks.iter().filter(|s| s.state == "pendente" && s.depends_on.iter().any(|d| failed.contains(d))).map(|s| s.id.clone()).collect();
@@ -735,6 +742,9 @@ impl Maestro {
             _ => {}
         }
         g.remove(id);
+        drop(g);
+        // a tarefa do plano que parou esperando aprovação ainda está no mapa
+        self.tasks.lock().remove(id);
         let _ = std::fs::remove_file(self.dir.join(format!("{id}.json")));
         Ok(json!({"ok": true}))
     }
@@ -749,4 +759,39 @@ impl Maestro {
 /// Resultado sem integrador: as saídas em sequência.
 fn concat(m: &Mission) -> String {
     m.subtasks.iter().map(|s| format!("## {} ({})\n\n{}", s.title, s.state, s.output.trim())).collect::<Vec<_>>().join("\n\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_plan_normaliza_ids_dependencias_e_agentes() {
+        let texto = r#"aqui vai: {"resumo": "r", "subtarefas": [
+            {"id": "a", "titulo": "A", "tarefa": "fazer a", "agente": "codex", "esforco": "médio"},
+            {"id": "b", "titulo": "B", "tarefa": "fazer b", "agente": "claude", "esforco": "x", "depende": ["a", "a", "c", "b"]},
+            {"id": "c", "tarefa": "  ", "agente": "orion"}
+        ]}"#;
+        let p = parse_plan(texto, &["claude".to_string()]).unwrap();
+        assert_eq!(p.subtasks.len(), 2);
+        // codex não instalado vira claude; esforço desconhecido vira médio
+        assert_eq!(p.subtasks[0].agent_name, "claude");
+        assert_eq!(p.subtasks[0].effort, "medio");
+        assert_eq!(p.subtasks[1].effort, "medio");
+        // só dependência para trás, sem repetição e sem apontar para si mesma
+        assert_eq!(p.subtasks[1].depends_on, vec!["s1".to_string()]);
+    }
+
+    #[test]
+    fn parse_plan_recusa_sem_json_ou_vazio() {
+        assert!(parse_plan("nada aqui", &[]).is_err());
+        assert!(parse_plan(r#"{"subtarefas": []}"#, &[]).is_err());
+    }
+
+    #[test]
+    fn effort_args_sai_da_tabela() {
+        assert_eq!(effort_args("claude", "alto"), vec!["--model".to_string(), "opus".to_string()]);
+        assert!(effort_args("gemini", "alto").is_empty());
+        assert!(effort_args("orion", "baixo").is_empty());
+    }
 }

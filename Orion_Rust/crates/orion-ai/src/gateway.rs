@@ -422,6 +422,13 @@ impl ChatGateway {
                         s.ultimo_erro = None;
                         return;
                     }
+                    Some(Falha::Antes(e) | Falha::Transporte(e)) if comecou => {
+                        // já saiu texto: trocar de endpoint repetiria a resposta
+                        let tipo = e.split(':').next().unwrap_or("").to_string();
+                        self.falhou(&ep, &tipo, false);
+                        yield Err(GatewayError::new(format!("{} interrompeu no meio da resposta: {e}", ep.name)));
+                        return;
+                    }
                     Some(Falha::Antes(e)) => {
                         let tipo = e.split(':').next().unwrap_or("").to_string();
                         self.falhou(&ep, &tipo, e.starts_with("HTTP 429"));
@@ -431,10 +438,6 @@ impl ChatGateway {
                     Some(Falha::Transporte(e)) => {
                         let tipo = e.split(':').next().unwrap_or("").to_string();
                         self.falhou(&ep, &tipo, false);
-                        if comecou {
-                            yield Err(GatewayError::new(format!("{} interrompeu no meio da resposta: {e}", ep.name)));
-                            return;
-                        }
                         tracing::warn!(elapsed_ms = inicio.elapsed().as_millis() as u64, bytes_in, "endpoint {} falhou, tentando o próximo: {}", ep.name, tipo);
                         tentativas.push((ep.name.clone(), e));
                     }
@@ -479,11 +482,6 @@ impl ChatGateway {
         Ok(texto)
     }
 
-    /// Esvazia o cache de respostas (troca de configuração ou pedido seu).
-    pub fn clear_cache(&self) {
-        self.cache.lock().clear();
-    }
-
     fn run<'a>(
         &'a self,
         ep: &'a Endpoint,
@@ -507,15 +505,20 @@ impl ChatGateway {
                 };
                 // REGRAS.md: modelo local é reserva sem ferramentas. O callback só recebe mensagens.
                 let mut local = generator(msgs);
+                let mut saiu = false;
                 while let Some(result) = local.next().await {
                     match result {
                         Ok(Event::ToolCall(_)) => {
                             yield Err(Falha::Antes("backend local tentou usar ferramentas".into()));
                             return;
                         }
-                        Ok(event) => yield Ok(event),
+                        Ok(event) => { saiu = true; yield Ok(event); }
                         Err(error) => { yield Err(Falha::Transporte(error.mensagem)); return; }
                     }
+                }
+                // stream local vazio não é sucesso: sem isto o turno terminava sem texto nem fim
+                if !saiu {
+                    yield Err(Falha::Antes("resposta vazia".into()));
                 }
                 return;
             }
@@ -593,7 +596,15 @@ impl ChatGateway {
                         yield Err(Falha::Transporte(if started { "StreamIdleTimeout" } else { "FirstTokenTimeout" }.into()));
                         return;
                     }
-                    Ok(None) => break,
+                    // fim do corpo: a última linha `data:` pode vir sem `\n`; fecha a linha e processa o resto
+                    Ok(None) => {
+                        if buffer.is_empty() {
+                            break;
+                        }
+                        buffer.push(b'\n');
+                        fim = true;
+                        Default::default()
+                    }
                     Ok(Some(Ok(b))) => b,
                     Ok(Some(Err(e))) => {
                         yield Err(Falha::Transporte(format!("{}: {}", tipo_erro(&e), e.without_url())));
@@ -689,9 +700,13 @@ fn tool_call(indice: i64, id: String, nome: String, args: &str) -> ToolCallReque
     }
 }
 
+/// Teto da quarentena por `Retry-After` (um dia): o cabeçalho vem do provedor.
+const RETRY_AFTER_MAX_S: f64 = 86_400.0;
+
 fn retry_after(valor: Option<&str>, padrao: f64) -> f64 {
-    match valor.and_then(|v| v.trim().parse::<f64>().ok()) {
-        Some(v) => v.max(1.0),
+    // `inf` ou `NaN` no cabeçalho dariam pânico em `Duration::from_secs_f64`
+    match valor.and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite()) {
+        Some(v) => v.clamp(1.0, RETRY_AFTER_MAX_S),
         None => padrao,
     }
 }
@@ -717,6 +732,25 @@ mod embedded_tests {
         let events: Vec<_> = gateway.stream(vec![json!({"role":"user","content":"olá"})], Some(vec![json!({"type":"function"})]), None).collect().await;
         assert_eq!(events[0].as_ref().unwrap(), &Event::TextDelta("local".into()));
         assert!(events.iter().all(Result::is_ok));
+    }
+
+    #[test]
+    fn retry_after_ignora_infinito_e_limita_espera() {
+        assert_eq!(retry_after(Some("inf"), 60.0), 60.0);
+        assert_eq!(retry_after(Some("NaN"), 60.0), 60.0);
+        assert_eq!(retry_after(Some("1e12"), 60.0), RETRY_AFTER_MAX_S);
+        assert_eq!(retry_after(Some("0"), 60.0), 1.0);
+        assert_eq!(retry_after(None, 60.0), 60.0);
+    }
+
+    #[tokio::test]
+    async fn backend_local_vazio_e_erro_nao_sucesso() {
+        let mut ep = Endpoint::new("local", "embedded://llama.cpp", "modelo.gguf");
+        ep.tier = CAMADA_LOCAL.into();
+        ep.tools = false;
+        let gateway = ChatGateway::new(vec![ep]).unwrap();
+        *gateway.embedded_local.lock() = Some(Arc::new(|_| Box::pin(futures::stream::iter(Vec::<Result<Event, GatewayError>>::new()))));
+        assert!(gateway.complete(vec![json!({"role":"user","content":"teste"})]).await.is_err());
     }
 
     #[tokio::test]
