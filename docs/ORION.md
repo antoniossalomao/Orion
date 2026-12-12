@@ -684,6 +684,7 @@ Validação da limpeza (histórica; Python e Node saíram do CI): `uv sync --pyt
 
 | Data | Consolidação | Efeito |
 |---|---|---|
+| 12/12/2026 | #118, parte de código: F02.24 (nada com segredo entra no vault, também pela captura, "ler depois", ferramentas de arquivo, relatórios e importação de histórico) e F02.17 (senha de novo para ligar o modo autônomo, liberar ferramentas, guardar chave de API e exportar backup; diálogo de senha em Configurações). Os itens grandes da #118 ficam para a decisão da #112 | Aguarda revisão do Antônio; compilado no Linux, sem teste novo e sem aceite no Windows |
 | 11/12/2026 | Janela em iced apagada (`orion-app`, ~23 mil linhas). O que o núcleo usava (`Api`, i18n, atalhos, preferências, seletores nativos, folha de recuperação) foi para o crate novo `orion-client`, sem biblioteca de interface; `orion-sky` só puxa o iced com a feature `iced` (instalador). Sem WebView2 o Orion avisa e encerra. A janela Dioxus ganhou a confirmação de envio privado, anexos (documento, imagem, áudio) e resposta em fluxo (`chat_delta`) | Pedido do Antônio |
 | 11/12/2026 | Palavra de ativação e palmas continuam ligadas por padrão (desde #152); REGRAS.md e AGENTS.md registram a exceção ao "opt-in não liga sozinho" | Decisão do Antônio |
 | 11/12/2026 | Checagem de PR mínima: `pr-check.yml` roda só `cargo check --locked --workspace --all-targets` no Windows; testes e `cargo deny` são manuais. Revoga, para esse check, a pausa de CI do ADR 0007 | Decisão do Antônio ("o mais leve e rápido possível") |

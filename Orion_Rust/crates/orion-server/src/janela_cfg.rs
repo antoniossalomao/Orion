@@ -166,9 +166,24 @@ pub fn avatar(dados: &Path) -> String {
 /// Ações com texto ou escolha. `None`: a ação não é daqui.
 pub async fn acao(api: &Api, dados: &Path, name: &str, arg: &Value) -> Option<Result<Value, String>> {
     if let Some((_, segredo, rotulo)) = CHAVES.iter().find(|c| c.0 == name) {
-        return Some(guardar_chave(api, segredo, rotulo, s(arg, "value")).await);
+        return Some(guardar_chave(api, segredo, rotulo, s(arg, "value"), s(arg, "senha")).await.map_err(senha_errada));
+    }
+    if let Some(i) = name.strip_prefix("liberar.tools.").and_then(|i| i.parse::<usize>().ok()) {
+        let senha = zeroize::Zeroizing::new(s(arg, "senha").to_string());
+        return Some(match ferramentas(api, i, true, Some(senha.as_str())).await {
+            Ok(()) => Ok(json!({"toast": "Liberado.", "values": {(format!("tools.{i}")): true}})),
+            Err(e) => Err(senha_errada(e)),
+        });
     }
     Some(match name {
+        // F02.17: o modo autônomo liga pelas Configurações só com a senha confirmada no diálogo
+        "liberar.auto" => {
+            let senha = zeroize::Zeroizing::new(s(arg, "senha").to_string());
+            match api.post("/modo/autonomo", json!({"ativo": true, "senha": senha.as_str()})).await {
+                Ok(_) => Ok(json!({"toast": "Modo autônomo ligado.", "values": {"auto": true}})),
+                Err(e) => Err(senha_errada(e)),
+            }
+        }
         "mcp.add" => adicionar_mcp(api, s(arg, "id"), s(arg, "target")).await,
         "import.scan" => importar(api).await,
         "skill.set" => {
@@ -180,7 +195,7 @@ pub async fn acao(api: &Api, dados: &Path, name: &str, arg: &Value) -> Option<Re
         }
         "local.list" => modelos_para_baixar(api).await,
         "local.get" => baixar_modelo(api, s(arg, "id")).await,
-        "export" => exportar(api).await,
+        "export" => exportar(api, s(arg, "senha")).await.map_err(senha_errada),
         "avatar.pick" => trocar_avatar(dados).await,
         "face.enroll" => api.post("/resources/face/enroll", json!({})).await.map(|r| json!(format!("Rosto cadastrado com {} fotos.", r["samples"].as_i64().unwrap_or(0)))),
         "face.delete" => api.post("/resources/face/delete", json!({})).await.map(|_| json!("Rosto apagado deste computador.")),
@@ -192,12 +207,36 @@ pub async fn acao(api: &Api, dados: &Path, name: &str, arg: &Value) -> Option<Re
     })
 }
 
-async fn guardar_chave(api: &Api, segredo: &str, rotulo: &str, valor: &str) -> Result<Value, String> {
+/// O cliente HTTP mostra 403 como "acesso negado"; aqui o 403 vem da senha confirmada no diálogo.
+fn senha_errada(e: String) -> String {
+    if e.starts_with("Acesso negado") {
+        "Senha incorreta. Nada mudou.".into()
+    } else {
+        e
+    }
+}
+
+/// Liga ou desliga uma das permissões de ferramenta (0 computador, 1 web, 2 sem confirmação). Ligar pede a
+/// senha (F02.17); desligar vai sem ela.
+pub async fn ferramentas(api: &Api, i: usize, on: bool, senha: Option<&str>) -> Result<(), String> {
+    let mut t = api.get("/config/tools").await?;
+    let k = ["desktop_tools", "web_tools", "without_confirmation"].get(i).ok_or("ferramenta desconhecida")?;
+    t[k] = json!(on);
+    let mut body = json!({"desktop_tools":t["desktop_tools"].as_bool().unwrap_or(false),"web_tools":t["web_tools"].as_bool().unwrap_or(false),
+        "without_confirmation":t["without_confirmation"].as_bool().unwrap_or(false)});
+    if let Some(senha) = senha {
+        body["senha"] = json!(senha);
+    }
+    api.put("/config/tools", body).await.map(|_| ())
+}
+
+async fn guardar_chave(api: &Api, segredo: &str, rotulo: &str, valor: &str, senha: &str) -> Result<Value, String> {
     let valor = zeroize::Zeroizing::new(valor.trim().to_string());
     if valor.is_empty() {
         return Err("Cole a chave antes de guardar.".into());
     }
-    let r = api.post("/config/chave", json!({"nome": segredo, "valor": valor.as_str()})).await?;
+    let senha = zeroize::Zeroizing::new(senha.to_string());
+    let r = api.post("/config/chave", json!({"nome": segredo, "valor": valor.as_str(), "senha": senha.as_str()})).await?;
     let mut toast = format!("Chave do {rotulo} guardada no cofre.");
     if r["reiniciar"].as_bool().unwrap_or(false) {
         toast.push_str(" Vale depois de reabrir o Orion.");
@@ -319,10 +358,11 @@ async fn baixar_modelo(api: &Api, id: &str) -> Result<Value, String> {
     Ok(json!(if s(&r, "estado") == "instalado" { "Esse modelo já está instalado." } else { "Baixando em segundo plano. Dá para continuar usando o Orion." }))
 }
 
-async fn exportar(api: &Api) -> Result<Value, String> {
+async fn exportar(api: &Api, senha: &str) -> Result<Value, String> {
+    let senha = zeroize::Zeroizing::new(senha.to_string());
     let pasta = tokio::task::spawn_blocking(|| orion_client::onboarding::choose(orion_client::onboarding::Field::Vault)).await.map_err(|e| e.to_string())??;
     let Some(pasta) = pasta else { return Ok(Value::Null) };
-    let r = api.post("/resources/backup/export", json!({"folder": pasta})).await?;
+    let r = api.post("/resources/backup/export", json!({"folder": pasta, "senha": senha.as_str()})).await?;
     Ok(json!(format!("Exportado em {}", s(&r, "file"))))
 }
 

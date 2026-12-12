@@ -795,10 +795,12 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         {
             // O registro fica pronto; a política filtra e nega o grupo sem opt-in.
             use orion_core::tools::*;
+            // F02.24: o mesmo vault do diário (configurado ou detectado) não recebe segredo pelas ferramentas de arquivo
+            let vault_das_ferramentas = settings.vault_dir.clone().or_else(orion_vault::detect_vault_path);
             o.desktop.extend(desktop::desktop_tools(60.0, 8000));
-            o.desktop.extend(fs_tools::fs_tools());
+            o.desktop.extend(fs_tools::fs_tools(vault_das_ferramentas.clone()));
             o.desktop.extend(system_tools::system_tools(15.0));
-            o.desktop.extend(documents::document_tools());
+            o.desktop.extend(documents::document_tools(vault_das_ferramentas));
             o.desktop.extend(media::media_tools(15.0));
             if let Some(v) = &vision {
                 o.desktop.extend(vision::vision_tools(v.clone(), settings.data_dir.join("capturas"), 20.0));

@@ -9,7 +9,7 @@ use super::registry::{obj, Tool};
 use crate::util::expanduser;
 use serde_json::{json, Value};
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub const MAX_ARQUIVO: u64 = 25 * 1024 * 1024;
 pub const MAX_CHARS: i64 = 20_000;
@@ -237,7 +237,9 @@ fn gerar_pdf(caminho: &Path, conteudo: &str, titulo: &str) -> anyhow::Result<()>
     Ok(())
 }
 
-pub fn document_tools() -> Vec<Tool> {
+/// `vault`: a pasta do vault, quando configurada. Documento com segredo ou dado pessoal não é gerado lá dentro
+/// (F02.24, `vault_guard`).
+pub fn document_tools(vault: Option<PathBuf>) -> Vec<Tool> {
     vec![
         Tool::sync(
             "ler_documento",
@@ -270,7 +272,7 @@ pub fn document_tools() -> Vec<Tool> {
             "gerar_documento",
             "Gera um documento (txt, md, html, csv, docx, xlsx, pdf) a partir de texto. Em planilha, 'conteudo' é JSON (lista de listas) ou linhas com ';' entre as colunas.",
             obj(json!({"tipo": {"type": "string", "enum": TIPOS_GERACAO}, "conteudo": {"type": "string"}, "path": {"type": "string"}, "titulo": {"type": "string"}}), &["tipo", "conteudo", "path"]),
-            |a| {
+            move |a| {
                 let tipo = a.s("tipo")?.trim().to_lowercase().trim_start_matches('.').to_string();
                 if !TIPOS_GERACAO.contains(&tipo.as_str()) {
                     return Ok(json!({"erro": format!("tipo inválido: {tipo}. Use: {}", TIPOS_GERACAO.join(", "))}));
@@ -287,6 +289,9 @@ pub fn document_tools() -> Vec<Tool> {
                 if crate::resultados::extensao(&alvo) != format!(".{tipo}") {
                     let n = alvo.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                     alvo = alvo.with_file_name(format!("{n}.{tipo}"));
+                }
+                if let Err(e) = crate::vault_guard::checar_destino(vault.as_deref(), &alvo, &format!("{titulo}\n{conteudo}")) {
+                    return Ok(json!({"erro": e}));
                 }
                 if let Some(p) = alvo.parent() {
                     std::fs::create_dir_all(p)?;
