@@ -122,6 +122,10 @@ impl Drop for Form {
 }
 impl Form {
     fn draft_path() -> Option<std::path::PathBuf> {
+        // Com a pasta de dados isolada o rascunho fica nela: não vaza para o perfil real.
+        if let Some(dir) = std::env::var_os("ORION_DATA_DIR").filter(|d| !d.is_empty()) {
+            return Some(std::path::PathBuf::from(dir).join("primeiro-uso.json"));
+        }
         let base = std::env::var_os("APPDATA").or_else(|| std::env::var_os("HOME"))?;
         Some(std::path::PathBuf::from(base).join("Orion").join("primeiro-uso.json"))
     }
