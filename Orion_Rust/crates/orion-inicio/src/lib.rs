@@ -73,11 +73,34 @@ pub struct InicioProps {
     pub on_atalho: EventHandler<String>,
     #[props(default)]
     pub on_memoria: EventHandler<()>,
+    /// Texto do composer guardado por quem usa a tela (o ditado escreve nele). Sem valor, fica só aqui.
+    #[props(default)]
+    pub texto: Option<Signal<String>>,
+    /// Escolha no seletor de projeto: o nome, ou vazio para "Sem projeto".
+    #[props(default)]
+    pub on_projeto: EventHandler<String>,
+    #[props(default)]
+    pub on_anexar: EventHandler<()>,
+    /// Microfone: liga e desliga o ditado.
+    #[props(default)]
+    pub on_ditar: EventHandler<()>,
+    #[props(default)]
+    pub ditando: bool,
+    #[props(default)]
+    pub on_voz: EventHandler<()>,
+    /// Seletor de modelo de quem usa a tela; sem ele aparece só o nome do modelo.
+    #[props(default)]
+    pub seletor_modelo: Option<Element>,
+    /// Anexos esperando o próximo envio (nomes).
+    #[props(default)]
+    pub anexos: Vec<String>,
 }
 
 #[component]
 pub fn Inicio(props: InicioProps) -> Element {
-    let mut texto = use_signal(String::new);
+    let interno = use_signal(String::new);
+    let mut texto = props.texto.unwrap_or(interno);
+    let mut menu_proj = use_signal(|| false);
     use_effect(|| {
         document::eval("(async()=>{let c;while(!(c=document.getElementById('esfera')))await new Promise(r=>setTimeout(r,30));if(!c.dataset.on){c.dataset.on=1;OrionEsfera(c);}})()");
     });
@@ -112,17 +135,38 @@ pub fn Inicio(props: InicioProps) -> Element {
                             }
                         },
                     }
+                    if !props.anexos.is_empty() {
+                        div { class: "anexos",
+                            for a in props.anexos.iter() { span { key: "{a}", "{a}" } }
+                        }
+                    }
                     div { class: "tools",
-                        button { class: "ic", aria_label: "Anexar", span { dangerous_inner_html: I_PLUS } }
+                        button { class: "ic", aria_label: "Anexar", title: "Anexar arquivo", onclick: { let h = props.on_anexar; move |_| h.call(()) }, span { dangerous_inner_html: I_PLUS } }
                         span { class: "gap" }
-                        button { class: "ic", aria_label: "Ditar", span { dangerous_inner_html: I_MIC } }
-                        button { class: "ic", aria_label: "Conversa por voz", span { dangerous_inner_html: I_WAVE } }
+                        button { class: if props.ditando { "ic on" } else { "ic" }, aria_label: "Ditar", title: if props.ditando { "Parar e transcrever" } else { "Ditar" }, onclick: { let h = props.on_ditar; move |_| h.call(()) }, span { dangerous_inner_html: I_MIC } }
+                        button { class: "ic", aria_label: "Conversa por voz", title: "Conversa por voz", onclick: { let h = props.on_voz; move |_| h.call(()) }, span { dangerous_inner_html: I_WAVE } }
                         button { class: if pronto { "ic send on" } else { "ic send" }, aria_label: "Enviar", onclick: move |_| enviar_b(), span { dangerous_inner_html: I_UP } }
                     }
                 }
                 div { class: "pills",
-                    button { span { dangerous_inner_html: I_FOLDER } "{props.projeto_atual}" span { dangerous_inner_html: I_CHEV } }
-                    button { "{props.modelo}" span { dangerous_inner_html: I_CHEV } }
+                    div { class: "pmenu",
+                        button { onclick: move |_| { let a = *menu_proj.peek(); menu_proj.set(!a); }, span { dangerous_inner_html: I_FOLDER } "{props.projeto_atual}" span { dangerous_inner_html: I_CHEV } }
+                        if *menu_proj.read() {
+                            div { class: "pscrim", onclick: move |_| menu_proj.set(false) }
+                            div { class: "plist", role: "menu",
+                                button { onclick: { let h = props.on_projeto; move |_| { menu_proj.set(false); h.call(String::new()); } }, "Sem projeto" }
+                                for p in props.projetos.iter().cloned() {
+                                    button { key: "{p}", class: if p == props.projeto_atual { "on" } else { "" },
+                                        onclick: { let h = props.on_projeto; let p = p.clone(); move |_| { menu_proj.set(false); h.call(p.clone()); } },
+                                        span { dangerous_inner_html: I_FOLDER } "{p}" }
+                                }
+                            }
+                        }
+                    }
+                    match props.seletor_modelo.clone() {
+                        Some(el) => el,
+                        None => rsx! { button { "{props.modelo}" span { dangerous_inner_html: I_CHEV } } },
+                    }
                 }
             }
             if !props.projetos.is_empty() {

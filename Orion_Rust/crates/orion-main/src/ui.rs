@@ -118,6 +118,8 @@ struct Ctx {
     /// Segundo fator pendente (Telegram): desafio que o núcleo devolveu em `entrar`.
     challenge: Signal<Option<String>>,
     projects: Signal<Vec<String>>,
+    /// Projeto das conversas novas (seletor do início e clique num projeto); `None` = sem projeto.
+    project: Signal<Option<String>>,
     convs: Signal<Vec<Conv>>,
     active: Signal<Option<String>>,
     title: Signal<String>,
@@ -299,6 +301,34 @@ fn refresh_convs(ctx: Ctx) {
     });
 }
 
+/// Volta à entrada sem nada da sessão na tela (Sair do menu da conta ou das Configurações).
+fn reset_to_login(ctx: Ctx) {
+    let (mut screen, mut page, mut msgs, mut active, mut convs, mut title, mut project) = (ctx.screen, ctx.page, ctx.msgs, ctx.active, ctx.convs, ctx.title, ctx.project);
+    msgs.set(vec![]);
+    active.set(None);
+    convs.set(vec![]);
+    title.set(String::new());
+    project.set(None);
+    page.set(Page::Home);
+    screen.set(Screen::Login);
+}
+
+/// Sair da conta pelo menu: o núcleo encerra a sessão e a janela volta à entrada.
+fn logout(ctx: Ctx) {
+    let link = ctx.link();
+    dioxus::core::spawn_forever(async move {
+        let _ = link.call("cfg_action", json!({"name":"logout"})).await;
+        reset_to_login(ctx);
+    });
+}
+
+/// Abre uma conversa nova no projeto `name` (clique num projeto da barra lateral, do início ou da página Projetos).
+fn open_project(ctx: Ctx, name: String) {
+    let mut project = ctx.project;
+    project.set(Some(name));
+    new_chat(ctx);
+}
+
 fn new_chat(ctx: Ctx) {
     let (mut page, mut active, mut msgs, mut title) = (ctx.page, ctx.active, ctx.msgs, ctx.title);
     page.set(Page::Home);
@@ -365,8 +395,13 @@ fn send_text(ctx: Ctx, text: String) {
     let mut attachments = ctx.attachments;
     let (docs, images) = split_attachments(&attachments.peek());
     attachments.set(Vec::new());
+    // modelo escolhido no seletor (Claude e Codex rodam pela CLI oficial) e projeto das conversas novas
+    let mut arg = json!({"conv":conv,"text":text,"attachments":docs,"images":images,"project":ctx.project.peek().clone()});
+    if let Some(a) = crate::model::assinatura(&ctx.ex.model.peek(), *ctx.ex.effort.peek()) {
+        arg["assinatura"] = a;
+    }
     dioxus::core::spawn_forever(async move {
-        let reply = match link.call("enviar", json!({"conv":conv,"text":text,"attachments":docs,"images":images})).await {
+        let reply = match link.call("enviar", arg).await {
             Ok(v) => {
                 // conversa nova: o núcleo devolve o id real, que passa a valer nos próximos pedidos
                 if let Some(real) = v["conv"].as_str().filter(|r| !r.is_empty() && Some(*r) != active.peek().as_deref()) {
@@ -490,6 +525,8 @@ fn icon(name: &str) -> Element {
         "cloud" => "<path d='M7 18a4 4 0 01-.6-7.96A5.5 5.5 0 0117 8.6 4.7 4.7 0 0117.5 18z'/>",
         "book" => "<path d='M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3zM5 17a3 3 0 013-3h11'/>",
         "archive" => "<rect x='3' y='5' width='18' height='4' rx='1.5'/><path d='M5 9v9a2 2 0 002 2h10a2 2 0 002-2V9M10 13h4'/>",
+        "mic" => "<rect x='9' y='3' width='6' height='11' rx='3'/><path d='M5.5 11a6.5 6.5 0 0013 0M12 17.5V21'/>",
+        "wave" => "<path d='M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4'/>",
         "face" => "<path d='M4 8V6a2 2 0 012-2h2M16 4h2a2 2 0 012 2v2M20 16v2a2 2 0 01-2 2h-2M8 20H6a2 2 0 01-2-2v-2M9 9.5v1.5M15 9.5v1.5M12 9.5v3.5h-.8M9 16c1.7 1.2 4.3 1.2 6 0'/>",
         _ => "",
     };
@@ -543,6 +580,7 @@ fn App() -> Element {
         login_busy: use_signal(|| false),
         challenge: use_signal(|| None),
         projects: use_signal(|| strings_from(&init["projects"])),
+        project: use_signal(|| None),
         convs: use_signal(|| convs_from(&init["convs"])),
         active: use_signal(|| chat_scene.then(|| "c1".to_string())),
         title: use_signal(|| if chat_scene { "Janela principal em Dioxus".to_string() } else { String::new() }),
@@ -594,7 +632,7 @@ fn App() -> Element {
                     s.set(!c);
                 }
             },
-            TitleBar { title: "Orion".to_string(), version, on_close: move |_| { close_link.notify("fechar", Value::Null); w.close(); } }
+            TitleBar { title: "Orion".to_string(), version, maximizable: true, on_close: move |_| { close_link.notify("fechar", Value::Null); w.close(); } }
             div { class: "root",
                 Island { ctx }
                 crate::overlays::Overlays { link: ctx.link(), en: ctx.en }
@@ -756,13 +794,18 @@ fn MainView(ctx: Ctx, ov: layers::Ov) -> Element {
     rsx! {
         div { class: "{class}",
             Sidebar { ctx, ov }
+            if collapsed {
+                // recolhida, a barra some inteira: este botão (e Ctrl B) a traz de volta
+                button { class: "icon-btn side-open", aria_label: tr(ctx.en, "Mostrar barra lateral (Ctrl B)", "Show sidebar (Ctrl B)"), title: tr(ctx.en, "Mostrar barra lateral (Ctrl B)", "Show sidebar (Ctrl B)"),
+                    onclick: move |_| { let mut c = ctx.collapsed; c.set(false); }, {icon("panel")} }
+            }
             div { class: "content",
                 match page {
-                    Page::Home => rsx! { Fundo { Home { ctx } } },
-                    Page::Memory => rsx! { Fundo { Memoria { on_abrir_nota: move |path: String| extras::open_note(ctx.ex, ctx.link(), path) } } },
-                    Page::Chat => rsx! { div { class: "chatrow", Chat { ctx } Panel { ex: ctx.ex, link: ctx.link(), en: ctx.en } } },
+                    Page::Home => rsx! { Fundo { Home { ctx, ov } } },
+                    Page::Memory => rsx! { Fundo { MemoryPage { ctx } } },
+                    Page::Chat => rsx! { div { class: "chatrow", Chat { ctx, ov } Panel { ex: ctx.ex, link: ctx.link(), en: ctx.en } } },
                     Page::Approvals => rsx! { Approvals { link: ctx.link(), en: ctx.en, on_open_conv: move |(id, name): (String, String)| open_conv(ctx, id, name) } },
-                    Page::Projects => rsx! { Projects { link: ctx.link(), en: ctx.en, on_open: move |_: String| {} } },
+                    Page::Projects => rsx! { Projects { link: ctx.link(), en: ctx.en, on_open: move |name: String| open_project(ctx, name) } },
                     Page::Routines => rsx! { Routines { link: ctx.link(), en: ctx.en } },
                     Page::Nuvem => rsx! { SegundoPlano { link: ctx.link, en: ctx.en } },
                     Page::Conhecimento => rsx! { Conhecimento { link: ctx.link, en: ctx.en, on_grafo: move |()| { let mut p = ctx.page; p.set(Page::Memory); } } },
@@ -778,7 +821,7 @@ fn MainView(ctx: Ctx, ov: layers::Ov) -> Element {
             Host { ex: ctx.ex, link: ctx.link(), active: ctx.active }
             Editor { ex: ctx.ex, link: ctx.link(), en: ctx.en }
             VaultConflict { ex: ctx.ex, link: ctx.link(), en: ctx.en }
-            AccountMenu { ex: ctx.ex, link: ctx.link(), en: ctx.en, name: ctx.user.read().clone(), on_settings: move |()| ctx.cfg_open.set(true) }
+            AccountMenu { ex: ctx.ex, en: ctx.en, name: ctx.user.read().clone(), on_settings: move |()| ctx.cfg_open.set(true), on_logout: move |()| logout(ctx) }
         }
     }
 }
@@ -818,7 +861,12 @@ fn Sidebar(ctx: Ctx, ov: layers::Ov) -> Element {
                 if !projects.is_empty() {
                     div { class: "head", {tr(en, "Projetos", "Projects")} }
                     for p in projects.iter() {
-                        button { class: "item", key: "{p}", {icon("folder")} span { "{p}" } }
+                        {
+                            let name = p.clone();
+                            let on = ctx.project.read().as_deref() == Some(p.as_str());
+                            rsx! { button { class: if on { "item on" } else { "item" }, key: "{p}", title: tr(en, "Nova conversa neste projeto", "New chat in this project"),
+                                onclick: move |_| open_project(ctx, name.clone()), {icon("folder")} span { "{p}" } } }
+                        }
                     }
                 }
                 div { class: "head", {tr(en, "Recentes", "Recent")} }
@@ -858,30 +906,67 @@ fn day_label(en: bool, day: &str) -> String {
 }
 
 #[component]
-fn Home(ctx: Ctx) -> Element {
+fn Home(ctx: Ctx, ov: layers::Ov) -> Element {
     let hour = {
         use chrono::Timelike;
         chrono::Local::now().hour()
     };
     let mut page = ctx.page;
     let projects = ctx.projects.read().clone();
-    let current = projects.first().cloned().unwrap_or_else(|| "Orion".to_string());
+    let current = ctx.project.read().clone().unwrap_or_else(|| tr(ctx.en, "Sem projeto", "No project").to_string());
+    let anexos: Vec<String> = ctx.attachments.read().iter().map(|a| a.name.clone()).collect();
+    let ditando = layers::listening(ov);
     rsx! {
         Inicio {
             nome: ctx.name.read().clone(),
             hora: hour,
             projetos: projects,
             projeto_atual: current,
-            on_enviar: move |t: String| send_text(ctx, t),
+            texto: Some(ctx.draft),
+            anexos,
+            ditando,
+            on_enviar: move |t: String| { let mut d = ctx.draft; d.set(String::new()); send_text(ctx, t) },
             on_atalho: move |t: String| send_text(ctx, t),
-            on_abrir_projeto: move |p: String| ctx.link().notify("abrir_projeto", json!({"name":p})),
+            on_abrir_projeto: move |p: String| open_project(ctx, p),
+            on_projeto: move |p: String| { let mut sel = ctx.project; sel.set(Some(p).filter(|p| !p.is_empty())); },
+            on_anexar: move |()| attach(ctx),
+            on_ditar: move |()| layers::record(ctx, ov, !layers::listening(ov)),
+            on_voz: move |()| ctx.link().notify("voz_ao_vivo", Value::Null),
             on_memoria: move |_| page.set(Page::Memory),
+            seletor_modelo: rsx! { ModelChip { ex: ctx.ex, en: ctx.en } },
         }
     }
 }
 
+/// Memória: o grafo do vault que o núcleo indexou (pasta escolhida nas Configurações). Só a prévia usa o
+/// snapshot de exemplo embutido no `orion-inicio`.
 #[component]
-fn Composer(ctx: Ctx) -> Element {
+fn MemoryPage(ctx: Ctx) -> Element {
+    let en = ctx.en;
+    let link = ctx.link();
+    let preview = link.is_preview();
+    let data = use_resource(move || {
+        let link = link.clone();
+        async move {
+            if link.is_preview() {
+                return Ok(None);
+            }
+            link.call("grafo", Value::Null).await.map(|v| (v["n"].as_array().is_some_and(|n| !n.is_empty())).then(|| v.to_string()))
+        }
+    });
+    let on_abrir = move |path: String| extras::open_note(ctx.ex, ctx.link(), path);
+    let state = data.read().clone();
+    match state {
+        _ if preview => rsx! { Memoria { on_abrir_nota: on_abrir } },
+        Some(Ok(Some(vault))) => rsx! { Memoria { vault: Some(vault), lidas: Vec::<String>::new(), on_abrir_nota: on_abrir } },
+        Some(Ok(None)) => rsx! { div { class: "mem-wait", p { {tr(en, "Nenhuma nota indexada no vault ainda.", "No notes indexed in the vault yet.")} } small { {tr(en, "Confira a pasta do vault nas Configurações.", "Check the vault folder in Settings.")} } } },
+        Some(Err(e)) => rsx! { div { class: "mem-wait", p { {tr(en, "Não consegui carregar o grafo do vault.", "I couldn't load the vault graph.")} } small { "{e}" } } },
+        _ => rsx! { div { class: "mem-wait", p { {tr(en, "Lendo o vault…", "Reading the vault…")} } } },
+    }
+}
+
+#[component]
+fn Composer(ctx: Ctx, ov: layers::Ov) -> Element {
     let en = ctx.en;
     let mut draft = ctx.draft;
     let busy = *ctx.busy.read();
@@ -889,6 +974,7 @@ fn Composer(ctx: Ctx) -> Element {
     let value = draft.read().clone();
     let files = ctx.attachments.read().clone();
     let attaching = *ctx.attaching.read();
+    let ditando = layers::listening(ov);
     rsx! {
         if !files.is_empty() {
             div { class: "chips",
@@ -906,6 +992,10 @@ fn Composer(ctx: Ctx) -> Element {
             textarea { class: "ta", rows: "1", value: "{value}", placeholder: tr(en, "Pergunte ou peça algo ao Orion", "Ask Orion anything"),
                 oninput: move |e| draft.set(e.value()),
                 onkeydown: move |e| if e.key() == Key::Enter && !e.modifiers().shift() { e.prevent_default(); send(ctx); } }
+            button { class: if ditando { "att on" } else { "att" }, aria_label: tr(en, "Ditar", "Dictate"), title: if ditando { tr(en, "Parar e transcrever", "Stop and transcribe") } else { tr(en, "Ditar", "Dictate") },
+                onclick: move |_| layers::record(ctx, ov, !layers::listening(ov)), {icon("mic")} }
+            button { class: "att", aria_label: tr(en, "Conversa por voz", "Voice chat"), title: tr(en, "Conversa por voz", "Voice chat"),
+                onclick: move |_| ctx.link().notify("voz_ao_vivo", Value::Null), {icon("wave")} }
             button { class: if busy { "go stop" } else { "go" }, disabled: empty && !busy, aria_label: tr(en, "Enviar", "Send"),
                 onclick: move |_| if !busy { send(ctx) }, {icon(if busy { "stop" } else { "send" })} }
         }
@@ -913,7 +1003,7 @@ fn Composer(ctx: Ctx) -> Element {
 }
 
 #[component]
-fn Chat(ctx: Ctx) -> Element {
+fn Chat(ctx: Ctx, ov: layers::Ov) -> Element {
     let en = ctx.en;
     let busy = *ctx.busy.read();
     let msgs = ctx.msgs.read().clone();
@@ -933,7 +1023,7 @@ fn Chat(ctx: Ctx) -> Element {
                 }
             }
             div { class: "dock",
-                Composer { ctx }
+                Composer { ctx, ov }
                 ModelChip { ex: ctx.ex, en }
                 div { class: "fine", {tr(en, "O Orion pode errar. Confira o que for importante.", "Orion can be wrong. Check anything important.")} }
             }
@@ -1023,17 +1113,10 @@ fn SettingsHost(ctx: Ctx) -> Element {
     let cmd = use_signal_sync(|| None::<String>);
     use_effect(move || {
         let Some(name) = cmd.read().clone() else { return };
-        let (mut screen, mut page, mut msgs, mut active, mut convs, mut title) = (ctx.screen, ctx.page, ctx.msgs, ctx.active, ctx.convs, ctx.title);
+        let mut page = ctx.page;
         open.set(false);
         match name.as_str() {
-            "logout" => {
-                msgs.set(vec![]);
-                active.set(None);
-                convs.set(vec![]);
-                title.set(String::new());
-                page.set(Page::Home);
-                screen.set(Screen::Login);
-            }
+            "logout" => reset_to_login(ctx),
             "graph.open" => page.set(Page::Memory),
             _ => {}
         }

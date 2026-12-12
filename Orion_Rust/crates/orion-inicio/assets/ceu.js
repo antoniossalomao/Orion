@@ -40,7 +40,7 @@
       var s = t / 1000, R = Math.min(W, H) * 0.42 * (1 + (reduce ? 0 : 0.018 * Math.sin(s * 0.9)));
       var cx = W / 2, cy = H / 2, rot = reduce ? 0.6 : s * 0.09, cr = Math.cos(rot), sr = Math.sin(rot), tilt = 0.32, ct = Math.cos(tilt), st = Math.sin(tilt);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
-      var halo = ctx.createRadialGradient(cx, cy, R * 0.2, cx, cy, R * 1.9);
+      var halo = ctx.createRadialGradient(cx, cy, R * 0.2, cx, cy, Math.min(cx, cy, R * 1.9)); // some antes da borda do canvas: sem retângulo em volta da esfera
       halo.addColorStop(0, 'rgba(120,150,230,.10)'); halo.addColorStop(0.55, 'rgba(90,120,210,.035)'); halo.addColorStop(1, 'rgba(60,90,190,0)');
       ctx.fillStyle = halo; ctx.fillRect(0, 0, W, H);
       var body = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.35, R * 0.1, cx, cy, R);

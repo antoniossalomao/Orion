@@ -128,6 +128,11 @@ fn close_all(ov: Ov) {
     c.set(false);
 }
 
+/// O microfone do ditado está ligado?
+pub(crate) fn listening(ov: Ov) -> bool {
+    *ov.mic.read()
+}
+
 pub fn toggle_palette(ov: Ov) {
     let (mut open, mut q, mut sel, mut cap) = (ov.pal_open, ov.pal_q, ov.pal_sel, ov.qcap_open);
     let now = *open.peek();
@@ -177,7 +182,7 @@ fn run_pick(ctx: Ctx, ov: Ov, pick: Pick) {
     let mut page = ctx.page;
     match pick {
         Pick::Conv { id, title } => open_conv(ctx, id, title),
-        Pick::Note { path } => ctx.link().notify("abrir_nota", json!({"path":path})),
+        Pick::Note { path } => crate::extras::open_note(ctx.ex, ctx.link(), path),
         Pick::NewChat => new_chat(ctx),
         Pick::Settings => ctx.cfg_open.clone().set(true),
         Pick::QuickCapture => open_capture(ov),
@@ -343,7 +348,7 @@ fn QuickCapture(ctx: Ctx, ov: Ov) -> Element {
 }
 
 /// Microfone da mini-janela: ligado grava; desligado transcreve e põe o texto no campo (a pessoa revisa e envia).
-fn record(ctx: Ctx, ov: Ov, on: bool) {
+pub(crate) fn record(ctx: Ctx, ov: Ov, on: bool) {
     let mut mic = ov.mic;
     let (link, en, mut draft) = (ctx.link(), ctx.en, ctx.draft);
     mic.set(on);

@@ -351,9 +351,35 @@ pub fn bold_spans(text: &str) -> Vec<(bool, String)> {
     out
 }
 
+/// Escolha do seletor de modelo que vai ao núcleo: só Claude e Codex rodam pela CLI oficial da assinatura
+/// (REGRAS.md: nada de API paga). Auto, Orion e Antigravity seguem a ordem das Configurações.
+pub fn assinatura(label: &str, effort: usize) -> Option<Value> {
+    const CLAUDE: [(&str, &str); 4] = [("Fable 5.2", "fable-5-2"), ("Opus 5.5", "opus-5-5"), ("Sonnet 5.5", "sonnet-5-5"), ("Haiku 5.5", "haiku-5-5")];
+    const CODEX: [(&str, &str); 4] = [("GPT-6.2 Astra", "gpt-6.2-astra"), ("GPT-6.2 Sol", "gpt-6.2-sol"), ("GPT-6.1 Terra", "gpt-6.1-terra"), ("GPT-6 Luna", "gpt-6-luna")];
+    let (agente, nome) = label.split_once(' ')?;
+    let tabela: &[(&str, &str)] = match agente {
+        "Claude" => &CLAUDE,
+        "Codex" => &CODEX,
+        _ => return None,
+    };
+    let modelo = tabela.iter().find(|(n, _)| *n == nome)?.1;
+    let esforco = ["baixo", "medio", "alto"].get(effort).copied().unwrap_or("medio");
+    Some(serde_json::json!({"agente": agente.to_lowercase(), "modelo": modelo, "esforco": esforco}))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn seletor_de_modelo_vira_assinatura_so_para_claude_e_codex() {
+        let a = assinatura("Claude Opus 5.5", 2).unwrap();
+        assert_eq!(a, serde_json::json!({"agente":"claude","modelo":"opus-5-5","esforco":"alto"}));
+        assert_eq!(assinatura("Codex GPT-6.2 Sol", 1).unwrap()["modelo"], "gpt-6.2-sol");
+        assert!(assinatura("Auto", 1).is_none());
+        assert!(assinatura("Orion", 1).is_none());
+        assert!(assinatura("Antigravity Neon", 1).is_none());
+    }
     use serde_json::json;
 
     fn conv(id: &str, day: &str, pinned: bool) -> Conv {

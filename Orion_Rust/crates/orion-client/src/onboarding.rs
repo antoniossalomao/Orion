@@ -92,6 +92,13 @@ pub fn system_command(program: &str) -> std::process::Command {
             c.env(key, value);
         }
     }
+    // O Orion é app de janela: sem CREATE_NO_WINDOW, cada `reg.exe` (o início com o Windows lido ao abrir
+    // as Configurações) piscava um terminal na tela antes da resposta.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000);
+    }
     c
 }
 
