@@ -1547,3 +1547,4 @@ ui-1462 = { "Privacy" }
 ui-1463 = { "You" }
 ui-1464 = { "Move down" }
 ui-1465 = { "Priority " }{ $v0 }{ "." }
+ui-1466 = { "Takes effect when you reopen Orion" }
