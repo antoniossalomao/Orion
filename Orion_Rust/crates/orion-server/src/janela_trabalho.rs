@@ -1,10 +1,9 @@
-//! Pedidos da janela que faltavam atendente: desfazer, decidir o diff, terminal e agente do Maestro.
+//! Pedidos da janela que faltavam atendente: desfazer, decidir o diff e terminal.
 //!
 //! - `desfazer {id}`: ids `u-…` são escritas do Orion com recibo (F04.13, `orion_core::desfazer`).
 //! - `diff_decidir {id,allow}`: decide a aprovação pendente mostrada na aba Diff (a mesma de `aprovar`).
 //! - `terminal {cmd,confirmed}` → `{lines, confirm}`: roda pelo `/terminal/run` (comando seu; o que não é
 //!   leitura provada volta pedindo confirmação, REGRAS.md: shell só roda sem confirmação o que é leitura provada).
-//! - `maestro_agente {agent}`: quem planeja as missões (REGRAS.md: o Maestro é o terminal que você escolheu).
 use crate::janela::Janela;
 use serde_json::{json, Value};
 
@@ -28,7 +27,6 @@ impl Janela {
                 }
             }
             "terminal" => self.terminal(s(arg, "cmd"), arg["confirmed"].as_bool().unwrap_or(false)).await,
-            "maestro_agente" => self.api.put("/canvas-config", json!({"agent":s(arg,"agent")})).await.map(|_| Value::Null),
             _ => return None,
         })
     }
