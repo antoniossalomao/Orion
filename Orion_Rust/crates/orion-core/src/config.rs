@@ -279,7 +279,7 @@ impl Env {
         // REGRAS.md: opt-in não liga sozinho. Só escolhas concluídas do orion-setup viram padrões.
         let installed = m.get("ORION_LOCAL_CONFIG").map(PathBuf::from);
         if let Some(values) = local_defaults(installed.as_deref()) {
-            for key in ["ORION_DATA_DIR", "ORION_LOCAL_MODEL_PATH", "ORION_LOCAL_MODEL_GPU", "ORION_LOCAL_STT_MODEL", "ORION_LOCAL_STT_GPU", "ORION_VOICE_ENABLED", "ORION_VOICE_BARGE_IN", "ORION_WAKE_ENABLED", "ORION_WAKE_MODEL", "ORION_WAKE_THRESHOLD", "ORION_OBJECT_MODEL"] {
+            for key in ["ORION_DATA_DIR", "ORION_LOCAL_MODEL_PATH", "ORION_LOCAL_MODEL_GPU", "ORION_LOCAL_STT_MODEL", "ORION_LOCAL_STT_GPU", "ORION_VOICE_ENABLED", "ORION_VOICE_BARGE_IN", "ORION_WAKE_ENABLED", "ORION_WAKE_ENGINE", "ORION_CLAP_ENABLED", "ORION_WAKE_MODEL", "ORION_WAKE_THRESHOLD", "ORION_OBJECT_MODEL"] {
                 if let Some(value) = values.get(key) {
                     let value = value.as_str().map(String::from).unwrap_or_else(|| value.to_string());
                     m.entry(key.into()).or_insert(value);
@@ -549,7 +549,7 @@ impl Settings {
                 _ => return erro("ORION_VOICE_TTS_ENGINE: use gemini, elevenlabs ou edge".to_string()),
             },
             voice_tts_budget_usd: e.num("voice_tts_budget_usd", 10.0f64, Some(0.0), Some(1000.0))?,
-            wake_enabled: e.b("wake_enabled", true)?,
+            wake_enabled: e.b("wake_enabled", false)?,
             wake_engine,
             wake_model: e.path_opt("wake_model"),
             wake_words: e.str_list("wake_words", vec!["orion".into(), "órion".into()], ',')?,
@@ -559,7 +559,7 @@ impl Settings {
             wake_silence_s: e.num("wake_silence_s", 1.0f64, Some(0.3), Some(5.0))?,
             wake_max_s: e.num("wake_max_s", 15.0f64, Some(3.0), Some(60.0))?,
             wake_max_per_hour: e.num("wake_max_per_hour", 30u32, Some(1), Some(600))?,
-            clap_enabled: e.b("clap_enabled", true)?,
+            clap_enabled: e.b("clap_enabled", false)?,
             clap_ratio: e.num("clap_ratio", 6.0f64, Some(2.0), Some(60.0))?,
             clap_action,
             clap_max_per_hour: e.num("clap_max_per_hour", 20u32, Some(1), Some(600))?,
@@ -690,12 +690,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn padroes_respeitam_opt_in_com_a_excecao_da_escuta() {
+    fn padroes_respeitam_opt_in() {
         let dir = tempfile::tempdir().unwrap();
         let env = Env(HashMap::from([("ORION_DATA_DIR".to_string(), dir.path().to_string_lossy().into_owned())]));
         let s = Settings::from_env(&env).unwrap();
-        // REGRAS.md: opt-in não liga sozinho; palavra de ativação e palmas começam ligadas e locais
-        assert!(s.wake_enabled && s.clap_enabled);
+        // REGRAS.md: opt-in não liga sozinho. Sem configuração, palavra de ativação e palmas ficam
+        // desligadas; o instalador grava ORION_WAKE_ENABLED/ORION_CLAP_ENABLED=true (decisão de 11/12/2026).
+        assert!(!s.wake_enabled && !s.clap_enabled);
         assert_eq!(s.clap_action, "abrir");
         assert!(!s.voice_enabled && !s.screen_memory && !s.camera && !s.camera_watch && !s.vision_tools);
         assert!(!s.desktop_tools && !s.web_tools && !s.subtitles && !s.presence_enabled && !s.nuvem);
