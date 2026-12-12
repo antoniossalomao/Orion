@@ -124,6 +124,24 @@ pub fn open_note(ex: Extras, link: Link, path: String) {
     });
 }
 
+/// "Abrir nota no vault" da conversa: o núcleo grava (ou atualiza) a nota desta conversa no vault e a
+/// janela abre no editor. Antes o caminho vinha sempre vazio e o clique não fazia nada.
+fn open_conv_note(ex: Extras, link: Link, active: Signal<Option<String>>, on_aviso: EventHandler<String>) {
+    let (mut editor, mut menu) = (ex.editor, ex.menu);
+    menu.set(Menu::None);
+    let conv = active.peek().clone().unwrap_or_default();
+    dioxus::core::spawn_forever(async move {
+        match link.call("nota_conversa", json!({"conv":conv})).await {
+            Ok(v) if v["text"].is_string() => {
+                let path = v["path"].as_str().unwrap_or("").to_string();
+                editor.set(Some(Note::from_json(&v, &path)));
+            }
+            Ok(_) => on_aviso.call("A conversa ainda não tem nota no vault.".into()),
+            Err(e) => on_aviso.call(e),
+        }
+    });
+}
+
 // ---------- ícones ----------
 
 fn xi(name: &str) -> Element {
@@ -252,7 +270,7 @@ fn commit_rename(ex: Extras, link: &Link, convs: Signal<Vec<Conv>>, active: Sign
 
 /// Barra do chat: título com o menu da conversa, e o botão do painel de contexto.
 #[component]
-pub fn ChatHead(ex: Extras, link: Link, en: bool, convs: Signal<Vec<Conv>>, active: Signal<Option<String>>, title: Signal<String>, on_home: EventHandler<()>) -> Element {
+pub fn ChatHead(ex: Extras, link: Link, en: bool, convs: Signal<Vec<Conv>>, active: Signal<Option<String>>, title: Signal<String>, on_home: EventHandler<()>, on_aviso: EventHandler<String>) -> Element {
     let open = *ex.menu.read() == Menu::Conv;
     let panel = ex.tab.read().is_some();
     let renaming = ex.renaming.read().clone();
@@ -286,7 +304,7 @@ pub fn ChatHead(ex: Extras, link: Link, en: bool, convs: Signal<Vec<Conv>>, acti
                         Mi { icon: "edit", label: tr(en, "Renomear", "Rename"), desc: tr(en, "Título gerado sozinho, editável", "Auto-generated title, editable"), danger: false, checked: false,
                             onclick: move |_| { renaming_sig.set(Some(title.peek().clone())); menu.set(Menu::None); let _ = &l_rn; } }
                         Mi { icon: "file", label: tr(en, "Abrir nota no vault", "Open note in vault"), desc: String::new(), danger: false, checked: false,
-                            onclick: move |_| open_note(ex, l_note.clone(), ex.data.peek().note_path.clone()) }
+                            onclick: move |_| open_conv_note(ex, l_note.clone(), active, on_aviso) }
                         Mi { icon: "archive", label: tr(en, "Arquivar", "Archive"), desc: String::new(), danger: false, checked: false,
                             onclick: move |_| { menu.set(Menu::None); drop_active(&l_arch, "arquivar", convs, active, on_home); } }
                         div { class: "xsep" }

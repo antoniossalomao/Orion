@@ -74,6 +74,7 @@ impl Janela {
             // a regra decide o tipo (tarefa, lembrete, gasto, nota ou link) e grava; nada vai à nuvem por aqui
             "captura" => self.api.post("/captura", json!({"texto":s(arg,"text")})).await.map(|v| json!({"aviso":s(&v,"aviso")})),
             "nota" => self.nota(s(arg, "path")).await,
+            "nota_conversa" => self.nota_conversa(s(arg, "conv")).await,
             "salvar_nota" => self.salvar_nota(s(arg, "path"), s(arg, "text")).await,
             "conflito" => self.conflito().await,
             "conflito_salvar" => self.conflito_salvar(s(arg, "path"), s(arg, "text")).await,
@@ -185,6 +186,20 @@ impl Janela {
     }
 
     /// Lê a nota do vault pelo caminho relativo (só dentro do vault, sem `..`).
+    /// Grava (ou atualiza) a nota da conversa no vault e devolve o texto dela para o editor.
+    async fn nota_conversa(&self, conv: &str) -> Result<Value, String> {
+        let id = self.alias.lock().get(conv).cloned().unwrap_or_else(|| conv.to_string());
+        if id.is_empty() || id.starts_with("novo-") {
+            return Err("Envie uma mensagem antes: a nota nasce da conversa.".into());
+        }
+        let r = self.api.post(&format!("/sessoes/{id}/nota"), json!({})).await?;
+        let path = s(&r, "file_path").replace('\\', "/");
+        if path.is_empty() {
+            return Err("O vault não devolveu a nota desta conversa.".into());
+        }
+        self.nota(&path).await
+    }
+
     async fn nota(&self, path: &str) -> Result<Value, String> {
         let alvo = self.caminho_nota(path).await?;
         let text = tokio::fs::read_to_string(alvo).await.map_err(|_| "Não achei essa nota no vault.".to_string())?;

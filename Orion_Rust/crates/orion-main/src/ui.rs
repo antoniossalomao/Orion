@@ -1070,7 +1070,7 @@ fn Chat(ctx: Ctx, ov: layers::Ov) -> Element {
     let live = if ctx.look.read().reduced() { String::new() } else { ctx.live.read().clone() };
     rsx! {
         div { class: "chat",
-            ChatHead { ex: ctx.ex, link: ctx.link(), en, convs: ctx.convs, active: ctx.active, title: ctx.title, on_home: move |()| new_chat(ctx) }
+            ChatHead { ex: ctx.ex, link: ctx.link(), en, convs: ctx.convs, active: ctx.active, title: ctx.title, on_home: move |()| new_chat(ctx), on_aviso: move |m: String| layers::show_toast(ov, m) }
             div { class: "msgs", id: "msgs",
                 div { class: "col",
                     for (i, m) in msgs.iter().enumerate() {
