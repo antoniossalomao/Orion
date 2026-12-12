@@ -26,7 +26,7 @@ O Orion é um produto da [Obelyx](https://github.com/antoniossalomao/obelyx), em
 
 App nativo para Windows em Rust. O `orion.exe` reúne o núcleo (agente, memória, política de ferramentas, voz e visão) e abre as janelas em **Dioxus** (WebView2) como processos filhos que falam com ele por linhas JSON em stdin/stdout. Não há porta de API nem Python no produto. O worker `orion-llama.exe` roda os modelos locais na GPU (Vulkan).
 
-A V1 traz a janela principal inteira em Dioxus (a interface anterior, em iced, foi apagada em 11/12/2026), Configurações ligadas ao núcleo, ilha de desktop com Face ID, e instalador e primeiro uso no mesmo visual. O que entrou nesta versão está no [CHANGELOG](CHANGELOG.md). Continuam pendentes o aceite na janela real do Windows (WebView2, DPI, câmera e microfone) e o primeiro release assinado publicado. O estado detalhado de cada etapa fica em [ORION.md](docs/ORION.md).
+A V1 traz a janela principal inteira em Dioxus (a interface anterior, em iced, foi apagada em 11/12/2026 e a iced saiu de vez do workspace em 12/12/2026), Configurações ligadas ao núcleo, ilha de desktop com Face ID, e instalador e primeiro uso no mesmo visual. O que entrou nesta versão está no [CHANGELOG](CHANGELOG.md). Continuam pendentes o aceite na janela real do Windows (WebView2, DPI, câmera e microfone) e o primeiro release assinado publicado. O estado detalhado de cada etapa fica em [ORION.md](docs/ORION.md).
 
 ## O que o Orion faz
 

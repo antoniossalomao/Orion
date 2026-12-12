@@ -18,6 +18,7 @@ Pedido do Antônio ("quero praticamente a v1 do orion pronta amanhã de manhã",
 - **`CHANGELOG.md` (novo):** notas da v0.1.0 e a seção `[Não lançado]` para as próximas mudanças. O `release.yml` exige a tag igual à versão do `Cargo.toml`.
 - **`Orion_Rust/README.md`:** requisitos (WebView2), como as janelas falam com o núcleo, os 22 crates, prévias das telas em Dioxus, testes, contribuição e como publicar uma versão.
 - **Iced fora do texto atual:** `ARQUITETURA.md` e esta página deixam de descrever a janela em iced como atual; os registros antigos ficam como histórico.
+- **Revisões ao longo da madrugada:** PRs #189, #204, #246 e #248 acompanharam os merges até o #247 (barra com Mais, chat v2, comandos de barra, Isso?, rotinas por horário, iced fora do workspace). Ainda sem espelho no vault: o acesso ao repositório do vault não estava liberado para esta sessão.
 
 ## Iced fora de vez — 12/12/2026
 
