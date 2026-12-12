@@ -15,9 +15,11 @@ on:
       - "Orion_Rust/**"
       - ".github/workflows/pr-check.yml"
   workflow_dispatch:
+# Em PR, o push novo cancela o anterior. Na `main` não cancela: com vários merges seguidos o check
+# nunca terminava; fica um rodando e só o mais novo na fila.
 concurrency:
   group: pr-check-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
