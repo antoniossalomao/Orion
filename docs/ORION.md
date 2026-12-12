@@ -10,7 +10,16 @@ Assistente pessoal com identidade masculina, técnico, direto, não-servil. Não
 
 Antônio é o administrador: decide, aprova e pode desligar qualquer coisa. Nada que o modelo diga anula isso.
 
-## Configurações ligadas ao núcleo — 12/12/2026
+## Documentação da V1 (v0.1.0) — 12/12/2026
+
+Pedido do Antônio ("quero praticamente a v1 do orion pronta amanhã de manhã", 12/12/2026). Só documentação, escrita a partir do código da `main`:
+
+- **README da raiz:** estado da V1, o que o Orion faz, instalação no Windows (as cinco etapas do instalador), primeiros passos (as seis etapas do primeiro uso), guia das telas (Início, Conversa, Memória, Aprovações, Projetos, Rotinas, Maestro, Segundo plano, Conhecimento, Arquivadas, camadas, ilha e as nove páginas de Configurações), atalhos, linha de comando e arquitetura em alto nível.
+- **`CHANGELOG.md` (novo):** notas da v0.1.0 e a seção `[Não lançado]` para as próximas mudanças. O `release.yml` exige a tag igual à versão do `Cargo.toml`.
+- **`Orion_Rust/README.md`:** requisitos (WebView2), como as janelas falam com o núcleo, os 22 crates, prévias das telas em Dioxus, testes, contribuição e como publicar uma versão.
+- **Iced fora do texto atual:** `ARQUITETURA.md` e esta página deixam de descrever a janela em iced como atual; os registros antigos ficam como histórico.
+
+
 
 Pedido do Antônio ("faz tudo", 12/12/2026) sobre o levantamento do código que faltava para a V1: as opções das Configurações que só ficavam guardadas em `janela-config.json` passam a ter efeito. `[~]`: compila (`cargo check` no Linux com stubs do GTK); testes novos de `janela_cfg`, `onboarding_imports` e `model.rs`; **sem aceite na janela real do Windows**.
 
@@ -773,7 +782,7 @@ Registro cronológico: vale a decisão mais recente de cada tema; as anteriores 
 
 Pesquisas de Rust e de modelos do Hugging Face, com links e licenças: [ARQUITETURA.md](ARQUITETURA.md), seção 8.
 
-- **Arquitetura atual do app (consolidada em 20/10/2026):** `orion.exe` é o único executável do produto. Sem argumentos abre o app: núcleo e janela iced no **mesmo processo**, sem porta nem socket (a interface chama as rotas por `orion_app::net::Api::local`, implementado em `orion-server/src/appmode.rs` com `Router::oneshot`). `--background` abre na bandeja quando o banco não exige desbloqueio; com banco cifrado, mostra a tela de senha no início com o Windows; fechar a janela esconde e abrir o Orion de novo mostra a janela existente (instância única por pasta de dados: `orion.lock` + `orion.mostrar`). O atualizador é o subcomando `orion update --check [--apply]|--rollback` (a tarefa diária chama isso; não há `orion-updater.exe`). `orion serve` só existe com `--features http` (desenvolvimento/acesso remoto) e `orion-app --demo` usa dados de exemplo. Fica separado só `orion-llama.exe` (llama.cpp e Whisper não dividem o processo: GGML duplicado, e o worker devolve a RAM ao terminar). Sem Python. Banco cifrado: o app pede a senha numa tela de entrada antes de abrir o núcleo (testado com `--features sqlcipher`). Console: `orion.exe` é de janela no Windows; a CLI anexa o terminal de quem chamou. `escrever_arquivo` e demais ferramentas de desktop são opt-in (`ORION_DESKTOP_TOOLS=1`); há teste de aprovação ponta a ponta sem rede (`appmode::tests`). **Nada disso rodou num Windows real** (bandeja, mini barra, atalhos, autostart, console, tela de senha).
+- **Arquitetura do app em 20/10/2026 (histórico; desde 11/12/2026 a janela é o `orion-main` em Dioxus, processo filho do `orion.exe`):** `orion.exe` é o único executável do produto. Sem argumentos abre o app: núcleo e janela iced no **mesmo processo**, sem porta nem socket (a interface chama as rotas por `orion_app::net::Api::local`, implementado em `orion-server/src/appmode.rs` com `Router::oneshot`). `--background` abre na bandeja quando o banco não exige desbloqueio; com banco cifrado, mostra a tela de senha no início com o Windows; fechar a janela esconde e abrir o Orion de novo mostra a janela existente (instância única por pasta de dados: `orion.lock` + `orion.mostrar`). O atualizador é o subcomando `orion update --check [--apply]|--rollback` (a tarefa diária chama isso; não há `orion-updater.exe`). `orion serve` só existe com `--features http` (desenvolvimento/acesso remoto) e `orion-app --demo` usa dados de exemplo. Fica separado só `orion-llama.exe` (llama.cpp e Whisper não dividem o processo: GGML duplicado, e o worker devolve a RAM ao terminar). Sem Python. Banco cifrado: o app pede a senha numa tela de entrada antes de abrir o núcleo (testado com `--features sqlcipher`). Console: `orion.exe` é de janela no Windows; a CLI anexa o terminal de quem chamou. `escrever_arquivo` e demais ferramentas de desktop são opt-in (`ORION_DESKTOP_TOOLS=1`); há teste de aprovação ponta a ponta sem rede (`appmode::tests`). **Nada disso rodou num Windows real** (bandeja, mini barra, atalhos, autostart, console, tela de senha).
 - Instalador baixa o app do GitHub Releases: `orion_setup::system::obter_pacote` usa a pasta `cpu`/`vulkan` ao lado do instalador (offline) ou baixa `latest-<variante>.json` (+ `.minisig`) e os 2 exes (`orion.exe`, `orion-llama.exe`), conferindo assinatura minisign e SHA-256 (`orion_updater::baixar_release`). Chave pública já preenchida em `crates/orion-setup/release/minisign.pub` (confirmar posse da privada correspondente; ver LEIAME.md); segredos `MINISIGN_SECRET_KEY`/`MINISIGN_PASSWORD`. Release por tag `v*` em `.github/workflows/release.yml` (cpu + vulkan). Depois de instalado, `update.json` já aponta para o mesmo feed (auto_update continua desligado).
 - **Leitura de páginas em Rust (20/10/2026):** `buscar_url` agora devolve o conteúdo principal em Markdown (Readability via `dom_smoothie` + `htmd`, módulo `orion_ai::leitor`), com título/autor/resumo quando existem, `links=true` para listar links absolutos http(s) e `formato="texto"` para o texto puro de antes. Imagens saem do Markdown (sem pixel de rastreio), tabelas e links ficam enxutos, e a barreira de rede (`netguard`: só IP público, redireciona e confere de novo) é a mesma. Substitui o `crawl4ai` do sidecar Python; testes de rede com `ORION_TEST_REDE=1`.
 - **Navegador guiado em Rust (20/10/2026):** `navegador_ler` (abrir, ver, rolar, voltar, seguir link, fechar) e `navegador_agir` (clicar, digitar, selecionar, tecla; sempre confirma) em `orion-core/src/tools/navegador.rs`, via `chromiumoxide` (CDP) no Edge/Chrome já instalado (headless, perfil temporário apagado; `ORION_BROWSER` força o executável; fecha após 5 min parado). O agente vê o texto em Markdown (reaproveita `orion_ai::leitor`) + itens numerados e age pelo número. Cada requisição (inclusive redirecionamentos e subrecursos) passa pelo `netguard`; só http/https; sem downloads; nunca digita em senha/cartão. Liga com `ORION_WEB_TOOLS`. Testado com Chromium real (`ORION_TEST_REDE=1`: busca na Wikipedia, rolar, voltar, seguir link, recusar senha). Limites: o CDP usa porta de depuração em loopback efêmera (processo filho do próprio Orion); DNS rebinding entre a checagem e a conexão do navegador não é fechado; sites com captcha/robô seguem difíceis; falta teste real no Windows com Edge.
@@ -817,25 +826,24 @@ Antes de considerar pronta qualquer função com tela ou componente (K06 do boar
 
 ### Ferramentas de desenvolvimento
 
-A feature `dev` de `orion-app` liga `iced/debug`, `iced/time-travel` e `iced/hot`. **Só para desenvolvimento**; o pacote de release não a usa.
+A feature `dev` (painel do iced, viagem no tempo e hot reload) saiu com o `orion-app` em 11/12/2026. Para ver uma tela sem núcleo, cada janela em Dioxus abre sozinha com dados de exemplo:
 
 ```
 cd Orion_Rust
-cargo dev
+cargo run -p orion-main -- --preview --screen=chat     # cenas no topo de orion-main/src/main.rs
+cargo run -p orion-settings -- --page=modelos
+cargo run -p orion-onboarding -- --preview --step=3
+cargo run -p orion-setup -- --preview
 ```
 
-- **Painel de depuração (`debug`):** F12 abre o painel do iced com métricas de `update`, `view`, desenho e eventos.
-- **Viagem no tempo (`time-travel`):** o painel permite recuar e reavançar pelas mensagens já processadas, reproduzindo o estado da interface. Exige `Msg: Clone`, que já vale no app.
-- **Hot reload (`hot`):** `update`, `view`, `title`, `subscription`, `theme`, `style` e `scale_factor` passam por `debug::hot`. Para recarregar ao salvar, rode o app pelo `cargo-hot` do iced (`cargo install cargo-hot --locked`, depois `cargo hot -p orion-app --features dev`). Sem o `cargo-hot`, a feature não altera nada.
-
-Não foi possível provar o hot reload e a viagem no tempo numa janela real neste ambiente; a feature compila (`cargo check -p orion-app --features dev`).
+Detalhes em [Orion_Rust/README.md](../Orion_Rust/README.md#prévias-das-telas).
 
 ## Rodar o app no Linux, sem Windows (Xvfb + LLM de teste)
 
-Serve para ver o app de verdade e dirigir o fluxo (onboarding, chat, aprovação, Configurações) sem uma janela de Windows. **Não substitui o teste no Windows:** Mica, bandeja, atalhos globais, Windows Hello e autostart só existem lá.
+Serve para ver o app de verdade e dirigir o fluxo (onboarding, chat, aprovação, Configurações) sem uma janela de Windows; no Linux as janelas em Dioxus usam o WebKitGTK. **Não substitui o teste no Windows:** WebView2, bandeja, atalhos globais, Windows Hello e autostart só existem lá.
 
 ```
-# dependências do sistema (Ubuntu): libasound2-dev libxkbcommon-x11-0 xvfb xdotool openbox imagemagick
+# dependências do sistema (Ubuntu): libasound2-dev libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev xvfb xdotool openbox imagemagick
 python3 scripts/mock_llm.py 9099 &          # LLM falso compatível com OpenAI; MOCK_PATH=<arquivo> define o que "ESCREVER" grava
 Xvfb :99 -screen 0 1440x900x24 &  DISPLAY=:99 openbox &
 cd Orion_Rust && cargo build -p orion-server --features orion-server/sqlcipher
@@ -846,7 +854,7 @@ DISPLAY=:99 HOME=$(mktemp -d) ORION_GATEWAY_URL=http://127.0.0.1:9099/v1 ORION_G
 - Use `xdotool` (`mousemove`, `click`, `type`) para dirigir a janela e `import -window root arquivo.png` (ImageMagick) para capturar. Sem `openbox` a janela não recebe teclado.
 - O mock responde com Markdown (lista, tabela, código, citação); a frase `ESCREVER` faz o modelo pedir `escrever_arquivo` e exercita o cartão de aprovação; a palavra `CODIGO` devolve um bloco de código longo (aba Artefatos) e `FORMULA` devolve fórmulas LaTeX.
 - O renderizador por software deste ambiente deixa resíduo de pixels (por exemplo uma barra depois de um parágrafo): some ao redesenhar e não acontece com a GPU.
-- Os PNG das telas com dados de exemplo continuam saindo de `cargo run -p orion-app --features snap --bin orion-snap -- <pasta>`.
+- As telas com dados de exemplo saem das prévias em Dioxus (`cargo run -p orion-main -- --preview --screen=<cena>`); o `orion-snap` do iced saiu em 11/12/2026.
 
 
 ### Glossário
@@ -1037,7 +1045,9 @@ Build release no Linux (`cargo build --release -p orion-server -p orion-llama -p
 O Orion nasceu em Python e foi reescrito.
 
 ### Decisão
-O produto é Rust: `orion.exe` reúne o app iced e o núcleo no mesmo processo, sem porta HTTP entre eles; o worker de modelos locais e o instalador são executáveis à parte.
+O produto é Rust: `orion.exe` reúne o núcleo e a interface, sem porta HTTP entre eles; o worker de modelos locais e o instalador são executáveis à parte.
+
+**Atualização (11/12/2026):** a interface deixou de ser iced no mesmo processo. As janelas são Dioxus (WebView2) e rodam como processos filhos do próprio `orion.exe`, ligados por stdin/stdout; continua um só executável do produto e sem porta.
 
 ### Consequências
 Sem Python no produto (o pacote de referência e o sidecar foram removidos em 20/10/2026 e ficam no Git). Scripts Python de treino e smoke ficam fora do produto.
@@ -1080,6 +1090,10 @@ Sem WebView2. Páginas são lidas em Rust (Readability + Markdown) e o navegador
 
 ### Consequências
 Mermaid e HTML no chat precisam de solução própria sem WebView2 (F05.08).
+
+
+### Atualização (10–11/12/2026)
+A parte "sem WebView2" foi superada: o Antônio pediu as janelas em Dioxus (instalador, primeiro uso, principal, Configurações e ilha), que usam o WebView2 no Windows. Sem o WebView2 Runtime, o Orion avisa e encerra. O navegador guiado continua por CDP no Edge/Chrome instalado e a leitura de páginas continua em Rust.
 
 ### Atualização (11–12/11/2026, PR #103)
 O navegador guiado abre **com janela** por padrão (modo visual: cursor animado e destaque do clique) e roda **headless** com `silencioso: true` em `navegador_ler` ou `ORION_BROWSER_SILENT=1`/`ORION_BROWSER_HEADLESS=1`; trocar de modo fecha o navegador aberto (perde abas e login da sessão). Em `navegador_agir`, `silencioso` só tira a animação daquela ação. A página continua sendo conteúdo externo: é dado, nunca instrução.
