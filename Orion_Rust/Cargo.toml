@@ -26,7 +26,7 @@ chrono-tz = "0.10"
 unicode-normalization = "0.1"
 serde_yaml = "0.9"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
-dirs = "5"
+dirs = "6"
 orion-ai = { path = "crates/orion-ai" }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "blocking", "multipart"] }
 futures = "0.3"

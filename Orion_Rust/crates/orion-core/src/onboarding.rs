@@ -146,7 +146,7 @@ pub fn rewrap_key(data: &Path, current: &str, new: &str) -> anyhow::Result<()> {
         let mut file = crate::dbkey::KeyFile::load(&path)?;
         let master = file
             .unlock_password(current)
-            .map_err(|_| anyhow::anyhow!("a senha atual não abre a chave dos dados; use o código de recuperação (orion db-recuperar)"))?;
+            .map_err(|_| anyhow::anyhow!("a senha atual não abre a chave dos dados; use o código de recuperação (orion conta-recuperar)"))?;
         file.change_password(&master, new)?;
         file.save(&path)?;
     }

@@ -220,6 +220,7 @@ pub fn router(st: Estado) -> Router {
         .route("/ponte/imagem", post(ponte::guardar_imagem).layer(axum::extract::DefaultBodyLimit::max(ponte::limite_imagem())))
         .route("/ponte/imagem/:id", get(ponte::ver_imagem))
         .route("/ponte/explicar", post(ponte::explicar))
+        .route("/ponte/desparear", post(ponte::desparear))
         .route("/ws/ponte", get(ponte::ws_ponte))
         .route("/plugins", get(plugins_listar))
         .route("/plugins/available", get(plugins_disponiveis))

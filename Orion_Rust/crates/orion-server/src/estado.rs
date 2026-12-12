@@ -588,6 +588,11 @@ fn nome_do_usuario(perfil: Option<&orion_core::onboarding::Profile>) -> String {
     perfil.and_then(|p| p.name.split_whitespace().next().map(str::to_string)).unwrap_or_else(|| orion_core::jobs::JobsConfig::default().nome)
 }
 
+/// O mesmo nome, lido agora do perfil na pasta de dados (rotas e canais).
+pub(crate) fn nome_atual(data_dir: &std::path::Path) -> String {
+    nome_do_usuario(orion_core::onboarding::Profile::load(data_dir).ok().flatten().as_ref())
+}
+
 /// Configuração dos trabalhos periódicos a partir das preferências.
 fn jobs_config(settings: &Settings) -> anyhow::Result<orion_core::jobs::JobsConfig> {
     let perfil = orion_core::onboarding::Profile::load(&settings.data_dir)?;
@@ -978,6 +983,7 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         gateway.clone().map(|g| g as Arc<dyn orion_core::memory::Completer>),
         Some(modos.clone()),
     ));
+    ler_depois.retomar_pendentes();
     let pesquisa = match (&agent, &settings.vault_dir) {
         (Some(a), Some(v)) if settings.web_tools => {
             let cap = orion_core::capture::Capturer::new(v.clone(), &settings.capture_folder);
@@ -1029,6 +1035,26 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
     } else {
         None
     };
+    // Agenda do briefing (REGRAS.md: agenda do briefing é leitura fixa, sem modelo): só com o e-mail e a
+    // ferramenta configurados e a ferramenta classificada como leitura no mcp.json; sem isso, desligada.
+    let agenda_briefing: Option<Arc<orion_core::briefing::Agenda>> = match &mcp_geral {
+        Some(m) if !settings.briefing_calendar_email.trim().is_empty() && !settings.briefing_calendar_tool.trim().is_empty() => {
+            let (mc, h) = (m.clone(), tokio::runtime::Handle::current());
+            let call: orion_core::agenda::Chamada = Arc::new(move |tool: &str, args: serde_json::Map<String, serde_json::Value>| {
+                let (mc, h, tool) = (mc.clone(), h.clone(), tool.to_string());
+                // thread própria: quem chama já está fora do executor (spawn_blocking), mas `block_on` nunca
+                // pode rodar numa thread do executor
+                std::thread::spawn(move || h.block_on(async move { mc.call(&tool, args, 30.0).await }))
+                    .join()
+                    .map_err(|_| anyhow::anyhow!("consulta da agenda interrompida"))
+            });
+            let o = ops.clone();
+            let audit: orion_core::agenda::Audit = Arc::new(move |e: &serde_json::Value| o.audit_add(e).map(|_| ()).map_err(Into::into));
+            orion_core::agenda::agenda_do_briefing(settings.briefing_calendar_tool.trim(), &settings.briefing_calendar_email, &m.specs(), call, Some(audit))
+                .map(|a| Arc::new(move |agora: f64| a.consultar(agora)) as Arc<orion_core::briefing::Agenda>)
+        }
+        _ => None,
+    };
     let telegram = match (&agent, Some(settings.telegram_token.clone()).filter(|t| !t.is_empty()).or_else(|| get_secret("ORION_TELEGRAM_TOKEN"))) {
         (Some(a), Some(token)) if settings.telegram_enabled && !settings.telegram_allowed_users.is_empty() => {
             let cap = settings.vault_dir.as_ref().map(|v| Arc::new(orion_core::capture::Capturer::new(v.clone(), &settings.capture_folder)));
@@ -1044,6 +1070,8 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
             ) {
                 Ok(t) => {
                     *t.modos.lock() = Some(modos.clone());
+                    *t.nome.lock() = nome_atual(&settings.data_dir);
+                    *t.agenda.lock() = agenda_briefing.clone();
                     *t.eventos.lock() = settings.telegram_events.split(',').map(|e| e.trim().to_lowercase()).filter(|e| !e.is_empty()).collect();
                     if settings.telegram_voice_reply {
                         *t.speaker.lock() = speaker.clone();
@@ -1104,6 +1132,9 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
             .com_modos(modos.clone())
             .com_downloads(downloads.clone())
             .com_historicos(historicos.clone());
+        if let Some(a) = &agenda_briefing {
+            j = j.com_agenda(a.clone());
+        }
         if let Some(vg) = &vigia {
             j = j.com_vigia(vg.clone());
         }

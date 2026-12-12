@@ -44,6 +44,13 @@ pub async fn estado(_: Admin, State(st): State<Estado>) -> Json<Value> {
     Json(st.ponte.estado())
 }
 
+/// Desfaz o pareamento da ponte: o token do dispositivo deixa de valer e a conexão aberta cai na próxima
+/// conferência. Só com login (o token da ponte não alcança esta rota).
+pub async fn desparear(_: Admin, State(st): State<Estado>) -> Json<Value> {
+    let revogados = st.auth.revoke_device_tokens(Some(ESCOPO));
+    Json(json!({"ok": true, "revogados": revogados}))
+}
+
 /// Manda `abrir` ou `colar` à ponte conectada. Só com login (nunca o token da ponte).
 pub async fn comando(_: Admin, State(st): State<Estado>, Json(c): Json<Value>) -> ApiResult<Json<Value>> {
     let o = c.as_object().ok_or_else(|| ApiError::new(422, "corpo inválido"))?;

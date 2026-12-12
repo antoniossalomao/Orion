@@ -126,6 +126,30 @@ impl LerDepois {
         });
     }
 
+    /// Na subida, retoma o que ficou `pendente` (o Orion fechou no meio, ou o pânico estava ligado quando
+    /// o link chegou), um de cada vez. Só com vault e web ligados; `processar` confere o pânico de novo.
+    pub fn retomar_pendentes(self: &Arc<Self>) {
+        if self.vault.is_none() || !self.web {
+            return;
+        }
+        let ids: Vec<i64> = self
+            .memory
+            .query("SELECT id FROM read_later WHERE status='pendente' ORDER BY id LIMIT 50", &[])
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|r| r["id"].as_i64())
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
+        let me = self.clone();
+        tokio::spawn(async move {
+            for rid in ids {
+                let _ = me.processar(rid).await;
+            }
+        });
+    }
+
     pub async fn processar(&self, rid: i64) -> R<Value> {
         let item = self.obter(rid)?;
         let Some(vault) = self.vault.clone().filter(|_| self.web) else { return Ok(item) };

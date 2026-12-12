@@ -5,7 +5,7 @@ use crate::http::*;
 use axum::extract::{Path, Query, State};
 use axum::Json;
 use chrono::{Datelike, NaiveDate};
-use orion_core::vida::{lancar_fatura, linha_do_tempo, parse_fatura, parse_gasto, parse_valor, simular};
+use orion_core::vida::{lancar_fatura, linha_do_tempo, parse_fatura, parse_gasto, parse_linha_digitavel, parse_valor, simular};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -40,17 +40,39 @@ pub async fn contas(_: Admin, State(st): State<Estado>) -> ApiResult<Json<Value>
 #[derive(Deserialize)]
 pub struct PedidoConta {
     descricao: String,
+    /// Com a linha digitável, valor e vencimento podem vir dela (0 / vazio = usar o do boleto).
+    #[serde(default)]
     reais: f64,
+    #[serde(default)]
     vencimento: String,
+    /// Linha digitável do boleto (47 dígitos), opcional: guarda o código e preenche o que faltar.
+    #[serde(default)]
+    linha_digitavel: Option<String>,
 }
 
 pub async fn cadastrar_conta(_: Admin, State(st): State<Estado>, Json(c): Json<PedidoConta>) -> ApiResult<Json<Value>> {
-    if !(1..=200).contains(&c.descricao.chars().count()) || !(c.reais > 0.0 && c.reais <= 10_000_000.0) {
-        return erro(422, "descrição ou valor fora do limite");
+    if !(1..=200).contains(&c.descricao.chars().count()) || c.linha_digitavel.as_ref().is_some_and(|l| l.chars().count() > 120) {
+        return erro(422, "descrição ou linha digitável fora do limite");
     }
-    let cents = parse_valor(&c.reais.to_string()).map_err(|e| ApiError::new(422, e.0))?;
-    let Ok(venc) = NaiveDate::parse_from_str(&c.vencimento, "%Y-%m-%d") else { return erro(422, "vencimento: use AAAA-MM-DD") };
-    Ok(Json(st.financas.cadastrar_conta(&c.descricao, cents, venc, "", "").map_err(|e| ApiError::new(422, e.0))?))
+    let boleto = match c.linha_digitavel.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
+        Some(l) => Some(parse_linha_digitavel(l).ok_or_else(|| ApiError::new(422, "linha digitável inválida (47 dígitos)"))?),
+        None => None,
+    };
+    let cents = if c.reais != 0.0 {
+        if !(c.reais > 0.0 && c.reais <= 10_000_000.0) {
+            return erro(422, "valor fora do limite");
+        }
+        parse_valor(&c.reais.to_string()).map_err(|e| ApiError::new(422, e.0))?
+    } else {
+        match boleto.as_ref().and_then(|b| b["cents"].as_i64()).filter(|v| *v > 0) {
+            Some(v) => v,
+            None => return erro(422, "informe o valor"),
+        }
+    };
+    let data = if c.vencimento.trim().is_empty() { boleto.as_ref().and_then(|b| b["due"].as_str().map(String::from)).unwrap_or_default() } else { c.vencimento.clone() };
+    let Ok(venc) = NaiveDate::parse_from_str(&data, "%Y-%m-%d") else { return erro(422, "vencimento: use AAAA-MM-DD") };
+    let codigo = boleto.as_ref().and_then(|b| b["barcode"].as_str()).unwrap_or("");
+    Ok(Json(st.financas.cadastrar_conta(&c.descricao, cents, venc, codigo, "").map_err(|e| ApiError::new(422, e.0))?))
 }
 
 pub async fn pagar(_: Admin, State(st): State<Estado>, Path(rid): Path<i64>) -> ApiResult<Json<Value>> {

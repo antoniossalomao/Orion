@@ -98,10 +98,15 @@ impl Consultas {
         Ok(())
     }
 
-    fn buscar_memoria(&self, consulta: &str, projeto: Option<&str>, limite: i64, cliente: &str) -> Result<Value, String> {
+    async fn buscar_memoria(&self, consulta: &str, projeto: Option<&str>, limite: i64, cliente: &str) -> Result<Value, String> {
         let pid = escopo(&self.memory, projeto)?;
         self.entrada("buscar_memoria", json!({"projeto": pid.is_some(), "consulta_chars": consulta.chars().count()}), cliente)?;
-        let achados = with_scope(DataScope::project(pid, false), || self.memory.search(consulta, limite.clamp(1, MAX_ITENS) as usize, &[Kind::Fact, Kind::Chunk, Kind::Message])).map_err(|e| e.to_string())?;
+        // a busca abre o SQLite e chama o embedder (HTTP bloqueante): fora do executor async
+        let (mem, q, k) = (self.memory.clone(), consulta.to_string(), limite.clamp(1, MAX_ITENS) as usize);
+        let achados = tokio::task::spawn_blocking(move || with_scope(DataScope::project(pid, false), || mem.search(&q, k, &[Kind::Fact, Kind::Chunk, Kind::Message])))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?;
         Ok(json!(achados.iter().map(|h| json!({"tipo": h.kind.as_str(), "id": h.id, "fonte": h.source, "texto": recorte(&h.text)})).collect::<Vec<_>>()))
     }
 
@@ -153,7 +158,7 @@ impl Handler for Consultas {
             let s = |k: &str| args[k].as_str().map(String::from);
             let (consulta, projeto, limite) = (s("consulta").unwrap_or_default(), s("projeto"), args["limite"].as_i64());
             let r = match name {
-                "buscar_memoria" => self.buscar_memoria(&consulta, projeto.as_deref(), limite.unwrap_or(5), cliente),
+                "buscar_memoria" => self.buscar_memoria(&consulta, projeto.as_deref(), limite.unwrap_or(5), cliente).await,
                 "listar_fatos" => self.listar_fatos(projeto.as_deref(), limite.unwrap_or(50), cliente),
                 "buscar_conversas" => self.buscar_conversas(&consulta, projeto.as_deref(), limite.unwrap_or(5), cliente),
                 _ => return Err(RpcError::new(-32602, format!("ferramenta desconhecida: {name}"))),

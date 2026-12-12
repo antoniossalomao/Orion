@@ -1,7 +1,7 @@
 //! Aprovações, Projetos e Rotinas em Dioxus, fiéis às telas anteriores (iced `views/pages.rs`).
 //! Dados vêm de `init.approvals|acts|projects_full|routines` (núcleo, fase 2) ou de exemplo na prévia.
 //! Operações novas no protocolo: `aprovar {id,allow}`, `desfazer {id}`, `projeto_criar {…}`, `rotina_rodar {id}`,
-//! `rotina_ativar {id,on}`, `rotina_criar {…}`, `abrir_projeto {name}`.
+//! `rotina_ativar {id,on}`, `rotina_criar {…}` (abrir um projeto é local: conversa nova nele).
 use crate::link::Link;
 use crate::ui::Launch;
 use dioxus::prelude::*;
@@ -310,6 +310,8 @@ pub fn Approvals(link: Link, en: bool, on_open_conv: EventHandler<(String, Strin
         }
     });
     let mut filter = use_signal(|| 0usize);
+    // falha do Desfazer (o núcleo recusou): a linha volta como estava e o motivo aparece aqui
+    let mut undo_err = use_signal(String::new);
     let list = pending.read().clone();
     let shown: Vec<Act> = acts.read().iter().filter(|a| act_visible(*filter.read(), &a.kind)).cloned().collect();
     let tabs = [tr(en, "Todas", "All"), tr(en, "Aguardando", "Waiting"), tr(en, "Negadas ou com falha", "Denied or failed"), tr(en, "Concluídas", "Done")];
@@ -359,6 +361,7 @@ pub fn Approvals(link: Link, en: bool, on_open_conv: EventHandler<(String, Strin
                 p { class: "wk-tg", {wk_icon("send")} {tr(en, "As mesmas pendências chegam no Telegram, com botões, só para o seu ID", "The same items arrive on Telegram, with buttons, only for your ID")} }
                 h3 { class: "wk-h3", {tr(en, "Histórico de atividade", "Activity history")} }
                 div { class: "wk-seg", for (i, t) in tabs.iter().enumerate() { button { key: "{i}", class: if *filter.read() == i { "on" } else { "" }, onclick: move |_| filter.set(i), "{t}" } } }
+                if !undo_err.read().is_empty() { p { class: "wk-bad", "{undo_err}" } }
                 if shown.is_empty() {
                     p { class: "wk-none", {tr(en, "Nada neste filtro", "Nothing in this filter")} }
                 } else {
@@ -376,8 +379,16 @@ pub fn Approvals(link: Link, en: bool, on_open_conv: EventHandler<(String, Strin
                                             span { class: if plain { "wk-chip" } else { "wk-chip {tone}" }, "{a.label}" }
                                             if a.undoable && !a.undone {
                                                 button { class: "wk-btn wk-ghost sm", onclick: move |_| {
-                                                    link.notify("desfazer", json!({"id":id}));
+                                                    let antes = acts.peek().iter().find(|x| x.id == id).map(|x| x.label.clone()).unwrap_or_default();
                                                     for x in acts.write().iter_mut() { if x.id == id { x.undone = true; x.label = "desfeito".into(); } }
+                                                    undo_err.set(String::new());
+                                                    let (l, id) = (link.clone(), id.clone());
+                                                    spawn(async move {
+                                                        if let Err(e) = l.call("desfazer", json!({"id":id})).await {
+                                                            for x in acts.write().iter_mut() { if x.id == id { x.undone = false; x.label = antes.clone(); } }
+                                                            undo_err.set(e);
+                                                        }
+                                                    });
                                                 }, {wk_icon("undo")} {tr(en, "Desfazer", "Undo")} }
                                             }
                                         }

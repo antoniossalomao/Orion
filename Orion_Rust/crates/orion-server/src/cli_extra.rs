@@ -34,6 +34,22 @@ pub fn mcp_servidor(s: &Settings, token: bool, revogar: bool) -> anyhow::Result<
     Ok(rt.block_on(mcp_servidor::servir(store, std::env::var(mcp_servidor::ENV_TOKEN).ok(), Some(s.effective_skills_dir()))))
 }
 
+/// Preferências com a pasta de backup que o app usa: a do perfil do primeiro uso, depois a das
+/// Configurações (`runtime-preferences`), como em `estado::montar` e `onboarding::start_backup`. Sem isso a
+/// CLI olharia `ORION_BACKUP_DIR`/`dados/backups` enquanto o backup cifrado diário vai para outra pasta.
+fn com_backup_do_app(s: &Settings) -> Settings {
+    let mut s = s.clone();
+    if let Some(p) = orion_core::onboarding::Profile::load(&s.data_dir).ok().flatten() {
+        s.backup_dir = p.backup.clone().or_else(|| p.drive_backup.then(|| s.data_dir.join("backups")));
+    }
+    if let Ok(rp) = orion_core::runtime_preferences::RuntimePreferences::load(&s.data_dir, &s) {
+        let mut t = s.clone();
+        rp.apply(&mut t);
+        s.backup_dir = t.backup_dir;
+    }
+    s
+}
+
 /// O que ficaria pela metade se o computador desligasse agora (só lê).
 pub fn posso_desligar(s: &Settings) -> anyhow::Result<i32> {
     let store = orion_core::dbopen::open_store(&s.db_path())?;
@@ -42,7 +58,7 @@ pub fn posso_desligar(s: &Settings) -> anyhow::Result<i32> {
         .iter()
         .map(|r| serde_json::json!({"status": "rodando", "objective": r["objective"]}))
         .collect();
-    let r = desligar::posso_desligar(&s.repos, Some(&s.effective_backup_dir()), &downloads::dirs_home().join("Downloads"), &rodando);
+    let r = desligar::posso_desligar(&s.repos, Some(&com_backup_do_app(s).effective_backup_dir()), &downloads::dirs_home().join("Downloads"), &rodando);
     println!("{}", desligar::texto(&r));
     Ok(if r["pode"] == serde_json::json!(true) { 0 } else { 1 })
 }
@@ -253,7 +269,7 @@ pub fn estilo(s: &Settings, repos: &[String], agente: &str, ativar: bool, sim: b
 
 /// Confere instalação, banco, login, chaves, MCP e backup (sem rede).
 pub fn doctor(s: &Settings) -> anyhow::Result<i32> {
-    let (txt, cod) = orion_core::doctor::relatorio(&orion_core::doctor::checar(s));
+    let (txt, cod) = orion_core::doctor::relatorio(&orion_core::doctor::checar(&com_backup_do_app(s)));
     println!("{txt}");
     Ok(cod)
 }

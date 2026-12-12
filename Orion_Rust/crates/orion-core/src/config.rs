@@ -15,7 +15,6 @@ pub const LOCAIS: [&str; 3] = ["127.0.0.1", "localhost", "::1"];
 
 static HHMM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([01]\d|2[0-3]):[0-5]\d$").unwrap());
 static DND: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$").unwrap());
-static CLAP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(abrir|abrir_e_ouvir|rotina:[a-z0-9_-]{1,32})$").unwrap());
 
 #[derive(Debug, thiserror::Error)]
 #[error("configuração inválida: {0}")]
@@ -398,9 +397,12 @@ impl Settings {
         if !dnd_at.is_empty() && !DND.is_match(&dnd_at) {
             return erro("ORION_DND_AT precisa ser HH:MM-HH:MM (ex.: 22:30-07:00)");
         }
-        let clap_action = e.s("clap_action", "abrir").trim().to_string();
-        if !CLAP.is_match(&clap_action) {
-            return erro("ORION_CLAP_ACTION: use abrir, abrir_e_ouvir ou rotina:<nome>");
+        // REGRAS.md: palmas só abrem; nunca aprovam nem executam. Valor antigo (`abrir_e_ouvir`,
+        // `rotina:<nome>`) vira `abrir` com aviso, sem impedir o Orion de subir.
+        let mut clap_action = e.s("clap_action", "abrir").trim().to_string();
+        if clap_action != "abrir" {
+            tracing::warn!("ORION_CLAP_ACTION={clap_action:?} ignorado: as palmas só abrem o Orion (usando 'abrir')");
+            clap_action = "abrir".into();
         }
         let local_url = e.s("local_url", "http://127.0.0.1:11434/v1").trim().to_string();
         {

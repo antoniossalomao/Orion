@@ -596,7 +596,15 @@ impl ChatGateway {
                         yield Err(Falha::Transporte(if started { "StreamIdleTimeout" } else { "FirstTokenTimeout" }.into()));
                         return;
                     }
-                    Ok(None) => break,
+                    // fim do corpo: a última linha `data:` pode vir sem `\n`; fecha a linha e processa o resto
+                    Ok(None) => {
+                        if buffer.is_empty() {
+                            break;
+                        }
+                        buffer.push(b'\n');
+                        fim = true;
+                        Default::default()
+                    }
                     Ok(Some(Ok(b))) => b,
                     Ok(Some(Err(e))) => {
                         yield Err(Falha::Transporte(format!("{}: {}", tipo_erro(&e), e.without_url())));

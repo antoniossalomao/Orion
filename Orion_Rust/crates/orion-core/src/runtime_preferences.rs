@@ -58,7 +58,7 @@ impl RuntimePreferences {
                     bytes.len() <= 65536,
                     "configuração de recursos muito grande"
                 );
-                base.updated(serde_json::from_slice(&bytes)?)
+                base.updated(palmas_so_abrem(serde_json::from_slice(&bytes)?))
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(base),
             Err(e) => Err(e.into()),
@@ -169,19 +169,8 @@ impl RuntimePreferences {
                 "horário inválido: use HH:MM ou deixe vazio"
             );
         }
-        anyhow::ensure!(
-            self.clap_action == "abrir"
-                || self.clap_action == "abrir_e_ouvir"
-                || self
-                    .clap_action
-                    .strip_prefix("rotina:")
-                    .is_some_and(|n| !n.is_empty()
-                        && n.len() <= 32
-                        && n.chars().all(|c| c.is_ascii_lowercase()
-                            || c.is_ascii_digit()
-                            || "_-".contains(c))),
-            "ação de palmas inválida"
-        );
+        // REGRAS.md: palmas só abrem; nunca aprovam nem executam
+        anyhow::ensure!(self.clap_action == "abrir", "ação de palmas inválida: as palmas só abrem o Orion");
         anyhow::ensure!(
             serde_json::to_vec_pretty(self)?.len() <= 64 * 1024,
             "configuração de recursos muito grande"
@@ -214,5 +203,29 @@ pub fn save_defaults_once(data: &Path, prefs: &RuntimePreferences) -> anyhow::Re
 
 /// Valores da foto da primeira execução, como JSON (mesmos campos de `RuntimePreferences`).
 pub fn load_defaults(data: &Path) -> anyhow::Result<Value> {
-    Ok(serde_json::from_slice(&std::fs::read(data.join(DEFAULTS_FILE))?)?)
+    Ok(palmas_so_abrem(serde_json::from_slice(&std::fs::read(data.join(DEFAULTS_FILE))?)?))
+}
+
+/// Arquivo gravado antes de as palmas ficarem só em `abrir` (`abrir_e_ouvir`, `rotina:<nome>`): troca por
+/// `abrir` com aviso no log, em vez de impedir o Orion de subir (REGRAS.md: palmas só abrem; nunca aprovam
+/// nem executam).
+fn palmas_so_abrem(mut v: Value) -> Value {
+    if let Some(acao) = v.get("clap_action").and_then(Value::as_str).filter(|a| *a != "abrir").map(str::to_string) {
+        tracing::warn!("clap_action {acao:?} salvo nas preferências ignorado: as palmas só abrem o Orion (usando 'abrir')");
+        v["clap_action"] = Value::String("abrir".into());
+    }
+    v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::palmas_so_abrem;
+    use serde_json::json;
+
+    #[test]
+    fn palmas_antigas_viram_abrir() {
+        assert_eq!(palmas_so_abrem(json!({"clap_action": "rotina:luz"}))["clap_action"], "abrir");
+        assert_eq!(palmas_so_abrem(json!({"clap_action": "abrir_e_ouvir", "x": 1}))["x"], 1);
+        assert_eq!(palmas_so_abrem(json!({"voice_enabled": true})), json!({"voice_enabled": true}));
+    }
 }

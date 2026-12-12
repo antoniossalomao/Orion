@@ -2,12 +2,25 @@
 
 use rusqlite::Connection;
 use std::path::Path;
+use zeroize::Zeroizing;
+
+/// `x'hex'` da chave numa String que é apagada da memória ao sair (capacidade exata: sem realocar).
+fn chave_hex(key: &[u8; 32]) -> Zeroizing<String> {
+    use std::fmt::Write as _;
+    let mut s = Zeroizing::new(String::with_capacity(67));
+    s.push_str("x'");
+    for b in key {
+        let _ = write!(s, "{b:02x}");
+    }
+    s.push('\'');
+    s
+}
 
 /// Aplica a chave bruta de 256 bits e confere que ela abre o banco. O `PRAGMA key` precisa ser o
 /// primeiro comando da conexão; a leitura de `sqlite_master` falha com chave errada.
 pub fn apply_key(conn: &Connection, key: &[u8; 32]) -> rusqlite::Result<()> {
     // formato `x'hex'` = chave bruta, sem derivação PBKDF2 do SQLCipher
-    conn.pragma_update(None, "key", format!("x'{}'", hex::encode(key)))?;
+    conn.pragma_update(None, "key", chave_hex(key).as_str())?;
     conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get::<_, i64>(0)).map(|_| ())
 }
 
@@ -18,7 +31,8 @@ pub fn encrypt_copy(plain: &Path, encrypted: &Path, key: &[u8; 32]) -> rusqlite:
         return Err(rusqlite::Error::InvalidPath(encrypted.to_path_buf()));
     }
     let conn = Connection::open(plain)?;
-    conn.execute("ATTACH DATABASE ?1 AS cifrado KEY ?2", rusqlite::params![encrypted.to_string_lossy(), format!("x'{}'", hex::encode(key))])?;
+    let chave = chave_hex(key);
+    conn.execute("ATTACH DATABASE ?1 AS cifrado KEY ?2", rusqlite::params![encrypted.to_string_lossy(), chave.as_str()])?;
     conn.query_row("SELECT sqlcipher_export('cifrado')", [], |_| Ok(()))?;
     conn.execute("DETACH DATABASE cifrado", [])?;
     Ok(())
@@ -30,6 +44,11 @@ mod tests {
     use crate::Store;
 
     const KEY: [u8; 32] = [7; 32];
+
+    #[test]
+    fn chave_hex_igual_ao_formato_antigo() {
+        assert_eq!(chave_hex(&KEY).as_str(), format!("x'{}'", hex::encode(KEY)));
+    }
 
     #[test]
     fn banco_cifrado_nao_abre_sem_chave_nem_com_chave_errada() {

@@ -191,7 +191,9 @@ impl PluginManager {
             return Err(perr("plugin_review_required"));
         }
         let (inst_root, i_id, i_digest) = (&self.installer, id.to_string(), digest.to_string());
-        let root = tokio::task::block_in_place(|| inst_root.bundle(&i_id, &i_digest))?;
+        // `block_in_place` entra em pânico no runtime de uma thread (testes, CLI): lá roda direto
+        let multi = matches!(tokio::runtime::Handle::try_current().map(|h| h.runtime_flavor()), Ok(tokio::runtime::RuntimeFlavor::MultiThread));
+        let root = if multi { tokio::task::block_in_place(|| inst_root.bundle(&i_id, &i_digest)) } else { inst_root.bundle(&i_id, &i_digest) }?;
         let manifest = PluginManifest::from_value(&row["manifest"])?;
         for d in &manifest.dependencies {
             let inst = self.store.get(&d.id)?;

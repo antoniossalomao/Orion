@@ -77,15 +77,14 @@ impl ProcessManager {
         let Some(argv) = argv_do_shell(comando, cfg!(windows)) else {
             return json!({"erro": "nenhum shell encontrado (PowerShell no Windows, sh no macOS/Linux)"});
         };
-        let id = {
-            let mut g = self.procs.lock();
-            let ativos = g.1.iter_mut().map(|p| p.atualizar().is_none()).filter(|x| *x).count();
-            if ativos >= self.max {
-                return json!({"erro": format!("já há {} processos em segundo plano rodando", self.max)});
-            }
-            g.0 += 1;
-            g.0
-        };
+        // a mesma trava da contagem até o push: duas chamadas juntas não passam as duas do limite
+        let mut g = self.procs.lock();
+        let ativos = g.1.iter_mut().map(|p| p.atualizar().is_none()).filter(|x| *x).count();
+        if ativos >= self.max {
+            return json!({"erro": format!("já há {} processos em segundo plano rodando", self.max)});
+        }
+        g.0 += 1;
+        let id = g.0;
         let _ = std::fs::create_dir_all(&self.dir);
         self.podar_logs();
         let seguro: String = NAO_SEGURO.replace_all(&nome, "_").chars().take(40).collect();
@@ -133,7 +132,7 @@ impl ProcessManager {
             terminou: false,
         };
         let resumo = Self::resumo(&mut p);
-        self.procs.lock().1.push(p);
+        g.1.push(p);
         json!({"ok": true, "processo": resumo})
     }
 

@@ -265,10 +265,25 @@ pub struct AutonomoControle {
     faceid: Option<String>,
 }
 
-pub async fn modo_autonomo(_: Admin, State(st): State<Estado>, Json(c): Json<AutonomoControle>) -> ApiResult<Json<Value>> {
-    let by_face = c.faceid.as_deref().is_some_and(|t| orion_core::faceid::TICKETS.consume(t, "autonomo"));
-    if c.ativo && !by_face && !c.senha.as_deref().is_some_and(|s| st.auth.check_password(s)) {
-        return Err(ApiError::new(403, "Senha incorreta: o modo autônomo só liga com a sua senha"));
+pub async fn modo_autonomo(
+    _: Admin,
+    State(st): State<Estado>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    Json(c): Json<AutonomoControle>,
+) -> ApiResult<Json<Value>> {
+    if c.ativo {
+        let senha = c.senha.clone().unwrap_or_default();
+        if senha.chars().count() > 1024 {
+            return erro(422, "senha longa demais");
+        }
+        let by_face = c.faceid.as_deref().is_some_and(|t| orion_core::faceid::TICKETS.consume(t, "autonomo"));
+        // conferência fora do executor async e com a mesma trava de tentativas do login e do pânico;
+        // sem senha de login gravada, não liga (o token de admin não vale aqui)
+        let (st2, cliente) = (st.clone(), addr.ip().to_string());
+        let ok = by_face || tokio::task::spawn_blocking(move || st2.auth.has_password() && senha_de_novo(&st2, &senha, &cliente)).await.unwrap_or(false);
+        if !ok {
+            return Err(ApiError::new(403, "Senha incorreta: o modo autônomo só liga com a sua senha"));
+        }
     }
     st.modos.set_autonomo(c.ativo).map_err(|e| ApiError::new(500, e.to_string()))?;
     Ok(Json(st.modos.estado()))
