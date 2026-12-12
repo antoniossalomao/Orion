@@ -1,5 +1,5 @@
 //! Protocolo entre a interface (filho) e o processo principal: uma linha JSON por mensagem (canal em
-//! `orion_ui::ipc`). Operações: `testar`, `configurar`, `escolher`, `link`, `imprimir`, `autostart`, `pronto`.
+//! `orion_ui::ipc`). Operações: `testar`, `configurar`, `link`, `imprimir`, `autostart`, `pronto`.
 use serde_json::{json, Value};
 
 /// Cliente da interface. Em `Preview` (sem processo principal) responde com dados de exemplo.

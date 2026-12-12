@@ -12,7 +12,7 @@ use std::sync::Arc;
 type Reply = Box<dyn FnOnce(Result<Value, String>) + Send>;
 type Pending = Arc<parking_lot::Mutex<HashMap<u64, Reply>>>;
 
-const SEM_RESPOSTA: &str = "O Orion principal não respondeu.";
+const SEM_RESPOSTA: &str = "O Orion principal fechou ou não respondeu. Feche esta janela e abra o Orion de novo.";
 
 /// Lado do filho. `PartialEq` compara a identidade do canal (para as props do Dioxus).
 #[derive(Clone)]
@@ -38,8 +38,7 @@ impl Channel {
         let ch = Self::default();
         let reader = ch.pending.clone();
         std::thread::spawn(move || {
-            for line in std::io::stdin().lock().lines().map_while(Result::ok) {
-                let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+            for v in json_lines(std::io::stdin().lock()) {
                 if v.get("ev").is_some() {
                     on_event(v);
                     continue;
@@ -101,6 +100,24 @@ impl Default for Channel {
     }
 }
 
+/// Mensagens JSON lidas linha a linha até o canal fechar. Linha que não é UTF-8 nem JSON é pulada: com
+/// `lines()` uma única linha de bytes estranhos (log de outra biblioteca no mesmo stdout, por exemplo)
+/// encerrava a leitura e o canal morria calado, e a interface passava a mostrar "não respondeu".
+pub fn json_lines(mut reader: impl BufRead) -> impl Iterator<Item = Value> {
+    let mut buf = Vec::new();
+    std::iter::from_fn(move || loop {
+        buf.clear();
+        match reader.read_until(b'\n', &mut buf) {
+            Ok(0) | Err(_) => return None,
+            Ok(_) => {
+                if let Ok(v) = std::str::from_utf8(&buf).map_err(|_| ()).and_then(|t| serde_json::from_str::<Value>(t.trim()).map_err(|_| ())) {
+                    return Some(v);
+                }
+            }
+        }
+    })
+}
+
 /// `{"err":"…"}` vira `Err`; senão `ok` (ou `null`).
 pub fn parse_reply(v: &Value) -> Result<Value, String> {
     match v.get("err").and_then(Value::as_str) {
@@ -118,6 +135,16 @@ mod tests {
         assert_eq!(parse_reply(&json!({"id":1,"ok":{"a":1}})), Ok(json!({"a":1})));
         assert_eq!(parse_reply(&json!({"id":1,"err":"falhou"})), Err("falhou".into()));
         assert_eq!(parse_reply(&json!({"id":1})), Ok(Value::Null));
+    }
+
+    #[test]
+    fn linha_estranha_nao_derruba_o_canal() {
+        let mut entrada = b"{\"id\":1,\"ok\":1}\n".to_vec();
+        entrada.extend_from_slice(b"log \xff\xfe sem utf-8\n");
+        entrada.extend_from_slice(b"texto solto\n");
+        entrada.extend_from_slice(b"{\"id\":2,\"ok\":\"S\xc3\xa3o Paulo\"}");
+        let lidas: Vec<Value> = json_lines(&entrada[..]).collect();
+        assert_eq!(lidas, vec![json!({"id":1,"ok":1}), json!({"id":2,"ok":"São Paulo"})]);
     }
 
     #[test]
