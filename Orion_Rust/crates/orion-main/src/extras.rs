@@ -24,7 +24,7 @@ fn tr<'a>(en: bool, pt: &'a str, english: &'a str) -> &'a str {
 
 /// Cenas de prévia (`--screen=`) que abrem o chat com algo deste módulo.
 pub fn is_chat_scene(s: &str) -> bool {
-    matches!(s, "chat" | "collapsed" | "menu-modelo" | "menu-conversa" | "menu-conta" | "editor" | "conflito") || Tab::from_scene(s).is_some()
+    matches!(s, "chat" | "menu-modelo" | "menu-conversa" | "menu-conta" | "editor" | "conflito") || Tab::from_scene(s).is_some()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
