@@ -139,6 +139,8 @@ pub fn default_tools() -> HashMap<String, ToolSpec> {
         t("resumir_documento", Read).external(),
         t("transcrever_audio", Read).external().read_path("path"),
         t("traduzir_texto", Read),
+        // conta por analisador próprio, sem shell nem eval (F25.07)
+        t("calcular", Read),
         t("consultar_git", Read).read_path("repo_path").external(),
         t("buscar_memoria", Read),
         t("listar_numeros", Read),
