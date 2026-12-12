@@ -212,3 +212,23 @@ button:focus-visible, [role="menuitem"]:focus-visible { outline: none; }
 .setwrap { position: relative; }
 .set-x { position: absolute; z-index: 3; top: 12px; right: 12px; }
 .set-x:hover { background: rgba(240,124,136,.1); color: var(--danger); }
+
+/* ---- markdown das respostas (chatmd.rs): blocos com respiro, código com Copiar ---- */
+.mrow.bot .txt.md { white-space: normal; display: flex; flex-direction: column; gap: 10px; }
+.txt.md .md-p { white-space: pre-wrap; margin: 0; }
+.txt.md .md-h1, .txt.md .md-h2, .txt.md .md-h3 { margin: 8px 0 0; font-weight: 500; color: #f3f5f8; letter-spacing: -.005em; }
+.txt.md .md-h1 { font-size: 1.2em; } .txt.md .md-h2 { font-size: 1.08em; } .txt.md .md-h3 { font-size: 1em; color: var(--ink2); }
+.txt.md .md-li { display: flex; gap: 10px; align-items: baseline; margin: -4px 0 0 2px; }
+.txt.md .md-bul { flex: none; width: 4px; height: 4px; margin: 0 8px 0 4px; border-radius: 50%; background: var(--mute); translate: 0 -3px; }
+.txt.md .md-n { flex: none; min-width: 16px; color: var(--mute); font-variant-numeric: tabular-nums; }
+.txt.md .md-q { margin: 0; padding: 2px 14px; border-left: 2px solid var(--acc-line); color: var(--ink2); }
+.txt.md .ic-code { padding: 1px 6px; border-radius: 6px; background: rgba(255,255,255,.07); font: 400 .88em var(--mono); color: #e6e9ee; }
+.txt.md .wl { color: var(--acc); }
+.md-code { border: 1px solid rgba(255,255,255,.07); border-radius: 12px; overflow: hidden; background: rgba(0,0,0,.28); }
+.md-ch { display: flex; align-items: center; justify-content: space-between; padding: 5px 6px 5px 14px; border-bottom: 1px solid rgba(255,255,255,.05); background: rgba(255,255,255,.02); }
+.md-lang { font: 400 10.5px var(--mono); color: var(--mute); text-transform: lowercase; letter-spacing: .02em; }
+.md-copy { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 7px; font-size: 11px; color: var(--mute); transition: background .15s, color .15s; }
+.md-copy:hover { background: rgba(255,255,255,.06); color: var(--ink); } .md-copy.on { color: var(--ok); }
+.md-copy .gi, .md-copy .gi svg, .md-copy svg { width: 12px; height: 12px; }
+.md-code pre { margin: 0; padding: 12px 14px; overflow-x: auto; font: 400 12px/1.65 var(--mono); color: #d9dde3; white-space: pre; user-select: text; }
+.md-code pre::-webkit-scrollbar { height: 6px; }
