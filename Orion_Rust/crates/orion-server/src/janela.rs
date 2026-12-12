@@ -77,7 +77,8 @@ impl Janela {
         }
         json!({"user":user,"name":name,"language":language,"face_id":self.api.face_id_enabled(),"avatar":crate::janela_cfg::avatar(&self.dados),"look":self.aparencia(),
             "logged_in":logged_in,"projects":projects,"convs":convs,
-            "approvals":approvals,"acts":acts,"projects_full":projects_full,"routines":routines})
+            "approvals":approvals,"acts":acts,"projects_full":projects_full,"routines":routines,
+            "scale":orion_client::uiprefs::load().0})
     }
 
     pub fn handler(self: &Arc<Self>) -> Handler {

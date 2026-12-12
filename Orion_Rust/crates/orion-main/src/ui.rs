@@ -539,6 +539,12 @@ fn App() -> Element {
         move || round_corners(&w)
     });
     let init = &launch.init;
+    // Escala escolhida em Configurações (90–150%): vale ao abrir a janela.
+    use_hook(|| {
+        if let Some(pct) = init["scale"].as_u64().filter(|p| (50..=200).contains(p)) {
+            let _ = document::eval(&format!("document.documentElement.style.zoom='{}'", pct as f64 / 100.0));
+        }
+    });
     let user = init["user"].as_str().unwrap_or("").to_string();
     let scene = launch.scene.clone();
     let main_scene = matches!(scene.as_str(), "home" | "chat" | "collapsed" | "memoria" | "configuracoes" | "aprovacoes" | "projetos" | "rotinas" | "voz" | "camera" | "paleta" | "captura" | "mini" | "nuvem" | "conhecimento" | "arquivadas" | "maestro") || extras::is_chat_scene(&scene);
@@ -982,10 +988,16 @@ fn Bubble(ctx: Ctx, index: usize, m: Message) -> Element {
         return rsx! { div { class: "mrow user", div { class: "bub", "{m.text}" } } };
     }
     let spans = bold_spans(&m.text);
+    let copiar = m.text.clone();
     rsx! {
         div { class: "mrow bot",
             div { class: "txt",
                 for (bold, t) in spans { if bold { b { "{t}" } } else { "{t}" } }
+            }
+            if !m.text.is_empty() {
+                button { class: "icon-btn mz-sm msg-copy", title: tr(en, "Copiar resposta", "Copy reply"), aria_label: tr(en, "Copiar resposta", "Copy reply"),
+                    onclick: move |_| { let _ = document::eval(&format!("navigator.clipboard.writeText({})", serde_json::to_string(&copiar).unwrap_or_default())); },
+                    {crate::lista::ic("copy")} }
             }
             if !m.tools.is_empty() {
                 div { class: "tl",
