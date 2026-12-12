@@ -775,3 +775,58 @@ pub fn s<'a>(v: &'a Value, k: &str) -> &'a str {
 pub fn arr<'a>(v: &'a Value, k: &str) -> &'a [Value] {
     v.get(k).and_then(Value::as_array).map(|a| a.as_slice()).unwrap_or(&[])
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn blocos_sse_viram_eventos() {
+        assert!(matches!(&parse_bloco("data: {\"text\":\"Olá\"}\n\n")[..], [Chat::Text(t)] if t == "Olá"));
+        assert!(matches!(&parse_bloco("data:{\"tier\":\"rapido\"}\n\n")[..], [Chat::Model(t)] if t == "rapido"));
+        assert!(matches!(&parse_bloco("data: [DONE]\n\n")[..], [Chat::Done { message_id: None, .. }]));
+        assert!(matches!(
+            &parse_bloco("data: {\"provenance\":{},\"message_id\":7,\"session_id\":\"s1\"}\n\n")[..],
+            [Chat::Done { message_id: Some(7), session_id: Some(s) }] if s == "s1"
+        ));
+        assert!(matches!(&parse_bloco("data: {\"error\":\"confirmar_envio_privado\"}\n\n")[..], [Chat::Error(e)] if e == "confirmar_envio_privado"));
+        assert!(matches!(&parse_bloco("data: {\"tool\":{\"name\":\"ler\"}}\n\n")[..], [Chat::Tool(t)] if t["name"] == "ler"));
+    }
+
+    #[test]
+    fn aprovacao_traz_campos_e_corte_dos_argumentos() {
+        let b = "data: {\"approval\":{\"id\":\"a1\",\"tool\":\"gravar\",\"risk\":\"alto\",\"reason\":\"grava nota\",\"args\":{\"p\":1},\"args_truncated\":true}}\n\n";
+        match &parse_bloco(b)[..] {
+            [Chat::Approval { id, tool, risk, reason, args, truncated }] => {
+                assert_eq!((id.as_str(), tool.as_str(), risk.as_str(), reason.as_str()), ("a1", "gravar", "alto", "grava nota"));
+                assert_eq!(args, &json!({"p":1}));
+                assert!(*truncated);
+            }
+            outro => panic!("{outro:?}"),
+        }
+    }
+
+    #[test]
+    fn dado_em_varias_linhas_comentario_e_lixo() {
+        // JSON partido em duas linhas `data:` é juntado; comentário (`:`) e JSON quebrado não viram evento
+        assert!(matches!(&parse_bloco("data: {\"text\":\ndata: \"x\"}\n\n")[..], [Chat::Text(t)] if t == "x"));
+        assert!(parse_bloco(": ping\n\n").is_empty());
+        assert!(parse_bloco("data: {quebrado\n\n").is_empty());
+        assert!(parse_bloco("data: {\"desconhecido\":1}\n\n").is_empty());
+    }
+
+    #[test]
+    fn mensagens_de_erro_http_em_portugues() {
+        assert_eq!(mensagem_http(401, "", "/auth/login"), "Usuário ou senha incorretos.");
+        assert!(mensagem_http(429, "", "/auth/login").contains("Muitas tentativas"));
+        assert_eq!(mensagem_http(401, "", "/chat"), "Acesso negado: entre com a senha.");
+        assert_eq!(mensagem_http(404, "{\"detail\":\"conversa não existe\"}", "/x"), "conversa não existe");
+        assert_eq!(mensagem_http(404, "", "/x"), "Recurso não encontrado neste servidor");
+        assert_eq!(mensagem_http(409, "", "/x"), "Essa ação já foi tratada");
+        assert!(mensagem_http(503, "{\"erro\":\"modelos não configurados\"}", "/chat").starts_with("Nenhum modelo configurado"));
+        assert_eq!(mensagem_http(500, "{\"error\":\"disco cheio\"}", "/x"), "O servidor falhou (500): disco cheio.");
+        assert_eq!(mensagem_http(418, "", "/x"), "Erro 418.");
+        assert_eq!(mensagem_http(400, &"x".repeat(500), "/x").chars().count(), 160, "corpo cru é cortado");
+    }
+}
