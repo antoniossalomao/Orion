@@ -11,7 +11,7 @@ import sys
 import zipfile
 from pathlib import Path
 
-from qa_lib import RUST, ambiente_base, registrar_segredo
+from qa_lib import RAIZ, RUST, ambiente_base, registrar_segredo
 
 ADMIN_ARQ = RUST / ".orion-test-admin.local"
 PERFIL = Path(__file__).parent / ".perfil"
@@ -60,13 +60,13 @@ def chaves_docx(caminho: str | None) -> dict[str, str]:
 
 
 def exe(nome: str, pasta_bin: str | None) -> list[str]:
-    """Binário `orion` (abre o app por padrão): --bin, senão target/release|debug, senão `cargo run`."""
+    """Binário `orion` (abre a janela Dioxus como processo filho) ou `orion-llama`: --bin, senão target/release|debug, senão `cargo run`."""
     base = Path(pasta_bin) if pasta_bin else None
     for b in ([base] if base else []) + [RUST / "target" / "release", RUST / "target" / "debug"]:
         p = b / f"{nome}.exe"
         if p.is_file():
             return [str(p)]
-    pacote = {"orion": "orion-server"}[nome]
+    pacote = {"orion": "orion-server", "orion-llama": "orion-llama"}[nome]
     return ["cargo", "run", "-q", "-p", pacote, "--bin", nome, "--"]
 
 

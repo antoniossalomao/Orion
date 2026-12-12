@@ -157,3 +157,16 @@
 /* Conhecimento: editar e esquecer aparecem inteiros no hover ou no foco da linha */
 .pg-li .pg-lr .icon-btn { opacity: .45; transition: opacity .2s, background .2s, color .2s; }
 .pg-li:hover .pg-lr .icon-btn, .pg-li:focus-within .pg-lr .icon-btn { opacity: 1; }
+
+/* ---- janela no tamanho mínimo (1000 × 640): nada quebra em duas linhas nem some à direita ---- */
+.wk-btn, .mz-bar button, .pg-head .btn, .bg-act .btn { white-space: nowrap; }
+.wk-head > .wk-btn, .wk-head > div:last-child { flex: none; }
+/* filtros da Memória rolam na horizontal quando não cabem, sem barra visível; a barra do Maestro só não quebra
+   (ela abre menus por baixo, que uma rolagem cortaria) */
+.content .mem .top { overflow-x: auto; scrollbar-width: none; }
+.content .mem .top::-webkit-scrollbar { height: 0; }
+.mz-bar > :not(.mz-grow) { flex-shrink: 0; }
+.content .mem .top > * { flex: none; }
+.content .mem .top .count { margin-left: auto; padding-left: 8px; }
+/* janela estreita: os botões de adicionar nó do Maestro ficam só com o ícone (o nome fica na dica) */
+@media (max-width: 1180px) { .mz-bar .mz-add .mz-lbl { display: none; } .mz-bar .btn.mz-add .gi { margin: 0; } .mz-bar .mz-add { padding: 6px 9px; } }

@@ -45,6 +45,8 @@ pub fn ic(name: &str) -> Element {
         "minus" => "<path d='M5 12h14'/>",
         "fit" => "<path d='M4 9V5h4M16 5h4v4M20 15v4h-4M8 19H4v-4'/>",
         "copy" => "<rect x='8' y='8' width='11' height='11' rx='2'/><path d='M5 15V6a2 2 0 012-2h9'/>",
+        "redo" => "<path d='M19 12a7 7 0 11-2.05-4.95M19 4v4h-4'/>",
+        "pin" => "<path d='M9 4h6l-1 6 3 3H7l3-3zM12 13v7'/>",
         "up" => "<path d='M12 19V5M6 11l6-6 6 6'/>",
         "keys" => "<rect x='3' y='7' width='18' height='10' rx='2'/><path d='M7 11h.01M11 11h.01M15 11h.01M8 14.5h8'/>",
         "out" => "<path d='M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5'/>",

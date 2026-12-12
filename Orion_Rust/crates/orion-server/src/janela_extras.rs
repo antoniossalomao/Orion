@@ -94,6 +94,7 @@ impl Janela {
             // a regra decide o tipo (tarefa, lembrete, gasto, nota ou link) e grava; nada vai à nuvem por aqui
             "captura" => self.api.post("/captura", json!({"texto":s(arg,"text")})).await.map(|v| json!({"aviso":s(&v,"aviso")})),
             "nota" => self.nota(s(arg, "path")).await,
+            "nota_conversa" => self.nota_conversa(s(arg, "conv")).await,
             "salvar_nota" => self.salvar_nota(s(arg, "path"), s(arg, "text")).await,
             "conflito" => self.conflito().await,
             "conflito_salvar" => self.conflito_salvar(s(arg, "path"), s(arg, "text")).await,
@@ -108,7 +109,11 @@ impl Janela {
             "arquivadas_listar" => self.api.get("/sessoes?arquivadas=true&limite=100").await.map(|v| map_arquivadas(&v)),
             "desarquivar" => self.api.patch(&format!("/sessoes/{}", s(arg, "id")), json!({"arquivada":false})).await.map(|_| Value::Null),
             "apagar_arquivada" => self.api.delete(&format!("/sessoes/{}", s(arg, "id"))).await.map(|_| Value::Null),
-            "fixar" => self.api.patch(&format!("/sessoes/{}", s(arg, "id")), json!({"favorita":arg["pinned"].as_bool().or(arg["on"].as_bool()).unwrap_or(true)})).await.map(|_| Value::Null),
+            // conversa nova: a janela ainda pode ter o id `novo-N`; o núcleo só conhece o id real
+            "fixar" => {
+                let id = self.alias.lock().get(s(arg, "id")).cloned().unwrap_or_else(|| s(arg, "id").to_string());
+                self.api.patch(&format!("/sessoes/{id}"), json!({"favorita":arg["pinned"].as_bool().or(arg["on"].as_bool()).unwrap_or(true)})).await.map(|_| Value::Null)
+            }
             "renomear" => self.api.patch(&format!("/sessoes/{}", s(arg, "id")), json!({"titulo":s(arg,"title")})).await.map(|_| Value::Null),
             "arquivar" => self.api.patch(&format!("/sessoes/{}", s(arg, "id")), json!({"arquivada":true})).await.map(|_| Value::Null),
             "apagar" => self.api.delete(&format!("/sessoes/{}", s(arg, "id"))).await.map(|_| Value::Null),
@@ -134,14 +139,6 @@ impl Janela {
                     self.api.post("/nuvem", json!({"servico":servico,"tarefa":tarefa,"env":env})).await
                 }
             },
-            // terminal do painel do chat: comando digitado pela pessoa (o núcleo exige as ferramentas do computador ligadas)
-            "terminal" => {
-                let cmd = s(arg, "cmd").trim();
-                if cmd.is_empty() {
-                    return Some(Err("Digite um comando.".into()));
-                }
-                self.api.post("/terminal/run", json!({"command": cmd})).await.map(|r| json!({"lines": linhas_terminal(&r)}))
-            }
             "maestro_aprovar" => self.api.post(&format!("/maestro/{}/aprovar", s(arg, "id")), json!({})).await.map(|_| Value::Null),
             "maestro_cancelar" => self.api.post(&format!("/maestro/{}/cancelar", s(arg, "id")), json!({})).await.map(|_| Value::Null),
             "maestro_apagar" => self.api.delete(&format!("/maestro/{}", s(arg, "id"))).await.map(|_| Value::Null),
@@ -158,7 +155,7 @@ impl Janela {
                 }
                 Ok(Value::Null)
             }
-            _ => return None,
+            _ => return self.trabalho(op, arg).await,
         })
     }
 
@@ -239,6 +236,20 @@ impl Janela {
     }
 
     /// Lê a nota do vault pelo caminho relativo (só dentro do vault, sem `..`).
+    /// Grava (ou atualiza) a nota da conversa no vault e devolve o texto dela para o editor.
+    async fn nota_conversa(&self, conv: &str) -> Result<Value, String> {
+        let id = self.alias.lock().get(conv).cloned().unwrap_or_else(|| conv.to_string());
+        if id.is_empty() || id.starts_with("novo-") {
+            return Err("Envie uma mensagem antes: a nota nasce da conversa.".into());
+        }
+        let r = self.api.post(&format!("/sessoes/{id}/nota"), json!({})).await?;
+        let path = s(&r, "file_path").replace('\\', "/");
+        if path.is_empty() {
+            return Err("O vault não devolveu a nota desta conversa.".into());
+        }
+        self.nota(&path).await
+    }
+
     async fn nota(&self, path: &str) -> Result<Value, String> {
         let alvo = self.caminho_nota(path).await?;
         let text = tokio::fs::read_to_string(alvo).await.map_err(|_| "Não achei essa nota no vault.".to_string())?;
@@ -270,21 +281,11 @@ impl Janela {
             return Ok(json!({}));
         }
         let c = self.api.get(&format!("/sessoes/{}/contexto", enc(&id))).await.unwrap_or(Value::Null);
-        Ok(json!({"project":s(&c,"project_name"),"branch":"","note_path":"","note_commit":"",
-            "used_text":"","changes":[],"tree":[],"diff":[],"terminal":[],"artifacts":[]}))
+        let pct = c["uso_pct"].as_u64().or(c["used_pct"].as_u64()).unwrap_or(0);
+        let (diff, changes, diff_id) = self.diff_pendente(&id).await;
+        Ok(json!({"project":s(&c,"project_name"),"branch":"","model":s(&c,"modelo"),"note_path":"","note_commit":"",
+            "used_pct":pct,"used_text":"","changes":changes,"tree":[],"diff":diff,"diff_id":diff_id,"terminal":[],"artifacts":[]}))
     }
-}
-
-/// Resposta de `/terminal/run` → linhas do painel: saída, erro e código quando não é zero.
-fn linhas_terminal(r: &Value) -> Vec<String> {
-    let mut out: Vec<String> = vec![];
-    for k in ["saida", "erro"] {
-        out.extend(s(r, k).lines().map(str::to_string));
-    }
-    if let Some(c) = r["codigo"].as_i64().filter(|c| *c != 0) {
-        out.push(format!("(código {c})"));
-    }
-    out
 }
 
 fn webbrowser_open(url: &str) -> std::io::Result<()> {
@@ -329,12 +330,6 @@ mod tests {
         assert_eq!(n.itens[1]["estado"], "enviada");
     }
 
-    #[test]
-    fn terminal_junta_saida_erro_e_codigo() {
-        assert_eq!(linhas_terminal(&json!({"codigo":0,"saida":"a\nb","erro":""})), ["a", "b"]);
-        assert_eq!(linhas_terminal(&json!({"codigo":1,"saida":"","erro":"falhou"})), ["falhou", "(código 1)"]);
-        assert_eq!(linhas_terminal(&json!({"erro":"habilite"})), ["habilite"]);
-    }
 
     #[test]
     fn arquivadas_e_fatos_mapeiam_campos() {

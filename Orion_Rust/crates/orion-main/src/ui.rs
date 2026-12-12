@@ -8,7 +8,7 @@ use crate::link::Link;
 use crate::work::{Approvals, Projects, Routines};
 use crate::maestro::Maestro;
 use crate::segundo_plano::SegundoPlano;
-use crate::model::{bold_spans, group_recents, parse_face_event, sendable, split_attachments, Attachment, Conv, FaceEvent, FaceState, Failure, Message, Phase, Role};
+use crate::model::{group_recents, parse_face_event, sendable, split_attachments, Attachment, Conv, FaceEvent, FaceState, Failure, Message, Phase, Role};
 use dioxus::desktop::tao::window::Icon;
 use dioxus::desktop::{use_window, Config, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
@@ -935,7 +935,10 @@ fn Sidebar(ctx: Ctx, ov: layers::Ov) -> Element {
                         {
                             let (id, title) = (c.id.clone(), c.title.clone());
                             let on = active.as_deref() == Some(c.id.as_str());
-                            rsx! { button { class: if on { "item conv on" } else { "item conv" }, key: "{c.id}", onclick: move |_| open_conv(ctx, id.clone(), title.clone()), span { "{c.title}" } } }
+                            let pinned = c.pinned;
+                            rsx! { button { class: if on { "item conv on" } else { "item conv" }, key: "{c.id}", onclick: move |_| open_conv(ctx, id.clone(), title.clone()),
+                                span { "{c.title}" }
+                                if pinned { i { class: "pin-mark", title: tr(en, "Fixada", "Pinned"), {crate::lista::ic("pin")} } } } }
                         }
                     }
                 }
@@ -1067,14 +1070,14 @@ fn Chat(ctx: Ctx, ov: layers::Ov) -> Element {
     let live = if ctx.look.read().reduced() { String::new() } else { ctx.live.read().clone() };
     rsx! {
         div { class: "chat",
-            ChatHead { ex: ctx.ex, link: ctx.link(), en, convs: ctx.convs, active: ctx.active, title: ctx.title, on_home: move |()| new_chat(ctx) }
+            ChatHead { ex: ctx.ex, link: ctx.link(), en, convs: ctx.convs, active: ctx.active, title: ctx.title, on_home: move |()| new_chat(ctx), on_aviso: move |m: String| layers::show_toast(ov, m) }
             div { class: "msgs", id: "msgs",
                 div { class: "col",
                     for (i, m) in msgs.iter().enumerate() {
                         Bubble { key: "{i}", ctx, index: i, m: m.clone() }
                     }
                     if busy && !live.is_empty() {
-                        div { class: "mrow bot", div { class: "txt", for (bold, t) in bold_spans(&live) { if bold { b { "{t}" } } else { "{t}" } } } }
+                        div { class: "mrow bot live", div { class: "txt md", crate::chatmd::ChatMd { text: live.clone(), en } } }
                     }
                     if busy { div { class: "typing", i {} i {} i {} } }
                 }
@@ -1088,26 +1091,115 @@ fn Chat(ctx: Ctx, ov: layers::Ov) -> Element {
     }
 }
 
+/// Refaz o turno a partir do pedido `index`: com texto novo é editar; com o mesmo texto é regenerar.
+/// O núcleo guarda a versão antiga como substituída; aqui some tudo do pedido em diante.
+fn resend(ctx: Ctx, index: usize, text: String) {
+    let (mut msgs, mut busy) = (ctx.msgs, ctx.busy);
+    let text = text.trim().to_string();
+    if *busy.peek() || text.is_empty() {
+        return;
+    }
+    let (original, ordem) = {
+        let list = msgs.peek();
+        let Some(m) = list.get(index).filter(|m| m.role == Role::User) else { return };
+        (m.text.clone(), list[..index].iter().filter(|m| m.role == Role::User).count())
+    };
+    let Some(conv) = ctx.active.peek().clone() else { return };
+    msgs.write().truncate(index);
+    msgs.write().push(Message::user(&text));
+    busy.set(true);
+    scroll_end();
+    let (link, en) = (ctx.link(), ctx.en);
+    let mut live = ctx.live;
+    live.set(String::new());
+    let mut arg = json!({"conv":conv,"original":original,"ordem":ordem,"text":text});
+    if let Some(a) = crate::model::assinatura(&ctx.ex.model.peek(), *ctx.ex.effort.peek()) {
+        arg["assinatura"] = a;
+    }
+    let picked = ctx.ex.model.peek().clone();
+    dioxus::core::spawn_forever(async move {
+        let reply = match link.call("editar", arg).await {
+            Ok(v) => {
+                let mut m = Message::from_reply(&v, &text);
+                if m.model.is_empty() && picked != "Auto" {
+                    m.model = picked.clone();
+                }
+                m
+            }
+            Err(e) => Message::error(format!("{} {e}", tr(en, "Não consegui refazer:", "I couldn't redo it:"))),
+        };
+        msgs.write().push(reply);
+        live.set(String::new());
+        busy.set(false);
+        scroll_end();
+    });
+}
+
 #[component]
 fn Bubble(ctx: Ctx, index: usize, m: Message) -> Element {
     let en = ctx.en;
+    let mut editing = use_signal(|| None::<String>);
+    let busy = *ctx.busy.read();
     if m.role == Role::User {
-        return rsx! { div { class: "mrow user", div { class: "bub", "{m.text}" } } };
+        if let Some(draft) = editing.read().clone() {
+            let mut save = move || {
+                let t = editing.peek().clone();
+                if let Some(t) = t {
+                    editing.set(None);
+                    resend(ctx, index, t);
+                }
+            };
+            return rsx! {
+                div { class: "mrow user editing",
+                    div { class: "bub-edit",
+                        textarea { class: "ta", initial_value: "{draft}", autofocus: true, rows: "3",
+                            oninput: move |e| editing.set(Some(e.value())),
+                            onkeydown: move |e| match e.key() {
+                                Key::Escape => { e.stop_propagation(); editing.set(None); }
+                                Key::Enter if !e.modifiers().shift() => { e.prevent_default(); save(); }
+                                _ => {}
+                            } }
+                        div { class: "be-acts",
+                            button { class: "btn quiet", onclick: move |_| editing.set(None), {tr(en, "Cancelar", "Cancel")} }
+                            button { class: "btn primary sm", disabled: busy || draft.trim().is_empty(), onclick: move |_| save(), {tr(en, "Enviar", "Send")} }
+                        }
+                    }
+                }
+            };
+        }
+        let texto = m.text.clone();
+        return rsx! {
+            div { class: "mrow user",
+                if !busy {
+                    button { class: "icon-btn mz-sm msg-edit", title: tr(en, "Editar pedido", "Edit request"), aria_label: tr(en, "Editar pedido", "Edit request"),
+                        onclick: move |_| editing.set(Some(texto.clone())), {crate::lista::ic("edit")} }
+                }
+                div { class: "bub", "{m.text}" }
+            }
+        };
     }
-    let spans = bold_spans(&m.text);
     let copiar = m.text.clone();
+    // regenerar: o pedido logo antes desta resposta, com o mesmo texto
+    let pedido = ctx.msgs.read()[..index.min(ctx.msgs.read().len())].iter().rposition(|x| x.role == Role::User);
     rsx! {
         div { class: "mrow bot",
             if !m.model.is_empty() {
                 div { class: "via", title: tr(en, "Modelo que respondeu", "Model that answered"), "{m.model}" }
             }
-            div { class: "txt",
-                for (bold, t) in spans { if bold { b { "{t}" } } else { "{t}" } }
+            div { class: "txt md",
+                crate::chatmd::ChatMd { text: m.text.clone(), en }
             }
-            if !m.text.is_empty() {
-                button { class: "icon-btn mz-sm msg-copy", title: tr(en, "Copiar resposta", "Copy reply"), aria_label: tr(en, "Copiar resposta", "Copy reply"),
-                    onclick: move |_| { let _ = document::eval(&format!("navigator.clipboard.writeText({})", serde_json::to_string(&copiar).unwrap_or_default())); },
-                    {crate::lista::ic("copy")} }
+            div { class: "msg-acts",
+                if !m.text.is_empty() {
+                    button { class: "icon-btn mz-sm msg-copy", title: tr(en, "Copiar resposta", "Copy reply"), aria_label: tr(en, "Copiar resposta", "Copy reply"),
+                        onclick: move |_| { let _ = document::eval(&format!("navigator.clipboard.writeText({})", serde_json::to_string(&copiar).unwrap_or_default())); },
+                        {crate::lista::ic("copy")} }
+                }
+                if let (Some(j), false) = (pedido, busy) {
+                    button { class: "icon-btn mz-sm msg-copy", title: tr(en, "Gerar outra resposta", "Regenerate reply"), aria_label: tr(en, "Gerar outra resposta", "Regenerate reply"),
+                        onclick: move |_| { let t = ctx.msgs.peek().get(j).map(|x| x.text.clone()).unwrap_or_default(); resend(ctx, j, t); },
+                        {crate::lista::ic("redo")} }
+                }
             }
             if !m.tools.is_empty() {
                 div { class: "tl",
@@ -1296,6 +1388,9 @@ fn SettingsHost(ctx: Ctx) -> Element {
     rsx! {
         div { class: "scrim", onclick: move |_| open.set(false),
             div { class: "setwrap", role: "dialog", aria_modal: "true", onclick: move |e| e.stop_propagation(),
+                // fechar visível: além de Esc e do clique fora, um X no canto como nos outros modais
+                button { class: "icon-btn set-x", aria_label: tr(ctx.en, "Fechar Configurações (Esc)", "Close Settings (Esc)"), title: tr(ctx.en, "Fechar (Esc)", "Close (Esc)"),
+                    onclick: move |_| open.set(false), {icon("x")} }
                 orion_settings::ui::SettingsPane { key: "{n}", init, link: orion_settings::link::Link::hosted(bridge), page: pagina.read().clone(), on_escape: move |()| open.set(false) }
             }
         }

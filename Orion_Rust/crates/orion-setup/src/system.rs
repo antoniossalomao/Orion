@@ -1045,3 +1045,54 @@ mod tests {
         plan.rollback();
     }
 }
+
+#[cfg(test)]
+mod testes_do_pc {
+    use super::*;
+
+    fn pc(discos: &[(&str, u64)], vram: u32) -> PcInfo {
+        PcInfo {
+            vram_gb: vram,
+            disks: discos.iter().map(|(m, g)| DiskSpace { mount: (*m).into(), free_gb: *g }).collect(),
+            ..PcInfo::prototype_reference()
+        }
+    }
+
+    #[test]
+    fn c_com_pouco_espaco_manda_os_modelos_para_o_disco_mais_livre() {
+        let p = pc(&[("C:", 42), ("D:", 610)], 12);
+        assert!(p.c_drive_low());
+        assert_eq!(p.best_models_disk().mount, "D:");
+        assert_eq!(p.suggested_models_dir(), PathBuf::from("D:\\Orion\\Modelos"));
+        assert!(p.amber_hint(Language::PtBr).unwrap().contains("D:"));
+        assert!(p.step2_models_hint(Language::En).contains("610 GB"));
+        assert_eq!(p.disk_summary(), "C: 42 GB · D: 610 GB");
+    }
+
+    #[test]
+    fn so_um_disco_ou_c_com_folga_nao_mostra_aviso() {
+        assert!(pc(&[("C:", 42)], 0).amber_hint(Language::PtBr).is_none(), "sem outro disco não há para onde mandar");
+        let folgado = pc(&[("c:", 300), ("D:", 100)], 0);
+        assert!(!folgado.c_drive_low());
+        assert!(folgado.amber_hint(Language::En).is_none());
+        assert_eq!(folgado.best_models_disk().mount, "c:");
+    }
+
+    #[test]
+    fn rodape_da_etapa_3_diz_quando_a_vram_nao_veio() {
+        assert!(pc(&[("C:", 100)], 0).step3_footer(Language::PtBr).contains("VRAM não informada"));
+        assert!(pc(&[("C:", 100)], 8).step3_footer(Language::En).contains("GPU 8 GB"));
+    }
+
+    #[test]
+    fn resumo_dos_discos_mostra_no_maximo_tres() {
+        let p = pc(&[("C:", 1), ("D:", 2), ("E:", 3), ("F:", 4)], 0);
+        assert_eq!(p.disk_summary().matches(" GB").count(), 3);
+    }
+
+    #[test]
+    fn endereco_do_feed_aponta_para_o_ultimo_release() {
+        assert!(feed_url().starts_with("https://github.com/") && feed_url().ends_with("/releases/latest/download/latest.json"));
+        assert!(CHAVE_PUBLICA.lines().any(|l| l.starts_with("RW")), "o instalador precisa da chave pública do release");
+    }
+}

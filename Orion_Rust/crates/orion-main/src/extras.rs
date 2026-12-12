@@ -145,6 +145,24 @@ pub fn open_note(ex: Extras, link: Link, path: String) {
     });
 }
 
+/// "Abrir nota no vault" da conversa: o núcleo grava (ou atualiza) a nota desta conversa no vault e a
+/// janela abre no editor. Antes o caminho vinha sempre vazio e o clique não fazia nada.
+fn open_conv_note(ex: Extras, link: Link, active: Signal<Option<String>>, on_aviso: EventHandler<String>) {
+    let (mut editor, mut menu) = (ex.editor, ex.menu);
+    menu.set(Menu::None);
+    let conv = active.peek().clone().unwrap_or_default();
+    dioxus::core::spawn_forever(async move {
+        match link.call("nota_conversa", json!({"conv":conv})).await {
+            Ok(v) if v["text"].is_string() => {
+                let path = v["path"].as_str().unwrap_or("").to_string();
+                editor.set(Some(Note::from_json(&v, &path)));
+            }
+            Ok(_) => on_aviso.call("A conversa ainda não tem nota no vault.".into()),
+            Err(e) => on_aviso.call(e),
+        }
+    });
+}
+
 // ---------- ícones ----------
 
 fn xi(name: &str) -> Element {
@@ -273,7 +291,7 @@ fn commit_rename(ex: Extras, link: &Link, convs: Signal<Vec<Conv>>, active: Sign
 
 /// Barra do chat: título com o menu da conversa, e o botão do painel de contexto.
 #[component]
-pub fn ChatHead(ex: Extras, link: Link, en: bool, convs: Signal<Vec<Conv>>, active: Signal<Option<String>>, title: Signal<String>, on_home: EventHandler<()>) -> Element {
+pub fn ChatHead(ex: Extras, link: Link, en: bool, convs: Signal<Vec<Conv>>, active: Signal<Option<String>>, title: Signal<String>, on_home: EventHandler<()>, on_aviso: EventHandler<String>) -> Element {
     let open = *ex.menu.read() == Menu::Conv;
     let panel = ex.tab.read().is_some();
     let renaming = ex.renaming.read().clone();
@@ -292,7 +310,9 @@ pub fn ChatHead(ex: Extras, link: Link, en: bool, convs: Signal<Vec<Conv>>, acti
                         oninput: move |e| renaming_sig.set(Some(e.value())),
                         onkeydown: move |e| if e.key() == Key::Enter { commit_rename(ex, &l_commit, convs, active, title) } }
                 } else {
-                    button { class: "ttl-btn", onclick: move |_| ex.toggle_menu(Menu::Conv), b { "{current}" } {xi("chev")} }
+                    button { class: "ttl-btn", onclick: move |_| ex.toggle_menu(Menu::Conv),
+                        if pinned { span { class: "ttl-pin", title: tr(en, "Conversa fixada", "Pinned chat"), {xi("pin")} } }
+                        b { "{current}" } {xi("chev")} }
                 }
                 if open {
                     div { class: "pop-scrim", onclick: move |_| menu.set(Menu::None) }
@@ -302,7 +322,7 @@ pub fn ChatHead(ex: Extras, link: Link, en: bool, convs: Signal<Vec<Conv>>, acti
                         Mi { icon: "edit", label: tr(en, "Renomear", "Rename"), desc: tr(en, "Título gerado sozinho, editável", "Auto-generated title, editable"), danger: false, checked: false,
                             onclick: move |_| { renaming_sig.set(Some(title.peek().clone())); menu.set(Menu::None); let _ = &l_rn; } }
                         Mi { icon: "file", label: tr(en, "Abrir nota no vault", "Open note in vault"), desc: String::new(), danger: false, checked: false,
-                            onclick: move |_| open_note(ex, l_note.clone(), ex.data.peek().note_path.clone()) }
+                            onclick: move |_| open_conv_note(ex, l_note.clone(), active, on_aviso) }
                         Mi { icon: "archive", label: tr(en, "Arquivar", "Archive"), desc: String::new(), danger: false, checked: false,
                             onclick: move |_| { menu.set(Menu::None); drop_active(&l_arch, "arquivar", convs, active, on_home); } }
                         div { class: "xsep" }
@@ -367,9 +387,10 @@ pub fn Panel(ex: Extras, link: Link, en: bool) -> Element {
     let d = ex.data.read().clone();
     let mut tab_sig = ex.tab;
     let mut closed = ex.closed;
-    let decided = use_signal(|| None::<bool>);
-    let diff_err = use_signal(String::new);
+    let mut decided = use_signal(|| None::<bool>);
     let mut cmd = use_signal(String::new);
+    // comando que o núcleo pediu para confirmar: Enter de novo com o mesmo texto roda
+    let mut pending_cmd = use_signal(String::new);
     let (l_note, l_diff, l_term) = (link.clone(), link.clone(), link.clone());
     let closed_now = closed.read().clone();
     let note_name = d.note_path.rsplit('/').next().unwrap_or("").to_string();
@@ -449,20 +470,15 @@ pub fn Panel(ex: Extras, link: Link, en: bool) -> Element {
                                 }
                             }
                         }
-                        if d.diff.is_empty() {
-                            p { class: "xs pad", {tr(en, "Nenhum diff nesta conversa.", "No diff in this chat.")} }
-                        } else {
-                            div { class: "dact",
-                                // o núcleo decide pelo id da aprovação; recusa volta os botões e mostra o motivo
-                                match *decided.read() {
-                                    None => rsx! {
-                                        button { class: "xbtn primary", onclick: move |_| decide_diff(l_diff.clone(), decided, diff_err, true), {tr(en, "Aprovar", "Approve")} }
-                                        button { class: "xbtn", onclick: move |_| decide_diff(link.clone(), decided, diff_err, false), {tr(en, "Negar", "Deny")} }
-                                    },
-                                    Some(true) => rsx! { span { class: "res ok", {xi("check")} {tr(en, "Aprovado", "Approved")} } },
-                                    Some(false) => rsx! { span { class: "res no", {xi("x")} {tr(en, "Negado", "Denied")} } },
-                                }
-                                if !diff_err.read().is_empty() { span { class: "xerr", "{diff_err}" } }
+                        div { class: "dact",
+                            match *decided.read() {
+                                None if d.diff.is_empty() => rsx! { span { class: "xs", {tr(en, "Nada aguardando aprovação nesta conversa.", "Nothing waiting for approval in this chat.")} } },
+                                None => rsx! {
+                                    button { class: "xbtn primary", onclick: { let id = d.diff_id.clone(); move |_| { decided.set(Some(true)); l_diff.notify("diff_decidir", json!({"allow":true,"id":id})); } }, {tr(en, "Aprovar", "Approve")} }
+                                    button { class: "xbtn", onclick: { let id = d.diff_id.clone(); move |_| { decided.set(Some(false)); link.notify("diff_decidir", json!({"allow":false,"id":id})); } }, {tr(en, "Negar", "Deny")} }
+                                },
+                                Some(true) => rsx! { span { class: "res ok", {xi("check")} {tr(en, "Aprovado", "Approved")} } },
+                                Some(false) => rsx! { span { class: "res no", {xi("x")} {tr(en, "Negado", "Denied")} } },
                             }
                         }
                     },
@@ -478,17 +494,27 @@ pub fn Panel(ex: Extras, link: Link, en: bool) -> Element {
                                         let c = cmd.peek().trim().to_string();
                                         if !c.is_empty() {
                                             let mut t = ex.term;
-                                            t.write().push(format!("PS> {c}"));
-                                            cmd.set(String::new());
-                                            // a saída (ou o motivo da recusa) entra nas linhas do terminal
+                                            let confirmed = *pending_cmd.peek() == c;
+                                            if !confirmed {
+                                                t.write().push(format!("PS> {c}"));
+                                            }
+                                            pending_cmd.set(String::new());
                                             let l = l_term.clone();
                                             spawn(async move {
-                                                let lines: Vec<String> = match l.call("terminal", json!({"cmd":c})).await {
-                                                    Ok(v) => v["lines"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default(),
-                                                    Err(e) => vec![e],
-                                                };
-                                                t.write().extend(lines);
+                                                match l.call("terminal", json!({"cmd":c,"confirmed":confirmed})).await {
+                                                    Ok(v) => {
+                                                        let lines: Vec<String> = v["lines"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
+                                                        t.write().extend(lines);
+                                                        if v["confirm"].as_bool() == Some(true) {
+                                                            // o texto fica no campo: Enter de novo confirma
+                                                            pending_cmd.set(c.clone());
+                                                            cmd.set(c);
+                                                        }
+                                                    }
+                                                    Err(e) => t.write().push(e),
+                                                }
                                             });
+                                            cmd.set(String::new());
                                         }
                                     } }
                             }
@@ -504,19 +530,6 @@ pub fn Panel(ex: Extras, link: Link, en: bool) -> Element {
             }
         }
     }
-}
-
-/// Aprovar ou negar o diff. O id vem com os dados do diff quando o núcleo mandar; sem ele o núcleo recusa
-/// e o motivo aparece ao lado dos botões, que voltam.
-fn decide_diff(link: Link, mut decided: Signal<Option<bool>>, mut err: Signal<String>, allow: bool) {
-    decided.set(Some(allow));
-    err.set(String::new());
-    spawn(async move {
-        if let Err(e) = link.call("diff_decidir", json!({"allow":allow})).await {
-            decided.set(None);
-            err.set(e);
-        }
-    });
 }
 
 // ---------- editor de notas ----------

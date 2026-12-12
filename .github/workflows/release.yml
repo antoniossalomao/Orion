@@ -5,6 +5,8 @@ name: Release Windows
 # se a chave tiver senha, MINISIGN_PASSWORD (veja o LEIAME.md daquela pasta).
 # Dispara com uma tag `v*` igual à versão do Cargo.toml (ex.: v0.1.0) ou pelo botão "Run workflow".
 # Sem testes (ADR 0007). A chave privada só toca o job Linux de publicação, nunca o build Windows.
+# Ensaio: "Run workflow" com `ensaio` marcado compila, monta o feed e sobe tudo como artefato
+# `release-ensaio`, sem chave, sem tag e sem criar release (serve para provar o pipeline antes da chave).
 on:
   push:
     tags: ["v*"]
@@ -13,6 +15,10 @@ on:
       tag:
         description: "Tag do release (ex.: v0.1.0); precisa bater com a versão do Cargo.toml"
         required: true
+      ensaio:
+        description: "Ensaio: compila e monta o feed sem assinar nem publicar"
+        type: boolean
+        default: false
 concurrency:
   group: release
   cancel-in-progress: false
@@ -20,6 +26,7 @@ permissions:
   contents: read
 env:
   TAG: ${{ github.event.inputs.tag || github.ref_name }}
+  ENSAIO: ${{ github.event.inputs.ensaio == 'true' }}
 jobs:
   versao:
     runs-on: ubuntu-latest
@@ -47,6 +54,7 @@ jobs:
   build:
     needs: versao
     runs-on: windows-latest
+    timeout-minutes: 120
     defaults:
       run:
         working-directory: Orion_Rust
@@ -54,6 +62,13 @@ jobs:
       LIBCLANG_PATH: C:\Program Files\LLVM\bin
       # Alvo curto: evita caminhos longos no MSBuild.
       CARGO_TARGET_DIR: C:\t
+      # sccache, como no pacote completo: reaproveita crates e o C/C++ (llama, SQLCipher) entre execuções.
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+      CARGO_INCREMENTAL: "0"
+      CMAKE_C_COMPILER_LAUNCHER: sccache
+      CMAKE_CXX_COMPILER_LAUNCHER: sccache
+      VULKAN_VERSAO: 1.4.341
     steps:
       - uses: actions/checkout@v7
       # A versão vem do Orion_Rust/rust-toolchain.toml (1.97.0); `stable` compilaria com outra versão.
@@ -65,6 +80,7 @@ jobs:
         with:
           workspaces: Orion_Rust -> C:/t
           key: release
+      - uses: mozilla-actions/sccache-action@v0.0.11
       - name: Instalar NASM para o OpenSSL embutido do SQLCipher
         shell: pwsh
         run: |
@@ -72,14 +88,23 @@ jobs:
             choco install nasm -y --no-progress
             "C:\Program Files\NASM" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
           }
+      - name: Restaurar SDK Vulkan do cache
+        id: vulkan
+        uses: actions/cache@v6
+        with:
+          path: C:\VulkanSDK
+          key: vulkan-sdk-${{ env.VULKAN_VERSAO }}-${{ runner.os }}
       - name: Instalar SDK Vulkan
         shell: pwsh
         run: |
-          for ($i = 1; $i -le 4; $i++) {
-            choco install vulkan-sdk --version=1.4.341 -y --no-progress
-            if (Test-Path 'C:\VulkanSDK') { break }
-            if ($i -lt 4) { Start-Sleep -Seconds (30 * $i) }
+          if ('${{ steps.vulkan.outputs.cache-hit }}' -ne 'true') {
+            for ($i = 1; $i -le 4; $i++) {
+              choco install vulkan-sdk --version=$env:VULKAN_VERSAO -y --no-progress
+              if (Test-Path 'C:\VulkanSDK') { break }
+              if ($i -lt 4) { Start-Sleep -Seconds (30 * $i) }
+            }
           }
+          if (!(Test-Path 'C:\VulkanSDK')) { throw "SDK Vulkan ausente" }
           $sdk = (Get-ChildItem 'C:\VulkanSDK' -Directory | Sort-Object Name -Descending | Select-Object -First 1).FullName
           "VULKAN_SDK=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "$sdk\Bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
@@ -129,6 +154,8 @@ jobs:
           for n in orion orion-llama; do
             a="saida/$n.exe"
             test -s "$a"
+            # o atualizador recusa arquivo acima de MAX_FILE_BYTES (orion-updater/src/lib.rs: 400 MiB)
+            [ "$(stat -c%s "$a")" -le 419430400 ] || { echo "::error::$n.exe passa de 400 MiB; o atualizador recusaria"; exit 1; }
             arquivos=$(jq -c --arg name "$n.exe" --arg url "$base/$n.exe" \
               --arg sha "$(sha256sum "$a" | cut -d' ' -f1)" --argjson bytes "$(stat -c%s "$a")" \
               '. + [{name: $name, url: $url, sha256: $sha, bytes: $bytes}]' <<<"$arquivos")
@@ -141,6 +168,7 @@ jobs:
           cp saida/latest.json saida/latest-cpu.json
           test -s saida/Orion-Setup.exe
       - name: Assinar e conferir os feeds (minisign)
+        if: env.ENSAIO != 'true'
         env:
           MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
           MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
@@ -163,7 +191,14 @@ jobs:
           done
       - name: Somas SHA-256
         run: (cd saida && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v7
+        if: env.ENSAIO == 'true'
+        with:
+          name: release-ensaio
+          path: saida
+          if-no-files-found: error
       - name: Criar release
+        if: env.ENSAIO != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

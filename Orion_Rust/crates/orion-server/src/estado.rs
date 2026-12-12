@@ -648,6 +648,7 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
     orion_core::runtime_preferences::save_defaults_once(&settings.data_dir, &runtime_preferences)?;
     crate::appmode::progress("Abrindo o banco…");
     std::fs::create_dir_all(&settings.data_dir)?;
+    orion_core::desfazer::configurar(settings.data_dir.join("desfazer"));
     let s2 = settings.clone();
     let memory = Arc::new(tokio::task::spawn_blocking(move || memory_from_settings(&s2)).await??);
     memory.meta_set("sources:repo_roots", Some(&serde_json::to_string(&settings.repos)?))?;

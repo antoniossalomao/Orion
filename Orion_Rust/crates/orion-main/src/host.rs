@@ -2,14 +2,13 @@
 //! dela com o núcleo que já está aberto aqui. Mesmo desenho de `orion_onboarding::host`.
 //!
 //! O protocolo (operações e formatos) está em [`crate::link`].
-use futures::future::BoxFuture;
 use serde_json::{json, Value};
-use std::io::{BufRead, Write};
+use std::io::Write;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 /// Atende um pedido da janela. `op` e `arg` seguem o protocolo de [`crate::link`].
-pub type Handler = Arc<dyn Fn(String, Value) -> BoxFuture<'static, Result<Value, String>> + Send + Sync>;
+pub type Handler = orion_ui::ipc::Handler;
 
 /// Como a janela terminou.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,27 +53,9 @@ pub fn run_with(init: Value, rt: tokio::runtime::Handle, handler: Handler, event
             }
         });
     }
-    let mut talked = false;
-    for line in std::io::BufReader::new(stdout).lines().map_while(Result::ok) {
-        let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
-        talked = true;
-        let id = v["id"].as_u64().unwrap_or(0);
-        let op = v["op"].as_str().unwrap_or("").to_string();
-        let fut = handler(op, v["arg"].clone());
-        let stdin = stdin.clone();
-        rt.spawn(async move {
-            let r = fut.await;
-            if id != 0 {
-                let msg = match r {
-                    Ok(ok) => json!({"id":id,"ok":ok}),
-                    Err(err) => json!({"id":id,"err":err}),
-                };
-                let mut w = stdin.lock().unwrap();
-                let _ = writeln!(w, "{msg}");
-                let _ = w.flush();
-            }
-        });
-    }
+    // um pânico no pedido vira erro na janela em vez de deixar o pedido sem resposta para sempre
+    let served = orion_ui::ipc::serve_requests(std::io::BufReader::new(stdout), stdin, &rt, &handler, Arc::new(|_, _| {}));
+    let talked = served.talked;
     let status = child.wait().map_err(|e| e.to_string())?;
     Ok(if !talked && !status.success() { Outcome::NeverOpened } else { Outcome::Closed })
 }

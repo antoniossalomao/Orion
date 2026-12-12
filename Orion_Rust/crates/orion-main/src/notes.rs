@@ -307,6 +307,8 @@ pub struct CtxData {
     pub terminal: Vec<String>,
     pub github: Option<Github>,
     pub artifacts: Vec<String>,
+    /// Aprovação pendente mostrada na aba Diff (vazio: nada a decidir).
+    pub diff_id: String,
 }
 
 impl CtxData {
@@ -355,6 +357,7 @@ impl CtxData {
             ],
             github: Some(Github { repo: "antoniossalomao/Orion".into(), ci_ok: true, branch: "main · 1bda05d".into(), pr: "#29 quirky-dijkstra".into() }),
             artifacts: vec![],
+            diff_id: "previa".into(),
         }
     }
 
@@ -376,6 +379,7 @@ impl CtxData {
         s("note_path", &mut d.note_path);
         s("note_commit", &mut d.note_commit);
         s("used_text", &mut d.used_text);
+        s("diff_id", &mut d.diff_id);
         if let Some(p) = v["used_pct"].as_u64() {
             d.used_pct = p.min(100) as u32;
         }

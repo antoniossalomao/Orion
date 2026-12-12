@@ -70,7 +70,14 @@ pub fn iniciar(api: orion_client::net::Api, rt: tokio::runtime::Handle, d: Arc<D
                 match a {
                     A::MiniBar => d.avisar("mini"),
                     A::QuickCapture => d.avisar("captura"),
-                    A::Isso => d.avisar("mostrar"),
+                    // "Isso?": fotografa a tela antes de trazer a janela, e a janela pergunta o que você quer saber
+                    A::Isso => {
+                        let (api, d) = (api.clone(), d.clone());
+                        rt.spawn(async move {
+                            crate::janela_isso::capturar(&api).await;
+                            d.avisar("isso");
+                        });
+                    }
                     A::Budget => d.avisar("painel"),
                     A::Panic => {
                         let api = api.clone();

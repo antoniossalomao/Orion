@@ -526,6 +526,11 @@ impl Api {
         self.post_bytes(format!("{}?{}", url.path(), url.query().unwrap_or("")), bytes).await
     }
 
+    /// Envia bytes crus (`application/octet-stream`) e lê a resposta JSON.
+    pub async fn post_bytes_json(&self, path: &str, bytes: Vec<u8>) -> Result<Value, String> {
+        self.post_bytes(path.to_string(), bytes).await
+    }
+
     async fn post_bytes(&self, path: String, bytes: Vec<u8>) -> Result<Value, String> {
         let response = if let Some(local) = &self.local {
             local.chamar("POST", &path, Some(bytes), self.bearer.clone()).await?

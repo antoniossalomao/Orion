@@ -379,14 +379,12 @@ pub fn Approvals(link: Link, en: bool, on_open_conv: EventHandler<(String, Strin
                                             span { class: if plain { "wk-chip" } else { "wk-chip {tone}" }, "{a.label}" }
                                             if a.undoable && !a.undone {
                                                 button { class: "wk-btn wk-ghost sm", onclick: move |_| {
-                                                    let antes = acts.peek().iter().find(|x| x.id == id).map(|x| x.label.clone()).unwrap_or_default();
                                                     for x in acts.write().iter_mut() { if x.id == id { x.undone = true; x.label = "desfeito".into(); } }
-                                                    undo_err.set(String::new());
                                                     let (l, id) = (link.clone(), id.clone());
                                                     spawn(async move {
+                                                        // o núcleo recusa quando o arquivo mudou depois: a linha volta e mostra o motivo
                                                         if let Err(e) = l.call("desfazer", json!({"id":id})).await {
-                                                            for x in acts.write().iter_mut() { if x.id == id { x.undone = false; x.label = antes.clone(); } }
-                                                            undo_err.set(e);
+                                                            for x in acts.write().iter_mut() { if x.id == id { x.undone = false; x.kind = "err".into(); x.label = e.chars().take(80).collect(); } }
                                                         }
                                                     });
                                                 }, {wk_icon("undo")} {tr(en, "Desfazer", "Undo")} }

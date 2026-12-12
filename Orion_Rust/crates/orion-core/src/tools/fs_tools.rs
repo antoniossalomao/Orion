@@ -106,9 +106,12 @@ pub fn fs_tools(vault: Option<PathBuf>) -> Vec<Tool> {
                     std::fs::create_dir_all(p)?;
                 }
                 let existia = alvo.exists();
+                // recibo com desfazer (F04.13): o estado anterior fica guardado antes de gravar
+                let preparo = crate::desfazer::preparar(&alvo);
                 let mut f = std::fs::OpenOptions::new().create(true).write(true).append(modo == "a").truncate(modo == "w").open(&alvo)?;
                 f.write_all(&dados)?;
                 drop(f);
+                let desfazer_id = preparo.and_then(|p| crate::desfazer::registrar(p, modo == "a"));
                 // o que vale é o arquivo inteiro: em 'a' (acrescentar) lê de volta
                 // (só se o formato é conferido e o arquivo cabe no mesmo teto da escrita: nunca lê um log enorme)
                 let texto = if !confere_sintaxe(&alvo) {
@@ -121,6 +124,9 @@ pub fn fs_tools(vault: Option<PathBuf>) -> Vec<Tool> {
                     None
                 };
                 let mut resposta = json!({"ok": true, "path": alvo.display().to_string(), "bytes_escritos": dados.len(), "substituiu": existia && modo == "w"});
+                if desfazer_id.is_some() {
+                    resposta["desfazer"] = json!("pode ser desfeito em Aprovações › Histórico de atividade");
+                }
                 if let Some(erro) = texto.as_deref().and_then(|t| erro_de_sintaxe(&alvo, t)) {
                     resposta["aviso_sintaxe"] = json!(erro);
                     resposta["corrija"] = json!("O arquivo foi gravado, mas tem erro de sintaxe. Corrija o conteúdo e grave de novo; o que mudou aparece no Diff.");
