@@ -149,3 +149,12 @@ img.av { object-fit: cover; padding: 0; }
 .app.w-0 .col { max-width: 600px; }
 .app.w-2 .col { max-width: 920px; }
 .app.m-red *, .app.m-red *::before, .app.m-red *::after { animation-duration: .01s !important; animation-iteration-count: 1 !important; transition-duration: .01s !important; }
+
+/* ---- polimento: microinterações e foco ---- */
+@keyframes popin { from { opacity: 0; transform: translateY(-4px) scale(.98); } to { opacity: 1; transform: none; } }
+button { transition: transform .14s var(--ease), background .2s, color .2s, border-color .2s, opacity .2s; }
+button:active:not(:disabled) { transform: scale(.97); }
+button:focus-visible, [role="menuitem"]:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+.pop { animation: popin .16s var(--ease) both; transform-origin: top left; }
+.mrow.user .bub { transition: transform .2s var(--ease); }
+@media (prefers-reduced-motion: reduce) { button, .pop, .mrow.user .bub { transition: none; animation: none; } button:active:not(:disabled) { transform: none; } }
