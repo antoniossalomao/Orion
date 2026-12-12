@@ -900,7 +900,8 @@ fn Sidebar(ctx: Ctx, ov: layers::Ov) -> Element {
                 // o resto fica em "Mais", que abre sozinho quando a página atual está lá dentro
                 button { class: if more_open { "item more open" } else { "item more" }, aria_expanded: if more_open { "true" } else { "false" },
                     onclick: move |_| { let m = *more.peek(); more.set(!m); }, {icon("chevR")} span { {tr(en, "Mais", "More")} } }
-                if more_open {
+                // sempre montada: abre e fecha deslizando; fechada, some do Tab (visibility no CSS)
+                div { class: if more_open { "more-wrap open" } else { "more-wrap" }, aria_hidden: if more_open { "false" } else { "true" },
                     div { class: "more-list",
                         button { class: "item", onclick: move |_| layers::toggle_palette(ov), {icon("search")} span { {tr(en, "Buscar", "Search")} } kbd { class: "ov-kbd", "Ctrl K" } }
                         button { class: if page_now == Page::Approvals { "item on" } else { "item" }, onclick: move |_| page.set(Page::Approvals), {icon("shield")} span { {tr(en, "Aprovações", "Approvals")} } }
