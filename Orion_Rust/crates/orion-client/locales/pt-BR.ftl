@@ -1547,3 +1547,4 @@ ui-1462 = { "Privacidade" }
 ui-1463 = { "Você" }
 ui-1464 = { "Descer na ordem" }
 ui-1465 = { "Prioridade " }{ $v0 }{ "." }
+ui-1466 = { "Vale quando você abrir o Orion de novo" }

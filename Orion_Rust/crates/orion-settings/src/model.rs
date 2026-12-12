@@ -153,7 +153,7 @@ const GERAL: Page = Page {
     keywords: "idioma fonte texto largura escala densidade movimento tom respostas notificações sons não perturbe",
     sections: &[
         sec("Interface", &[
-            row("Idioma", "", Seg("lang", &["Português", "English"], 0)),
+            row("Idioma", "Vale quando você abrir o Orion de novo", Seg("lang", &["Português", "English"], 0)),
             row("Escala da interface", "Também com Ctrl + e Ctrl −", Seg("scale", &["90%", "100%", "115%", "130%", "150%"], 1)),
             row("Densidade", "Altura das linhas na barra lateral e nas listas", Seg("density", &["Confortável", "Compacta"], 0)),
             row("Movimento", "Reduzido desliga o texto em tempo real e a rotação do grafo", Seg("motion", &["Sistema", "Reduzido"], 0)),
@@ -404,7 +404,7 @@ fn fold(s: &str) -> String {
 /// Páginas que casam com a busca (rótulo, palavras-chave ou títulos das linhas), sem acento nem caixa.
 pub fn search(q: &str) -> Vec<&'static Page> {
     let q = fold(q.trim());
-    pages()
+    let mut found: Vec<&'static Page> = pages()
         .filter(|p| {
             if q.is_empty() {
                 return true;
@@ -421,7 +421,10 @@ pub fn search(q: &str) -> Vec<&'static Page> {
             }
             fold(&hay).contains(&q)
         })
-        .collect()
+        .collect();
+    // a página cujo nome bate vem antes das que só citam a palavra ("memória" abre Memória, não Modelos)
+    found.sort_by_key(|p| !fold(p.label).contains(&q));
+    found
 }
 
 /// Uma barra que o núcleo informou (lista em `Item::Bars`).
