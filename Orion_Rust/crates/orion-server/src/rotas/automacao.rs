@@ -134,7 +134,7 @@ fn ultimo() -> String {
 }
 
 pub async fn desfazer_downloads(_: Admin, State(st): State<Estado>, Json(c): Json<DesfazerDownloads>) -> ApiResult<Json<Value>> {
-    conferir(&c.escopo, "^(ultimo|hoje)$", "escopo")?;
+    conferir(&c.escopo, "^(ultimo|hoje|7dias)$", "escopo")?;
     Ok(Json(st.downloads.desfazer(&c.escopo).map_err(|e| ApiError::new(422, e))?))
 }
 

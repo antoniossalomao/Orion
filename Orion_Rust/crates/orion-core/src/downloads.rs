@@ -91,6 +91,9 @@ pub fn fnmatch(padrao: &str, texto: &str) -> bool {
 pub struct Regras {
     #[serde(default)]
     pub pasta: Option<String>,
+    /// Mais pastas organizadas pelas mesmas regras, como `~/Desktop` (F25.02). Até 5.
+    #[serde(default)]
+    pub pastas: Vec<String>,
     pub regras: Vec<Regra>,
 }
 
@@ -170,7 +173,7 @@ impl Downloads {
                 return Err("o arquivo precisa ser um mapa YAML".into());
             }
             let mut r: Regras = serde_json::from_value(y).map_err(|e| e.to_string())?;
-            if r.regras.is_empty() || r.regras.len() > 50 || r.pasta.as_ref().is_some_and(|p| p.chars().count() > 400) {
+            if r.regras.is_empty() || r.regras.len() > 50 || r.pasta.as_ref().is_some_and(|p| p.chars().count() > 400) || r.pastas.len() > 5 || r.pastas.iter().any(|p| p.chars().count() > 400) {
                 return Err("regras: entre 1 e 50".into());
             }
             for x in &mut r.regras {
@@ -188,6 +191,18 @@ impl Downloads {
         r.and_then(|r| r.pasta.as_deref()).map(expandir).unwrap_or_else(|| self.padrao.clone())
     }
 
+    /// A pasta principal e as extras (`pastas`), sem repetir.
+    fn todas_as_pastas(&self, r: &Regras) -> Vec<PathBuf> {
+        let mut v = vec![self.pasta(Some(r))];
+        for p in &r.pastas {
+            let p = expandir(p);
+            if !v.contains(&p) {
+                v.push(p);
+            }
+        }
+        v
+    }
+
     pub fn estado(&self) -> Value {
         let (r, h, erro) = self.carregar();
         json!({
@@ -196,6 +211,7 @@ impl Downloads {
             "estado": if r.is_some() { self.concessoes.estado(TIPO, NOME, &h) } else { "sem_concessao" },
             "regras": r.as_ref().map(|r| r.regras.len()).unwrap_or(0),
             "pasta": self.pasta(r.as_ref()).display().to_string(),
+            "pastas": r.as_ref().map(|r| self.todas_as_pastas(r).iter().map(|p| p.display().to_string()).collect::<Vec<_>>()).unwrap_or_default(),
         })
     }
 
@@ -223,13 +239,20 @@ impl Downloads {
             rel.status = "nao_concedida".into();
             return rel;
         }
-        let pasta = self.pasta(Some(&regras));
-        let Ok(rd) = std::fs::read_dir(&pasta) else {
+        let mut arquivos: Vec<PathBuf> = vec![];
+        let mut lidas = 0;
+        for pasta in self.todas_as_pastas(&regras) {
+            if let Ok(rd) = std::fs::read_dir(&pasta) {
+                lidas += 1;
+                let mut a: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
+                a.sort();
+                arquivos.extend(a);
+            }
+        }
+        if lidas == 0 {
             rel.status = "erro".into();
             return rel;
-        };
-        let mut arquivos: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
-        arquivos.sort();
+        }
         let agora = crate::util::agora();
         for f in arquivos {
             let Ok(meta) = std::fs::symlink_metadata(&f) else { continue };
@@ -283,17 +306,18 @@ impl Downloads {
         self.log().into_iter().rev().take(limite.clamp(1, MAX_LOG)).collect()
     }
 
-    /// `ultimo` desfaz o último movimento; `hoje` desfaz todos de hoje (do mais novo ao mais velho).
-    /// Só volta o que ainda está onde foi posto e cujo lugar de origem está livre.
+    /// `ultimo` desfaz o último movimento; `hoje` desfaz todos de hoje e `7dias` os dos últimos 7 dias
+    /// (do mais novo ao mais velho). Só volta o que ainda está onde foi posto e cujo lugar de origem está livre.
     pub fn desfazer(&self, escopo: &str) -> Result<Value, String> {
-        if !["ultimo", "hoje"].contains(&escopo) {
-            return Err("escopo: ultimo ou hoje".into());
+        if !["ultimo", "hoje", "7dias"].contains(&escopo) {
+            return Err("escopo: ultimo, hoje ou 7dias".into());
         }
         let mut lista = self.log();
         let inicio = {
             use chrono::TimeZone;
             let d = crate::util::local(crate::util::agora()).date_naive().and_hms_opt(0, 0, 0).unwrap();
-            chrono::Local.from_local_datetime(&d).earliest().map(|x| x.timestamp() as f64).unwrap_or(0.0)
+            let hoje = chrono::Local.from_local_datetime(&d).earliest().map(|x| x.timestamp() as f64).unwrap_or(0.0);
+            if escopo == "7dias" { hoje - 6.0 * 86_400.0 } else { hoje }
         };
         let mut candidatos: Vec<usize> = (0..lista.len()).rev().filter(|&i| lista[i]["desfeito"] != json!(true) && (escopo == "ultimo" || lista[i]["ts"].as_f64().unwrap_or(0.0) >= inicio)).collect();
         if escopo == "ultimo" {
@@ -320,6 +344,7 @@ impl Downloads {
 pub const EXEMPLO: &str = "\
 # Regras de Downloads. Para valer: orion downloads conceder
 pasta: ~/Downloads
+# pastas: [~/Desktop]   # mais pastas organizadas pelas mesmas regras (até 5)
 regras:
   - {extensoes: [pdf], padrao: \"fatura*\", destino: ~/Documents/Faturas}
   - {extensoes: [jpg, jpeg, png, webp], destino: ~/Documents/Imagens baixadas}
