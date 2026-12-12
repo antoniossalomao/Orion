@@ -973,7 +973,7 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
             let tb = Arc::new(tb);
             tb.retomar_fila();
             let ex = Arc::new(ex);
-            relogio_de_rotinas(rotinas.clone(), ex.clone());
+            relogio_de_rotinas(rotinas.clone(), ex.clone(), ops.clone());
             (Some(ex), Some(tb))
         }
         None => (None, None),
@@ -1512,7 +1512,7 @@ mod tests {
 /// Gatilho `horario` das rotinas (F12.11): a cada minuto novo, roda as concedidas daquele HH:MM.
 /// O executor confere concessão, pânico e não perturbe (REGRAS.md: automação sua vale pelo arquivo
 /// concedido; pânico é corte; não perturbe só segura).
-fn relogio_de_rotinas(rotinas: Arc<orion_core::rotinas::RotinaStore>, ex: Arc<orion_core::rotinas::Executor>) {
+fn relogio_de_rotinas(rotinas: Arc<orion_core::rotinas::RotinaStore>, ex: Arc<orion_core::rotinas::Executor>, ops: Arc<orion_store::ops::Operations>) {
     tokio::spawn(async move {
         let mut ultimo = String::new();
         loop {
@@ -1522,14 +1522,40 @@ fn relogio_de_rotinas(rotinas: Arc<orion_core::rotinas::RotinaStore>, ex: Arc<or
                 let (r, a) = (rotinas.clone(), agora.clone());
                 let devidas = tokio::task::spawn_blocking(move || r.devidas(&a)).await.unwrap_or_default();
                 for nome in devidas {
-                    let ex = ex.clone();
+                    let (ex, ops, hora) = (ex.clone(), ops.clone(), agora.clone());
                     tokio::spawn(async move {
                         let r = ex.executar(&nome, "horario").await;
                         tracing::info!(target: "orion.audit", "rotina_horario rotina={nome} status={}", r.status);
+                        // ninguém olhando no horário: o resultado vira aviso (app e Telegram, pela matriz de avisos; F12.05)
+                        let texto = aviso_de_rotina(&nome, &hora, &r.status, &r.motivo);
+                        let marca = format!("rotina:{nome}:{}:{hora}", chrono::Local::now().format("%Y%m%d"));
+                        let _ = ops.notify("rotina", &texto, Some(&marca), false);
                     });
                 }
             }
             tokio::time::sleep(std::time::Duration::from_secs(20)).await;
         }
     });
+}
+
+/// Texto do aviso de uma rotina que rodou pelo horário.
+pub fn aviso_de_rotina(nome: &str, hora: &str, status: &str, motivo: &str) -> String {
+    let estado = match status {
+        "concluida" => "concluída",
+        "aguardando_aprovacao" => "esperando a sua aprovação",
+        "recusada" => "não rodou",
+        "nao_concedida" => "sem concessão",
+        _ => "falhou",
+    };
+    let extra = if motivo.is_empty() { String::new() } else { format!(" ({})", motivo.chars().take(120).collect::<String>()) };
+    format!("Rotina {nome} das {hora}: {estado}{extra}")
+}
+
+#[cfg(test)]
+mod aviso_rotina_tests {
+    #[test]
+    fn aviso_diz_o_estado() {
+        assert_eq!(super::aviso_de_rotina("manha", "08:45", "aguardando_aprovacao", ""), "Rotina manha das 08:45: esperando a sua aprovação");
+        assert_eq!(super::aviso_de_rotina("m", "07:00", "recusada", "não perturbe"), "Rotina m das 07:00: não rodou (não perturbe)");
+    }
 }
