@@ -93,6 +93,7 @@ pub struct Opcoes {
 
 pub fn default_registry(store: Arc<Store>, o: Opcoes) -> anyhow::Result<ToolRegistry> {
     let mut reg = ToolRegistry::new(memory_tools(store))?;
+    reg.register(super::calc::tool())?;
     for t in o.desktop {
         reg.register(t)?;
     }
