@@ -387,6 +387,20 @@ impl Janela {
             v.insert("density".into(), json!(usize::from(c)));
         }
         v.insert("sys.boot".into(), json!(orion_client::onboarding::autostart()));
+        // Uso e Modelos: o que o núcleo contou agora; sem resposta a chave fica de fora e a tela diz que não há dados
+        let cota = self.api.get("/config/cota").await.ok();
+        if let Some(c) = &cota {
+            v.insert("uso.apis".into(), crate::janela_uso::barras_cota(c));
+        }
+        if let Ok(b) = self.api.get("/budget").await {
+            v.insert("uso.assinaturas".into(), crate::janela_uso::barras_assinaturas(&b["quotas"]));
+        }
+        if let Ok(o) = self.api.get("/config/provedores/ordem").await {
+            v.insert("modelos.ordem".into(), crate::janela_uso::linhas_ordem(&o, cota.as_ref().unwrap_or(&Value::Null)));
+        }
+        if let Ok(m) = self.api.get("/modelos-locais").await {
+            v.insert("modelos.locais".into(), crate::janela_uso::linhas_locais(&m));
+        }
         Value::Object(v)
     }
 

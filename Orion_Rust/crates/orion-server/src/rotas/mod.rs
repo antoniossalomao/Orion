@@ -95,6 +95,7 @@ pub fn router(st: Estado) -> Router {
         .route("/budget", get(budget_status).put(budget_configure))
         .route("/budget/calibrate", post(budget_calibrate))
         .route("/modo", get(modo_estado))
+        .route("/config/cota", get(cota_resumo))
         .route("/config/chaves", get(chaves_estado))
         .route("/config/chave", post(chave_guardar))
         .route("/config/provedores/ordem", get(provedores_ordem).post(provedores_ordem_salvar))
