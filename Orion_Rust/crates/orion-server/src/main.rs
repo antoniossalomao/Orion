@@ -6,6 +6,7 @@
 
 mod appmode;
 mod janela;
+mod janela_avisos;
 mod janela_anexos;
 mod janela_extras;
 mod janela_canvas;
@@ -547,7 +548,7 @@ fn rodar(cli: Cli) -> anyhow::Result<i32> {
         use futures::StreamExt;
         return tokio::runtime::Runtime::new()?.block_on(async {
             let path = std::fs::canonicalize(model)?;
-            let generator = embedded::generator(path, *gpu);
+            let generator = embedded::generator(path, *gpu, 0);
             let mut stream = generator(vec![serde_json::json!({"role": "system", "content": orion_ai::gateway::AVISO_RESERVA}), serde_json::json!({"role": "user", "content": "Responda apenas o resultado: 2 + 2. /no_think"})]);
             let mut text = String::new();
             let mut finished = false;

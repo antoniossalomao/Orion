@@ -3,7 +3,8 @@
 //! Não é ferramenta do modelo: é um comando do próprio Antônio, então o destino é fixo e estreito
 //! (REGRAS.md: captura rápida e briefing não passam pelo modelo): só dentro de
 //! `<vault>/<pasta de captura>`, nome de arquivo gerado aqui, um arquivo novo por captura (nunca
-//! sobrescreve), texto até `MAX_TEXTO` e foto até `MAX_FOTO`.
+//! sobrescreve), texto até `MAX_TEXTO` e foto até `MAX_FOTO`. Texto com segredo ou dado pessoal não vira
+//! nota (F02.24, `vault_guard`).
 
 use crate::util::{agora, local};
 use std::io::Write;
@@ -105,6 +106,7 @@ impl Capturer {
 
     /// Grava uma nota pronta (com o próprio frontmatter); o título vira o nome do arquivo.
     pub fn save_markdown(&self, titulo: &str, conteudo: &str) -> R<PathBuf> {
+        crate::vault_guard::checar(&format!("{titulo}\n{conteudo}")).map_err(CaptureError)?;
         let (_, _, c) = self.carimbo();
         Self::gravar(&self.pasta()?, &format!("{c} - {}", resumo(titulo, "leitura")), ".md", conteudo.as_bytes())
     }
@@ -122,6 +124,7 @@ impl Capturer {
         let tag = if ["texto", "link", "voz", "pesquisa", "transcricao"].contains(&origem) { origem } else { "texto" };
         let fonte = if ["telegram", "orion"].contains(&fonte) { fonte } else { "telegram" };
         let nota = format!("---\ndate: {data}\nhora: {hora}\nfonte: {fonte}\ntags: [captura, {tag}]\n---\n\n{texto}\n");
+        crate::vault_guard::checar(&nota).map_err(CaptureError)?;
         Self::gravar(&self.pasta()?, &format!("{c} - {}", resumo(texto, "captura")), ".md", nota.as_bytes())
     }
 
@@ -138,6 +141,8 @@ impl Capturer {
             return err(format!("imagem passa de {} MB", MAX_FOTO / 1024 / 1024));
         }
         let legenda: String = legenda.trim().chars().take(MAX_TEXTO).collect();
+        // antes da foto: com segredo na legenda, nem a imagem fica no vault
+        crate::vault_guard::checar(&legenda).map_err(CaptureError)?;
         let (data, hora, c) = self.carimbo();
         let pasta = self.pasta()?;
         let anexos = pasta.join("anexos");

@@ -87,11 +87,13 @@ impl Janela {
                 Err(e) => Err(e),
             },
             "canvas_chat" => self.canvas_chat(arg).await,
+            // menu do Maestro no canvas: a mesma escolha de Configurações › Sistema › Maestro
+            "maestro_agente" => self.api.put("/canvas-config", json!({"maestro": s(arg, "agent")})).await.map(|_| Value::Null),
             "canvas_espaco" => self.canvas_espaco(arg).await,
             "maestro_planejar" => match self.espaco_atual().await {
                 Ok(ws) => {
                     if let Some(m) = arg["maestro"].as_str().filter(|m| !m.is_empty()) {
-                        let _ = self.api.put("/canvas-config", json!({"agent":m})).await;
+                        let _ = self.api.put("/canvas-config", json!({"maestro":m})).await;
                     }
                     self.api.post(&format!("/canvas/{ws}/missao"), json!({"pedido":s(arg,"pedido")})).await.map(|_| Value::Null)
                 }

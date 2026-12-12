@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 orion-policy.workspace = true
 orion-store.workspace = true
+orion-vault.workspace = true
 orion-mcp.workspace = true
 orion-ai.workspace = true
 anyhow.workspace = true
@@ -26,7 +27,7 @@ chrono.workspace = true
 include_dir.workspace = true
 tempfile.workspace = true
 libc.workspace = true
-chrono-tz.workspace = true
+jiff.workspace = true
 parking_lot.workspace = true
 sha2.workspace = true
 hex.workspace = true

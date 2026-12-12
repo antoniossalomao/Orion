@@ -1191,6 +1191,14 @@ fn SettingsHost(ctx: Ctx) -> Element {
             av.set(a);
         }
     });
+    // Nome novo (Configurações › Conta) vale na saudação sem reabrir.
+    let apelido = use_signal_sync(|| None::<String>);
+    use_effect(move || {
+        if let Some(n) = apelido.read().clone() {
+            let mut nome = ctx.name;
+            nome.set(n);
+        }
+    });
     let (l_set, l_act) = (link.clone(), link);
     let cmd_w = cmd;
     let bridge = orion_settings::link::Bridge {
@@ -1198,6 +1206,10 @@ fn SettingsHost(ctx: Ctx) -> Element {
             if let (true, Some(pick)) = (matches!(key, "font" | "size" | "width" | "motion"), value.as_u64()) {
                 let mut a = aparencia;
                 a.set(Some((key.to_string(), pick as usize)));
+            }
+            if let Some(n) = value.as_str().filter(|_| key == "call").map(|n| n.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|n| !n.is_empty()) {
+                let mut a = apelido;
+                a.set(Some(n));
             }
             l_set.notify("cfg_set", json!({"key":key,"value":value}))
         }),
@@ -1216,7 +1228,7 @@ fn SettingsHost(ctx: Ctx) -> Element {
     };
     let init = match values.read().as_ref() {
         Some(v) if v.is_object() => json!({"values": v}),
-        Some(_) => json!({"values":{"name":ctx.name.read().clone(),"call":ctx.name.read().clone(),"tools.0":true,"auto":false}}),
+        Some(_) => json!({"values":{"call":ctx.name.read().clone(),"tools.0":true,"auto":false}}),
         None => return rsx! {},
     };
     rsx! {

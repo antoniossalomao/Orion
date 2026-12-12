@@ -25,6 +25,7 @@
 - `ORION.md` é a única fonte do estado. Ao concluir uma mudança relevante, atualize a etapa e, se for decisão, registre-a com data no registro de decisões.
 - `ARQUITETURA.md` muda quando um módulo muda de papel ou quando entra uma saída nova para fora do computador.
 - `REGRAS.md` muda quando entra ou sai um princípio. Cada princípio cita onde é imposto e o teste que o prova.
+- `CHANGELOG.md` recebe, em `[Não lançado]`, cada mudança que o usuário percebe; ao publicar, a seção vira a versão nova.
 - `ORION_LEGADO.md` é referência histórica no Git (commit 165c916).
 - Não crie novo arquivo `.md` de documentação sem pedido do Antônio.
 

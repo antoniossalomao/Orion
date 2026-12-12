@@ -160,8 +160,8 @@ pub fn apply_tool_permissions(
 /// Política com audit no banco: falha de gravação nega o que não for leitura
 /// (REGRAS.md: falha de auditoria nega a ação).
 pub fn build_policy(settings: &Settings, ops: Option<Arc<Operations>>) -> PolicyEngine {
-    let mut safe = orion_policy::paths::default_safe_roots();
-    safe.extend(settings.extra_safe_roots.iter().cloned());
+    // F10.23: Documentos, Downloads, Área de trabalho, a pasta dos projetos e as que você adicionou
+    let safe = orion_policy::paths::trusted_roots(&settings.repos, &settings.extra_safe_roots);
     let guard = PathGuard { protected_roots: vec![project_root()], safe_roots: safe, system_roots: orion_policy::paths::system_roots(), blocked_roots: settings.blocked_roots.clone() };
     let approvals = Arc::new(ApprovalStore::new(settings.approval_ttl_s, orion_policy::wall_clock()));
     PolicyEngine::new(guard).with_approvals(approvals).with_audit(Arc::new(move |evento| {
@@ -234,7 +234,7 @@ fn has_local(settings: &Settings) -> bool {
 
 fn install_local_backend(gateway: ChatGateway, settings: &Settings) -> ChatGateway {
     if let Some(path) = &settings.local_model_path {
-        *gateway.embedded_local.lock() = Some(crate::embedded::generator(path.clone(), settings.local_model_gpu));
+        *gateway.embedded_local.lock() = Some(crate::embedded::generator(path.clone(), settings.local_model_gpu, settings.local_model_keep_min));
     }
     gateway
 }
@@ -795,10 +795,12 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         {
             // O registro fica pronto; a política filtra e nega o grupo sem opt-in.
             use orion_core::tools::*;
+            // F02.24: o mesmo vault do diário (configurado ou detectado) não recebe segredo pelas ferramentas de arquivo
+            let vault_das_ferramentas = settings.vault_dir.clone().or_else(orion_vault::detect_vault_path);
             o.desktop.extend(desktop::desktop_tools(60.0, 8000));
-            o.desktop.extend(fs_tools::fs_tools());
+            o.desktop.extend(fs_tools::fs_tools(vault_das_ferramentas.clone()));
             o.desktop.extend(system_tools::system_tools(15.0));
-            o.desktop.extend(documents::document_tools());
+            o.desktop.extend(documents::document_tools(vault_das_ferramentas));
             o.desktop.extend(media::media_tools(15.0));
             if let Some(v) = &vision {
                 o.desktop.extend(vision::vision_tools(v.clone(), settings.data_dir.join("capturas"), 20.0));

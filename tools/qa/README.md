@@ -22,6 +22,6 @@ cd tools\qa
 ## Limites conhecidos (nada disto foi executado: sem Windows no ambiente de criação)
 - Validado só: sintaxe Python (`compileall`), `ruff`, e lógica de mascarar/docx/JSON em Linux. **Não rodou em Windows.**
 - UAC roda na área segura: sem Administrador, `instalador` pula esses passos (use desktop use) ou rode o runner elevado.
-- iced expõe pouca árvore de acessibilidade: seletores por texto (`clicar_texto`) e fluxos por teclado são palpites em PT-BR; ajuste os textos em `areas/*.py` na 1ª execução real.
+- As janelas agora são Dioxus (WebView2), que expõe a árvore de acessibilidade do navegador; os roteiros foram escritos para a interface anterior em iced, então seletores por texto (`clicar_texto`) e fluxos por teclado são palpites em PT-BR. Ajuste os textos em `areas/*.py` na 1ª execução real.
 - Flags assumidas e não confirmadas: `ORION_PORT`, `orion serve`, `orion set-password --stdin` (existe no código), campos de login (usuário→Tab→senha→Enter).
 - Fora do escopo: Modelos, Agente, Vault, Voz/Câmera/Telegram/MCP, desempenho (a skill cobre com desktop use).

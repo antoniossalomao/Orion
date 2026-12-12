@@ -9,9 +9,7 @@ version = 2
 yanked = "deny"
 # Cada exceção tem motivo e é dívida rastreada no issue #135 (remover ao atualizar a dependência).
 ignore = [
-    { id = "RUSTSEC-2026-0187", reason = "lopdf (printpdf 0.7 e pdf-extract 0.7): corrigido só na 0.42; exige trocar as bibliotecas de PDF. Entrada de PDF vem do próprio usuário." },
-    { id = "RUSTSEC-2026-0543", reason = "chrono sem manutenção; sem substituto seguro ainda." },
-    { id = "RUSTSEC-2026-0555", reason = "chrono-tz sem manutenção; sem substituto seguro ainda." },
+    { id = "RUSTSEC-2026-0543", reason = "chrono sem manutenção; vem também de dependências de terceiros (audio_tools via oww-rs, lopdf), então não sai só trocando o nosso uso." },
 ]
 
 [licenses]
