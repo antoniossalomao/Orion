@@ -30,14 +30,16 @@ A V1 traz a janela principal inteira em Dioxus (a interface anterior, em iced, f
 
 ## O que o Orion faz
 
-- **Conversa com ferramentas:** chat em streaming, anexos (até 8 por mensagem), ferramentas do computador e da web sob política de risco, cartão de aprovação no próprio chat e painel de contexto com arquivos, diff, terminal e artefatos.
+- **Conversa com ferramentas:** chat em streaming com Markdown, anexos (até 8 por mensagem), ferramentas do computador e da web sob política de risco, cartão de aprovação no próprio chat, comandos de barra e painel de contexto com projeto, branch, arquivos, diff, terminal e artefatos.
+- **Ferramentas próprias:** arquivos, comandos, documentos (txt, md, html, csv, docx, xlsx, pdf e pptx), calculadora exata (`calcular`, sem shell), navegador guiado, visão e organizador de Downloads e Área de Trabalho com desfazer de 7 dias.
 - **Custo zero de API:** só cotas gratuitas (Gemini, Groq, OpenRouter e outros), modelo local GGUF e as CLIs das assinaturas oficiais (no chat, Claude Code e Codex). O gateway troca de provedor quando um falha, e o uso aparece em Configurações › Uso.
 - **Memória no vault:** fatos com fonte e data, busca por palavra-chave e por vetor, notas do Obsidian indexadas, grafo da memória e sincronização do vault com o GitHub.
 - **Aprovação por classe de risco:** o que executa ou apaga pede aprovação por botão, e pastas do sistema pedem aprovação a cada vez; voz, palmas e gestos nunca aprovam. Segredos são barrados antes de gravar no vault. O pânico (Ctrl+Alt+P) corta rede, execução, tela e escuta.
 - **Maestro:** canvas infinito com chats, notas e páginas ligados por setas, e missões que o Maestro divide em subtarefas para as CLIs.
 - **Voz e visão locais:** palavra "Orion" e duas palmas (sempre locais; o instalador as liga e Configurações desliga), ditado por Whisper local, voz ao vivo, Face ID com YuNet e SFace, objetos e gestos na GPU.
 - **Sempre à mão:** bandeja, ilha de desktop no topo da tela, mini-janela, captura rápida e atalhos globais.
-- **Canal do celular:** Telegram (texto, voz, foto e botões de aprovação), só para os IDs permitidos.
+- **Rotinas:** por frase, palmas, tecla, Telegram ou horário (`gatilhos: [{tipo: horario, valor: "08:45"}]`), sempre depois da sua concessão; o resultado chega como aviso no app e no Telegram.
+- **Canal do celular:** Telegram (texto, voz, foto e botões de aprovação, `/status`, `/nuvem`, `/briefing voz`), só para os IDs permitidos.
 
 ## Instalação no Windows
 
@@ -69,9 +71,9 @@ A barra lateral traz Nova conversa, Memória e Maestro; o item **Mais** abre Bus
 | Tela | Para que serve |
 |---|---|
 | **Início** | Orbe e caixa de conversa com anexar, ditar, voz, seletor de projeto e de modelo. É onde a janela abre depois de entrar. |
-| **Conversa** | Mensagens em streaming com o modelo que respondeu e botão de copiar, ditado e voz, ferramentas em linhas planas, cartões de aprovação e o aviso antes de enviar dado privado (**Enviar mesmo assim** ou **Cancelar**). No topo, o seletor de modelo (Auto, Orion pelas APIs gratuitas, ou Claude e Codex pela assinatura) e de esforço, e o menu da conversa (fixar, renomear, abrir nota no vault, arquivar e apagar com segundo clique). O painel de contexto à direita tem as abas Contexto, Arquivos, Diff, Terminal e Artefatos. |
+| **Conversa** | Mensagens em streaming com Markdown, o modelo que respondeu, Copiar e Gerar outra resposta, e Editar no seu pedido (Enter envia, Esc cancela); ditado e voz, ferramentas em linhas planas, cartões de aprovação e o aviso antes de enviar dado privado (**Enviar mesmo assim** ou **Cancelar**). No topo, o seletor de modelo (Auto, Orion pelas APIs gratuitas, ou Claude e Codex pela assinatura) e de esforço, e o menu da conversa (fixar, renomear, abrir nota no vault, arquivar e apagar com segundo clique). O painel de contexto à direita mostra o projeto e o branch, e tem as abas Contexto, Arquivos (árvore da pasta do projeto com `M` nos alterados), Diff (a escrita que espera aprovação, com Aprovar e Negar), Terminal (comando que não é leitura pede Enter de novo) e Artefatos. |
 | **Memória** | Grafo do vault indexado: notas e fatos como nós e as ligações entre eles, com filtros, busca, forças, zoom e linha do tempo. Clique num nó para abrir a nota no editor. |
-| **Aprovações** | Pendências das conversas e das rotinas, com histórico do que foi aprovado ou negado e opção de desfazer. |
+| **Aprovações** | Pendências das conversas e das rotinas, com histórico do que foi aprovado ou negado. Desfazer devolve o arquivo ao estado de antes de uma escrita do Orion (últimas 50). |
 | **Projetos** | Lista com busca e criação de projeto (nome, instruções, pasta e repositório do GitHub). |
 | **Rotinas** | Rotinas com horário: rodar agora, ligar, desligar e criar. Arquivo editado perde a concessão anterior até ser revisto. |
 | **Maestro** | Canvas infinito com espaços, chats, notas, páginas e molduras. A saída de um chat só entra em outro por clique na seta, como dado. Peça uma missão e o Maestro monta as subtarefas, que você aprova antes de rodar. Ctrl+roda dá zoom; arrastar o vazio move. |
@@ -79,9 +81,12 @@ A barra lateral traz Nova conversa, Memória e Maestro; o item **Mais** abre Bus
 | **Conhecimento** | Fatos que o Orion aprendeu, agrupados e com a fonte. Editar ou esquecer muda a nota no vault. |
 | **Arquivadas** | Conversas arquivadas a pedido: desarquivar devolve à lista; apagar é de vez. |
 
+**Comandos de barra** (primeira palavra da mensagem, respondidos sem passar pelo modelo): `/mcp` (servidores e ferramentas bloqueadas), `/skill`, `/nuvem` (lista; `/nuvem claude <tarefa>` ou `/nuvem codex <tarefa>` abre uma), `/maestro <pedido>`, `/voz` e `/ajuda`. O que o modelo escreve nunca vira comando.
+
 **Camadas por cima da janela:**
 
 - **Paleta (Ctrl K):** busca conversas e notas do vault, abre páginas, Configurações, captura rápida e mini-janela, e oculta ou mostra a ilha de desktop.
+- **Isso? (Ctrl+Alt+I):** mostra a captura da tela e um campo "O que você quer saber sobre isso?"; a resposta aparece na própria camada.
 - **Captura rápida (Ctrl+Alt+O):** anota uma tarefa, lembrete, gasto ou nota sem abrir a conversa.
 - **Mini-janela (Ctrl+Alt+Espaço):** a conversa num quadro pequeno; Esc volta.
 - **Editor de notas:** abre a nota do vault com prévia e diff. Quando a sua versão e a do Orion diferem, a tela de conflito deixa escolher qual fica.
@@ -101,7 +106,7 @@ A barra lateral traz Nova conversa, Memória e Maestro; o item **Mais** abre Bus
 |---|---|---|
 | Ctrl+Alt+Espaço | Global | Mini-janela / ilha |
 | Ctrl+Alt+O | Global | Captura rápida |
-| Ctrl+Alt+I | Global | "Isso?": por enquanto só traz a janela para a frente |
+| Ctrl+Alt+I | Global | "Isso?": fotografa a tela e pergunta sobre ela (a imagem só sai do PC quando você envia a pergunta) |
 | Ctrl+Alt+P | Global | Pânico |
 | Ctrl K | Janela | Paleta |
 | Ctrl , | Janela | Configurações |
