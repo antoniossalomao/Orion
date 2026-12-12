@@ -195,17 +195,64 @@ fn cancel_drive(mut st: Signal<Form>, mut token: Signal<u64>) {
     f.tests.remove("drive");
 }
 
-/// Abre o seletor de pasta ou arquivo do sistema; sem ele (fora do Windows) o erro pede o caminho digitado.
-fn choose(mut st: Signal<Form>, link: Link, field: Field, key: &'static str) {
+/// O que cada botão Escolher abre.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pick {
+    Folder,
+    File,
+    Save,
+}
+
+/// Tipo de seletor, título e filtro para o campo `key` (`"skills"` na importação vira pasta).
+fn pick_for(key: &str, en: bool) -> (Pick, &'static str, Option<(&'static str, &'static [&'static str])>) {
+    match key {
+        "recovery" => (Pick::Save, tr(en, "Salvar recuperação do Orion", "Save Orion recovery"), Some((tr(en, "Arquivo de texto", "Text file"), &["txt"]))),
+        "import_path" => (Pick::File, tr(en, "Escolha o que importar", "Choose what to import"), Some((tr(en, "Exports e plugins", "Exports and plugins"), &["json", "jsonl", "zip", "toml"]))),
+        _ => (Pick::Folder, tr(en, "Escolha uma pasta para o Orion", "Choose a folder for Orion"), None),
+    }
+}
+
+/// Pasta onde o seletor abre: a do valor atual, se ela existir.
+fn start_dir(current: &str) -> Option<std::path::PathBuf> {
+    let path = std::path::Path::new(current.trim());
+    if current.trim().is_empty() {
+        return None;
+    }
+    if path.is_dir() {
+        return Some(path.to_path_buf());
+    }
+    path.parent().filter(|p| p.is_dir()).map(std::path::Path::to_path_buf)
+}
+
+/// Abre o seletor nativo neste processo, preso à janela do primeiro uso. Antes o pedido ia ao processo
+/// principal, que abria um PowerShell sem direito de vir para a frente: no Windows o seletor ficava atrás
+/// desta janela e o botão parecia não fazer nada. Cancelar deixa o campo como está.
+fn choose(mut st: Signal<Form>, field: Field, key: &'static str) {
     if st.read().busy {
         return;
     }
+    let window = dioxus::desktop::window();
     spawn(async move {
-        let which = if field == Field::ImportPath && st.read().import_kind == "skills" { "vault" } else { key };
-        match link.call("escolher", json!(which)).await {
-            Ok(Value::String(path)) => st.write().input(field, path),
-            Ok(_) => {}
-            Err(e) => st.write().error = e,
+        let (en, which, current) = {
+            let f = st.read();
+            let which = if field == Field::ImportPath && f.import_kind == "skills" { "vault" } else { key };
+            (f.language == "en", which, f.get(field).to_string())
+        };
+        let (pick, title, filter) = pick_for(which, en);
+        let mut dialog = rfd::AsyncFileDialog::new().set_title(title).set_parent(&*window.window);
+        if let Some(dir) = start_dir(&current) {
+            dialog = dialog.set_directory(dir);
+        }
+        if let Some((name, extensions)) = filter {
+            dialog = dialog.add_filter(name, extensions);
+        }
+        let picked = match pick {
+            Pick::Folder => dialog.pick_folder().await,
+            Pick::File => dialog.pick_file().await,
+            Pick::Save => dialog.set_file_name("Orion-recuperacao.txt").save_file().await,
+        };
+        if let Some(handle) = picked {
+            st.write().input(field, handle.path().display().to_string());
         }
     });
 }
@@ -295,7 +342,7 @@ fn App() -> Element {
                     div { class: "stage", key: "{step}",
                         match step {
                             0 => rsx! { StepAccount { st } },
-                            1 => rsx! { StepSecurity { st, link: link.clone() } },
+                            1 => rsx! { StepSecurity { st } },
                             2 => rsx! { StepNotes { st, link: link.clone() } },
                             3 => rsx! { StepKeys { st, link: link.clone() } },
                             4 => rsx! { StepLinks { st, link: link.clone() } },
@@ -455,7 +502,7 @@ fn StepAccount(st: Signal<Form>) -> Element {
 }
 
 #[component]
-fn StepSecurity(st: Signal<Form>, link: Link) -> Element {
+fn StepSecurity(st: Signal<Form>) -> Element {
     let f = st.read();
     let en = f.language == "en";
     let off = !idle(&f);
@@ -484,7 +531,7 @@ fn StepSecurity(st: Signal<Form>, link: Link) -> Element {
             note: tr(en, "O código aparece na tela ao final. Guarde-o fora da pasta de dados.", "The code is shown at the end. Keep it outside the data folder."), disabled: off,
             choose_label: tr(en, "Escolher", "Choose"),
             on_input: move |v| st.write().input(Field::Recovery, v),
-            on_choose: move |_| choose(st, link.clone(), Field::Recovery, "recovery") }
+            on_choose: move |_| choose(st, Field::Recovery, "recovery") }
     }
 }
 
@@ -493,15 +540,15 @@ fn StepNotes(st: Signal<Form>, link: Link) -> Element {
     let f = st.read();
     let en = f.language == "en";
     let off = !idle(&f);
-    let (l1, l2, l3) = (link.clone(), link.clone(), link.clone());
+    let l3 = link.clone();
     rsx! {
         Head { n: 3, topic: tr(en, "NOTAS", "NOTES"), title: tr(en, "Notas e projetos", "Notes and projects"), lead: tr(en, "Tudo opcional.", "All optional.") }
         PathField { label: tr(en, "Vault (segundo cérebro)", "Vault (second brain)"), value: f.vault.clone(), placeholder: tr(en, "Pasta do vault", "Vault folder"), note: "", disabled: off,
             choose_label: tr(en, "Escolher", "Choose"),
-            on_input: move |v| st.write().input(Field::Vault, v), on_choose: move |_| choose(st, l1.clone(), Field::Vault, "vault") }
+            on_input: move |v| st.write().input(Field::Vault, v), on_choose: move |_| choose(st, Field::Vault, "vault") }
         PathField { label: tr(en, "Pasta dos projetos", "Projects folder"), value: f.projects.clone(), placeholder: tr(en, "Seus repositórios", "Your repositories"), note: "", disabled: off,
             choose_label: tr(en, "Escolher", "Choose"),
-            on_input: move |v| st.write().input(Field::Projects, v), on_choose: move |_| choose(st, l2.clone(), Field::Projects, "projects") }
+            on_input: move |v| st.write().input(Field::Projects, v), on_choose: move |_| choose(st, Field::Projects, "projects") }
         div { class: "fld",
             label { class: "label", {tr(en, "Token do GitHub", "GitHub token")} }
             div { class: "pf",
@@ -559,7 +606,7 @@ fn StepLinks(st: Signal<Form>, link: Link) -> Element {
     let off = !idle(&f);
     let token: Signal<u64> = use_signal(|| 0);
     let waiting = f.testing == Some("drive");
-    let (l_test, l_pick, l_drive, l_oauth) = (link.clone(), link.clone(), link.clone(), link.clone());
+    let (l_test, l_drive, l_oauth) = (link.clone(), link.clone(), link.clone());
     let tg = "ORION_TELEGRAM_TOKEN";
     rsx! {
         Head { n: 5, topic: "TELEGRAM · BACKUP", title: tr(en, "Telegram e backup", "Telegram and backup"), lead: tr(en, "Tudo opcional.", "All optional.") }
@@ -580,7 +627,7 @@ fn StepLinks(st: Signal<Form>, link: Link) -> Element {
         }
         PathField { label: tr(en, "Pasta das cópias locais", "Local backup folder"), value: f.backup.clone(), placeholder: tr(en, "Cifradas com sua senha · últimas 7", "Encrypted with your password · last 7"), note: "", disabled: off,
             choose_label: tr(en, "Escolher", "Choose"),
-            on_input: move |v| st.write().input(Field::Backup, v), on_choose: move |_| choose(st, l_pick.clone(), Field::Backup, "backup") }
+            on_input: move |v| st.write().input(Field::Backup, v), on_choose: move |_| choose(st, Field::Backup, "backup") }
         div { class: "drive",
             div { class: "dh",
                 b { "Google Drive" }
@@ -615,7 +662,7 @@ fn StepImport(st: Signal<Form>, link: Link) -> Element {
     let f = st.read();
     let en = f.language == "en";
     let off = !idle(&f);
-    let (l_pick, l_add) = (link.clone(), link.clone());
+    let l_add = link.clone();
     let kinds: Vec<(String, String)> = vec![("history".into(), tr(en, "Histórico", "History").into()), ("mcp".into(), "MCP".into()), ("plugin".into(), "Plugin ZIP".into()), ("skills".into(), "Skills".into())];
     let sources: Vec<(String, String)> = ["Claude", "Codex", "ChatGPT"].iter().map(|s| (s.to_string(), s.to_string())).collect();
     let detected: Vec<(usize, String)> = f.detected.iter().enumerate().map(|(i, d)| (i, format!("{} · {}", d["source"].as_str().unwrap_or(""), d["kind"].as_str().unwrap_or("")))).collect();
@@ -642,7 +689,7 @@ fn StepImport(st: Signal<Form>, link: Link) -> Element {
         }
         PathField { label: tr(en, "Arquivo ou pasta", "File or folder"), value: f.import_path.clone(), placeholder: tr(en, "Escolha o que importar", "Choose what to import"), note: "", disabled: off,
             choose_label: tr(en, "Escolher", "Choose"),
-            on_input: move |v| st.write().input(Field::ImportPath, v), on_choose: move |_| choose(st, l_pick.clone(), Field::ImportPath, "import_path") }
+            on_input: move |v| st.write().input(Field::ImportPath, v), on_choose: move |_| choose(st, Field::ImportPath, "import_path") }
         if !detected.is_empty() {
             div { class: "chips found",
                 for (i, label) in detected {
@@ -703,5 +750,35 @@ fn StepDone(st: Signal<Form>, link: Link) -> Element {
         if f.warnings > 0 {
             p { class: "hint bad", {tr(en, "Algumas chaves não foram salvas; cadastre depois em Configurações.", "Some keys were not saved; add them later in Settings.")} }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cada_campo_abre_o_seletor_certo() {
+        for key in ["vault", "projects", "backup"] {
+            assert_eq!(pick_for(key, false).0, Pick::Folder);
+        }
+        let (pick, _, filter) = pick_for("recovery", false);
+        assert_eq!(pick, Pick::Save);
+        assert_eq!(filter.unwrap().1, &["txt"]);
+        let (pick, _, filter) = pick_for("import_path", true);
+        assert_eq!(pick, Pick::File);
+        assert_eq!(filter.unwrap().1, &["json", "jsonl", "zip", "toml"]);
+    }
+
+    #[test]
+    fn seletor_abre_na_pasta_do_valor_atual() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_str().unwrap();
+        assert_eq!(start_dir(root), Some(dir.path().to_path_buf()));
+        let file = dir.path().join("Orion-recuperacao.txt");
+        assert_eq!(start_dir(file.to_str().unwrap()), Some(dir.path().to_path_buf()));
+        assert_eq!(start_dir(""), None);
+        assert_eq!(start_dir("   "), None);
+        assert_eq!(start_dir(&dir.path().join("nao/existe/x").to_string_lossy()), None);
     }
 }

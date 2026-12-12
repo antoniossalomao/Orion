@@ -21,6 +21,8 @@ serde_json.workspace = true
 tokio.workspace = true
 futures.workspace = true
 zeroize.workspace = true
+# Seletor nativo preso à janela (mesma versão e recursos que o dioxus-desktop já usa).
+rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
 
 [dev-dependencies]
 tempfile.workspace = true

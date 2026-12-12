@@ -2,7 +2,7 @@
 //! dela (testar chave, criar a conta, escolher pasta…) com o núcleo que já está aberto aqui.
 use futures::future::BoxFuture;
 use serde_json::{json, Value};
-use std::io::{BufRead, Write};
+use std::io::Write;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
@@ -37,8 +37,7 @@ pub fn run(defaults: Value, rt: tokio::runtime::Handle, handler: Handler) -> Res
     };
     send(&stdin, json!({"init": defaults}));
     let configured = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    for line in std::io::BufReader::new(stdout).lines().map_while(Result::ok) {
-        let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+    for v in orion_ui::ipc::json_lines(std::io::BufReader::new(stdout)) {
         let id = v["id"].as_u64().unwrap_or(0);
         let op = v["op"].as_str().unwrap_or("").to_string();
         let arg = v["arg"].clone();
