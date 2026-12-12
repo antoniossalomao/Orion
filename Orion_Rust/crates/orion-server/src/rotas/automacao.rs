@@ -318,6 +318,15 @@ pub async fn testar_servidor_mcp(_: Admin, State(st): State<Estado>, Path(nome):
     Ok(Json(r))
 }
 
+/// Aceita a nova descrição das ferramentas que mudaram no servidor (proteção contra rug pull, F19.04):
+/// comando seu; a ferramenta volta na próxima conexão (Testar).
+pub async fn aceitar_mudancas_mcp(_: Admin, State(st): State<Estado>, Path(nome): Path<String>) -> ApiResult<Json<Value>> {
+    let Some(m) = &st.mcp else { return erro(409, "nenhum servidor MCP configurado em mcp.json") };
+    let n = m.aceitar_mudancas(&nome);
+    tracing::info!(target: "orion.audit", "mcp_mudancas_aceitas servidor={nome} ferramentas={n}");
+    Ok(Json(json!({"aceitas": n})))
+}
+
 /// Prompts de servidores MCP (REGRAS.md: recurso e prompt de MCP são dado, não comando): só você
 /// invoca, o modelo não os vê.
 pub async fn prompts_mcp(_: Admin, State(st): State<Estado>) -> Json<Value> {
