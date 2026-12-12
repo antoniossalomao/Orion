@@ -67,6 +67,11 @@ impl Ov {
     }
 }
 
+/// Aviso curto no rodapé da janela (some sozinho).
+pub fn show_toast(ov: Ov, msg: String) {
+    ov.toast(msg);
+}
+
 /// Tecla pressionada na janela: atalhos das camadas e Esc. Devolve `true` se tratou.
 pub fn on_key(ctx: Ctx, ov: Ov, e: &KeyboardEvent) -> bool {
     let m = e.modifiers();
