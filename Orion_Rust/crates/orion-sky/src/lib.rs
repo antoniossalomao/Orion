@@ -19,8 +19,6 @@ fn ease_in_out_cubic(p: f32) -> f32 {
         1.0 - (u * u * u) * 0.5
     }
 }
-#[cfg(feature = "iced")]
-use iced::widget::image as iced_image;
 use image::{Rgba, RgbaImage};
 use std::f32::consts::PI;
 use std::sync::{Arc, OnceLock};
@@ -404,7 +402,7 @@ impl OrionSky {
         }
     }
 
-    /// Tamanho do quadro de `render_image_handle`; refaz o fundo profundo só quando muda.
+    /// Tamanho do quadro padrão de `render_rgba`; refaz o fundo profundo só quando muda.
     pub fn set_size(&mut self, width: u32, height: u32) {
         if self.size != (width, height) {
             self.size = (width, height);
@@ -504,13 +502,6 @@ impl OrionSky {
                 self.shoot = None;
             }
         }
-    }
-
-    /// Gera o `Handle` de imagem RGBA 468×564 para exibição direta via `iced::widget::image`.
-    #[cfg(feature = "iced")]
-    pub fn render_image_handle(&self) -> iced_image::Handle {
-        let (w, h) = self.size;
-        iced_image::Handle::from_rgba(w, h, self.render_raw_rgba(w, h))
     }
 
     /// Renderiza o quadro atual em um `RgbaImage` usando os sprites 128×128 e composição `lighter`.
