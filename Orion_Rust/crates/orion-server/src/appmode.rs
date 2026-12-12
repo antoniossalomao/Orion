@@ -968,6 +968,7 @@ fn abrir_janela(api: orion_client::net::Api, runtime: &tokio::runtime::Runtime, 
     // aberto com o Windows: começa escondido na bandeja (sem bandeja não haveria como reabrir)
     let mut espera = fundo && bandeja;
     let mut pendente: Option<serde_json::Value> = None;
+    let mut novidades_vistas = false;
     loop {
         if espera {
             let ev = desp.acordar_rx.lock().recv();
@@ -987,6 +988,11 @@ fn abrir_janela(api: orion_client::net::Api, runtime: &tokio::runtime::Runtime, 
         // com a ilha de desktop, o Face ID sai da janela e vai para a ilha
         init["desk_island"] = serde_json::json!(_ilha.is_some());
         init["island_hidden"] = serde_json::json!(crate::ilha::oculta(&dados));
+        // a tarefa diária atualiza sem janela: as notas esperam a primeira abertura visível
+        if !novidades_vistas {
+            novidades_vistas = true;
+            abrir_o_que_mudou(init["language"] == "en");
+        }
         let r = orion_main::host::run_with(init.clone(), runtime.handle().clone(), crate::ilha::com_ilha(janela.handler(), dados.clone()), Some(rx));
         desp.definir_ativa(None);
         crate::ilha::janela_fechada();
@@ -1004,6 +1010,29 @@ fn abrir_janela(api: orion_client::net::Api, runtime: &tokio::runtime::Runtime, 
         };
         orion_client::onboarding::alert(&motivo);
         anyhow::bail!(motivo);
+    }
+}
+
+/// "O que mudou": depois de uma atualização, abre uma vez a tela do `Orion Setup.exe` que fica ao lado do app.
+/// Só com a marca `whats_new` no manifesto da instalação: um instalador antigo abriria o assistente de instalação.
+/// A própria tela marca a versão como vista, então ela não volta na abertura seguinte.
+fn abrir_o_que_mudou(english: bool) {
+    let Some(dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(std::path::Path::to_path_buf)) else { return };
+    let setup = dir.join("Orion Setup.exe");
+    if !setup.exists() || orion_updater::pending_whats_new(&dir).is_none() {
+        return;
+    }
+    let marca = std::fs::read(dir.join(orion_updater::MANIFEST))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .and_then(|manifesto| manifesto["whats_new"].as_bool())
+        .unwrap_or(false);
+    if !marca {
+        return;
+    }
+    let lang = if english { "--lang=en" } else { "--lang=pt" };
+    if let Err(e) = std::process::Command::new(&setup).arg("--whats-new").arg(&dir).arg(lang).spawn() {
+        tracing::warn!("\"O que mudou\" não abriu: {e}");
     }
 }
 
