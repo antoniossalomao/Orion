@@ -119,7 +119,14 @@ pub fn Inicio(props: InicioProps) -> Element {
     rsx! {
         div { class: "home",
             div { class: "eyebrow", span { dangerous_inner_html: orion_ui::BELT_SVG } "Seu espaço com Orion" }
-            h1 { "{greet(props.hora)}, " i { "{props.nome}" } "." }
+            // cada palavra sobe da própria máscara (stackyard.css: palavras-por-mascara); o leitor de tela lê a frase inteira
+            h1 { aria_label: "{greet(props.hora)}, {props.nome}.",
+                for (k, w) in greet(props.hora).split(' ').enumerate() {
+                    span { key: "{k}", class: "w sp", aria_hidden: "true", style: "--i:{k}", if k + 1 == greet(props.hora).split(' ').count() { "{w}," } else { "{w}" } }
+                }
+                i { class: "w", aria_hidden: "true", style: "--i:{greet(props.hora).split(' ').count()}", "{props.nome}" }
+                span { class: "w", aria_hidden: "true", style: "--i:{greet(props.hora).split(' ').count() + 1}", "." }
+            }
             div { class: "sphere", canvas { id: "esfera" } }
             div { class: "composer",
                 div { class: "box",
