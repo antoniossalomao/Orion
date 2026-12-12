@@ -1,13 +1,9 @@
 //! Lado do processo principal: abre a interface do primeiro uso como processo filho e atende os pedidos
 //! dela (testar chave, criar a conta, escolher pasta…) com o núcleo que já está aberto aqui.
-use futures::future::BoxFuture;
-use futures::FutureExt;
 use serde_json::{json, Value};
 use std::io::Write;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
-
-const FALHOU: &str = "O Orion encontrou um erro ao fazer isso. Os detalhes ficaram no log; tente de novo ou feche e abra o Orion.";
 
 /// Como o primeiro uso terminou.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,7 +15,7 @@ pub enum Outcome {
 }
 
 /// Atende um pedido da interface. `op` e `arg` seguem o protocolo de [`crate::ipc`].
-pub type Handler = Arc<dyn Fn(String, Value) -> BoxFuture<'static, Result<Value, String>> + Send + Sync>;
+pub type Handler = orion_ui::ipc::Handler;
 
 /// Abre a interface e só volta quando ela fecha. Bloqueia a thread que chama; os pedidos rodam em `rt`.
 pub fn run(defaults: Value, rt: tokio::runtime::Handle, handler: Handler) -> Result<Outcome, String> {
@@ -40,32 +36,19 @@ pub fn run(defaults: Value, rt: tokio::runtime::Handle, handler: Handler) -> Res
     };
     send(&stdin, json!({"init": defaults}));
     let configured = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    for v in orion_ui::ipc::json_lines(std::io::BufReader::new(stdout)) {
-        let id = v["id"].as_u64().unwrap_or(0);
-        let op = v["op"].as_str().unwrap_or("").to_string();
-        let arg = v["arg"].clone();
-        let fut = handler(op.clone(), arg);
-        let (stdin, configured) = (stdin.clone(), configured.clone());
-        rt.spawn(async move {
-            // Um pânico no pedido vira erro na tela: antes o pedido ficava sem resposta para sempre.
-            let r = match std::panic::AssertUnwindSafe(fut).catch_unwind().await {
-                Ok(r) => r,
-                Err(_) => Err(FALHOU.to_string()),
-            };
+    let marca = configured.clone();
+    // um pânico no pedido vira erro na tela (orion_ui::ipc::FALHOU): antes o pedido ficava sem resposta para sempre
+    orion_ui::ipc::serve_requests(
+        std::io::BufReader::new(stdout),
+        stdin,
+        &rt,
+        &handler,
+        Arc::new(move |op, r| {
             if op == "configurar" && r.is_ok() {
-                configured.store(true, std::sync::atomic::Ordering::SeqCst);
+                marca.store(true, std::sync::atomic::Ordering::SeqCst);
             }
-            if id != 0 {
-                let msg = match r {
-                    Ok(ok) => json!({"id":id,"ok":ok}),
-                    Err(err) => json!({"id":id,"err":err}),
-                };
-                let mut w = stdin.lock().unwrap();
-                let _ = writeln!(w, "{msg}");
-                let _ = w.flush();
-            }
-        });
-    }
+        }),
+    );
     let _ = child.wait();
     // as tarefas de `configurar` já enviadas terminam antes do canal fechar na prática; confere o sinal
     std::thread::sleep(std::time::Duration::from_millis(50));
