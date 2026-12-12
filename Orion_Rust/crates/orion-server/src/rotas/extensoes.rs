@@ -301,6 +301,58 @@ pub async fn configurar(_: Admin, State(st): State<Estado>, Json(b): Corpo) -> A
     Ok(Json(json!({"id": id, "state": "configured"})))
 }
 
+/// Configurações › Importar do Claude e do Codex: lê o que existe neste PC (as mesmas fontes do primeiro uso)
+/// e instala tudo inativo. Skills viram pacote sem concessão; servidores MCP entram desligados, sem confiança e
+/// sem segredo. Nada é executado (REGRAS.md: conteúdo externo é dado).
+pub async fn importar_local(_: Admin, State(st): State<Estado>) -> ApiResult<Corpo> {
+    let m = gerente(&st)?;
+    let _g = m.lock.lock().await;
+    let fontes = crate::onboarding_imports::detected();
+    let (mut skills, mut servidores, mut ignorados) = (0usize, 0usize, Vec::<String>::new());
+    for f in fontes.as_array().map(Vec::as_slice).unwrap_or(&[]) {
+        let path = PathBuf::from(f["path"].as_str().unwrap_or(""));
+        let origem = f["source"].as_str().unwrap_or("").to_string();
+        match f["kind"].as_str() {
+            Some("skills") => {
+                let m2 = m.clone();
+                let r = em_thread(move || -> anyhow::Result<usize> {
+                    let conv = crate::onboarding_imports::local_skills(&path)?;
+                    let n = conv.package.manifest.skills.len();
+                    m2.installer.install_snapshot(&conv.package, "import:local", false)?;
+                    Ok(n)
+                })
+                .await?;
+                match r {
+                    Ok(n) => skills += n,
+                    Err(_) => ignorados.push(format!("skills do {origem}")),
+                }
+            }
+            Some("mcp") => {
+                let lido = em_thread(move || crate::onboarding_imports::local_mcp(&path, &orion_core::util::which)).await?;
+                let Ok((conexoes, fora)) = lido else {
+                    ignorados.push(format!("config do {origem}"));
+                    continue;
+                };
+                ignorados.extend(fora);
+                for c in conexoes {
+                    let Ok(c) = parse_config(&c) else {
+                        ignorados.push(c["id"].as_str().unwrap_or("").to_string());
+                        continue;
+                    };
+                    if m.host.contains(c.id()) || m.host.len() >= 32 {
+                        continue;
+                    }
+                    m.save_connection(&c)?;
+                    m.host.insert(m.host.connection(c));
+                    servidores += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(Json(json!({"fontes": fontes.as_array().map_or(0, Vec::len), "skills": skills, "servidores": servidores, "ignorados": ignorados})))
+}
+
 pub async fn reconfigurar(_: Admin, State(st): State<Estado>, Path(id): Path<String>, Json(b): Corpo) -> ApiResult<Corpo> {
     let c = config_de(&b)?;
     validar_escopo(&st, c.scope())?;

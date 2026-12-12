@@ -1,0 +1,513 @@
+//! Configurações da janela Dioxus que dependem do núcleo além do simples liga/desliga: interruptores que mexem
+//! em mais de um recurso, listas lidas na hora (MCP, skills, voz, memória, atalhos, backup) e as ações com
+//! texto ou escolha (chaves de API, servidor MCP, importar, baixar modelo, foto de perfil, exportar).
+//!
+//! Sem dado real a lista não vai na resposta e a tela diz que não há dados, em vez de inventar número.
+use crate::janela::s;
+use orion_client::net::Api;
+use serde_json::{json, Map, Value};
+use std::path::{Path, PathBuf};
+
+/// Nomes no cofre das chaves que têm botão em Configurações › Modelos.
+const CHAVES: &[(&str, &str, &str)] = &[("key.gemini", "ORION_KEY_GEMINI", "Gemini"), ("key.groq", "ORION_KEY_GROQ", "Groq"), ("key.cohere", "ORION_KEY_COHERE", "Cohere")];
+
+/// Arquivos da foto de perfil, um por formato aceito; só um existe por vez.
+const AVATARES: &[(&str, &str)] = &[("avatar.png", "image/png"), ("avatar.jpg", "image/jpeg"), ("avatar.webp", "image/webp")];
+const AVATAR_MAX: usize = 10 * 1024 * 1024;
+
+/// Interruptores que viram uma mudança nas preferências de recursos (`/config/runtime`).
+pub fn e_recurso(key: &str) -> bool {
+    matches!(key, "auto.briefing" | "auto.research" | "auto.telegram" | "cam.presence" | "cam.objects")
+}
+
+/// Mudança nas preferências salvas para o interruptor `key`. A câmera só fica ligada enquanto algo a usa
+/// (REGRAS.md: opt-in não liga sozinho; o clique é o pedido).
+pub fn patch_recurso(key: &str, on: bool, saved: &Value) -> Option<Map<String, Value>> {
+    let mut p = Map::new();
+    let hora = |campo: &str, padrao: &str| if on { Some(s(saved, campo)).filter(|h| !h.is_empty()).unwrap_or(padrao).to_string() } else { String::new() };
+    match key {
+        "auto.briefing" => {
+            p.insert("briefing_at".into(), json!(hora("briefing_at", "07:30")));
+            if on {
+                p.insert("jobs_enabled".into(), json!(true));
+            }
+        }
+        "auto.research" => {
+            p.insert("research_at".into(), json!(hora("research_at", "03:00")));
+            if on {
+                p.insert("jobs_enabled".into(), json!(true));
+            }
+        }
+        "auto.telegram" => {
+            p.insert("telegram_enabled".into(), json!(on));
+        }
+        "cam.presence" | "cam.objects" => {
+            let presenca = if key == "cam.presence" { on } else { saved["presence_enabled"].as_bool().unwrap_or(false) };
+            let objetos = if key == "cam.objects" { on } else { saved["camera_watch"].as_bool().unwrap_or(false) };
+            p.insert("presence_enabled".into(), json!(presenca));
+            p.insert("camera_watch".into(), json!(objetos));
+            p.insert("camera".into(), json!(presenca || objetos));
+        }
+        _ => return None,
+    }
+    Some(p)
+}
+
+/// Valores dos interruptores de recurso a partir das preferências salvas.
+pub fn valores_recurso(saved: &Value, v: &mut Map<String, Value>) {
+    v.insert("auto.briefing".into(), json!(!s(saved, "briefing_at").is_empty()));
+    v.insert("auto.research".into(), json!(!s(saved, "research_at").is_empty()));
+    v.insert("auto.telegram".into(), json!(saved["telegram_enabled"].as_bool().unwrap_or(true)));
+    v.insert("cam.presence".into(), json!(saved["presence_enabled"].as_bool().unwrap_or(false)));
+    v.insert("cam.objects".into(), json!(saved["camera"].as_bool().unwrap_or(false) && saved["camera_watch"].as_bool().unwrap_or(false)));
+}
+
+/// Listas lidas do núcleo para as Configurações.
+pub async fn valores(api: &Api, dados: &Path, saved: &Value, v: &mut Map<String, Value>) {
+    if let Ok(c) = api.get("/mcp/connections").await {
+        v.insert("mcp.lista".into(), linhas_mcp(&c));
+    }
+    if let Ok(sk) = api.get("/skills").await {
+        v.insert("skills.lista".into(), lista_skills(&sk));
+    }
+    if let Ok(voz) = api.get("/voz/estado").await {
+        v.insert("voz.estado".into(), linhas_voz(&voz));
+    }
+    let (total, partes) = memoria();
+    if total > 0 {
+        v.insert("sys.ram".into(), json!(mb(total)));
+        v.insert("sys.ram.partes".into(), barras_memoria(total, &partes));
+    }
+    if cfg!(windows) {
+        let ativos = crate::segundo_plano::ATALHOS_ATIVOS.load(std::sync::atomic::Ordering::Relaxed);
+        let combos = orion_client::keys::GLOBAL.map(|a| orion_client::keys::effective(a.id));
+        v.insert("sys.atalhos".into(), json!([linha_atalhos(ativos, &combos)]));
+    }
+    let app = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
+    let baixada = app.as_deref().and_then(orion_updater::staged_version);
+    v.insert("sys.atualizacao".into(), json!([linha_atualizacao(env!("CARGO_PKG_VERSION"), baixada.as_deref())]));
+    let perfil = orion_core::onboarding::Profile::load(dados).ok().flatten();
+    let pasta = saved["backup_dir"].as_str().filter(|p| !p.is_empty()).map(PathBuf::from).or_else(|| perfil.as_ref().and_then(|p| p.backup.clone())).or_else(|| perfil.as_ref().filter(|p| p.drive_backup).map(|_| dados.join("backups")));
+    let drive = perfil.as_ref().is_some_and(|p| p.drive_backup);
+    v.insert("sys.backup".into(), match pasta {
+        Some(p) => json!([linha_backup(&p, drive, ultimo_arquivo(&p))]),
+        None => json!([]),
+    });
+}
+
+/// Foto de perfil guardada, como `data:` URL para a janela (ou vazio).
+pub fn avatar(dados: &Path) -> String {
+    for (nome, mime) in AVATARES {
+        if let Ok(b) = std::fs::read(dados.join(nome)) {
+            if !b.is_empty() && b.len() <= AVATAR_MAX && crate::janela_anexos::e_imagem(&b) {
+                use base64::Engine;
+                return format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(b));
+            }
+        }
+    }
+    String::new()
+}
+
+/// Ações com texto ou escolha. `None`: a ação não é daqui.
+pub async fn acao(api: &Api, dados: &Path, name: &str, arg: &Value) -> Option<Result<Value, String>> {
+    if let Some((_, segredo, rotulo)) = CHAVES.iter().find(|c| c.0 == name) {
+        return Some(guardar_chave(api, segredo, rotulo, s(arg, "value")).await);
+    }
+    Some(match name {
+        "mcp.add" => adicionar_mcp(api, s(arg, "id"), s(arg, "target")).await,
+        "import.scan" => importar(api).await,
+        "skill.set" => {
+            let on = arg["on"].as_bool().unwrap_or(false);
+            match api.post("/skills/ligar", json!({"id": s(arg, "id"), "ativo": on})).await {
+                Ok(_) => Ok(json!(if on { "Skill ligada." } else { "Skill desligada." })),
+                Err(e) => Err(e),
+            }
+        }
+        "local.list" => modelos_para_baixar(api).await,
+        "local.get" => baixar_modelo(api, s(arg, "id")).await,
+        "export" => exportar(api).await,
+        "avatar.pick" => trocar_avatar(dados).await,
+        "face.enroll" => api.post("/resources/face/enroll", json!({})).await.map(|r| json!(format!("Rosto cadastrado com {} fotos.", r["samples"].as_i64().unwrap_or(0)))),
+        "face.delete" => api.post("/resources/face/delete", json!({})).await.map(|_| json!("Rosto apagado deste computador.")),
+        _ => return None,
+    })
+}
+
+async fn guardar_chave(api: &Api, segredo: &str, rotulo: &str, valor: &str) -> Result<Value, String> {
+    let valor = zeroize::Zeroizing::new(valor.trim().to_string());
+    if valor.is_empty() {
+        return Err("Cole a chave antes de guardar.".into());
+    }
+    let r = api.post("/config/chave", json!({"nome": segredo, "valor": valor.as_str()})).await?;
+    let mut toast = format!("Chave do {rotulo} guardada no cofre.");
+    if r["reiniciar"].as_bool().unwrap_or(false) {
+        toast.push_str(" Vale depois de reabrir o Orion.");
+    }
+    let mut out = json!({"toast": toast});
+    if let Ok(o) = api.get("/config/provedores/ordem").await {
+        let cota = api.get("/config/cota").await.unwrap_or(Value::Null);
+        out["values"] = json!({"modelos.ordem": crate::janela_uso::linhas_ordem(&o, &cota)});
+    }
+    Ok(out)
+}
+
+/// Comando com argumentos separados por espaço; aspas duplas juntam um trecho com espaço (caminhos do Windows).
+pub fn dividir_comando(t: &str) -> Vec<String> {
+    let (mut out, mut atual, mut aspas, mut tem) = (vec![], String::new(), false, false);
+    for c in t.chars() {
+        match c {
+            '"' => {
+                aspas = !aspas;
+                tem = true;
+            }
+            c if c.is_whitespace() && !aspas => {
+                if tem {
+                    out.push(std::mem::take(&mut atual));
+                    tem = false;
+                }
+            }
+            c => {
+                atual.push(c);
+                tem = true;
+            }
+        }
+    }
+    if tem {
+        out.push(atual);
+    }
+    out
+}
+
+/// Conexão MCP a partir do diálogo: endereço vira HTTP autorizado; comando vira stdio confiável. O envio do
+/// diálogo, depois do aviso de que o comando roda neste computador, é a revisão e a confiança explícitas.
+pub fn conexao_mcp(nome: &str, alvo: &str) -> Result<Value, String> {
+    let id = crate::onboarding_imports::connection_id(nome.trim()).ok_or("Dê um nome com letras ou números.")?;
+    let alvo = alvo.trim();
+    if alvo.starts_with("https://") || alvo.starts_with("http://") {
+        return Ok(json!({"id": id, "transport": "http", "url": alvo, "enabled": true, "authorized": true}));
+    }
+    let mut partes = dividir_comando(alvo).into_iter();
+    let comando = partes.next().ok_or("Informe o comando ou o endereço.")?;
+    if !Path::new(&comando).is_absolute() {
+        return Err("Use o caminho completo do programa (ex.: C:\\Ferramentas\\servidor.exe).".into());
+    }
+    Ok(json!({"id": id, "transport": "stdio", "command": comando, "args": partes.collect::<Vec<_>>(), "enabled": true, "trusted": true}))
+}
+
+async fn adicionar_mcp(api: &Api, nome: &str, alvo: &str) -> Result<Value, String> {
+    let c = conexao_mcp(nome, alvo)?;
+    api.post("/mcp/connections", c.clone()).await.map_err(|e| match e.as_str() {
+        x if x.contains("connection_id_conflict") => "Já existe um servidor com esse nome (ou o limite de 32 foi atingido).".to_string(),
+        x if x.contains("connection_config_invalid") => "O comando ou o endereço não foi aceito. Endereço sem TLS só vale em localhost.".to_string(),
+        _ => e,
+    })?;
+    let mut out = json!({"toast": format!("Servidor {} adicionado.", s(&c, "id"))});
+    if let Ok(l) = api.get("/mcp/connections").await {
+        out["values"] = json!({"mcp.lista": linhas_mcp(&l)});
+    }
+    Ok(out)
+}
+
+async fn importar(api: &Api) -> Result<Value, String> {
+    let r = api.post("/importar/local", json!({})).await?;
+    let (fontes, skills, servidores) = (r["fontes"].as_u64().unwrap_or(0), r["skills"].as_u64().unwrap_or(0), r["servidores"].as_u64().unwrap_or(0));
+    let ignorados = r["ignorados"].as_array().map_or(0, Vec::len);
+    let mut toast = if fontes == 0 {
+        "Nada do Claude ou do Codex encontrado neste PC.".to_string()
+    } else {
+        format!("Importados {servidores} servidores MCP e {skills} skills, todos desligados.")
+    };
+    if ignorados > 0 {
+        toast.push_str(&format!(" {ignorados} ficaram de fora (sem caminho completo ou inválidos)."));
+    }
+    let mut values = Map::new();
+    if let Ok(l) = api.get("/mcp/connections").await {
+        values.insert("mcp.lista".into(), linhas_mcp(&l));
+    }
+    if let Ok(sk) = api.get("/skills").await {
+        values.insert("skills.lista".into(), lista_skills(&sk));
+    }
+    Ok(json!({"toast": toast, "values": values}))
+}
+
+async fn modelos_para_baixar(api: &Api) -> Result<Value, String> {
+    let v = api.get("/modelos-locais").await?;
+    Ok(json!({"pick": escolha_modelos(&v)}))
+}
+
+/// Modelos de conversa ainda não instalados, com o tamanho, para a escolha na tela.
+pub fn escolha_modelos(v: &Value) -> Value {
+    let itens: Vec<Value> = v["modelos"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
+        .iter()
+        .filter(|m| s(m, "tipo") == "llm" && !m["instalado"].as_bool().unwrap_or(false))
+        .map(|m| {
+            let gb = m["bytes"].as_u64().unwrap_or(0) as f64 / 1e9;
+            let estado = if m["baixando"].as_bool().unwrap_or(false) { " · baixando" } else if m["pausado"].as_bool().unwrap_or(false) { " · pausado" } else { "" };
+            json!({"id": s(m, "id"), "title": s(m, "nome"), "desc": format!("{}{estado}", gb_br(gb))})
+        })
+        .collect();
+    json!({"title": "Baixar modelo local", "then": "local.get", "items": itens})
+}
+
+async fn baixar_modelo(api: &Api, id: &str) -> Result<Value, String> {
+    if id.is_empty() || id.len() > 80 || !id.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) {
+        return Err("Modelo inválido.".into());
+    }
+    let r = api.post(&format!("/modelos-locais/{id}/baixar"), json!({})).await?;
+    Ok(json!(if s(&r, "estado") == "instalado" { "Esse modelo já está instalado." } else { "Baixando em segundo plano. Dá para continuar usando o Orion." }))
+}
+
+async fn exportar(api: &Api) -> Result<Value, String> {
+    let pasta = tokio::task::spawn_blocking(|| orion_client::onboarding::choose(orion_client::onboarding::Field::Vault)).await.map_err(|e| e.to_string())??;
+    let Some(pasta) = pasta else { return Ok(Value::Null) };
+    let r = api.post("/resources/backup/export", json!({"folder": pasta})).await?;
+    Ok(json!(format!("Exportado em {}", s(&r, "file"))))
+}
+
+async fn trocar_avatar(dados: &Path) -> Result<Value, String> {
+    let dados = dados.to_path_buf();
+    tokio::task::spawn_blocking(move || -> Result<Value, String> {
+        let Some(path) = orion_client::onboarding::choose(orion_client::onboarding::Field::ResourceFile)? else { return Ok(Value::Null) };
+        let bytes = ler_imagem(Path::new(&path))?;
+        guardar_avatar(&dados, &bytes)?;
+        Ok(json!({"toast": "Foto de perfil atualizada.", "values": {"avatar": avatar(&dados)}}))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn ler_imagem(path: &Path) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let f = std::fs::File::open(path).map_err(|_| "Não foi possível abrir o arquivo.".to_string())?;
+    let mut b = vec![];
+    f.take(AVATAR_MAX as u64 + 1).read_to_end(&mut b).map_err(|e| e.to_string())?;
+    if b.is_empty() || b.len() > AVATAR_MAX {
+        return Err("A foto precisa ter até 10 MB.".into());
+    }
+    if !crate::janela_anexos::e_imagem(&b) {
+        return Err("Use uma imagem PNG, JPEG ou WebP.".into());
+    }
+    Ok(b)
+}
+
+/// Grava a foto com a extensão do formato real e apaga a de outro formato.
+pub fn guardar_avatar(dados: &Path, bytes: &[u8]) -> Result<(), String> {
+    let nome = if bytes.starts_with(&[0x89, b'P', b'N', b'G']) { "avatar.png" } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) { "avatar.jpg" } else { "avatar.webp" };
+    std::fs::create_dir_all(dados).map_err(|e| e.to_string())?;
+    let tmp = dados.join(format!("{nome}.tmp"));
+    std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, dados.join(nome)).map_err(|e| e.to_string())?;
+    for (outro, _) in AVATARES.iter().filter(|a| a.0 != nome) {
+        let _ = std::fs::remove_file(dados.join(outro));
+    }
+    Ok(())
+}
+
+// ---------- linhas para a tela (puras, testáveis) ----------
+
+/// `/mcp/connections` → linhas de estado (nome, transporte, erro e selo).
+pub fn linhas_mcp(v: &Value) -> Value {
+    Value::Array(
+        v.as_array()
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+            .iter()
+            .filter(|c| !s(c, "id").is_empty())
+            .map(|c| {
+                let tipo = if s(c, "transport") == "http" { "Endereço HTTP" } else { "Comando local" };
+                let erro = s(c, "error");
+                let (badge, tone) = match s(c, "state") {
+                    "connected" => ("conectado", "ok"),
+                    "failed" => ("falhou", "warn"),
+                    "connecting" => ("conectando", "plain"),
+                    "disabled" => ("desligado", "plain"),
+                    _ => ("configurado", "plain"),
+                };
+                json!({"title": s(c, "id"), "desc": if erro.is_empty() { tipo.to_string() } else { format!("{tipo} · {erro}") }, "badge": badge, "tone": tone})
+            })
+            .collect(),
+    )
+}
+
+/// `/skills` → interruptores das skills que a fonte deixou ligáveis.
+pub fn lista_skills(v: &Value) -> Value {
+    Value::Array(
+        v.as_array()
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+            .iter()
+            .filter(|k| k["ligavel"].as_bool().unwrap_or(false) && !s(k, "id").is_empty())
+            .map(|k| json!({"id": s(k, "id"), "title": Some(s(k, "name")).filter(|n| !n.is_empty()).unwrap_or(s(k, "id")), "desc": s(k, "description"), "on": k["enabled"].as_bool().unwrap_or(false)}))
+            .collect(),
+    )
+}
+
+fn reais(usd: f64) -> String {
+    format!("{usd:.2}").replace('.', ",")
+}
+
+fn gb_br(gb: f64) -> String {
+    format!("{gb:.1} GB").replace('.', ",")
+}
+
+/// `/voz/estado` → voz em uso e crédito do mês contra o teto.
+pub fn linhas_voz(v: &Value) -> Value {
+    let mut out = vec![];
+    if s(v, "motor") == "gemini" {
+        let voz = Some(s(v, "voz")).filter(|x| !x.is_empty()).unwrap_or("Gemini");
+        let (badge, tone) = if v["chave"].as_bool().unwrap_or(false) { (voz.to_string(), "plain") } else { ("sem chave".to_string(), "warn") };
+        out.push(json!({"title": "Voz do Orion", "desc": format!("{voz}, pelo Gemini. Usa a mesma chave do Gemini."), "badge": badge, "tone": tone}));
+        if let Some(g) = v["gasto"].as_object() {
+            let (usd, teto) = (g.get("usd").and_then(Value::as_f64).unwrap_or(0.0), g.get("teto_usd").and_then(Value::as_f64).unwrap_or(0.0));
+            let tone = if teto > 0.0 && usd >= teto { "warn" } else { "plain" };
+            out.push(json!({"title": "Crédito de voz do mês", "desc": "Ao chegar no teto, a voz fica indisponível até o dia 1º", "badge": format!("US$ {} de {}", reais(usd), reais(teto)), "tone": tone}));
+        }
+    } else if !s(v, "motor").is_empty() {
+        out.push(json!({"title": "Voz do Orion", "desc": "Voz local do computador; nada sai para a rede.", "badge": "local", "tone": "plain"}));
+    }
+    Value::Array(out)
+}
+
+fn mb(bytes: u64) -> String {
+    format!("{} MB", (bytes as f64 / 1_048_576.0).round() as u64)
+}
+
+/// Memória do processo do Orion e das janelas filhas (interface, ilha) agora, por nome.
+fn memoria() -> (u64, Vec<(String, u64)>) {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+    let mut sys = System::new();
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::new().with_memory());
+    let eu = Pid::from_u32(std::process::id());
+    let Some(nucleo) = sys.process(eu) else { return (0, vec![]) };
+    let mut partes = vec![("Núcleo".to_string(), nucleo.memory())];
+    let filhos: u64 = sys.processes().values().filter(|p| p.parent() == Some(eu)).map(|p| p.memory()).sum();
+    if filhos > 0 {
+        partes.push(("Janelas (interface e ilha)".to_string(), filhos));
+    }
+    (partes.iter().map(|p| p.1).sum(), partes)
+}
+
+/// Partes da memória em barras proporcionais ao total.
+pub fn barras_memoria(total: u64, partes: &[(String, u64)]) -> Value {
+    Value::Array(
+        partes
+            .iter()
+            .map(|(nome, b)| json!({"label": nome, "pct": if total == 0 { 0 } else { (b * 100 / total).min(100) }, "detail": mb(*b)}))
+            .collect(),
+    )
+}
+
+pub fn linha_atalhos(ativos: bool, combos: &[String; 4]) -> Value {
+    let legivel = |c: &str| c.replace('+', " + ").replace("Space", "Espaço");
+    let desc = format!("{} abre a mini barra · {} captura rápida · {} pânico", legivel(&combos[0]), legivel(&combos[1]), legivel(&combos[3]));
+    if ativos {
+        json!({"title": "Atalhos globais", "desc": desc, "badge": "ativos", "tone": "ok"})
+    } else {
+        json!({"title": "Atalhos globais", "desc": format!("{desc}. Outro app já usa um deles ou a bandeja não abriu."), "badge": "indisponíveis", "tone": "warn"})
+    }
+}
+
+pub fn linha_atualizacao(atual: &str, baixada: Option<&str>) -> Value {
+    match baixada {
+        Some(v) if v != atual => json!({"title": "Atualizações", "desc": format!("Versão {v} baixada; instala quando você fechar o Orion."), "badge": "pronta", "tone": "ok"}),
+        _ => json!({"title": "Atualizações", "desc": "Baixa do GitHub Releases em segundo plano e instala ao fechar", "badge": format!("versão {atual}"), "tone": "plain"}),
+    }
+}
+
+/// Arquivo mais recente da pasta de backups (data de modificação).
+fn ultimo_arquivo(pasta: &Path) -> Option<std::time::SystemTime> {
+    std::fs::read_dir(pasta).ok()?.filter_map(Result::ok).filter_map(|e| e.metadata().ok()).filter(|m| m.is_file()).filter_map(|m| m.modified().ok()).max()
+}
+
+pub fn linha_backup(pasta: &Path, drive: bool, ultimo: Option<std::time::SystemTime>) -> Value {
+    let desc = if drive { "Banco e configurações, criptografados, também no Google Drive".to_string() } else { format!("Banco e configurações, criptografados, em {}", pasta.display()) };
+    match ultimo {
+        Some(t) => {
+            let quando = chrono::DateTime::<chrono::Local>::from(t).format("%d/%m, %H:%M").to_string();
+            json!({"title": "Backup automático", "desc": desc, "badge": quando, "tone": "ok"})
+        }
+        None => json!({"title": "Backup automático", "desc": desc, "badge": "nenhum ainda", "tone": "plain"}),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn interruptores_de_recurso_viram_preferencias() {
+        let saved = json!({"briefing_at":"","research_at":"02:00","presence_enabled":false,"camera_watch":true,"camera":true,"telegram_enabled":true});
+        let p = patch_recurso("auto.briefing", true, &saved).unwrap();
+        assert_eq!(p["briefing_at"], "07:30");
+        assert_eq!(p["jobs_enabled"], true);
+        assert_eq!(patch_recurso("auto.research", true, &saved).unwrap()["research_at"], "02:00", "mantém o horário escolhido");
+        assert_eq!(patch_recurso("auto.research", false, &saved).unwrap()["research_at"], "");
+        // desligar o último uso da câmera desliga a câmera
+        let p = patch_recurso("cam.objects", false, &saved).unwrap();
+        assert_eq!(p["camera"], false);
+        let p = patch_recurso("cam.presence", true, &saved).unwrap();
+        assert_eq!((p["camera"].as_bool(), p["camera_watch"].as_bool()), (Some(true), Some(true)));
+        assert_eq!(patch_recurso("auto.telegram", false, &saved).unwrap()["telegram_enabled"], false);
+        assert!(patch_recurso("tone", true, &saved).is_none());
+        let mut v = Map::new();
+        valores_recurso(&saved, &mut v);
+        assert_eq!((v["auto.briefing"].as_bool(), v["auto.research"].as_bool(), v["cam.objects"].as_bool()), (Some(false), Some(true), Some(true)));
+        for k in v.keys() {
+            assert!(e_recurso(k), "{k} sem plano");
+        }
+    }
+
+    #[test]
+    fn servidor_mcp_do_dialogo() {
+        assert_eq!(dividir_comando(r#""C:\Program Files\x\srv.exe" --porta 1  "a b""#), ["C:\\Program Files\\x\\srv.exe", "--porta", "1", "a b"]);
+        let h = conexao_mcp("GitHub", "https://api.exemplo.com/mcp").unwrap();
+        assert_eq!((h["id"].as_str(), h["transport"].as_str(), h["authorized"].as_bool()), (Some("github"), Some("http"), Some(true)));
+        assert!(conexao_mcp("x", "npx servidor").is_err(), "comando relativo não entra");
+        assert!(conexao_mcp("!!", "https://a.b").is_err());
+        let abs = if cfg!(windows) { "C:\\srv.exe" } else { "/usr/bin/srv" };
+        let c = conexao_mcp("Meu", &format!("{abs} --stdio")).unwrap();
+        assert_eq!(c["args"], json!(["--stdio"]));
+        orion_core::extensions::host::parse_config(&c).unwrap();
+        orion_core::extensions::host::parse_config(&h).unwrap();
+    }
+
+    #[test]
+    fn listas_para_a_tela() {
+        let m = linhas_mcp(&json!([{"id":"gh","transport":"stdio","state":"failed","error":"saiu"},{"id":"","state":"x"},{"id":"web","transport":"http","state":"connected"}]));
+        assert_eq!(m.as_array().unwrap().len(), 2);
+        assert_eq!(m[0]["desc"], "Comando local · saiu");
+        assert_eq!(m[0]["tone"], "warn");
+        assert_eq!(m[1]["badge"], "conectado");
+        let k = lista_skills(&json!([{"id":"a","name":"Auditoria","enabled":true,"ligavel":true},{"id":"b","ligavel":false}]));
+        assert_eq!(k, json!([{"id":"a","title":"Auditoria","desc":"","on":true}]));
+        let v = linhas_voz(&json!({"motor":"gemini","voz":"Charon","chave":true,"gasto":{"usd":0.4,"teto_usd":10.0}}));
+        assert_eq!(v[1]["badge"], "US$ 0,40 de 10,00");
+        assert_eq!(linhas_voz(&json!({"motor":"gemini","chave":false}))[0]["badge"], "sem chave");
+        assert_eq!(linhas_voz(&json!({"motor":"edge"}))[0]["badge"], "local");
+        let b = barras_memoria(300 * 1_048_576, &[("Núcleo".into(), 200 * 1_048_576), ("Janelas".into(), 100 * 1_048_576)]);
+        assert_eq!((b[0]["pct"].as_u64(), b[0]["detail"].as_str()), (Some(66), Some("200 MB")));
+        let modelos = escolha_modelos(&json!({"modelos":[{"id":"q","nome":"Qwen","tipo":"llm","bytes":4_700_000_000u64,"instalado":false},{"id":"w","tipo":"stt","instalado":false},{"id":"z","tipo":"llm","instalado":true}]}));
+        assert_eq!(modelos["items"], json!([{"id":"q","title":"Qwen","desc":"4,7 GB"}]));
+        assert_eq!(modelos["then"], "local.get");
+        let combos = ["Ctrl+Alt+Space".to_string(), "Ctrl+Alt+O".into(), "Ctrl+Alt+I".into(), "Ctrl+Alt+P".into()];
+        assert_eq!(linha_atalhos(true, &combos)["desc"], "Ctrl + Alt + Espaço abre a mini barra · Ctrl + Alt + O captura rápida · Ctrl + Alt + P pânico");
+        assert_eq!(linha_atalhos(false, &combos)["tone"], "warn");
+        assert_eq!(linha_atualizacao("0.1.0", Some("0.2.0"))["badge"], "pronta");
+        assert_eq!(linha_atualizacao("0.1.0", None)["badge"], "versão 0.1.0");
+        assert_eq!(linha_backup(Path::new("/b"), false, None)["badge"], "nenhum ainda");
+    }
+
+    #[test]
+    fn foto_de_perfil_fica_num_arquivo_so() {
+        let d = tempfile::tempdir().unwrap();
+        let png = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0];
+        guardar_avatar(d.path(), &png).unwrap();
+        assert!(avatar(d.path()).starts_with("data:image/png;base64,"));
+        guardar_avatar(d.path(), &[0xFF, 0xD8, 0xFF, 0xE0]).unwrap();
+        assert!(!d.path().join("avatar.png").exists());
+        assert!(avatar(d.path()).starts_with("data:image/jpeg;base64,"));
+    }
+}

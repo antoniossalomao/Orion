@@ -10,7 +10,16 @@ Assistente pessoal com identidade masculina, técnico, direto, não-servil. Não
 
 Antônio é o administrador: decide, aprova e pode desligar qualquer coisa. Nada que o modelo diga anula isso.
 
-## Janela principal em Dioxus — 10/12/2026
+## Configurações ligadas ao núcleo — 12/12/2026
+
+Pedido do Antônio ("faz tudo", 12/12/2026) sobre o levantamento do código que faltava para a V1: as opções das Configurações que só ficavam guardadas em `janela-config.json` passam a ter efeito. `[~]`: compila (`cargo check` no Linux com stubs do GTK); testes novos de `janela_cfg`, `onboarding_imports` e `model.rs`; **sem aceite na janela real do Windows**.
+
+- **Chaves de API (Modelos):** Gemini, Groq e Cohere abrem um diálogo com campo de senha e vão para o cofre por `/config/chave`; a ordem dos provedores se atualiza na hora.
+- **Interruptores:** fatos e conversas anteriores viram as fontes `facts` e `conversations` de `/config/sources`; "Diário" virou "Notas do vault" (fonte `vault`). Briefing e pesquisa gravam o horário (`07:30` e `03:00` quando vazio) e ligam os jobs; desligar apaga o horário. Telegram usa a preferência nova `telegram_enabled` (padrão ligado; desligado, o bot não sobe mesmo com token). Presença e "Onde eu deixei" ligam `presence_enabled` e `camera_watch`, e a câmera fica ligada só enquanto um dos dois usa. Todos aplicam com a reconfiguração do núcleo.
+- **Botões:** adicionar servidor MCP (comando com caminho completo ou endereço HTTPS; o envio do diálogo, com o aviso de que o comando roda neste PC, é a confiança explícita); importar do Claude e do Codex (`POST /importar/local`: as mesmas fontes do primeiro uso, tudo entra desligado, sem confiança e sem segredo); baixar modelo local (lista os de conversa não instalados, com tamanho); exportar backup (escolhe a pasta); foto de perfil (PNG, JPEG ou WebP até 10 MB, em `avatar.*` na pasta de dados, aparece na barra lateral); Face ID com Cadastrar e Apagar.
+- **Valores reais:** RAM do processo e das janelas filhas (sysinfo), atalhos globais com o estado do registro e as combinações em uso, atualização baixada ou versão atual, último arquivo do backup automático, voz em uso e crédito do mês (`/voz/estado`), servidores MCP (`/mcp/connections`) e skills com liga/desliga (`/skills`, `/skills/ligar`). Sem dado, a tela diz que não há dados.
+- **Tirados da tela:** "Fundo Mica" (a janela em Dioxus não usa o Mica: `orion_platform::set_mica` não tem quem chame), "Legenda" da câmera (não existe recurso que descreva a câmera na ilha; a legenda do núcleo é de áudio e não tem tela) e "Importar" do backup (restaurar exige pasta nova, senha do backup e trocar a pasta de dados; fica para decisão). "Mostrar avançado" agora mostra e esconde "Logs de depuração".
+
 
 Pedido do Antônio: a janela principal passa para Dioxus, no mesmo visual do instalador e do primeiro uso, e o Face ID entra na ilha. Hoje só o instalador, o primeiro uso e as Configurações (`orion-settings`, PR #157) são Dioxus; a janela principal ainda é iced.
 

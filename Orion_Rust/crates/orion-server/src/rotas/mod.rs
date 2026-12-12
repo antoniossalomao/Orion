@@ -244,6 +244,7 @@ pub fn router(st: Estado) -> Router {
         .route("/modelos-locais/:id/pausar", post(modelos::pausar))
         .route("/modelos-locais/:id/testar", post(modelos::testar))
         .route("/mcp/connections", get(conexoes).post(configurar))
+        .route("/importar/local", post(importar_local))
         .route("/mcp/connections/:id", axum::routing::put(reconfigurar).delete(desconectar))
         .route("/mcp/connections/:id/disable", post(desligar_conexao))
         .route("/mcp/connections/:id/test", post(testar_conexao))

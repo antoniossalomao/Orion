@@ -1024,7 +1024,7 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         None
     };
     let telegram = match (&agent, Some(settings.telegram_token.clone()).filter(|t| !t.is_empty()).or_else(|| get_secret("ORION_TELEGRAM_TOKEN"))) {
-        (Some(a), Some(token)) if !settings.telegram_allowed_users.is_empty() => {
+        (Some(a), Some(token)) if settings.telegram_enabled && !settings.telegram_allowed_users.is_empty() => {
             let cap = settings.vault_dir.as_ref().map(|v| Arc::new(orion_core::capture::Capturer::new(v.clone(), &settings.capture_folder)));
             match orion_core::channels::telegram::TelegramChannel::new(
                 &token,
@@ -1078,6 +1078,10 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         }
         (None, Some(_)) => {
             tracing::error!("telegram desligado: configure os modelos (ORION_PROVEDORES ou ORION_GATEWAY_URL/MODEL)");
+            None
+        }
+        (_, Some(_)) if !settings.telegram_enabled => {
+            tracing::info!("telegram desligado nas Configurações");
             None
         }
         (_, Some(_)) => {

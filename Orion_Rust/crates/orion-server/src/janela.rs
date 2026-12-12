@@ -75,7 +75,7 @@ impl Janela {
             projects_full = self.projetos_cheio().await;
             routines = self.rotinas().await;
         }
-        json!({"user":user,"name":name,"language":language,"face_id":self.api.face_id_enabled(),
+        json!({"user":user,"name":name,"language":language,"face_id":self.api.face_id_enabled(),"avatar":crate::janela_cfg::avatar(&self.dados),
             "logged_in":logged_in,"projects":projects,"convs":convs,
             "approvals":approvals,"acts":acts,"projects_full":projects_full,"routines":routines})
     }
@@ -142,7 +142,7 @@ impl Janela {
                 Ok(Value::Null)
             }
             "cfg_action" => {
-                let r = self.cfg_action(s(&arg, "name")).await.map(Value::String);
+                let r = self.cfg_action(s(&arg, "name"), &arg["arg"]).await;
                 if s(&arg, "name") == "logout" {
                     self.logado.store(false, std::sync::atomic::Ordering::Relaxed);
                 }
@@ -368,12 +368,14 @@ impl Janela {
             v.insert("auto".into(), json!(m["autonomo"].as_bool().unwrap_or(false)));
             v.insert("dnd".into(), json!(m["nao_perturbe"].as_bool().unwrap_or(false)));
         }
-        if let Ok(r) = self.api.get("/config/runtime").await {
-            let saved = &r["saved"];
+        let saved = self.api.get("/config/runtime").await.map(|r| r["saved"].clone()).unwrap_or(Value::Null);
+        if saved.is_object() {
             v.insert("voice.wake".into(), json!(saved["wake_enabled"].as_bool().unwrap_or(false)));
             v.insert("voice.claps".into(), json!(saved["clap_enabled"].as_bool().unwrap_or(false)));
             v.insert("mem.sync".into(), json!(saved["vault_sync"].as_bool().unwrap_or(false)));
+            crate::janela_cfg::valores_recurso(&saved, &mut v);
         }
+        crate::janela_cfg::valores(&self.api, &self.dados, &saved, &mut v).await;
         if let Ok(src) = self.api.get("/config/sources").await {
             for (key, campo) in SOURCES {
                 v.insert((*key).into(), json!(src[campo].as_bool().unwrap_or(false)));
@@ -439,6 +441,16 @@ impl Janela {
                 }
             }
             Plano::Fonte(campo) => self.api.put("/config/sources", json!({(campo): on})).await.map(|_| ()),
+            Plano::Recurso => {
+                let saved = self.api.get("/config/runtime").await.map(|r| r["saved"].clone()).unwrap_or(Value::Null);
+                match crate::janela_cfg::patch_recurso(key, on, &saved) {
+                    Some(patch) => match self.api.put("/config/runtime", Value::Object(patch)).await {
+                        Ok(_) => self.api.reconfigure().await.map(|_| ()),
+                        Err(e) => Err(e),
+                    },
+                    None => Ok(()),
+                }
+            }
             Plano::Inicio => orion_client::onboarding::set_autostart(on),
             Plano::Local => Ok(()),
         };
@@ -461,7 +473,14 @@ impl Janela {
         self.api.put("/config/tools", body).await.map(|_| ())
     }
 
-    async fn cfg_action(&self, name: &str) -> Result<String, String> {
+    async fn cfg_action(&self, name: &str, arg: &Value) -> Result<Value, String> {
+        if let Some(r) = crate::janela_cfg::acao(&self.api, &self.dados, name, arg).await {
+            return r;
+        }
+        self.cfg_action_texto(name).await.map(Value::String)
+    }
+
+    async fn cfg_action_texto(&self, name: &str) -> Result<String, String> {
         match name {
             "logout" => {
                 let _ = self.api.post("/resources/audio/cancel", json!({})).await;
@@ -512,7 +531,15 @@ fn now_secs() -> f64 {
 }
 
 /// Chaves das fontes em Configurações → campo de `/config/sources`.
-const SOURCES: &[(&str, &str)] = &[("src.calendar", "calendar"), ("src.email", "email"), ("src.repos", "repo"), ("src.web", "web")];
+const SOURCES: &[(&str, &str)] = &[
+    ("src.calendar", "calendar"),
+    ("src.email", "email"),
+    ("src.repos", "repo"),
+    ("src.web", "web"),
+    ("src.vault", "vault"),
+    ("mem.facts", "facts"),
+    ("mem.conversations", "conversations"),
+];
 
 /// O que fazer com cada chave de Configurações.
 #[derive(Debug, PartialEq, Eq)]
@@ -525,6 +552,8 @@ enum Plano {
     NaoPerturbe,
     Runtime(&'static str),
     Fonte(&'static str),
+    /// Briefing, pesquisa, Telegram e câmera: uma ou mais preferências de recursos (`janela_cfg::patch_recurso`).
+    Recurso,
     Inicio,
     /// Sem efeito no núcleo (ainda): a escolha fica guardada em `janela-config.json`.
     Local,
@@ -544,6 +573,7 @@ fn plano_cfg(key: &str) -> Plano {
         "voice.claps" => Plano::Runtime("clap_enabled"),
         "mem.sync" => Plano::Runtime("vault_sync"),
         "sys.boot" => Plano::Inicio,
+        k if crate::janela_cfg::e_recurso(k) => Plano::Recurso,
         k => SOURCES.iter().find(|(chave, _)| *chave == k).map_or(Plano::Local, |(_, campo)| Plano::Fonte(campo)),
     }
 }
@@ -771,6 +801,10 @@ mod tests {
         assert_eq!(plano_cfg("tools.2"), Plano::Ferramenta(2));
         assert_eq!(plano_cfg("voice.wake"), Plano::Runtime("wake_enabled"));
         assert_eq!(plano_cfg("src.repos"), Plano::Fonte("repo"));
+        assert_eq!(plano_cfg("mem.facts"), Plano::Fonte("facts"));
+        assert_eq!(plano_cfg("src.vault"), Plano::Fonte("vault"));
+        assert_eq!(plano_cfg("cam.presence"), Plano::Recurso);
+        assert_eq!(plano_cfg("auto.telegram"), Plano::Recurso);
         assert_eq!(plano_cfg("tone"), Plano::Local);
         // toda chave das Configurações cai num plano conhecido (nenhuma é descartada em silêncio)
         for k in orion_settings::model::keys() {
