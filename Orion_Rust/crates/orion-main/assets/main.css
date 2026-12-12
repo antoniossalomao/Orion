@@ -232,3 +232,15 @@ button:focus-visible, [role="menuitem"]:focus-visible { outline: none; }
 .md-copy .gi, .md-copy .gi svg, .md-copy svg { width: 12px; height: 12px; }
 .md-code pre { margin: 0; padding: 12px 14px; overflow-x: auto; font: 400 12px/1.65 var(--mono); color: #d9dde3; white-space: pre; user-select: text; }
 .md-code pre::-webkit-scrollbar { height: 6px; }
+
+/* ---- chat vivo: sua mensagem entra pela direita, a resposta ao vivo tem cursor e os pontos saltam ---- */
+.mrow.user { animation: msg-in-r .32s var(--ease-out, var(--ease)) both; }
+@keyframes msg-in-r { from { opacity: 0; transform: translateX(10px); } to { opacity: 1; transform: none; } }
+.mrow.bot.live { animation: none; }
+.mrow.bot.live .txt.md > .md-p:last-child::after, .mrow.bot.live .txt.md > .md-li:last-child > span:last-child::after {
+  content: ""; display: inline-block; width: 2px; height: 1.05em; margin-left: 3px; vertical-align: -2px; border-radius: 1px; background: var(--acc); animation: caret 1s steps(1) infinite; }
+@keyframes caret { 50% { opacity: 0; } }
+.typing i { animation: typing-b 1.15s var(--ease-in-out, ease-in-out) infinite; }
+@keyframes typing-b { 0%, 70%, 100% { transform: none; opacity: .3; } 35% { transform: translateY(-3px); opacity: 1; } }
+.tool { animation: o-rise .3s var(--ease-out, var(--ease)) both; }
+.res { animation: o-pop .3s var(--ease-pop, var(--ease)) both; }
