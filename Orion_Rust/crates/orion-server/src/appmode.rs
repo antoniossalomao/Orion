@@ -959,6 +959,8 @@ pub fn run(mut s: Settings, fundo: bool) -> anyhow::Result<i32> {
 fn abrir_janela(api: orion_client::net::Api, runtime: &tokio::runtime::Runtime, dados: std::path::PathBuf, fundo: bool) -> anyhow::Result<()> {
     use crate::segundo_plano::{iniciar, Despacho};
     let janela = crate::janela::Janela::new(api.clone(), dados.clone());
+    // notificação e som dos avisos (Configurações › Geral › Avisos), com a janela aberta ou na bandeja
+    crate::janela_avisos::iniciar(janela.clone(), runtime.handle());
     let desp = Despacho::novo();
     let bandeja = iniciar(api.clone(), runtime.handle().clone(), desp.clone());
     let mut init = runtime.block_on(janela.init());

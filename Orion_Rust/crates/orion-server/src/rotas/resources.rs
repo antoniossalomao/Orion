@@ -230,10 +230,14 @@ pub async fn automation_save(
 #[serde(deny_unknown_fields)]
 pub struct BackupRequest {
     folder: std::path::PathBuf,
+    /// F02.17: exportar o backup pede a senha de novo (baixar do Drive não pede).
+    #[serde(default)]
+    senha: String,
 }
 pub async fn backup_export(
     _: Admin,
     State(st): State<Estado>,
+    axum::extract::ConnectInfo(addr): axum::extract::ConnectInfo<std::net::SocketAddr>,
     Json(request): Json<BackupRequest>,
 ) -> ApiResult<Json<Value>> {
     if st.modos.panico() {
@@ -242,6 +246,7 @@ pub async fn backup_export(
     if !request.folder.is_absolute() {
         return erro(422, "escolha uma pasta absoluta");
     }
+    super::geral::exigir_senha(&st, request.senha, addr.ip().to_string(), "exportar o backup").await?;
     let key = crate::onboarding::BACKUP_KEY
         .lock()
         .clone()

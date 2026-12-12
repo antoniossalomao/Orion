@@ -430,6 +430,14 @@ pub fn uninstall(app_dir: &Path, registrar: &dyn Registrar, options: UninstallOp
             report.removed_files += 1;
         }
     }
+    // Sobras da atualização automática dos mesmos arquivos (`.bak` da troca, `.bad` do rollback).
+    for f in &manifest.files {
+        if Path::new(&f.name).components().count() == 1 && f.name != ".." {
+            for suffix in [".bak", ".bad"] {
+                let _ = std::fs::remove_file(app_dir.join(format!("{}{suffix}", f.name)));
+            }
+        }
+    }
     // Sobras do atualizador (cópias `.bak`/`.bad`, notas e pastas de troca): sem isso a pasta do app nunca some.
     for name in orion_updater::ALLOWED_FILES {
         for suffix in [".bak", ".bad"] {
@@ -442,7 +450,7 @@ pub fn uninstall(app_dir: &Path, registrar: &dyn Registrar, options: UninstallOp
     }
     let _ = std::fs::remove_file(app_dir.join(MANIFEST));
     let _ = std::fs::remove_file(app_dir.join("orion-files.sha256"));
-    let _ = std::fs::remove_dir(app_dir); // só some se ficou vazia
+    remover_pasta_vazia(app_dir);
     if options.remove_models {
         report.removed_models = remover_modelos(&manifest);
     }
@@ -450,6 +458,33 @@ pub fn uninstall(app_dir: &Path, registrar: &dyn Registrar, options: UninstallOp
         report.removed_data = std::fs::remove_dir_all(&manifest.data_dir).is_ok();
     }
     Ok(report)
+}
+
+/// Apaga a pasta do app se ela e as subpastas ficaram vazias (nunca apaga arquivo). Tenta por alguns
+/// segundos: o desinstalador que abriu esta cópia pode ainda estar saindo, e o Windows não apaga uma
+/// pasta em uso.
+fn remover_pasta_vazia(dir: &Path) {
+    fn vazias(dir: &Path) {
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for e in entries.flatten() {
+                if e.file_type().is_ok_and(|t| t.is_dir()) {
+                    vazias(&e.path());
+                    let _ = std::fs::remove_dir(e.path());
+                }
+            }
+        }
+    }
+    for tentativa in 0..20 {
+        vazias(dir);
+        if std::fs::remove_dir(dir).is_ok() || !dir.exists() {
+            return;
+        }
+        let vazia = std::fs::read_dir(dir).map(|mut d| d.next().is_none()).unwrap_or(false);
+        if !vazia && tentativa > 0 {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(150));
+    }
 }
 
 /// O que o processo deve fazer depois de ler `--uninstall`.
@@ -485,7 +520,8 @@ pub fn handle_uninstall_args(args: &[String]) -> Option<UninstallAction> {
                 return Some(UninstallAction::Exit(1));
             }
             let mut cmd = std::process::Command::new(&copy);
-            cmd.args(&args[pos..]).arg("--relocated");
+            // Fora da pasta do app: um processo com a pasta de trabalho nela impede o Windows de apagá-la.
+            cmd.args(&args[pos..]).arg("--relocated").current_dir(std::env::temp_dir());
             return Some(UninstallAction::Exit(match cmd.spawn() {
                 Ok(_) => 0,
                 Err(e) => {
@@ -495,6 +531,8 @@ pub fn handle_uninstall_args(args: &[String]) -> Option<UninstallAction> {
             }));
         }
     }
+    // Apps instalados abre o desinstalador com a pasta do app como pasta de trabalho; sai dela para poder apagá-la.
+    let _ = std::env::set_current_dir(std::env::temp_dir());
     if !has("--silent") && !options.remove_models && !options.remove_data {
         return Some(UninstallAction::Ui(dir));
     }
@@ -549,6 +587,26 @@ mod tests {
         assert!(m.data_dir.join("orion.db").exists());
         assert!(!m.shortcut.unwrap().exists());
         assert_eq!(reg.calls(), ["remove_autostart", "unregister_uninstall"]);
+    }
+
+    #[test]
+    fn desinstalar_leva_subpastas_vazias_e_sobras_da_atualizacao() {
+        let tmp = tempfile::tempdir().unwrap();
+        let m = instalado(tmp.path(), false);
+        std::fs::create_dir_all(m.app_dir.join(".staged").join("vazia")).unwrap();
+        std::fs::write(m.app_dir.join("orion.exe.bak"), b"antigo").unwrap();
+        uninstall(&m.app_dir, &RecordingRegistrar::default(), UninstallOptions::default()).unwrap();
+        assert!(!m.app_dir.exists(), "pasta do app some com as sobras");
+    }
+
+    #[test]
+    fn pasta_com_arquivo_alheio_fica() {
+        let tmp = tempfile::tempdir().unwrap();
+        let m = instalado(tmp.path(), false);
+        std::fs::create_dir_all(m.app_dir.join("meus")).unwrap();
+        std::fs::write(m.app_dir.join("meus").join("nota.txt"), b"x").unwrap();
+        uninstall(&m.app_dir, &RecordingRegistrar::default(), UninstallOptions::default()).unwrap();
+        assert!(m.app_dir.join("meus").join("nota.txt").exists());
     }
 
     #[test]

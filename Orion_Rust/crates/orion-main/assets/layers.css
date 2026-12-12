@@ -42,3 +42,26 @@
   background: linear-gradient(180deg, #5b9faa, #437f8c); box-shadow: 0 14px 40px -12px #000; animation: rise var(--dur-2) var(--ease) both; }
 @keyframes ov-in { from { opacity: 0; } to { opacity: 1; } }
 .ov-kbd { flex: none; padding: 1px 6px; border-radius: 6px; border: 1px solid rgba(255,255,255,.08); font: 400 9.5px var(--mono); color: var(--mute); }
+
+/* ---- movimento das camadas: paleta, captura, menus, painel e modais ---- */
+/* paleta e captura descem de leve do topo; o fundo desfoca um pouco */
+.ov-scrim { backdrop-filter: blur(2px); }
+.ov-pal, .ov-cap { animation: o-drop .24s var(--ease-out, var(--ease)) both; }
+.ov-pal .ov-row { transition: background .14s, color .14s; }
+.ov-pal .ov-row:hover:not(.on) { background: rgba(255,255,255,.04); color: var(--ink); }
+.ov-pal .ov-row.on .gi { color: var(--acc); }
+.ov-cap .ov-seg button:active { transform: scale(.96); }
+.ov-toast { animation: o-pop .28s var(--ease-pop, var(--ease)) both; }
+/* menus saem do botão que os abriu; o painel de contexto entra pela direita; modais surgem em escala */
+.app .pop { animation: o-drop .2s var(--ease-out, var(--ease)) both; transform-origin: top left; }
+.app .pop.up, .app .pop.acct { animation-name: o-lift; transform-origin: bottom left; }
+@keyframes o-lift { from { opacity: 0; transform: translateY(6px) scale(.98); } to { opacity: 1; transform: none; } }
+.app .mi:active { transform: scale(.99); }
+.app .xp { animation: o-slide .32s var(--ease-out, var(--ease)) both; }
+@keyframes o-slide { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
+.app .xtab { transition: color .15s, border-color .2s; }
+.app .xscrim { animation: o-fade .2s var(--ease-out, var(--ease)) both; backdrop-filter: blur(2px); }
+.app .xmodal { animation: o-pop .28s var(--ease-out, var(--ease)) both; }
+.app .xc { transition: border-color .2s, background .2s; } .app .xc:hover { border-color: rgba(255,255,255,.1); }
+/* linha do painel sem valor (sem projeto, sem branch): traço discreto no lugar de um ícone solto */
+.app .xr span:not(.gi):empty::before { content: "—"; color: var(--mute); }

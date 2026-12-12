@@ -99,8 +99,27 @@ pub struct Ask {
     pub ok: &'static str,
 }
 
+/// F02.17: campo da senha do Orion nos diálogos de mudança sensível; vai junto no `arg` como `senha`.
+const SENHA: Field = Field { key: "senha", label: "Sua senha do Orion", placeholder: "Para confirmar", secret: true };
+
 const fn chave(title: &'static str, note: &'static str) -> Ask {
-    Ask { title, note, fields: &[Field { key: "value", label: "Chave de API", placeholder: "Cole a chave aqui", secret: true }], ok: "Guardar" }
+    Ask { title, note, fields: &[Field { key: "value", label: "Chave de API", placeholder: "Cole a chave aqui", secret: true }, SENHA], ok: "Guardar" }
+}
+
+const fn liberar(title: &'static str, note: &'static str) -> Ask {
+    Ask { title, note, fields: &[SENHA], ok: "Ligar" }
+}
+
+/// Interruptores que só ligam com a senha (F02.17): ao ligar, abre o diálogo e manda a ação devolvida; desligar
+/// é direto.
+pub fn ask_on(key: &str) -> Option<(&'static str, Ask)> {
+    Some(match key {
+        "tools.0" => ("liberar.tools.0", liberar("Ligar ferramentas do computador", "O Orion vai poder mexer em arquivos, abrir aplicativos e rodar comandos neste computador. Confirme com a sua senha.")),
+        "tools.1" => ("liberar.tools.1", liberar("Ligar ferramentas da web", "O Orion vai poder buscar e abrir páginas com os serviços configurados. Confirme com a sua senha.")),
+        "tools.2" => ("liberar.tools.2", liberar("Agir sem confirmação", "O Orion deixa de pedir aprovação a cada ação onde ela não é obrigatória. Confirme com a sua senha.")),
+        "auto" => ("liberar.auto", liberar("Ligar o modo autônomo", "O Orion pode dar mais passos por pedido. Confirme com a sua senha.")),
+        _ => return None,
+    })
 }
 
 /// Ações que pedem texto antes de ir ao principal.
@@ -109,6 +128,12 @@ pub fn ask(action: &str) -> Option<Ask> {
         "key.gemini" => chave("Chave do Gemini", "Vai para o cofre do sistema e vale na hora para o chat e a voz."),
         "key.groq" => chave("Chave do Groq", "Vai para o cofre do sistema e vale na hora para o chat."),
         "key.cohere" => chave("Chave do Cohere", "Vai para o cofre do sistema e vale na hora para o chat."),
+        "export" => Ask {
+            title: "Exportar backup",
+            note: "Banco e configurações num arquivo criptografado. Confirme com a sua senha e depois escolha a pasta.",
+            fields: &[SENHA],
+            ok: "Continuar",
+        },
         "mcp.add" => Ask {
             title: "Adicionar servidor MCP",
             note: "Comando local: caminho completo do programa e os argumentos. O Orion vai executar esse comando neste computador; só adicione o que você confia. Endereço: https (http só em localhost).",
@@ -151,7 +176,7 @@ const GERAL: Page = Page {
                 ("Lembretes e agendamentos", [None, None, Some("tg.0")]),
                 ("Cota, custos e briefing", [None, None, Some("tg.4")]),
             ]),
-            Lede("Mudar o Telegram aplica na hora; aviso desligado lá continua no app."),
+            Lede("Windows avisa com a janela fechada (Orion na bandeja); o som toca com ela aberta ou fechada. Mudar o Telegram aplica na hora; aviso desligado lá continua no app."),
             row("Não perturbe", "Silencia notificações e sons. Rotinas e Telegram continuam.", Switch("dnd", false)),
         ]),
     ],
@@ -164,7 +189,6 @@ const CONTA: Page = Page {
     sections: &[
         sec("Perfil", &[
             row("Foto de perfil", "PNG, JPEG ou WebP, até 10 MB", Btns(&[("avatar.pick", "Alterar", Normal)])),
-            row("Nome completo", "", Text("name", "Seu nome", false)),
             row("Como o Orion deve te chamar", "Aparece na saudação e na barra lateral", Text("call", "Apelido", false)),
         ]),
         sec("Sessão", &[row("Sair deste computador", "Pede a senha de novo para entrar", Btns(&[("logout", "Sair", Normal)]))]),
@@ -174,7 +198,7 @@ const CONTA: Page = Page {
 const PRIVACIDADE: Page = Page {
     id: "privacidade",
     label: "Privacidade",
-    keywords: "modo autônomo permissões nunca sai pausar apagar histórico ferramentas computador web abrir apps confirmação autorização",
+    keywords: "modo autônomo permissões nunca sai pausar apagar histórico ferramentas computador web abrir apps confirmação autorização pastas confiáveis bloqueadas sistema projetos",
     sections: &[
         sec("Ferramentas", &[
             Lede("Autorize uma vez neste computador; dá para mudar aqui depois. Sem confirmação por ação, o Orion pode abrir apps, executar comandos, alterar arquivos e usar a web, inclusive após ler documentos externos."),
@@ -185,10 +209,17 @@ const PRIVACIDADE: Page = Page {
         ]),
         sec("Modo autônomo", &[row("Modo autônomo", "Permite mais passos por pedido", Switch("auto", false))]),
         sec("Sempre sem aprovação", &[
-            Check("Ler arquivos e listar pastas (menos senhas, chaves e pastas bloqueadas)"),
+            Check("Ler arquivos e listar pastas (menos senhas, chaves, pastas do sistema e pastas bloqueadas)"),
             Check("Gravar notas no vault e commit na main"),
             Check("Busca na web sem dados pessoais"),
             Check("Comandos de leitura (git status, cargo check)"),
+        ]),
+        sec("Pastas", &[
+            Lede("Nas pastas confiáveis o Orion grava sem pedir confirmação. Pastas do sistema pedem sua aprovação a cada leitura ou gravação. Nas bloqueadas, nada é lido nem gravado. Mudar aqui vale na hora."),
+            Status("pastas.confiaveis", "Nenhuma pasta confiável. Sem elas, toda gravação pede confirmação."),
+            row("Pastas confiáveis", "Documentos, Downloads, Área de trabalho e a pasta dos projetos já entram", Btns(&[("pastas.confiar", "Adicionar", Normal), ("pastas.desconfiar", "Remover", Normal)])),
+            Status("pastas.bloqueadas", "Nenhuma pasta bloqueada."),
+            row("Pastas bloqueadas", "Nem leitura nem gravação, com ou sem autorização", Btns(&[("pastas.bloquear", "Bloquear", Normal), ("pastas.desbloquear", "Desbloquear", Normal)])),
         ]),
         sec("Nunca sai do computador", &[
             Check("Senhas e chaves (filtradas antes de enviar)"),
@@ -205,11 +236,11 @@ const PRIVACIDADE: Page = Page {
 const MODELOS: Page = Page {
     id: "modelos",
     label: "Modelos",
-    keywords: "auto claude codex gemini groq cohere openrouter nvidia orion provedores ordem chaves llama.cpp qwen fallback baixar locais gpu",
+    keywords: "auto claude codex gemini groq cohere openrouter nvidia orion provedores ordem chaves llama.cpp qwen fallback baixar locais gpu manter carregado memória ram minutos",
     sections: &[
         sec("Seletor do chat", &[
-            Lede("Claude, Codex e Gemini usam as assinaturas pelas CLIs oficiais. Orion usa as APIs gratuitas e o modelo local."),
-            row("Padrão para conversas novas", "", Seg("model", &["Auto", "Claude", "Codex", "Gemini", "Orion"], 0)),
+            Lede("Claude e Codex usam as assinaturas pelas CLIs oficiais e aceitam só texto. Auto e Orion usam as APIs gratuitas e o modelo local."),
+            row("Padrão para conversas novas", "Vale para a conversa inteira, escolhido quando ela começa", Seg("model", &["Auto", "Claude", "Codex", "Orion"], 0)),
         ]),
         sec("Ordem das APIs gratuitas", &[
             Lede("Quando uma cota acaba, passa para a próxima. Se todas acabarem ou não houver internet, usa o modelo local."),
@@ -224,6 +255,7 @@ const MODELOS: Page = Page {
         sec("Modelo local", &[
             Lede("Reserva sem internet. O Orion roda só na GPU."),
             Status("modelos.locais", "Nenhum modelo local instalado."),
+            row("Manter carregado", "Depois de responder, o modelo fica na memória por este tempo e a próxima resposta começa mais rápido", Seg("local.keep", &["Não", "5 min", "15 min", "30 min"], 0)),
             row("Baixar outro modelo", "Mostra só os que cabem na sua placa de vídeo", Btns(&[("local.list", "Escolher", Normal)])),
         ]),
     ],
@@ -668,8 +700,8 @@ mod tests {
     fn acoes_que_pedem_texto() {
         for k in ["key.gemini", "key.groq", "key.cohere"] {
             let a = ask(k).unwrap();
-            assert_eq!(a.fields.len(), 1);
-            assert!(a.fields[0].secret, "{k}: chave aparece na tela");
+            assert_eq!(a.fields.iter().map(|f| f.key).collect::<Vec<_>>(), ["value", "senha"]);
+            assert!(a.fields.iter().all(|f| f.secret), "{k}: chave ou senha aparece na tela");
         }
         let mcp = ask("mcp.add").unwrap();
         assert_eq!(mcp.fields.iter().map(|f| f.key).collect::<Vec<_>>(), ["id", "target"]);

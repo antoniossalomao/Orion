@@ -16,6 +16,8 @@ mod janela;
 #[cfg(windows)]
 pub use janela::{allow_foreground, main_window, set_main_window, set_mica, style_main_window, style_island_window, desktop_focused, window_focused, Estilo};
 #[cfg(windows)]
+pub mod som;
+#[cfg(windows)]
 mod windows;
 #[cfg(windows)]
 pub use windows::{parse_combo, spawn_shell, NativeShell, GLOBAL_ORDER};

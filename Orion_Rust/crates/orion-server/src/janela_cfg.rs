@@ -15,51 +15,60 @@ const CHAVES: &[(&str, &str, &str)] = &[("key.gemini", "ORION_KEY_GEMINI", "Gemi
 const AVATARES: &[(&str, &str)] = &[("avatar.png", "image/png"), ("avatar.jpg", "image/jpeg"), ("avatar.webp", "image/webp")];
 const AVATAR_MAX: usize = 10 * 1024 * 1024;
 
-/// Coluna Telegram da matriz de Geral › Avisos → tipos de aviso do núcleo (`telegram_events`), como na
-/// interface anterior. Tipo fora da grade (conta, foco, presença…) continua indo.
-const GRUPOS_TELEGRAM: &[(&str, &[&str])] = &[
-    ("tg.0", &["lembrete", "agendamento"]),
-    ("tg.2", &["rotina"]),
-    ("tg.3", &["tarefa_bg", "maestro"]),
-    ("tg.4", &["cota", "briefing", "resumo_diario", "semanal"]),
-];
+/// Opções de Configurações › Modelos › "Padrão para conversas novas", na ordem do seletor.
+pub const MODELOS: usize = 4;
 
-/// Filtro do Telegram: (só estes, todos menos estes). Vazio nos dois = todos.
-fn filtro_telegram(saved: &Value) -> (Vec<String>, Vec<String>) {
-    let tipos = s(saved, "telegram_events").split(',').map(|e| e.trim().to_lowercase()).filter(|e| !e.is_empty());
-    let (fora, so): (Vec<String>, Vec<String>) = tipos.partition(|t| t.starts_with('-'));
-    (so, fora.into_iter().map(|t| t[1..].to_string()).collect())
+/// Opções de Configurações › Sistema › Maestro, na ordem do seletor (as mesmas de `/canvas-config`).
+pub const MAESTROS: [&str; 3] = ["claude", "codex", "orion"];
+
+/// Conversas criadas com Claude ou Codex como padrão: id da sessão → agente da assinatura.
+const MODELOS_FILE: &str = "janela-modelos.json";
+const MODELOS_MAX: usize = 500;
+
+/// Agente da assinatura para o padrão escolhido. Auto e Orion seguem pelo agente do Orion (APIs gratuitas e
+/// modelo local); Claude e Codex vão pela CLI oficial (`/chat` com `assinatura`).
+pub fn agente_padrao(pick: u64) -> Option<&'static str> {
+    match pick {
+        1 => Some("claude"),
+        2 => Some("codex"),
+        _ => None,
+    }
 }
 
-fn grupo_no_telegram(saved: &Value, grupo: &[&str]) -> bool {
-    let (so, fora) = filtro_telegram(saved);
-    grupo.iter().all(|t| (so.is_empty() || so.iter().any(|x| x == t)) && !fora.iter().any(|x| x == t))
+fn modelos_ler(dados: &Path) -> Vec<(String, String)> {
+    std::fs::read(dados.join(MODELOS_FILE))
+        .ok()
+        .filter(|b| b.len() <= 256 * 1024)
+        .and_then(|b| serde_json::from_slice::<Vec<(String, String)>>(&b).ok())
+        .unwrap_or_default()
 }
 
-/// Novo `telegram_events` com o grupo ligado ou desligado, mantendo o formato que já estava.
-fn eventos_telegram(saved: &Value, grupo: &[&str], on: bool) -> String {
-    let (mut so, mut fora) = filtro_telegram(saved);
-    if so.is_empty() {
-        fora.retain(|t| !grupo.contains(&t.as_str()));
-        if !on {
-            fora.extend(grupo.iter().map(|t| t.to_string()));
-        }
-        return fora.iter().map(|t| format!("-{t}")).collect::<Vec<_>>().join(",");
+/// Guarda o agente da conversa nova; as mais antigas saem quando passa do limite.
+pub fn modelo_guardar(dados: &Path, sessao: &str, agente: &str) {
+    let mut lista = modelos_ler(dados);
+    lista.retain(|(id, _)| id != sessao);
+    lista.push((sessao.to_string(), agente.to_string()));
+    let sobra = lista.len().saturating_sub(MODELOS_MAX);
+    lista.drain(..sobra);
+    if let Ok(corpo) = serde_json::to_string(&lista) {
+        let _ = orion_client::uiprefs::write_atomic(&dados.join(MODELOS_FILE), &corpo);
     }
-    // lista "só estes" escrita à mão: continua nesse formato; vazia viraria "todos", então fica um tipo que não existe
-    so.retain(|t| !grupo.contains(&t.as_str()) && t != "nenhum");
-    if on {
-        so.extend(grupo.iter().map(|t| t.to_string()));
-    }
-    if so.is_empty() {
-        so.push("nenhum".into());
-    }
-    so.join(",")
+}
+
+/// Agente da assinatura com que a conversa foi criada (nenhum: agente do Orion).
+pub fn modelo_da_conversa(dados: &Path, sessao: &str) -> Option<String> {
+    modelos_ler(dados).into_iter().find(|(id, _)| id == sessao).map(|(_, a)| a).filter(|a| a == "claude" || a == "codex")
+}
+
+/// Recusa de anexo ou imagem numa conversa que roda pela CLI da assinatura.
+pub fn so_texto(agente: &str) -> String {
+    let nome = if agente == "codex" { "Codex" } else { "Claude" };
+    format!("Esta conversa usa o {nome} pela assinatura, que aceita só texto. Para anexos e imagens, mude o padrão em Configurações › Modelos para Auto ou Orion e comece uma conversa nova.")
 }
 
 /// Interruptores que viram uma mudança nas preferências de recursos (`/config/runtime`).
 pub fn e_recurso(key: &str) -> bool {
-    matches!(key, "auto.briefing" | "auto.research" | "auto.telegram" | "cam.presence" | "cam.objects") || GRUPOS_TELEGRAM.iter().any(|g| g.0 == key)
+    matches!(key, "auto.briefing" | "auto.research" | "auto.telegram" | "cam.presence" | "cam.objects")
 }
 
 /// Mudança nas preferências salvas para o interruptor `key`. A câmera só fica ligada enquanto algo a usa
@@ -90,24 +99,33 @@ pub fn patch_recurso(key: &str, on: bool, saved: &Value) -> Option<Map<String, V
             p.insert("camera_watch".into(), json!(objetos));
             p.insert("camera".into(), json!(presenca || objetos));
         }
-        k => {
-            let (_, grupo) = GRUPOS_TELEGRAM.iter().find(|g| g.0 == k)?;
-            p.insert("telegram_events".into(), json!(eventos_telegram(saved, grupo, on)));
-        }
+        _ => return None,
     }
     Some(p)
 }
 
+/// F03.14: opções de "Manter carregado" em Configurações › Modelos, em minutos (0 = descarrega ao responder).
+const MANTER_MIN: [u32; 4] = [0, 5, 15, 30];
+
+/// Minutos da opção escolhida em "Manter carregado".
+pub fn minutos_manter(pick: usize) -> u32 {
+    MANTER_MIN.get(pick).copied().unwrap_or(0)
+}
+
+/// Opção que mostra o valor salvo: a maior que não passa dele (um valor do `.env` fora da lista, como 10,
+/// aparece como 5 min até você escolher outra).
+fn indice_manter(minutos: u64) -> usize {
+    MANTER_MIN.iter().rposition(|m| u64::from(*m) <= minutos).unwrap_or(0)
+}
+
 /// Valores dos interruptores de recurso a partir das preferências salvas.
 pub fn valores_recurso(saved: &Value, v: &mut Map<String, Value>) {
+    v.insert("local.keep".into(), json!(indice_manter(saved["local_model_keep_min"].as_u64().unwrap_or(0))));
     v.insert("auto.briefing".into(), json!(!s(saved, "briefing_at").is_empty()));
     v.insert("auto.research".into(), json!(!s(saved, "research_at").is_empty()));
     v.insert("auto.telegram".into(), json!(saved["telegram_enabled"].as_bool().unwrap_or(true)));
     v.insert("cam.presence".into(), json!(saved["presence_enabled"].as_bool().unwrap_or(false)));
     v.insert("cam.objects".into(), json!(saved["camera"].as_bool().unwrap_or(false) && saved["camera_watch"].as_bool().unwrap_or(false)));
-    for (k, grupo) in GRUPOS_TELEGRAM {
-        v.insert((*k).into(), json!(grupo_no_telegram(saved, grupo)));
-    }
 }
 
 /// Listas lidas do núcleo para as Configurações.
@@ -134,6 +152,10 @@ pub async fn valores(api: &Api, dados: &Path, saved: &Value, v: &mut Map<String,
     let app = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
     let baixada = app.as_deref().and_then(orion_updater::staged_version);
     v.insert("sys.atualizacao".into(), json!([linha_atualizacao(env!("CARGO_PKG_VERSION"), baixada.as_deref())]));
+    if saved.is_object() {
+        v.insert("pastas.confiaveis".into(), linhas_confiaveis(saved));
+        v.insert("pastas.bloqueadas".into(), linhas_bloqueadas(saved));
+    }
     let perfil = orion_core::onboarding::Profile::load(dados).ok().flatten();
     let pasta = saved["backup_dir"].as_str().filter(|p| !p.is_empty()).map(PathBuf::from).or_else(|| perfil.as_ref().and_then(|p| p.backup.clone())).or_else(|| perfil.as_ref().filter(|p| p.drive_backup).map(|_| dados.join("backups")));
     let drive = perfil.as_ref().is_some_and(|p| p.drive_backup);
@@ -159,9 +181,24 @@ pub fn avatar(dados: &Path) -> String {
 /// Ações com texto ou escolha. `None`: a ação não é daqui.
 pub async fn acao(api: &Api, dados: &Path, name: &str, arg: &Value) -> Option<Result<Value, String>> {
     if let Some((_, segredo, rotulo)) = CHAVES.iter().find(|c| c.0 == name) {
-        return Some(guardar_chave(api, segredo, rotulo, s(arg, "value")).await);
+        return Some(guardar_chave(api, segredo, rotulo, s(arg, "value"), s(arg, "senha")).await.map_err(senha_errada));
+    }
+    if let Some(i) = name.strip_prefix("liberar.tools.").and_then(|i| i.parse::<usize>().ok()) {
+        let senha = zeroize::Zeroizing::new(s(arg, "senha").to_string());
+        return Some(match ferramentas(api, i, true, Some(senha.as_str())).await {
+            Ok(()) => Ok(json!({"toast": "Liberado.", "values": {(format!("tools.{i}")): true}})),
+            Err(e) => Err(senha_errada(e)),
+        });
     }
     Some(match name {
+        // F02.17: o modo autônomo liga pelas Configurações só com a senha confirmada no diálogo
+        "liberar.auto" => {
+            let senha = zeroize::Zeroizing::new(s(arg, "senha").to_string());
+            match api.post("/modo/autonomo", json!({"ativo": true, "senha": senha.as_str()})).await {
+                Ok(_) => Ok(json!({"toast": "Modo autônomo ligado.", "values": {"auto": true}})),
+                Err(e) => Err(senha_errada(e)),
+            }
+        }
         "mcp.add" => adicionar_mcp(api, s(arg, "id"), s(arg, "target")).await,
         "import.scan" => importar(api).await,
         "skill.set" => {
@@ -173,20 +210,48 @@ pub async fn acao(api: &Api, dados: &Path, name: &str, arg: &Value) -> Option<Re
         }
         "local.list" => modelos_para_baixar(api).await,
         "local.get" => baixar_modelo(api, s(arg, "id")).await,
-        "export" => exportar(api).await,
+        "export" => exportar(api, s(arg, "senha")).await.map_err(senha_errada),
         "avatar.pick" => trocar_avatar(dados).await,
         "face.enroll" => api.post("/resources/face/enroll", json!({})).await.map(|r| json!(format!("Rosto cadastrado com {} fotos.", r["samples"].as_i64().unwrap_or(0)))),
         "face.delete" => api.post("/resources/face/delete", json!({})).await.map(|_| json!("Rosto apagado deste computador.")),
+        "pastas.confiar" => adicionar_pasta(api, dados, Lista::Confiaveis).await,
+        "pastas.bloquear" => adicionar_pasta(api, dados, Lista::Bloqueadas).await,
+        "pastas.desconfiar" => remover_pasta(api, Lista::Confiaveis, s(arg, "id")).await,
+        "pastas.desbloquear" => remover_pasta(api, Lista::Bloqueadas, s(arg, "id")).await,
         _ => return None,
     })
 }
 
-async fn guardar_chave(api: &Api, segredo: &str, rotulo: &str, valor: &str) -> Result<Value, String> {
+/// O cliente HTTP mostra 403 como "acesso negado"; aqui o 403 vem da senha confirmada no diálogo.
+fn senha_errada(e: String) -> String {
+    if e.starts_with("Acesso negado") {
+        "Senha incorreta. Nada mudou.".into()
+    } else {
+        e
+    }
+}
+
+/// Liga ou desliga uma das permissões de ferramenta (0 computador, 1 web, 2 sem confirmação). Ligar pede a
+/// senha (F02.17); desligar vai sem ela.
+pub async fn ferramentas(api: &Api, i: usize, on: bool, senha: Option<&str>) -> Result<(), String> {
+    let mut t = api.get("/config/tools").await?;
+    let k = ["desktop_tools", "web_tools", "without_confirmation"].get(i).ok_or("ferramenta desconhecida")?;
+    t[k] = json!(on);
+    let mut body = json!({"desktop_tools":t["desktop_tools"].as_bool().unwrap_or(false),"web_tools":t["web_tools"].as_bool().unwrap_or(false),
+        "without_confirmation":t["without_confirmation"].as_bool().unwrap_or(false)});
+    if let Some(senha) = senha {
+        body["senha"] = json!(senha);
+    }
+    api.put("/config/tools", body).await.map(|_| ())
+}
+
+async fn guardar_chave(api: &Api, segredo: &str, rotulo: &str, valor: &str, senha: &str) -> Result<Value, String> {
     let valor = zeroize::Zeroizing::new(valor.trim().to_string());
     if valor.is_empty() {
         return Err("Cole a chave antes de guardar.".into());
     }
-    let r = api.post("/config/chave", json!({"nome": segredo, "valor": valor.as_str()})).await?;
+    let senha = zeroize::Zeroizing::new(senha.to_string());
+    let r = api.post("/config/chave", json!({"nome": segredo, "valor": valor.as_str(), "senha": senha.as_str()})).await?;
     let mut toast = format!("Chave do {rotulo} guardada no cofre.");
     if r["reiniciar"].as_bool().unwrap_or(false) {
         toast.push_str(" Vale depois de reabrir o Orion.");
@@ -308,10 +373,11 @@ async fn baixar_modelo(api: &Api, id: &str) -> Result<Value, String> {
     Ok(json!(if s(&r, "estado") == "instalado" { "Esse modelo já está instalado." } else { "Baixando em segundo plano. Dá para continuar usando o Orion." }))
 }
 
-async fn exportar(api: &Api) -> Result<Value, String> {
+async fn exportar(api: &Api, senha: &str) -> Result<Value, String> {
+    let senha = zeroize::Zeroizing::new(senha.to_string());
     let pasta = tokio::task::spawn_blocking(|| orion_client::onboarding::choose(orion_client::onboarding::Field::Vault)).await.map_err(|e| e.to_string())??;
     let Some(pasta) = pasta else { return Ok(Value::Null) };
-    let r = api.post("/resources/backup/export", json!({"folder": pasta})).await?;
+    let r = api.post("/resources/backup/export", json!({"folder": pasta, "senha": senha.as_str()})).await?;
     Ok(json!(format!("Exportado em {}", s(&r, "file"))))
 }
 
@@ -352,6 +418,175 @@ pub fn guardar_avatar(dados: &Path, bytes: &[u8]) -> Result<(), String> {
         let _ = std::fs::remove_file(dados.join(outro));
     }
     Ok(())
+}
+
+// ---------- pastas confiáveis e bloqueadas (F10.23, F02.23) ----------
+
+/// Qual lista de pastas a ação muda nas preferências de recursos.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lista {
+    /// `extra_safe_roots`: o Orion grava sem pedir confirmação.
+    Confiaveis,
+    /// `blocked_roots`: nada é lido nem gravado, com ou sem autorização.
+    Bloqueadas,
+}
+
+impl Lista {
+    fn campo(self) -> &'static str {
+        match self {
+            Lista::Confiaveis => "extra_safe_roots",
+            Lista::Bloqueadas => "blocked_roots",
+        }
+    }
+    fn acao_remover(self) -> &'static str {
+        match self {
+            Lista::Confiaveis => "pastas.desconfiar",
+            Lista::Bloqueadas => "pastas.desbloquear",
+        }
+    }
+}
+
+/// Lista de caminhos de um campo das preferências salvas.
+fn caminhos(saved: &Value, campo: &str) -> Vec<String> {
+    saved[campo].as_array().map(|a| a.iter().filter_map(Value::as_str).filter(|p| !p.trim().is_empty()).map(str::to_string).collect()).unwrap_or_default()
+}
+
+fn mesma_pasta(a: &str, b: &str) -> bool {
+    orion_policy::paths::norm(a) == orion_policy::paths::norm(b)
+}
+
+/// Confere a pasta escolhida antes de ela entrar numa lista e devolve o caminho resolvido (`~`, `..` e
+/// links), que é o que a política compara. Pura: o chamador passa a pasta pessoal, a de dados e as listas.
+pub fn validar_pasta(escolhida: &str, lista: Lista, saved: &Value, home: &Path, dados: &Path) -> Result<String, String> {
+    let escolhida = escolhida.trim();
+    if escolhida.is_empty() || !Path::new(escolhida).is_absolute() {
+        return Err("Escolha uma pasta com o caminho completo.".into());
+    }
+    if !Path::new(escolhida).is_dir() {
+        return Err("Essa pasta não existe neste computador.".into());
+    }
+    let resolvida = orion_policy::paths::resolved_display(escolhida);
+    if Path::new(&resolvida).parent().is_none() {
+        return Err("Escolha uma pasta, não a raiz de um disco.".into());
+    }
+    let home = home.to_string_lossy();
+    if mesma_pasta(&resolvida, &home) || Path::new(home.as_ref()).parent().is_some_and(|p| mesma_pasta(&resolvida, &p.to_string_lossy())) {
+        return Err("Escolha uma pasta dentro da sua pasta pessoal, não ela inteira.".into());
+    }
+    let atuais = caminhos(saved, lista.campo());
+    if atuais.iter().any(|p| mesma_pasta(p, &resolvida)) {
+        return Err("Essa pasta já está na lista.".into());
+    }
+    if atuais.len() >= 50 {
+        return Err("A lista chegou ao limite de 50 pastas. Remova uma antes.".into());
+    }
+    if lista == Lista::Confiaveis {
+        let guarda = orion_policy::PathGuard::default();
+        if guarda.check_system(&resolvida).is_some() {
+            return Err("Pastas do sistema não viram confiáveis: cada leitura ou gravação nelas pede sua aprovação.".into());
+        }
+        let alvo = orion_policy::paths::norm(&resolvida);
+        let dentro = |raiz: &str| {
+            let raiz = orion_policy::paths::norm(raiz);
+            let sep = std::path::MAIN_SEPARATOR;
+            alvo == raiz || alvo.starts_with(&format!("{}{sep}", raiz.trim_end_matches(['/', '\\'])))
+        };
+        if dentro(&dados.to_string_lossy()) {
+            return Err("A pasta de dados do Orion não vira confiável: lá ficam o banco e as configurações.".into());
+        }
+        if caminhos(saved, "blocked_roots").iter().any(|b| dentro(b)) {
+            return Err("Essa pasta está bloqueada. Desbloqueie antes de confiar nela.".into());
+        }
+    }
+    Ok(resolvida)
+}
+
+/// Grava a lista nova nas preferências e reconstrói o núcleo, para valer sem reabrir o Orion.
+async fn aplicar_lista(api: &Api, lista: Lista, nova: Vec<String>, feito: String) -> Result<Value, String> {
+    let r = api.put("/config/runtime", json!({(lista.campo()): nova})).await?;
+    let toast = match api.reconfigure().await {
+        Ok(_) => feito,
+        Err(e) => format!("{feito} Ainda não valeu: {e}"),
+    };
+    let saved = &r["saved"];
+    Ok(json!({"toast": toast, "values": {"pastas.confiaveis": linhas_confiaveis(saved), "pastas.bloqueadas": linhas_bloqueadas(saved)}}))
+}
+
+async fn adicionar_pasta(api: &Api, dados: &Path, lista: Lista) -> Result<Value, String> {
+    let escolhida = tokio::task::spawn_blocking(|| orion_client::onboarding::choose(orion_client::onboarding::Field::Vault)).await.map_err(|e| e.to_string())??;
+    let Some(escolhida) = escolhida else { return Ok(Value::Null) };
+    let saved = api.get("/config/runtime").await?["saved"].clone();
+    let home = orion_core::downloads::dirs_home();
+    let pasta = validar_pasta(&escolhida, lista, &saved, &home, dados)?;
+    let mut nova = caminhos(&saved, lista.campo());
+    nova.push(pasta.clone());
+    let feito = match lista {
+        Lista::Confiaveis => format!("{pasta} agora é confiável."),
+        Lista::Bloqueadas => format!("{pasta} bloqueada. Notas do vault dentro dela saem da busca na próxima indexação."),
+    };
+    aplicar_lista(api, lista, nova, feito).await
+}
+
+/// Sem `id`, devolve a escolha das pastas que dá para tirar; com `id`, tira essa pasta da lista.
+async fn remover_pasta(api: &Api, lista: Lista, id: &str) -> Result<Value, String> {
+    let saved = api.get("/config/runtime").await?["saved"].clone();
+    let atuais = caminhos(&saved, lista.campo());
+    if id.is_empty() {
+        if atuais.is_empty() {
+            return Ok(json!(match lista {
+                Lista::Confiaveis => "Nenhuma pasta adicionada por você. As padrão e a dos projetos ficam.",
+                Lista::Bloqueadas => "Nenhuma pasta bloqueada.",
+            }));
+        }
+        return Ok(json!({"pick": escolha_remover(lista, &atuais)}));
+    }
+    let nova: Vec<String> = atuais.iter().filter(|p| p.as_str() != id).cloned().collect();
+    if nova.len() == atuais.len() {
+        return Err("Essa pasta não está mais na lista.".into());
+    }
+    let feito = match lista {
+        Lista::Confiaveis => format!("{id} não é mais confiável: gravar lá volta a pedir confirmação."),
+        Lista::Bloqueadas => format!("{id} desbloqueada."),
+    };
+    aplicar_lista(api, lista, nova, feito).await
+}
+
+/// Escolha das pastas que você mesmo pôs na lista (as padrão não saem daqui).
+pub fn escolha_remover(lista: Lista, atuais: &[String]) -> Value {
+    let titulo = match lista {
+        Lista::Confiaveis => "Remover pasta confiável",
+        Lista::Bloqueadas => "Desbloquear pasta",
+    };
+    let itens: Vec<Value> = atuais.iter().map(|p| json!({"id": p, "title": p, "desc": ""})).collect();
+    json!({"title": titulo, "then": lista.acao_remover(), "items": itens})
+}
+
+/// Pastas confiáveis para a tela: as padrão do sistema, a dos projetos e as suas, cada uma com a origem.
+pub fn linhas_confiaveis(saved: &Value) -> Value {
+    let projetos: Vec<PathBuf> = caminhos(saved, "repos").into_iter().map(PathBuf::from).collect();
+    let suas: Vec<PathBuf> = caminhos(saved, "extra_safe_roots").into_iter().map(PathBuf::from).collect();
+    let padrao = orion_policy::paths::default_safe_roots();
+    let e = |lista: &[PathBuf], p: &Path| lista.iter().any(|x| mesma_pasta(&x.to_string_lossy(), &p.to_string_lossy()));
+    Value::Array(
+        orion_policy::paths::trusted_roots(&projetos, &suas)
+            .iter()
+            .map(|p| {
+                let (desc, badge) = if e(&padrao, p) {
+                    ("Padrão do sistema", "padrão")
+                } else if e(&projetos, p) {
+                    ("Pasta dos projetos, escolhida no primeiro uso", "projetos")
+                } else {
+                    ("Adicionada por você", "sua")
+                };
+                json!({"title": p.to_string_lossy(), "desc": desc, "badge": badge, "tone": "plain"})
+            })
+            .collect(),
+    )
+}
+
+/// Pastas bloqueadas para a tela.
+pub fn linhas_bloqueadas(saved: &Value) -> Value {
+    Value::Array(caminhos(saved, "blocked_roots").iter().map(|p| json!({"title": p, "desc": "Nada daqui é lido nem gravado pelo Orion", "badge": "bloqueada", "tone": "warn"})).collect())
 }
 
 // ---------- linhas para a tela (puras, testáveis) ----------
@@ -508,25 +743,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn avisos_do_telegram_viram_filtro_do_nucleo() {
-        let todos = json!({"telegram_events": ""});
-        let mut v = Map::new();
-        valores_recurso(&todos, &mut v);
-        assert_eq!(v["tg.0"], true, "vazio = todos os avisos");
-        let p = patch_recurso("tg.2", false, &todos).unwrap();
-        assert_eq!(p["telegram_events"], "-rotina");
-        let sem_rotina = json!({"telegram_events": "-rotina,-foco"});
-        assert_eq!(patch_recurso("tg.0", false, &sem_rotina).unwrap()["telegram_events"], "-rotina,-foco,-lembrete,-agendamento");
-        assert_eq!(patch_recurso("tg.2", true, &sem_rotina).unwrap()["telegram_events"], "-foco", "tipo fora da grade continua de fora");
-        valores_recurso(&sem_rotina, &mut v);
-        assert_eq!((v["tg.2"].as_bool(), v["tg.3"].as_bool()), (Some(false), Some(true)));
-        // lista "só estes" continua nesse formato e nunca fica vazia (vazia seria "todos")
-        let so = json!({"telegram_events": "rotina"});
-        assert_eq!(patch_recurso("tg.2", false, &so).unwrap()["telegram_events"], "nenhum");
-        assert_eq!(patch_recurso("tg.2", true, &json!({"telegram_events": "nenhum"})).unwrap()["telegram_events"], "rotina");
-        assert!(patch_recurso("tg.9", true, &todos).is_none());
-    }
 
     #[test]
     fn servidor_mcp_do_dialogo() {

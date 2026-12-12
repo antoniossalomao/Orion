@@ -318,10 +318,13 @@ impl PolicyEngine {
         // com pasta bloqueada, shell não roda sozinho nem com autorização persistente: o texto do comando
         // não prova que ele não toca nela (`cd`, variáveis), então você vê cada comando antes
         let shell_com_bloqueio = shell_ativo && !self.path_guard.blocked_roots.is_empty();
-        if self.without_confirmation() && !protected_write && !ctx.read_only && !shell_com_bloqueio {
+        // F02.23: pasta do sistema só com aprovação caso a caso, para ler e para gravar; a autorização
+        // persistente não dispensa (o cartão mostra o caminho resolvido)
+        let sistema = self.motivo_sistema(&spec, call, shell_ativo);
+        if self.without_confirmation() && !protected_write && !ctx.read_only && !shell_com_bloqueio && sistema.is_none() {
             return Decision::new(Action::Allow, r, "autorização persistente deste computador");
         }
-        let Some(motivo) = self.motivo_confirmacao(&spec, risk, call, ctx) else {
+        let Some(motivo) = self.motivo_confirmacao(&spec, risk, call, ctx).or(sistema) else {
             return Decision::new(Action::Allow, r, "");
         };
         let binding = self.binding(&call.name, ctx);
@@ -350,6 +353,26 @@ impl PolicyEngine {
             spec.as_ref().and_then(|s| s.revision.clone()),
         ]);
         pyjson::dumps_ascii(&v, true)
+    }
+
+    /// F02.23: o motivo da aprovação caso a caso quando a chamada cai numa pasta do sistema, pelo caminho
+    /// (leitura ou gravação) ou pelo texto do comando de shell. `None` quando não cai.
+    fn motivo_sistema(&self, spec: &ToolSpec, call: &ToolCall, shell_ativo: bool) -> Option<String> {
+        for arg in spec.read_path_arg.iter().chain(spec.path_arg.iter()) {
+            let caminho = call.arg_str(arg);
+            if let Some(m) = self.path_guard.check_system(&caminho) {
+                return Some(crate::paths::with_resolved(m, &caminho));
+            }
+        }
+        if !shell_ativo {
+            return None;
+        }
+        spec.cmd_arg
+            .iter()
+            .chain(spec.shell_args.iter())
+            .map(String::as_str)
+            .chain(spec.shell_like.then_some(["nome", "texto", "teclas"]).into_iter().flatten())
+            .find_map(|arg| self.path_guard.command_touches_system(&call.arg_texto(arg)))
     }
 
     /// Ferramenta marcada como shell e chamada com algum dos argumentos que a tornam um shell.

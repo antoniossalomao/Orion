@@ -363,6 +363,9 @@ pub fn prepare(body: &Value, stage: &Path, vault: Option<&Path>) -> anyhow::Resu
                         .collect::<String>()
                 ));
             }
+            // F02.24: o histórico é seu, mas chave, senha ou dado pessoal nele não entra no vault; o trecho vira marcador
+            let summary = orion_vault::SecretScanner::redact(&summary);
+            orion_core::vault_guard::checar(&summary).map_err(anyhow::Error::msg)?;
             match std::fs::OpenOptions::new().write(true).create_new(true).open(&note) {
                 Ok(mut f) => {
                     use std::io::Write;

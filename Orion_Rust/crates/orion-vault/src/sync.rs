@@ -272,7 +272,9 @@ impl VaultManager {
     }
 
     /// F06.15: grava (ou substitui) um relatório em `03 Recursos/Relatórios de Mudanças`. Devolve o caminho.
+    /// F02.24: com segredo ou dado pessoal no texto, nada é gravado.
     pub fn publish_report(&self, name: &str, markdown: &str) -> Result<String, VaultError> {
+        SecretScanner::scan(markdown).map_err(|e| VaultError::SecretDetected(e.to_string()))?;
         let rel = Path::new("03 Recursos").join("Relatórios de Mudanças").join(format!("{}.md", crate::note::sanitize_filename(name)));
         let target = crate::safe_path::checked(&self.config.path, &rel, true)?;
         replace_note(&target, markdown)?;
@@ -280,6 +282,7 @@ impl VaultManager {
     }
 
     /// F06.15: acrescenta uma linha ao relatório da sessão da conversa; cria com `header` se não existir.
+    /// F02.24: com segredo ou dado pessoal no resultado, o arquivo fica como estava.
     pub fn append_report(&self, name: &str, header: &str, line: &str) -> Result<String, VaultError> {
         let rel = Path::new("03 Recursos").join("Relatórios de Mudanças").join(format!("{}.md", crate::note::sanitize_filename(name)));
         let target = crate::safe_path::checked(&self.config.path, &rel, true)?;
@@ -290,7 +293,9 @@ impl VaultManager {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => header.to_string(),
             Err(e) => return Err(e.into()),
         };
-        replace_note(&target, &format!("{current}{line}\n"))?;
+        let md = format!("{current}{line}\n");
+        SecretScanner::scan(&md).map_err(|e| VaultError::SecretDetected(e.to_string()))?;
+        replace_note(&target, &md)?;
         Ok(rel.to_string_lossy().replace('\\', "/"))
     }
 

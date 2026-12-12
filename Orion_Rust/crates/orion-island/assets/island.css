@@ -74,14 +74,42 @@
 .ivoz.speaking .ivoz-orb i { box-shadow: 0 0 18px rgba(116,207,174,.5); } .ivoz.recording .ivoz-orb i { animation: ivoz-b 1.2s ease-in-out infinite; }
 .ivoz-txt { max-width: 360px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @keyframes ivoz-b { 50% { box-shadow: 0 0 20px rgba(74,140,153,.65); } }
-/* ---- movimento da ilha: o conteúdo abre com mola dentro da janela já no tamanho final ---- */
+/* ---- voz ao vivo, por estado: anel que se espalha ao gravar, brilho que gira ao pensar, onda verde ao falar ---- */
+.ivoz { transition: border-color .3s var(--ease-out, ease), box-shadow .3s var(--ease-out, ease); }
+.ivoz-orb i { transition: box-shadow .35s ease, filter .35s ease; }
+.ivoz-orb::before, .ivoz-orb::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; pointer-events: none; opacity: 0; }
+.ivoz.recording { border-color: var(--acc-line); }
+.ivoz.recording .ivoz-orb::before { border: 1.5px solid var(--acc); animation: ivoz-ring 1.6s var(--ease-out, ease) infinite; }
+.ivoz.recording .ivoz-orb::after { border: 1.5px solid var(--acc); animation: ivoz-ring 1.6s var(--ease-out, ease) .8s infinite; }
+.ivoz.transcribing .ivoz-orb i, .ivoz.thinking .ivoz-orb i { filter: saturate(.6) brightness(.9); }
+.ivoz.transcribing .ivoz-orb::before, .ivoz.thinking .ivoz-orb::before { inset: -2px; opacity: 1;
+  background: conic-gradient(from 0deg, transparent 0 62%, var(--acc) 82%, transparent 100%); -webkit-mask: radial-gradient(circle, transparent 60%, #000 62%); mask: radial-gradient(circle, transparent 60%, #000 62%);
+  animation: isl-spin 1.1s linear infinite; }
+.ivoz.speaking { border-color: rgba(116,207,174,.35); box-shadow: 0 14px 40px -14px #000, 0 0 22px -10px rgba(116,207,174,.5); }
+.ivoz.speaking .ivoz-orb i { animation: ivoz-talk .9s ease-in-out infinite; }
+.ivoz.speaking .ivoz-orb::before { border: 1px solid rgba(116,207,174,.55); animation: ivoz-ring 2.2s var(--ease-out, ease) infinite; }
+.ivoz-txt { animation: isl-fade .25s ease both; }
+.ivoz .isl-ib { width: 28px; height: 28px; border-radius: 50%; }
+.ivoz .isl-ib:hover { background: rgba(240,124,136,.12); color: var(--danger); }
+@keyframes ivoz-ring { 0% { opacity: .7; transform: scale(1); } 100% { opacity: 0; transform: scale(1.35); } }
+@keyframes ivoz-talk { 0%,100% { box-shadow: 0 0 14px rgba(116,207,174,.35); } 50% { box-shadow: 0 0 24px rgba(116,207,174,.7); } }
+
+/* ---- ilha: o conteúdo troca com um esmaecer curto enquanto o corpo cresce ---- */
+.isl { transition: width .34s cubic-bezier(.2,.9,.3,1), height .34s cubic-bezier(.2,.9,.3,1); }
+.isl-body { transition: border-radius .34s cubic-bezier(.2,.9,.3,1), border-color .3s ease; }
+.isl-hit:hover .isl-kbd { border-color: var(--acc-line); color: var(--ink); }
+.isl-kbd { transition: border-color .2s ease, color .2s ease; }
+.isl-panel { animation: isl-in .26s cubic-bezier(.22,.61,.36,1) both; }
+@keyframes isl-in { from { opacity: 0; transform: translateY(-4px); filter: blur(2px); } to { opacity: 1; transform: none; filter: none; } }
+.isl.face.success .isl-fg { animation: isl-ok .5s cubic-bezier(.34,1.4,.64,1) both; }
+@keyframes isl-ok { 0% { transform: scale(.7); } 100% { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .isl, .isl-body, .ivoz-orb, .ivoz, .ivoz-orb i { transition: none; } .ivoz-orb::before, .ivoz-orb::after { animation: none; } .ih, .icam, .ivoz, .ivoz-txt, .ivoz-orb i, .isl-panel, .isl-ring, .isl-face, .isl-face .isl-who, .isl-fg { animation: none; } }
+/* ---- ilha: toque nos botões, barras ao ouvir e Face ID respirando ---- */
 .isl-ib { position: relative; transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out); }
 .isl-ib:active:not(:disabled) { transform: scale(.92); }
-.isl-panel { animation: isl-open var(--dur-3) var(--ease-spring) both; transform-origin: 50% 0; }
-@keyframes isl-open { from { opacity: 0; transform: translate3d(0, -8px, 0) scale(.97); } }
 .isl-hit.isl-row { animation: isl-fade var(--dur-2) var(--ease-out) both; }
-.isl-face .isl-who { animation: isl-in var(--dur-3) var(--ease-out) both; }
-@keyframes isl-in { from { opacity: 0; transform: translate3d(4px, 0, 0); } }
+.isl-face .isl-who { animation: isl-who-in var(--dur-3) var(--ease-out) both; }
+@keyframes isl-who-in { from { opacity: 0; transform: translate3d(4px, 0, 0); } }
 .isl-ed { transition: border-color var(--dur-2) var(--ease-out); }
 /* ouvindo: as barras oscilam em alturas diferentes e o botão ligado solta um anel lento */
 .isl-bars rect { transform-box: fill-box; transform-origin: center; }
@@ -95,6 +123,4 @@
 .isl.face.reading .isl-body::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
   box-shadow: inset 0 0 0 1px var(--acc-line), inset 0 -10px 24px -12px rgba(74,140,153,.4); animation: isl-breathe 1.8s var(--ease-io) infinite; }
 @keyframes isl-breathe { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
-.isl.face.success .isl-fg .isl-i { animation: isl-pop var(--dur-3) var(--ease-spring) both; }
-@keyframes isl-pop { from { opacity: 0; transform: scale(.6); } }
-@media (prefers-reduced-motion: reduce) { .isl, .isl-body, .ivoz-orb { transition: none; } .ih, .icam, .ivoz, .isl-panel, .isl-ring, .isl-face, .isl-face .isl-who, .isl-hit.isl-row, .isl-bars.on rect, .isl-ib.on::after, .isl.face.reading .isl-body::after, .isl-fg .isl-i { animation: none; } .isl-ib { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .isl-ib { transition: none; } .isl-face .isl-who, .isl-hit.isl-row, .isl-bars.on rect, .isl-ib.on::after, .isl.face.reading .isl-body::after { animation: none; } }

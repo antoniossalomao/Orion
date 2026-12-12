@@ -213,6 +213,26 @@ fn senha_de_novo(st: &Estado, senha: &str, cliente: &str) -> bool {
     false
 }
 
+/// F02.17: mudanças sensíveis pedem a senha de novo, com a mesma trava do login (tentativas erradas por cliente
+/// esperam). `pedido` diz o que foi pedido e vai à auditoria e à mensagem; a senha nunca vai a log nem à auditoria.
+/// Quais são: ligar o modo autônomo, sair do pânico, liberar ferramentas, guardar chave de API e exportar backup.
+pub(crate) async fn exigir_senha(st: &Estado, senha: String, cliente: String, pedido: &'static str) -> ApiResult<()> {
+    let senha = zeroize::Zeroizing::new(senha);
+    if senha.is_empty() {
+        return erro(403, format!("Confirme a sua senha para {pedido}."));
+    }
+    if senha.chars().count() > 1024 {
+        return erro(422, "senha longa demais");
+    }
+    let st2 = st.clone();
+    let ok = tokio::task::spawn_blocking(move || senha_de_novo(&st2, &senha, &cliente)).await.unwrap_or(false);
+    st.ops.audit_add(&json!({"tool": "senha_de_novo", "action": pedido, "ok": ok}))?;
+    if !ok {
+        return erro(403, format!("Senha incorreta: para {pedido}, confirme a sua senha."));
+    }
+    Ok(())
+}
+
 /// Entrar é um clique; sair pede a senha de novo (o pânico nunca volta sozinho).
 pub async fn modo_panico(
     _: Admin,
@@ -271,19 +291,11 @@ pub async fn modo_autonomo(
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     Json(c): Json<AutonomoControle>,
 ) -> ApiResult<Json<Value>> {
-    if c.ativo {
-        let senha = c.senha.clone().unwrap_or_default();
-        if senha.chars().count() > 1024 {
-            return erro(422, "senha longa demais");
-        }
-        let by_face = c.faceid.as_deref().is_some_and(|t| orion_core::faceid::TICKETS.consume(t, "autonomo"));
-        // conferência fora do executor async e com a mesma trava de tentativas do login e do pânico;
-        // sem senha de login gravada, não liga (o token de admin não vale aqui)
-        let (st2, cliente) = (st.clone(), addr.ip().to_string());
-        let ok = by_face || tokio::task::spawn_blocking(move || st2.auth.has_password() && senha_de_novo(&st2, &senha, &cliente)).await.unwrap_or(false);
-        if !ok {
-            return Err(ApiError::new(403, "Senha incorreta: o modo autônomo só liga com a sua senha"));
-        }
+    let by_face = c.faceid.as_deref().is_some_and(|t| orion_core::faceid::TICKETS.consume(t, "autonomo"));
+    if c.ativo && !by_face {
+        exigir_senha(&st, c.senha.unwrap_or_default(), addr.ip().to_string(), "ligar o modo autônomo")
+            .await
+            .map_err(|_| ApiError::new(403, "Senha incorreta: o modo autônomo só liga com a sua senha"))?;
     }
     st.modos.set_autonomo(c.ativo).map_err(|e| ApiError::new(500, e.to_string()))?;
     Ok(Json(st.modos.estado()))
@@ -640,10 +652,18 @@ pub async fn chaves_estado(_: Admin, State(_st): State<Estado>) -> ApiResult<Jso
 pub struct ChaveEntrada {
     nome: String,
     valor: String,
+    /// F02.17: trocar uma chave de API é mudança sensível e pede a senha de novo.
+    #[serde(default)]
+    senha: String,
 }
 
 /// Guarda no cofre e atualiza os endpoints entre turnos (REGRAS.md: segredos nunca em log).
-pub async fn chave_guardar(_: Admin, State(st): State<Estado>, Json(c): Json<ChaveEntrada>) -> ApiResult<Json<Value>> {
+pub async fn chave_guardar(
+    _: Admin,
+    State(st): State<Estado>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    Json(c): Json<ChaveEntrada>,
+) -> ApiResult<Json<Value>> {
     let valor = c.valor.trim().to_string();
     if !crate::onboarding::SECRET_NAMES.contains(&c.nome.as_str()) {
         return Err(ApiError::new(422, "chave de integração desconhecida"));
@@ -651,6 +671,7 @@ pub async fn chave_guardar(_: Admin, State(st): State<Estado>, Json(c): Json<Cha
     if valor.is_empty() || valor.len() > 16384 || valor.contains(['\r', '\n']) {
         return Err(ApiError::new(422, "a chave está vazia ou tem caracteres inválidos"));
     }
+    exigir_senha(&st, c.senha, addr.ip().to_string(), "guardar uma chave de API").await?;
     let nome = c.nome.clone();
     tokio::task::spawn_blocking(move || orion_ai::secrets::set_secret(&nome, &valor))
         .await
@@ -673,13 +694,45 @@ pub async fn tool_permissions_get(_: Admin, State(st): State<Estado>) -> Json<Va
     Json(serde_json::to_value(*st.tool_permissions.lock()).expect("permissões serializáveis"))
 }
 
-/// A autorização é uma ação da UI autenticada, nunca uma ferramenta do agente.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PermissoesPedido {
+    desktop_tools: bool,
+    web_tools: bool,
+    without_confirmation: bool,
+    /// F02.17: só é pedida quando algo é liberado; desligar nunca pede.
+    #[serde(default)]
+    senha: String,
+}
+
+/// O pedido libera algo que hoje está desligado?
+fn libera(antes: &orion_core::tool_permissions::ToolPermissions, depois: &orion_core::tool_permissions::ToolPermissions) -> bool {
+    (depois.desktop_tools && !antes.desktop_tools) || (depois.web_tools && !antes.web_tools) || (depois.without_confirmation && !antes.without_confirmation)
+}
+
+/// A autorização é uma ação da UI autenticada, nunca uma ferramenta do agente. Liberar ferramentas (computador,
+/// web ou agir sem confirmar) pede a senha de novo (F02.17); restringir não pede.
 pub async fn tool_permissions_save(
     _: Admin,
     State(st): State<Estado>,
-    Json(choice): Json<orion_core::tool_permissions::ToolPermissions>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    Json(pedido): Json<PermissoesPedido>,
 ) -> ApiResult<Json<Value>> {
+    let choice = orion_core::tool_permissions::ToolPermissions {
+        desktop_tools: pedido.desktop_tools,
+        web_tools: pedido.web_tools,
+        without_confirmation: pedido.without_confirmation,
+    };
+    let antes = *st.tool_permissions.lock();
+    let conferida = libera(&antes, &choice);
+    if conferida {
+        exigir_senha(&st, pedido.senha, addr.ip().to_string(), "liberar ferramentas").await?;
+    }
     let mut current = st.tool_permissions.lock();
+    // outra mudança entrou durante a conferência: o que este pedido libera é medido de novo
+    if !conferida && libera(&current, &choice) {
+        return erro(409, "as permissões mudaram enquanto você salvava; tente de novo");
+    }
     // Serializa alterações concorrentes e só concede depois de persistir.
     st.ops.audit_add(&json!({"tool":"tool_permissions", "action":"configure", "permissions":choice}))?;
     choice.save(&st.settings.data_dir)?;
@@ -705,6 +758,29 @@ pub async fn language_save(_: Admin, State(st): State<Estado>, Json(choice): Jso
     staged.as_file().sync_all().map_err(anyhow::Error::from)?;
     staged.persist(path).map_err(|e| anyhow::anyhow!(e.error))?;
     Ok(Json(json!({"ok":true})))
+}
+
+#[derive(Deserialize)]
+pub struct NameChoice { name: String }
+
+/// Como o Orion chama a pessoa (Configurações › Conta): o nome do perfil, o mesmo que a persona usa.
+/// Vale para a persona quando o núcleo é refeito (`reconfigure`) ou na próxima abertura.
+pub async fn name_save(_: Admin, State(st): State<Estado>, Json(choice): Json<NameChoice>) -> ApiResult<Json<Value>> {
+    let name = choice.name.split_whitespace().collect::<Vec<_>>().join(" ");
+    if name.is_empty() || name.chars().count() > 80 || name.chars().any(char::is_control) {
+        return erro(422, "informe como o Orion deve chamar você (até 80 caracteres)");
+    }
+    let Some(mut profile) = orion_core::onboarding::Profile::load(&st.settings.data_dir)? else {
+        return erro(409, "sem perfil do primeiro uso: o nome vem da conta");
+    };
+    profile.name = name;
+    let mut staged = tempfile::NamedTempFile::new_in(&st.settings.data_dir).map_err(anyhow::Error::from)?;
+    use std::io::Write;
+    staged.write_all(&serde_json::to_vec_pretty(&profile).map_err(anyhow::Error::from)?).map_err(anyhow::Error::from)?;
+    staged.as_file().sync_all().map_err(anyhow::Error::from)?;
+    staged.persist(st.settings.data_dir.join(orion_core::onboarding::FILE)).map_err(|e| anyhow::anyhow!(e.error))?;
+    tracing::info!(target: "orion.audit", "nome do perfil alterado");
+    Ok(Json(json!({"name": profile.name})))
 }
 
 /// A ordem de prioridade dos provedores em uso (a mesma do fallback quando uma cota acaba).

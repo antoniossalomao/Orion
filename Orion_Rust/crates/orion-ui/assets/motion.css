@@ -1,0 +1,49 @@
+/* Camada final de movimento e estados, comum a todas as janelas em Dioxus (instalador, primeiro uso,
+   janela principal, Configurações e ilha). Entra depois do CSS de cada tela: só uniformiza tempos,
+   foco, toque e rolagem; não muda cores nem disposição. */
+:root {
+  --dur-1: .14s; --dur-2: .22s; --dur-3: .36s;
+  --ease-out: cubic-bezier(.22,.61,.36,1); --ease-in-out: cubic-bezier(.65,0,.35,1); --ease-pop: cubic-bezier(.34,1.4,.64,1);
+  --ring: 0 0 0 1px var(--bg), 0 0 0 3px var(--acc-line);
+}
+
+/* a janela entra com um esmaecer curto, sem piscar o fundo */
+#main { animation: o-win-in .42s var(--ease-out) both; }
+@keyframes o-win-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* foco por teclado: anel suave do acento em tudo que é clicável; o clique com o mouse não mostra anel */
+:focus-visible { outline: none; box-shadow: var(--ring); transition: box-shadow var(--dur-1) var(--ease-out); }
+input:focus-visible, textarea:focus-visible { box-shadow: none; }
+:focus:not(:focus-visible) { outline: none; }
+
+/* toque: botões afundam um pouco ao pressionar e voltam com mola curta */
+.btn, .icon-btn, .go, .att, .chip-x, .tab, .isl-ib, .item, .row, .model, .opt .sw { transition-property: background, border-color, color, opacity, box-shadow, transform; transition-duration: var(--dur-2); transition-timing-function: var(--ease-out); }
+.btn:active:not(:disabled), .icon-btn:active:not(:disabled), .go:active:not(:disabled), .att:active:not(:disabled),
+.chip-x:active, .tab:active, .isl-ib:active:not(:disabled) { transform: scale(.96); transition-duration: var(--dur-1); }
+.item:active, .row:active:not(:disabled), .model:active:not(:disabled) { transform: scale(.992); transition-duration: var(--dur-1); }
+
+/* rolagem fina e igual em todas as listas; o polegar clareia ao passar o mouse */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(255,255,255,.08); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: rgba(255,255,255,.16); }
+::-webkit-scrollbar-corner { background: transparent; }
+
+/* carregamento: brilho que corre sobre um bloco neutro, para listas e cartões que ainda não chegaram */
+.skel { position: relative; overflow: hidden; border-radius: 8px; background: rgba(255,255,255,.045); }
+.skel::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.06), transparent); animation: o-shimmer 1.4s var(--ease-in-out) infinite; }
+@keyframes o-shimmer { to { transform: translateX(100%); } }
+
+/* entradas reutilizáveis: subir, abrir de cima e surgir em escala */
+@keyframes o-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes o-drop { from { opacity: 0; transform: translateY(-6px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes o-pop { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes o-fade { from { opacity: 0; } to { opacity: 1; } }
+
+/* movimento reduzido do sistema: nada desliza, gira nem pisca; só a troca de estado, quase instantânea */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important;
+    transition-duration: .01ms !important; transition-delay: 0s !important; scroll-behavior: auto !important; }
+  .skel::after { display: none; }
+}

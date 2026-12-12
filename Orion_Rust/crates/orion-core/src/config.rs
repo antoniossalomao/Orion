@@ -225,6 +225,8 @@ pub struct Settings {
     pub local_model: String,
     pub local_model_path: Option<PathBuf>,
     pub local_model_gpu: bool,
+    /// F03.14: minutos que o modelo local fica carregado depois da resposta (0 = descarrega na hora).
+    pub local_model_keep_min: u32,
     pub local_url: String,
     pub compact_at: usize,
     pub ocr_max_pages: u32,
@@ -623,6 +625,7 @@ impl Settings {
             local_model: e.s("local_model", ""),
             local_model_path: e.path_opt("local_model_path"),
             local_model_gpu: e.b("local_model_gpu", false)?,
+            local_model_keep_min: e.num("local_model_keep_min", 0u32, Some(0), Some(60))?,
             local_url,
             compact_at: e.num("compact_at", 40usize, Some(0), Some(1000))?,
             ocr_max_pages: e.num("ocr_max_pages", 50u32, Some(0), Some(200))?,

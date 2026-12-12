@@ -391,22 +391,6 @@ pub fn default_data_dir() -> PathBuf {
     known_dir("ProgramData", r"C:\ProgramData").join("Orion")
 }
 
-/// `%SystemDrive%\Orion`, alternativa curta à pasta padrão.
-pub fn short_app_dir() -> PathBuf {
-    let drive = std::env::var("SystemDrive").ok().filter(|d| !d.is_empty()).unwrap_or_else(|| "C:".into());
-    PathBuf::from(format!("{drive}\\Orion"))
-}
-
-/// Pasta escolhida no seletor: se ela não for do Orion, o app vai numa subpasta `Orion`, para
-/// nunca espalhar arquivos na raiz de um disco ou numa pasta do usuário.
-pub fn app_dir_for(picked: PathBuf) -> PathBuf {
-    if picked.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase().contains("orion")) {
-        picked
-    } else {
-        picked.join("Orion")
-    }
-}
-
 /// A pasta fica dentro de `%ProgramFiles%` (ou `%ProgramW6432%`), cuja permissão padrão já impede
 /// que um usuário comum troque os arquivos do app.
 pub fn under_program_files(dir: &Path) -> bool {
@@ -424,36 +408,6 @@ pub const MAX_MODELS_DIR_CHARS: usize = 180;
 
 pub fn path_chars(dir: &Path) -> usize {
     dir.to_string_lossy().chars().count()
-}
-
-/// Seletor de pasta nativo do Windows. `Ok(None)` quando a pessoa cancela; `Err` quando não há
-/// seletor (fora do Windows ou PowerShell indisponível). Título e pasta inicial vão por variável de
-/// ambiente: nada entra no texto do script.
-pub fn pick_folder(title: &str, start: &Path) -> Result<Option<PathBuf>, String> {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        let script = "Add-Type -AssemblyName System.Windows.Forms; [Console]::OutputEncoding=[Text.Encoding]::UTF8; $d=New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description=$env:ORION_TITLE; $d.ShowNewFolderButton=$true; if($env:ORION_START -and (Test-Path -LiteralPath $env:ORION_START)){$d.SelectedPath=$env:ORION_START}; $o=New-Object System.Windows.Forms.Form; $o.TopMost=$true; if($d.ShowDialog($o) -eq 'OK'){[Console]::Write($d.SelectedPath)}";
-        // o seletor abre na pasta atual ou na mais próxima que exista
-        let start = start.ancestors().find(|p| p.is_dir()).map(Path::to_path_buf).unwrap_or_default();
-        let output = std::process::Command::new("powershell.exe")
-            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW: some só o console, o seletor aparece
-            .args(["-NoProfile", "-NonInteractive", "-STA", "-Command", script])
-            .env("ORION_TITLE", title)
-            .env("ORION_START", start)
-            .output()
-            .map_err(|e| e.to_string())?;
-        if !output.status.success() {
-            return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
-        }
-        let path = String::from_utf8_lossy(&output.stdout).trim().trim_start_matches('\u{feff}').to_string();
-        Ok((!path.is_empty()).then(|| PathBuf::from(path)))
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (title, start);
-        Err("seletor de pasta só existe no Windows".into())
-    }
 }
 
 #[derive(Debug, Clone, Serialize)]

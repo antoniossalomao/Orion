@@ -9,7 +9,7 @@ use super::registry::{obj, Tool};
 use crate::util::expanduser;
 use serde_json::{json, Value};
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub const MAX_ARQUIVO: u64 = 25 * 1024 * 1024;
 pub const MAX_CHARS: i64 = 20_000;
@@ -188,14 +188,12 @@ fn gerar_xlsx(caminho: &Path, conteudo: &str, titulo: &str) -> anyhow::Result<()
 }
 
 fn gerar_pdf(caminho: &Path, conteudo: &str, titulo: &str) -> anyhow::Result<()> {
-    use printpdf::{BuiltinFont, Mm, PdfDocument};
-    let (doc, pagina, camada) = PdfDocument::new(if titulo.is_empty() { "Documento" } else { titulo }, Mm(210.0), Mm(297.0), "c1");
-    let normal = doc.add_builtin_font(BuiltinFont::Helvetica)?;
-    let negrito = doc.add_builtin_font(BuiltinFont::HelveticaBold)?;
-    let mut atual = doc.get_page(pagina).get_layer(camada);
+    use printpdf::{BuiltinFont, Mm, Op, PdfDocument, PdfFontHandle, PdfPage, PdfSaveOptions, Point, Pt, TextItem};
+    let mut doc = PdfDocument::new(if titulo.is_empty() { "Documento" } else { titulo });
+    let mut paginas: Vec<Vec<Op>> = vec![vec![]];
     let mut y = 280.0;
     let largura = 95; // caracteres por linha em 11 pt
-    let escrever = |texto: &str, tam: f32, fonte: &printpdf::IndirectFontRef, y: &mut f32, atual: &mut printpdf::PdfLayerReference| {
+    let escrever = |texto: &str, tam: f32, fonte: BuiltinFont, y: &mut f32, paginas: &mut Vec<Vec<Op>>| {
         let mut linhas = vec![];
         let mut l = String::new();
         for p in texto.split_whitespace() {
@@ -210,16 +208,22 @@ fn gerar_pdf(caminho: &Path, conteudo: &str, titulo: &str) -> anyhow::Result<()>
         linhas.push(l);
         for l in linhas {
             if *y < 15.0 {
-                let (p, c) = doc.add_page(Mm(210.0), Mm(297.0), "c");
-                *atual = doc.get_page(p).get_layer(c);
+                paginas.push(vec![]);
                 *y = 280.0;
             }
-            atual.use_text(l, tam, Mm(15.0), Mm(*y), fonte);
+            let atual = paginas.last_mut().expect("sempre há uma página");
+            atual.extend([
+                Op::StartTextSection,
+                Op::SetFont { font: PdfFontHandle::Builtin(fonte), size: Pt(tam) },
+                Op::SetTextCursor { pos: Point::new(Mm(15.0), Mm(*y)) },
+                Op::ShowText { items: vec![TextItem::Text(l)] },
+                Op::EndTextSection,
+            ]);
             *y -= tam * 0.5;
         }
     };
     if !titulo.is_empty() {
-        escrever(titulo, 20.0, &negrito, &mut y, &mut atual);
+        escrever(titulo, 20.0, BuiltinFont::HelveticaBold, &mut y, &mut paginas);
         y -= 6.0;
     }
     for linha in conteudo.lines() {
@@ -228,16 +232,20 @@ fn gerar_pdf(caminho: &Path, conteudo: &str, titulo: &str) -> anyhow::Result<()>
             continue;
         }
         if linha.starts_with('#') {
-            escrever(linha.trim_start_matches(['#', ' ']).trim(), 14.0, &negrito, &mut y, &mut atual);
+            escrever(linha.trim_start_matches(['#', ' ']).trim(), 14.0, BuiltinFont::HelveticaBold, &mut y, &mut paginas);
         } else {
-            escrever(linha, 11.0, &normal, &mut y, &mut atual);
+            escrever(linha, 11.0, BuiltinFont::Helvetica, &mut y, &mut paginas);
         }
     }
-    doc.save(&mut std::io::BufWriter::new(std::fs::File::create(caminho)?))?;
+    let paginas = paginas.into_iter().map(|ops| PdfPage::new(Mm(210.0), Mm(297.0), ops)).collect();
+    let bytes = doc.with_pages(paginas).save(&PdfSaveOptions::default(), &mut Vec::new());
+    std::fs::write(caminho, bytes)?;
     Ok(())
 }
 
-pub fn document_tools() -> Vec<Tool> {
+/// `vault`: a pasta do vault, quando configurada. Documento com segredo ou dado pessoal não é gerado lá dentro
+/// (F02.24, `vault_guard`).
+pub fn document_tools(vault: Option<PathBuf>) -> Vec<Tool> {
     vec![
         Tool::sync(
             "ler_documento",
@@ -270,7 +278,7 @@ pub fn document_tools() -> Vec<Tool> {
             "gerar_documento",
             "Gera um documento (txt, md, html, csv, docx, xlsx, pdf) a partir de texto. Em planilha, 'conteudo' é JSON (lista de listas) ou linhas com ';' entre as colunas.",
             obj(json!({"tipo": {"type": "string", "enum": TIPOS_GERACAO}, "conteudo": {"type": "string"}, "path": {"type": "string"}, "titulo": {"type": "string"}}), &["tipo", "conteudo", "path"]),
-            |a| {
+            move |a| {
                 let tipo = a.s("tipo")?.trim().to_lowercase().trim_start_matches('.').to_string();
                 if !TIPOS_GERACAO.contains(&tipo.as_str()) {
                     return Ok(json!({"erro": format!("tipo inválido: {tipo}. Use: {}", TIPOS_GERACAO.join(", "))}));
@@ -287,6 +295,9 @@ pub fn document_tools() -> Vec<Tool> {
                 if crate::resultados::extensao(&alvo) != format!(".{tipo}") {
                     let n = alvo.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                     alvo = alvo.with_file_name(format!("{n}.{tipo}"));
+                }
+                if let Err(e) = crate::vault_guard::checar_destino(vault.as_deref(), &alvo, &format!("{titulo}\n{conteudo}")) {
+                    return Ok(json!({"erro": e}));
                 }
                 if let Some(p) = alvo.parent() {
                     std::fs::create_dir_all(p)?;

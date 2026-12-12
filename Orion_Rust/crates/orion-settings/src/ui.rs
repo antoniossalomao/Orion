@@ -380,7 +380,7 @@ fn ItemView(
                 }
                 div { class: "rc",
                     match ctl {
-                        Ctl::Switch(k, d) => rsx! { Switch { key_name: k, default: d, values, link: link.clone() } },
+                        Ctl::Switch(k, d) => rsx! { Switch { key_name: k, default: d, values, link: link.clone(), asking: Some(asking) } },
                         Ctl::Seg(k, opts, d) => rsx! {
                             div { class: "seg", role: "radiogroup",
                                 for (i, o) in opts.iter().enumerate() {
@@ -421,11 +421,22 @@ fn ItemView(
     }
 }
 
+/// `asking`: onde abrir o diálogo da senha quando ligar o interruptor pede confirmação (F02.17, `model::ask_on`);
+/// o interruptor só fica ligado quando o principal devolve o valor novo.
 #[component]
-fn Switch(key_name: &'static str, default: bool, values: Signal<Values>, link: Link) -> Element {
+fn Switch(key_name: &'static str, default: bool, values: Signal<Values>, link: Link, #[props(default)] asking: Option<Signal<Option<(&'static str, Ask)>>>) -> Element {
     let on = values.read().on(key_name, default);
     rsx! {
         button { class: if on { "sw on" } else { "sw" }, role: "switch", aria_checked: "{on}", aria_label: "{key_name}",
-            onclick: move |_| { let n = values.write().flip(key_name, default); link.set(key_name, json!(n)); } }
+            onclick: move |_| {
+                if !on {
+                    if let (Some(mut dlg), Some(pedido)) = (asking, model::ask_on(key_name)) {
+                        dlg.set(Some(pedido));
+                        return;
+                    }
+                }
+                let n = values.write().flip(key_name, default);
+                link.set(key_name, json!(n));
+            } }
     }
 }
