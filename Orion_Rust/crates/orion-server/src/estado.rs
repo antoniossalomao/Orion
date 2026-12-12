@@ -234,7 +234,7 @@ fn has_local(settings: &Settings) -> bool {
 
 fn install_local_backend(gateway: ChatGateway, settings: &Settings) -> ChatGateway {
     if let Some(path) = &settings.local_model_path {
-        *gateway.embedded_local.lock() = Some(crate::embedded::generator(path.clone(), settings.local_model_gpu));
+        *gateway.embedded_local.lock() = Some(crate::embedded::generator(path.clone(), settings.local_model_gpu, settings.local_model_keep_min));
     }
     gateway
 }

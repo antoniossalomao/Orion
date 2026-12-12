@@ -47,6 +47,7 @@ preferences! {
     tone_directness: u8, tone_formality: u8, tone_custom: String,
     gateway_model_fast: String, gateway_model_heavy: String, vision_model: String,
     hotkeys: String, telegram_events: String, telegram_enabled: bool, water_every_min: u32, bedtime_at: String, wake_pc: bool,
+    local_model_keep_min: u32,
 }
 
 impl RuntimePreferences {
@@ -140,6 +141,7 @@ impl RuntimePreferences {
             (self.subagents_max as f64, 1.0, 4.0, "subagents_max"),
             (self.tone_directness as f64, 0.0, 4.0, "tone_directness"),
             (self.tone_formality as f64, 0.0, 4.0, "tone_formality"),
+            (self.local_model_keep_min as f64, 0.0, 60.0, "local_model_keep_min"),
         ] {
             anyhow::ensure!(
                 value.is_finite() && (min..=max).contains(&value),

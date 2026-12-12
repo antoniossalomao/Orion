@@ -19,7 +19,14 @@ Pedido do Antônio ("quero praticamente a v1 do orion pronta amanhã de manhã",
 - **`Orion_Rust/README.md`:** requisitos (WebView2), como as janelas falam com o núcleo, os 22 crates, prévias das telas em Dioxus, testes, contribuição e como publicar uma versão.
 - **Iced fora do texto atual:** `ARQUITETURA.md` e esta página deixam de descrever a janela em iced como atual; os registros antigos ficam como histórico.
 
+## Modelo local carregado por alguns minutos (F03.14, issue #92) — 12/12/2026
 
+- **O que mudou:** o `orion-llama.exe` atende um pedido por linha (`--resident`) e mantém os pesos carregados entre respostas; o contexto de cada resposta sai da memória ao terminar. O Orion fecha a entrada do worker depois do prazo sem uso e o processo termina sozinho (morto em 5 s se não sair). O teto de 30% da RAM (Job Object) vale o tempo todo; a conferência de memória livre (`admitted`) roda ao subir o worker, não a cada resposta, porque os pesos já estão na conta.
+- **Opção:** Configurações › Modelos › Modelo local › "Manter carregado": Não, 5, 15 ou 30 min (`local_model_keep_min`, 0 a 60; `ORION_LOCAL_MODEL_KEEP_MIN` no `.env`). Padrão 0, igual ao comportamento anterior: o processo termina ao fim de cada resposta. Trocar a opção vale em até 15 s para o worker que já está de pé.
+- **Segurança do ciclo:** uma conversa cancelada no meio descarta o worker (não sobra texto velho para a próxima resposta); erro, tempo esgotado ou resposta grande demais também. Trocar de modelo ou de CPU/GPU encerra o worker antigo antes de carregar o novo. Remover um modelo instalado encerra o worker se ele ainda estiver com esse arquivo. `--worker` (um pedido e fim da entrada) continua aceito para um app antigo durante a troca de versão.
+- **Não conferido:** nada disso rodou no Windows nem com um modelo real. O código só do Windows foi conferido num projeto descartável no Linux (servidor com `tokio` e o worker contra o `llama-cpp-2` 0.1.161); `cargo check` de `orion-core`, `orion-llama`, `orion-server` e `orion-settings` passou no Linux. Falta ver no Gerenciador de Tarefas o processo sumir depois do prazo. Sem teste novo, a pedido do Antônio.
+
+## Configurações ligadas ao núcleo — 12/12/2026
 
 Pedido do Antônio ("faz tudo", 12/12/2026) sobre o levantamento do código que faltava para a V1: as opções das Configurações que só ficavam guardadas em `janela-config.json` passam a ter efeito. `[~]`: compila (`cargo check` no Linux com stubs do GTK); testes novos de `janela_cfg`, `onboarding_imports` e `model.rs`; **sem aceite na janela real do Windows**.
 
@@ -734,6 +741,7 @@ Registro cronológico: vale a decisão mais recente de cada tema; as anteriores 
 
 | Data | Decisão | Motivo |
 |---|---|---|
+| 12/12/2026 | Worker local residente opcional: "Manter carregado" por 0, 5, 15 ou 30 min (padrão 0, como antes), com o teto de 30% da RAM mantido | Issue #92 (F03.14); pedido do Antônio para fazer as issues de código da V1 |
 | 18/11/2026 | Mini barra vira ilha persistente em janela própria: desktop, cápsula ao focar app e painel ao chamar por clique/tecla/voz/palmas; sem ligar captura automaticamente | Pedido do Antônio e referências Apple; preservar a janela de conversa e os opt-ins existentes |
 | 22/10/2026 | Tarefas de código do board (PR 50): aviso de novidades uma vez por versão, só com janela visível, versão guardada em `%APPDATA%\Orion\ultima_versao.txt` (F01.26, F10.25); Sobre em Sistema (F07.23); VRAM mínima dos LLMs estimada em 1,2 × o GGUF, catálogo fixado em `orion-local` mantido (F03.17); Voz e Câmera marcadas como em breve (F07.19); Mostrar avançado com logs e reset em breve (F07.04); toast ao copiar (parte de F01.08); persona com tom novo (F04.27) | Pedido do Antônio para fazer o backlog de código; F04.27 confirmada por ele no PR. Pendências: escala tipográfica (F01.03), formas (F01.04), painel (F01.28), espaçamento e cursor (F01.08), spec de modelos divergente do catálogo |
 | 22/10/2026 | Escala de tipo em `theme.rs` (texto base 14, h1 24, eyebrow 11, legenda 11) aplicada a títulos, subtítulos, seções e configurações (F01.03); cantos de bolha e compositor em 14 px, teto da faixa 10–14 (F01.04); Painel offline sem dados de exemplo, só o aviso de conexão (F01.28) | Pedido do Antônio para fazer as 5 tarefas. Pendentes: aplicar a escala às demais telas (tamanhos literais restantes), login com cantos de 18 px, espaçamento e cursor (F01.08) |
