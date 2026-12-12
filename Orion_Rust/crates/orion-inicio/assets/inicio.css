@@ -115,3 +115,38 @@ html, body { background: #05060a; }
 /* a saudação e a esfera entram juntas, a esfera um pouco depois, crescendo */
 .home .sphere { animation: sphere-in 1s var(--ease-out, var(--ease)) .15s both; }
 @keyframes sphere-in { from { opacity: 0; transform: scale(.92); } to { opacity: 1; transform: none; } }
+
+/* ======== v2 do início: aurora atrás da esfera, composer de vidro com borda em gradiente, atalhos em pílula ======== */
+/* aurora (Stackyard): duas manchas desfocadas no acento e no índigo do céu, respirando devagar atrás da esfera */
+.home { position: relative; isolation: isolate; }
+.home::before, .home::after { content: ""; position: absolute; z-index: -1; pointer-events: none; border-radius: 50%; filter: blur(70px); }
+.home::before { width: 420px; height: 300px; left: calc(50% - 300px); top: 14%; background: rgba(74,140,153,.20); animation: home-aurora 16s ease-in-out infinite alternate; }
+.home::after { width: 380px; height: 280px; left: calc(50% - 40px); top: 22%; background: rgba(90,96,190,.16); animation: home-aurora 21s ease-in-out -7s infinite alternate; }
+@keyframes home-aurora { 50% { transform: translate(8%, 6%) scale(1.12); } 100% { transform: translate(-6%, 9%) scale(.94); } }
+
+.home .eyebrow { padding: 5px 12px 5px 6px; border-radius: 99px; border: 1px solid rgba(255,255,255,.07); background: rgba(10,12,18,.55); backdrop-filter: blur(6px); }
+.home .eyebrow svg { width: 18px; height: 18px; }
+.home h1 { text-shadow: 0 2px 30px rgba(120,150,230,.12); }
+
+/* composer: vidro escuro com borda em gradiente (acento → transparente → índigo) e brilho interno */
+.composer .box { position: relative; border: 1px solid transparent; border-radius: 20px;
+  background: linear-gradient(180deg, rgba(20,23,30,.86), rgba(12,14,19,.9)) padding-box,
+              linear-gradient(135deg, rgba(74,140,153,.55), rgba(255,255,255,.07) 35%, rgba(255,255,255,.05) 65%, rgba(120,150,230,.4)) border-box;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 30px 70px -30px #000, 0 0 60px -30px rgba(74,140,153,.35); backdrop-filter: blur(8px); }
+.composer .box:focus-within { border-color: transparent;
+  background: linear-gradient(180deg, rgba(22,26,34,.9), rgba(13,15,20,.92)) padding-box,
+              linear-gradient(135deg, rgba(110,180,195,.8), rgba(74,140,153,.25) 40%, rgba(255,255,255,.06) 65%, rgba(140,165,240,.6)) border-box;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 30px 70px -30px #000, 0 0 70px -24px rgba(74,140,153,.5); }
+.composer textarea { font-size: 15.5px; }
+.composer .tools .ic:not(.send) { border: 1px solid transparent; }
+.composer .tools .ic:not(.send):hover { border-color: rgba(255,255,255,.08); }
+
+/* projetos recentes e atalhos: pílulas de vidro com ícone; o atalho ganha um ponto do acento */
+.recent .chip { background: rgba(12,14,20,.6); backdrop-filter: blur(6px); }
+.recent .chip:hover { border-color: rgba(74,140,153,.5); box-shadow: 0 8px 24px -14px rgba(74,140,153,.6); }
+.quick { gap: 8px; }
+.quick button { display: inline-flex; align-items: center; gap: 8px; border-color: rgba(255,255,255,.06); background: rgba(12,14,20,.45); }
+.quick button::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--acc); opacity: .6; transition: opacity .2s, box-shadow .2s; }
+.quick button:hover { color: var(--ink); border-color: rgba(255,255,255,.14); }
+.quick button:hover::before { opacity: 1; box-shadow: 0 0 8px var(--acc); }
+@media (prefers-reduced-motion: reduce) { .home::before, .home::after { animation: none; } }
