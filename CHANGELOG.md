@@ -18,22 +18,26 @@ Primeira versão usável no Windows: um executável em Rust (`orion.exe`) com o 
 - **Configurações ligadas ao núcleo:** nove páginas com dados reais (RAM, atalhos, uso das APIs, servidores MCP, skills, backup, voz) e opções que têm efeito na hora. (#157, #162, #178–#180)
 - **Ilha de desktop com Face ID:** a leitura do rosto aparece na Dynamic Island no topo da tela, e a ilha some com o Orion em foco. (#133, #149, #166, #170, #176)
 - **Instalador e primeiro uso em Dioxus**, com a constelação nítida e downloads verificados por SHA-256. (#151, #153, #183)
+- **Visual v2:** fundo grafite com o azul petróleo, vidro leve, céu estrelado no chat, aurora e composer de vidro no início, e componentes da Stackyard (holofote, dica própria, indicador deslizante, borda de luz). (#227, #230, #232, #234, #236, #240, #243)
 - **Movimento em todas as janelas:** camada comum de tempos, curvas, foco por teclado e rolagem; paleta, menus, painel de contexto, modais, Configurações, instalador e ilha animados, respeitando o movimento reduzido do sistema. (#191, #192, #195, #196, #197, #199, #202)
 
 ### Adicionado
 
 **Conversa**
-- Chat em streaming com ferramentas em linhas planas, cartões de aprovação (Aprovar e Negar) e aviso antes de enviar dado privado.
+- Chat em streaming com Markdown (blocos de código com Copiar), ferramentas em chip, cartões de aprovação (Aprovar e Negar) e aviso antes de enviar dado privado. (#215, #232)
 - Anexos (até 8 por mensagem) e colar imagem com Ctrl+V.
-- Seletor de modelo e de esforço com Claude, Codex, Gemini e Antigravity pelas CLIs oficiais, além das APIs gratuitas. (#106, #146)
-- Modelo que respondeu e botão de copiar em cada resposta; ditado e voz também no chat e no Início. (#184)
+- Seletor de modelo e de esforço: Auto, Orion (APIs gratuitas) e Claude e Codex pela assinatura, via CLI oficial. (#106, #146, #187)
+- Modelo que respondeu, Copiar e Gerar outra resposta em cada resposta; Editar no seu pedido; ditado e voz também no chat e no Início. (#184, #218)
+- Comandos de barra respondidos sem passar pelo modelo: `/mcp`, `/skill`, `/nuvem`, `/maestro`, `/voz` e `/ajuda`. (#238)
+- Painel de contexto com projeto, branch e árvore da pasta com os arquivos alterados; aba Diff com a escrita que espera aprovação e Terminal ligados ao núcleo. (#212, #229)
 - Menu da conversa (fixar, renomear, abrir nota no vault, arquivar, apagar com segundo clique) e painel de contexto com as abas Contexto, Arquivos, Diff, Terminal e Artefatos. (#165)
 - Editor de notas do vault com prévia, diff e tela de conflito entre a sua versão e a do Orion. (#165)
 
 **Páginas**
 - Início com o orbe e Memória com o grafo do vault indexado, com filtros, busca, forças, zoom e linha do tempo. (#159, #161, #184)
-- Barra lateral com Nova conversa, Memória e Maestro; as outras páginas ficam em "Mais", que abre deslizando. Ctrl B recolhe a barra. (#184, #202)
-- Aprovações com histórico e desfazer, Projetos com criação a partir de pasta ou repositório, e Rotinas com rodar, ligar e criar. (#163)
+- Barra lateral sempre aberta com Nova conversa, Memória e Maestro; as outras páginas ficam em "Mais", que abre deslizando. (#184, #202, #225)
+- Aprovações com histórico e Desfazer, que devolve o arquivo ao estado de antes de uma escrita do Orion (últimas 50), (#212) Projetos com criação a partir de pasta ou repositório, e Rotinas com rodar, ligar e criar. (#163)
+- Rotina com gatilho de horário (`gatilhos: [{tipo: horario, valor: "08:45"}]`), só depois da concessão, e aviso do resultado no app e no Telegram. (#239, #242)
 - Maestro: canvas infinito com espaços, chats, notas, páginas e molduras, setas que passam a saída de um chat como dado e missões divididas em subtarefas. (#105, #106, #107, #167)
 - Segundo plano (missões do Maestro e tarefas na nuvem), Conhecimento (fatos com fonte; editar ou esquecer muda a nota no vault) e Arquivadas. (#167, #169)
 
@@ -41,6 +45,14 @@ Primeira versão usável no Windows: um executável em Rust (`orion.exe`) com o 
 - Paleta (Ctrl K) com conversas, notas do vault, páginas e comandos; captura rápida (Ctrl+Alt+O) de tarefa, lembrete, gasto ou nota; mini-janela (Ctrl+Alt+Espaço). (#164)
 - Bandeja e atalhos globais na janela Dioxus: fechar esconde na bandeja e `--background` começa escondido. (#172)
 - Comando "Ocultar a ilha" / "Mostrar a ilha" na paleta. (#176)
+- Ctrl+Alt+I ("Isso?") fotografa a tela e abre uma camada para perguntar sobre ela; a imagem só sai do computador quando você envia a pergunta. (#217)
+
+**Ferramentas e canais**
+- `calcular`: conta exata por analisador próprio, sem shell nem eval. (#241)
+- `gerar_documento` gera apresentação PowerPoint (`pptx`). (#223)
+- Organizador de Downloads também na Área de Trabalho (e outras pastas, até 5), com desfazer dos últimos 7 dias. (#245)
+- Telegram: `/status`, `/nuvem` e `/briefing voz`. (#231, #235)
+- Pedido da camada rápida que falha sobe para os provedores da camada pesada antes do modelo local. (#233)
 
 **Voz e visão**
 - Palavra de ativação "Orion" pelo Whisper local, ligada por padrão e sempre local; palmas calibradas. (#141, #152)
@@ -62,11 +74,14 @@ Primeira versão usável no Windows: um executável em Rust (`orion.exe`) com o 
 - Segredos são barrados antes de gravar no vault (captura rápida, "ler depois", escrever arquivo e gerar documento). (#188)
 - Ligar o modo autônomo, liberar ferramentas, guardar chave de API e exportar backup pedem a senha, com a trava de tentativas do login. (#188)
 - Dependências com alerta de segurança atualizadas. (#185)
+- Ferramenta MCP que muda de descrição ou de esquema depois de vista fica bloqueada até você aceitar. (#226)
+- `consultar_git` passa a contar como conteúdo externo, e limite de taxa 0 nega sem pânico. (#205)
 
 **Marca e distribuição**
 - Ícone novo (três estrelas) e marca Obelyx em Configurações › Sistema › Sobre. (#139, #150)
 - `release.yml` publica instalador e app no GitHub Releases com feed assinado por minisign. (#88)
-- `pr-check.yml`: `cargo check` no Windows em cada PR que mexe em `Orion_Rust/`. (#177)
+- `pr-check.yml`: `cargo check` no Windows em cada PR que mexe em `Orion_Rust/` e a cada push na `main`, sem cancelar o check da `main`. (#177, #214, #220)
+- `release.yml` com modo `ensaio` (compila e monta o feed sem chave nem tag) e testes do feed assinado, do banco cifrado antigo, do grafo e do canal das janelas. (#214)
 
 ### Mudado
 
