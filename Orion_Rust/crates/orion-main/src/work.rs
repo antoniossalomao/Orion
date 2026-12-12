@@ -310,8 +310,6 @@ pub fn Approvals(link: Link, en: bool, on_open_conv: EventHandler<(String, Strin
         }
     });
     let mut filter = use_signal(|| 0usize);
-    // falha do Desfazer (o núcleo recusou): a linha volta como estava e o motivo aparece aqui
-    let mut undo_err = use_signal(String::new);
     let list = pending.read().clone();
     let shown: Vec<Act> = acts.read().iter().filter(|a| act_visible(*filter.read(), &a.kind)).cloned().collect();
     let tabs = [tr(en, "Todas", "All"), tr(en, "Aguardando", "Waiting"), tr(en, "Negadas ou com falha", "Denied or failed"), tr(en, "Concluídas", "Done")];
@@ -361,7 +359,6 @@ pub fn Approvals(link: Link, en: bool, on_open_conv: EventHandler<(String, Strin
                 p { class: "wk-tg", {wk_icon("send")} {tr(en, "As mesmas pendências chegam no Telegram, com botões, só para o seu ID", "The same items arrive on Telegram, with buttons, only for your ID")} }
                 h3 { class: "wk-h3", {tr(en, "Histórico de atividade", "Activity history")} }
                 div { class: "wk-seg", for (i, t) in tabs.iter().enumerate() { button { key: "{i}", class: if *filter.read() == i { "on" } else { "" }, onclick: move |_| filter.set(i), "{t}" } } }
-                if !undo_err.read().is_empty() { p { class: "wk-bad", "{undo_err}" } }
                 if shown.is_empty() {
                     p { class: "wk-none", {tr(en, "Nada neste filtro", "Nothing in this filter")} }
                 } else {
