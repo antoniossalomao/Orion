@@ -738,7 +738,8 @@ mod tests {
         let mut v = Map::new();
         valores_recurso(&saved, &mut v);
         assert_eq!((v["auto.briefing"].as_bool(), v["auto.research"].as_bool(), v["cam.objects"].as_bool()), (Some(false), Some(true), Some(true)));
-        for k in v.keys() {
+        // `local.keep` não é interruptor: tem plano próprio (Manter carregado) em `janela::plano_cfg`
+        for k in v.keys().filter(|k| *k != "local.keep") {
             assert!(e_recurso(k), "{k} sem plano");
         }
     }
