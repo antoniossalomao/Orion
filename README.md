@@ -31,11 +31,11 @@ A V1 traz a janela principal inteira em Dioxus (a interface anterior, em iced, f
 ## O que o Orion faz
 
 - **Conversa com ferramentas:** chat em streaming, anexos (até 8 por mensagem), ferramentas do computador e da web sob política de risco, cartão de aprovação no próprio chat e painel de contexto com arquivos, diff, terminal e artefatos.
-- **Custo zero de API:** só cotas gratuitas (Gemini, Groq, OpenRouter e outros), modelo local GGUF e as CLIs das assinaturas oficiais (Claude Code, Codex, Gemini). O gateway troca de provedor quando um falha, e o uso aparece em Configurações › Uso.
+- **Custo zero de API:** só cotas gratuitas (Gemini, Groq, OpenRouter e outros), modelo local GGUF e as CLIs das assinaturas oficiais (no chat, Claude Code e Codex). O gateway troca de provedor quando um falha, e o uso aparece em Configurações › Uso.
 - **Memória no vault:** fatos com fonte e data, busca por palavra-chave e por vetor, notas do Obsidian indexadas, grafo da memória e sincronização do vault com o GitHub.
-- **Aprovação por classe de risco:** o que executa ou apaga pede aprovação por botão; voz, palmas e gestos nunca aprovam. O pânico (Ctrl+Alt+P) corta rede, execução, tela e escuta.
+- **Aprovação por classe de risco:** o que executa ou apaga pede aprovação por botão, e pastas do sistema pedem aprovação a cada vez; voz, palmas e gestos nunca aprovam. Segredos são barrados antes de gravar no vault. O pânico (Ctrl+Alt+P) corta rede, execução, tela e escuta.
 - **Maestro:** canvas infinito com chats, notas e páginas ligados por setas, e missões que o Maestro divide em subtarefas para as CLIs.
-- **Voz e visão locais:** palavra "Orion" e duas palmas (locais, ligadas por padrão e desligáveis), ditado por Whisper local, voz ao vivo, Face ID com YuNet e SFace, objetos e gestos na GPU.
+- **Voz e visão locais:** palavra "Orion" e duas palmas (sempre locais; o instalador as liga e Configurações desliga), ditado por Whisper local, voz ao vivo, Face ID com YuNet e SFace, objetos e gestos na GPU.
 - **Sempre à mão:** bandeja, ilha de desktop no topo da tela, mini-janela, captura rápida e atalhos globais.
 - **Canal do celular:** Telegram (texto, voz, foto e botões de aprovação), só para os IDs permitidos.
 
@@ -59,18 +59,18 @@ Sem release, o instalador só usa o pacote que estiver ao lado dele. Com release
 1. **Primeiro uso** (seis etapas, no visual do instalador): sua conta; a senha que abre a conta e o banco; vault e pasta de projetos (opcional); chaves das APIs que você já usa (testadas na hora e guardadas no cofre do Windows); Telegram e backup (opcional); ferramentas e importação do Claude e do Codex. Tudo muda depois em Configurações. O progresso sem segredos fica salvo: fechar no meio e abrir de novo volta à etapa da senha.
 2. **Entrar:** usuário e senha. Com o Face ID cadastrado (Configurações › Voz e câmera), a leitura começa pela pílula no topo, ou pela ilha de desktop quando ela está aberta; a senha continua como alternativa. Com o 2FA do Telegram ligado, a janela pede o código depois da senha.
 3. **Primeira conversa:** escreva na caixa da tela inicial. Para anexar, use o clipe ou cole uma imagem com Ctrl+V. Quando uma ferramenta pedir aprovação, o cartão aparece no chat com **Aprovar** e **Negar**.
-4. **Ligar o que é opt-in:** ferramentas do computador e da web, câmera e captura de tela começam desligadas. Ligue em Configurações › Privacidade e Configurações › Voz e câmera.
+4. **Ligar o que é opt-in:** ferramentas do computador e da web, câmera e captura de tela começam desligadas. Ligue em Configurações › Privacidade e Configurações › Voz e câmera. Ligar o modo autônomo, liberar ferramentas, guardar chave de API e exportar backup pedem a senha de novo.
 5. **Fechar não encerra:** o X esconde a janela na bandeja e o Orion continua atendendo atalhos, palavra de ativação e Telegram. **Sair do Orion**, no menu da bandeja, encerra tudo.
 
 ## Guia das telas
 
-A barra lateral traz Buscar (Ctrl K), Nova conversa, as páginas abaixo, seus projetos e as conversas recentes (Fixadas, Hoje, Ontem, Mais antigos). A engrenagem no rodapé abre as Configurações (Ctrl ,).
+A barra lateral traz Nova conversa, Memória e Maestro; o item **Mais** abre Buscar (Ctrl K), Aprovações, Projetos, Rotinas, Segundo plano, Conhecimento e Arquivadas. Abaixo ficam seus projetos (clique para abrir uma conversa nele) e as conversas recentes (Fixadas, Hoje, Ontem, Mais antigos). Ctrl B recolhe e mostra a barra. O menu da conta, no rodapé, abre Configurações (Ctrl ,), Privacidade e autonomia, Atalhos e Sair.
 
 | Tela | Para que serve |
 |---|---|
-| **Início** | Orbe e caixa de conversa. É onde a janela abre depois de entrar. |
-| **Conversa** | Mensagens em streaming, ferramentas em linhas planas, cartões de aprovação e o aviso antes de enviar dado privado (**Enviar mesmo assim** ou **Cancelar**). No topo, o seletor de modelo e de esforço e o menu da conversa (fixar, renomear, arquivar e apagar com segundo clique). O painel de contexto à direita tem as abas Contexto, Arquivos, Diff, Terminal e Artefatos. |
-| **Memória** | Grafo do vault: notas e fatos como nós e as ligações entre eles. Clique num nó para abrir a nota no editor. |
+| **Início** | Orbe e caixa de conversa com anexar, ditar, voz, seletor de projeto e de modelo. É onde a janela abre depois de entrar. |
+| **Conversa** | Mensagens em streaming com o modelo que respondeu e botão de copiar, ditado e voz, ferramentas em linhas planas, cartões de aprovação e o aviso antes de enviar dado privado (**Enviar mesmo assim** ou **Cancelar**). No topo, o seletor de modelo (Auto, Orion pelas APIs gratuitas, ou Claude e Codex pela assinatura) e de esforço, e o menu da conversa (fixar, renomear, abrir nota no vault, arquivar e apagar com segundo clique). O painel de contexto à direita tem as abas Contexto, Arquivos, Diff, Terminal e Artefatos. |
+| **Memória** | Grafo do vault indexado: notas e fatos como nós e as ligações entre eles, com filtros, busca, forças, zoom e linha do tempo. Clique num nó para abrir a nota no editor. |
 | **Aprovações** | Pendências das conversas e das rotinas, com histórico do que foi aprovado ou negado e opção de desfazer. |
 | **Projetos** | Lista com busca e criação de projeto (nome, instruções, pasta e repositório do GitHub). |
 | **Rotinas** | Rotinas com horário: rodar agora, ligar, desligar e criar. Arquivo editado perde a concessão anterior até ser revisto. |
@@ -91,8 +91,8 @@ A barra lateral traz Buscar (Ctrl K), Nova conversa, as páginas abaixo, seus pr
 
 **Configurações** (nove páginas em três grupos):
 
-- **Você:** Geral (idioma, aparência, conversa, estilo das respostas, avisos), Conta (perfil, foto, sair) e Privacidade (ferramentas, modo autônomo com senha, o que roda sem aprovação, o que nunca sai do computador, parada e dados).
-- **Orion:** Modelos (seletor do chat, ordem das APIs gratuitas, chaves de API, modelo local), Uso (cotas das APIs e das assinaturas), Memória e fontes (vault, fatos, conversas e fontes como calendário, e-mail, repositórios e web) e Conectores e automações (servidores MCP, skills e automações).
+- **Você:** Geral (idioma, aparência, conversa, estilo das respostas, avisos no Windows, som e Telegram), Conta (como o Orion te chama, foto, sair) e Privacidade (ferramentas, modo autônomo com senha, pastas confiáveis e bloqueadas, o que roda sem aprovação, o que nunca sai do computador, parada e dados).
+- **Orion:** Modelos (modelo padrão do chat, ordem das APIs gratuitas, chaves de API, modelo local e quanto tempo ele fica carregado), Uso (cotas das APIs e das assinaturas), Memória e fontes (vault, fatos, conversas e fontes como calendário, e-mail, repositórios e web) e Conectores e automações (servidores MCP, skills e automações).
 - **Este computador:** Voz e câmera (voz, palavra Orion, palmas, Face ID, presença) e Sistema (RAM em uso, janela, Maestro, atualizações e backup, avançado, sobre).
 
 ## Atalhos
@@ -101,13 +101,14 @@ A barra lateral traz Buscar (Ctrl K), Nova conversa, as páginas abaixo, seus pr
 |---|---|---|
 | Ctrl+Alt+Espaço | Global | Mini-janela / ilha |
 | Ctrl+Alt+O | Global | Captura rápida |
-| Ctrl+Alt+I | Global | "Isso?": pergunta sobre o que está na tela |
+| Ctrl+Alt+I | Global | "Isso?": por enquanto só traz a janela para a frente |
 | Ctrl+Alt+P | Global | Pânico |
 | Ctrl K | Janela | Paleta |
 | Ctrl , | Janela | Configurações |
+| Ctrl B | Janela | Recolhe e mostra a barra lateral |
 | Esc | Janela | Fecha a camada, o menu ou as Configurações |
 
-Os quatro atalhos globais podem ser trocados em Configurações; se outro app já usa a combinação, o Orion volta à anterior e avisa.
+Os quatro atalhos globais podem ser trocados em Configurações; se outro app já usa a combinação, o Orion volta à anterior e avisa. O menu da bandeja traz Abrir mini barra, Captura rápida, Isso?, Orçamento e rotinas, Pânico e Sair do Orion.
 
 ## Linha de comando
 
@@ -180,9 +181,9 @@ As escolhas feitas em **Configurações** prevalecem e a maioria vale na hora; c
 | `ORION_VAULT_DIR` | Vault do Obsidian, reindexado de hora em hora (vazio: não indexa) |
 | `ORION_JOBS_ENABLED`, `ORION_CONSOLIDATE` | Jobs em segundo plano (lembretes, backup, consolidação) |
 
-**Voz.** O ditado usa um modelo Whisper local (`ORION_LOCAL_STT_MODEL`, instalado pelo instalador ou pela tela de modelos) e a GPU com `ORION_LOCAL_STT_GPU=true`. A palavra "Orion" e as duas palmas vêm ligadas e são sempre locais (`ORION_WAKE_ENABLED=false` / `ORION_CLAP_ENABLED=false` desligam): o motor padrão usa o Whisper base quantizado (~60 MB) atrás de um VAD por energia e aceita variações como "Órion". Palmas só abrem a janela e respeitam pausa, pânico, não perturbe e teto por hora; nos primeiros dois segundos o microfone calibra o ruído. A voz do Orion é o Gemini TTS (Charon, tom calmo), com chave própria em Configurações › Voz e câmera e teto mensal `ORION_VOICE_TTS_BUDGET_USD` (padrão 10); sem chave ou sem crédito, o Orion avisa que a voz está indisponível. `ORION_VOICE_TTS_ENGINE=edge` volta ao Edge TTS. Com `ORION_VOICE_BARGE_IN=true`, falar interrompe o TTS (o AEC3 cancela o eco).
+**Voz.** O ditado usa um modelo Whisper local (`ORION_LOCAL_STT_MODEL`, instalado pelo instalador ou pela tela de modelos) e a GPU com `ORION_LOCAL_STT_GPU=true`. A palavra "Orion" e as duas palmas são sempre locais. O instalador as liga; num build sem instalador começam desligadas (`ORION_WAKE_ENABLED` / `ORION_CLAP_ENABLED`). Configurações › Voz e câmera liga e desliga cada uma. O motor padrão usa o Whisper base quantizado (~60 MB) atrás de um VAD por energia e aceita variações como "Órion". Palmas só abrem a janela e respeitam pausa, pânico, não perturbe e teto por hora; nos primeiros dois segundos o microfone calibra o ruído. A voz do Orion é o Gemini TTS (Charon, tom calmo), com chave própria em Configurações › Voz e câmera e teto mensal `ORION_VOICE_TTS_BUDGET_USD` (padrão 10); sem chave ou sem crédito, o Orion avisa que a voz está indisponível. `ORION_VOICE_TTS_ENGINE=edge` volta ao Edge TTS. Com `ORION_VOICE_BARGE_IN=true`, falar interrompe o TTS (o AEC3 cancela o eco).
 
-**Modelo local.** O LLM GGUF roda no `orion-llama.exe`, na GPU, só como reserva e sem ferramentas: carrega quando usado e descarrega ao terminar. `orion local-test --model "C:\Orion\Modelos\modelo.gguf" --gpu` diagnostica um modelo instalado. A configuração do instalador pode ser substituída por `ORION_LOCAL_MODEL_PATH`, `ORION_LOCAL_MODEL_GPU`, `ORION_LOCAL_STT_MODEL` e `ORION_LOCAL_STT_GPU`.
+**Modelo local.** O LLM GGUF roda no `orion-llama.exe`, na GPU, só como reserva e sem ferramentas. Por padrão carrega quando usado e descarrega ao terminar; em Configurações › Modelos › "Manter carregado" ele fica na memória por 5, 15 ou 30 minutos (`ORION_LOCAL_MODEL_KEEP_MIN`), sempre dentro do teto de 30% da RAM. `orion local-test --model "C:\Orion\Modelos\modelo.gguf" --gpu` diagnostica um modelo instalado. A configuração do instalador pode ser substituída por `ORION_LOCAL_MODEL_PATH`, `ORION_LOCAL_MODEL_GPU`, `ORION_LOCAL_STT_MODEL` e `ORION_LOCAL_STT_GPU`.
 
 **Orçamento.** É uma estimativa em chamadas, com limites por provedor; não representa o uso oficial das assinaturas. Há reserva de 5% e teto de 20% por tarefa, e reiniciar o app não zera o gasto. `ORION_WEEKLY_BUDGETS` aceita um objeto por ID, por exemplo `{"cli:codex":{"weekly_calls":100,"reset_at":1792368000,"five_hour_calls":20}}`. Os IDs das APIs são `gateway:<id do provedor>`; os das CLIs, `cli:claude`, `cli:codex` e `cli:gemini`.
 
