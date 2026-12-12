@@ -208,3 +208,7 @@ button:focus-visible, [role="menuitem"]:focus-visible { outline: none; }
 .login .msg.bad { animation: shake .42s var(--ease); }
 .login .inp:focus { box-shadow: var(--hi), 0 0 0 3px rgba(74,140,153,.08); }
 .foot2 { animation: o-fade .8s var(--ease-out, var(--ease)) .3s both; }
+/* Configurações por cima da janela: X no canto superior direito do painel */
+.setwrap { position: relative; }
+.set-x { position: absolute; z-index: 3; top: 12px; right: 12px; }
+.set-x:hover { background: rgba(240,124,136,.1); color: var(--danger); }

@@ -1247,6 +1247,9 @@ fn SettingsHost(ctx: Ctx) -> Element {
     rsx! {
         div { class: "scrim", onclick: move |_| open.set(false),
             div { class: "setwrap", role: "dialog", aria_modal: "true", onclick: move |e| e.stop_propagation(),
+                // fechar visível: além de Esc e do clique fora, um X no canto como nos outros modais
+                button { class: "icon-btn set-x", aria_label: tr(ctx.en, "Fechar Configurações (Esc)", "Close Settings (Esc)"), title: tr(ctx.en, "Fechar (Esc)", "Close (Esc)"),
+                    onclick: move |_| open.set(false), {icon("x")} }
                 orion_settings::ui::SettingsPane { init, link: orion_settings::link::Link::hosted(bridge), page: None, on_escape: move |()| open.set(false) }
             }
         }
