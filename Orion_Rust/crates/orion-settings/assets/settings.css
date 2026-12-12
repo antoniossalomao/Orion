@@ -118,3 +118,10 @@ button.sw { padding: 0; }
 /* Configurações por cima da janela principal: o fundo escurece e o painel surge em escala */
 .scrim { animation: o-fade .2s var(--ease-out, var(--ease)) both; backdrop-filter: blur(2px); }
 .setwrap { animation: o-pop .3s var(--ease-out, var(--ease)) both; }
+
+/* meio-termo (12/12/2026): mesmo grafite com brilho fraco do azul petróleo da janela principal,
+   cartões em camadas e o azul no item ativo e nos controles ligados */
+.shell:has(.setpane) { background: radial-gradient(800px 460px at 82% -10%, rgba(74,140,153,.11), transparent 62%), #0d0f12; }
+.snav { background: rgba(255,255,255,.018); border-right-color: rgba(255,255,255,.06); }
+.ni.on { background: var(--acc-soft); }
+.ni.on .sic { stroke: var(--acc); }
