@@ -292,9 +292,18 @@ impl Janela {
 
     /// Grafo da Memória no formato do snapshot do `orion-inicio` (`t`, `f`, `n`, `e`, `at`), a partir das notas
     /// que o núcleo indexou do vault escolhido nas Configurações (o mesmo `/grafo/completo` da interface anterior).
+    /// Grafo da Memória: as notas do vault escolhido (com o caminho de cada uma, para "Abrir nota" e com
+    /// a data de cada nota para a linha do tempo). Sem vault ou sem notas, o grafo da memória do núcleo.
     async fn grafo(&self) -> Result<Value, String> {
+        let hoje = chrono::Local::now().format("%Y-%m-%d").to_string();
+        if let Ok(mut v) = self.api.get("/vault/grafo").await {
+            if v["n"].as_array().is_some_and(|n| !n.is_empty()) {
+                v["at"] = json!(hoje);
+                return Ok(v);
+            }
+        }
         let v = self.api.get("/grafo/completo?limite=2000").await?;
-        Ok(grafo_snapshot(&v, &chrono::Local::now().format("%Y-%m-%d").to_string()))
+        Ok(grafo_snapshot(&v, &hoje))
     }
 
     /// Id do projeto pelo nome (conversa nova aberta num projeto).

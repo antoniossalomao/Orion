@@ -166,6 +166,7 @@ pub fn router(st: Estado) -> Router {
         .route("/vault/status", get(vault_status))
         .route("/vault/pull", post(vault_pull))
         .route("/vault/search", get(vault_search))
+        .route("/vault/grafo", get(vault_grafo))
         .route("/vault/sugestoes-links", post(vault_link_suggestions))
         .route("/vault/ilhas", get(vault_islands))
         .route("/vault/save", post(vault_save))

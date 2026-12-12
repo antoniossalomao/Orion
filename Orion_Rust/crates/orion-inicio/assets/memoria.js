@@ -16,7 +16,7 @@
     var N = raw.n.length, nodes = [], links = [], adj = [];
     raw.n.forEach(function (a, i) {
       var t = a[1], base = t < 2 ? 4.6 : t === 2 ? 3.1 : 2.2, lb = a[0];
-      nodes.push({ i: i, label: lb, nl: norm(lb + ' ' + a[5] + ' ' + raw.f[a[2]]), t: t, folder: raw.f[a[2]], date: a[3], status: a[4], tags: a[5],
+      nodes.push({ i: i, label: lb, nl: norm(lb + ' ' + a[5] + ' ' + raw.f[a[2]]), t: t, folder: raw.f[a[2]], date: a[3], status: a[4], tags: a[5], path: a[8] || '',
         x: a[6] * 1.1, y: a[7] * 1.1, z: (hash(lb) - 0.5) * 340, vx: 0, vy: 0, vz: 0, r: base, deg: 0, hub: false, read: readNotes.indexOf(lb) >= 0 });
       adj.push([]);
     });
@@ -115,7 +115,7 @@
     function emitSel() {
       if (S.sel < 0) { emit({ k: 'sel', node: null }); return; }
       var n = nodes[S.sel];
-      emit({ k: 'sel', node: { i: n.i, label: n.label, tipo: n.t, tipoNome: TIPOS[n.t], folder: n.folder, date: n.date, status: n.status, tags: n.tags, deg: n.deg, local: S.local ? S.local.d : 0,
+      emit({ k: 'sel', node: { i: n.i, label: n.label, path: n.path, tipo: n.t, tipoNome: TIPOS[n.t], folder: n.folder, date: n.date, status: n.status, tags: n.tags, deg: n.deg, local: S.local ? S.local.d : 0,
         nb: adj[S.sel].slice().sort(function (a, b) { return nodes[b].deg - nodes[a].deg; }).slice(0, 12).map(function (j) { return { i: j, label: nodes[j].label, tipo: nodes[j].t }; }) } });
     }
 
