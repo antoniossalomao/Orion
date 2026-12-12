@@ -1,7 +1,5 @@
 # Mesmas exceções de deny.toml (motivos lá); dívida rastreada no issue #135.
 [advisories]
 ignore = [
-    "RUSTSEC-2026-0187",
     "RUSTSEC-2026-0543",
-    "RUSTSEC-2026-0555",
 ]
