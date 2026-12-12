@@ -122,6 +122,59 @@ fn serve(reader: impl BufRead, pending: &Pending, on_event: impl Fn(Value)) {
     }
 }
 
+/// Resposta quando o pedido entra em pânico no principal: a janela mostra isto em vez de esperar para sempre.
+pub const FALHOU: &str = "O Orion encontrou um erro ao fazer isso. Os detalhes ficaram no log; tente de novo ou feche e abra o Orion.";
+
+/// Atende um pedido de uma janela filha. `op` e `arg` vêm da linha `{"id","op","arg"}`.
+pub type Handler = std::sync::Arc<dyn Fn(String, Value) -> futures::future::BoxFuture<'static, Result<Value, String>> + Send + Sync>;
+
+/// O que [`serve_requests`] fez até o filho fechar o canal.
+pub struct Served {
+    /// O filho mandou ao menos uma linha JSON (se não, ele caiu antes de abrir a janela).
+    pub talked: bool,
+    /// Pedidos ainda em andamento quando o canal fechou.
+    pub tasks: Vec<tokio::task::JoinHandle<()>>,
+}
+
+/// Lado do principal: lê os pedidos do filho até o canal fechar e responde cada um em `rt`, em qualquer
+/// ordem. Id `0` é aviso e não tem resposta. Pedido que entra em pânico responde [`FALHOU`] (antes ficava
+/// sem resposta e a janela esperava para sempre). `on_result` vê cada resultado (o primeiro uso usa para
+/// saber se a conta foi criada).
+pub fn serve_requests<W: Write + Send + 'static>(
+    reader: impl BufRead,
+    writer: std::sync::Arc<std::sync::Mutex<W>>,
+    rt: &tokio::runtime::Handle,
+    handler: &Handler,
+    on_result: std::sync::Arc<dyn Fn(&str, &Result<Value, String>) + Send + Sync>,
+) -> Served {
+    use futures::FutureExt;
+    let mut served = Served { talked: false, tasks: vec![] };
+    for v in json_lines(reader) {
+        served.talked = true;
+        let id = v["id"].as_u64().unwrap_or(0);
+        let op = v["op"].as_str().unwrap_or("").to_string();
+        let fut = handler(op.clone(), v["arg"].clone());
+        let (writer, on_result) = (writer.clone(), on_result.clone());
+        served.tasks.push(rt.spawn(async move {
+            let r = match std::panic::AssertUnwindSafe(fut).catch_unwind().await {
+                Ok(r) => r,
+                Err(_) => Err(FALHOU.to_string()),
+            };
+            on_result(&op, &r);
+            if id != 0 {
+                let msg = match r {
+                    Ok(ok) => json!({"id":id,"ok":ok}),
+                    Err(err) => json!({"id":id,"err":err}),
+                };
+                if let Ok(mut w) = writer.lock() {
+                    let _ = writeln!(w, "{msg}").and_then(|()| w.flush());
+                }
+            }
+        }));
+    }
+    served
+}
+
 /// `{"err":"…"}` vira `Err`; senão `ok` (ou `null`).
 pub fn parse_reply(v: &Value) -> Result<Value, String> {
     match v.get("err").and_then(Value::as_str) {
@@ -206,5 +259,51 @@ mod tests {
         let outro = ch.clone();
         assert!(ch == outro, "clone é o mesmo canal");
         assert!(ch != Channel::default());
+    }
+
+    #[test]
+    fn principal_responde_cada_pedido_e_panico_vira_erro() {
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let handler: Handler = std::sync::Arc::new(|op: String, arg: Value| {
+            Box::pin(async move {
+                match op.as_str() {
+                    "eco" => Ok(arg),
+                    "falha" => Err("negado".to_string()),
+                    "quebra" => panic!("pedido quebrou"),
+                    _ => Ok(Value::Null),
+                }
+            }) as futures::future::BoxFuture<'static, Result<Value, String>>
+        });
+        let saida = std::sync::Arc::new(std::sync::Mutex::new(Vec::<u8>::new()));
+        let vistos = std::sync::Arc::new(parking_lot::Mutex::new(vec![]));
+        let v2 = vistos.clone();
+        let entrada = concat!(
+            "{\"id\":1,\"op\":\"eco\",\"arg\":{\"a\":1}}\n",
+            "linha que não é JSON\n",
+            "{\"id\":2,\"op\":\"falha\"}\n",
+            "{\"id\":3,\"op\":\"quebra\"}\n",
+            "{\"id\":0,\"op\":\"aviso\"}\n",
+        );
+        let served = serve_requests(entrada.as_bytes(), saida.clone(), rt.handle(), &handler, std::sync::Arc::new(move |op, r| v2.lock().push((op.to_string(), r.is_ok()))));
+        assert!(served.talked);
+        rt.block_on(async {
+            for t in served.tasks {
+                t.await.unwrap();
+            }
+        });
+        let texto = String::from_utf8(saida.lock().unwrap().clone()).unwrap();
+        let mut respostas: Vec<Value> = texto.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        respostas.sort_by_key(|r| r["id"].as_u64());
+        assert_eq!(respostas, vec![json!({"id":1,"ok":{"a":1}}), json!({"id":2,"err":"negado"}), json!({"id":3,"err":FALHOU})], "aviso (id 0) não tem resposta");
+        assert_eq!(vistos.lock().len(), 4, "on_result vê também o aviso");
+        assert!(vistos.lock().contains(&("quebra".to_string(), false)));
+    }
+
+    #[test]
+    fn filho_que_nao_fala_nada_e_detectado() {
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let handler: Handler = std::sync::Arc::new(|_, _| Box::pin(async { Ok(Value::Null) }));
+        let served = serve_requests(&b""[..], std::sync::Arc::new(std::sync::Mutex::new(Vec::<u8>::new())), rt.handle(), &handler, std::sync::Arc::new(|_, _| {}));
+        assert!(!served.talked && served.tasks.is_empty());
     }
 }
