@@ -108,6 +108,8 @@ struct Ctx {
     user: Signal<String>,
     /// Como o Orion chama a pessoa (saudação).
     name: Signal<String>,
+    /// Foto de perfil (`data:` URL) escolhida em Configurações › Conta; vazia mostra a inicial.
+    avatar: Signal<String>,
     face_available: bool,
     screen: Signal<Screen>,
     page: Signal<Page>,
@@ -517,6 +519,7 @@ fn App() -> Element {
         en: launch.english,
         user: use_signal(|| user),
         name: use_signal(|| init["name"].as_str().filter(|n| !n.is_empty()).map(str::to_string).unwrap_or_else(|| init["user"].as_str().unwrap_or("").to_string())),
+        avatar: use_signal(|| init["avatar"].as_str().filter(|a| a.starts_with("data:image/")).unwrap_or("").to_string()),
         face_available: init["face_id"].as_bool().unwrap_or(true),
         screen: use_signal(|| if main_scene || init["logged_in"].as_bool() == Some(true) { Screen::Main } else { Screen::Login }),
         page: use_signal(|| match scene.as_str() {
@@ -794,6 +797,7 @@ fn Sidebar(ctx: Ctx, ov: layers::Ov) -> Element {
     let groups = group_recents(&convs);
     let user = ctx.user.read().clone();
     let initial = user.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "O".into());
+    let avatar = ctx.avatar.read().clone();
     let name = if user.is_empty() { tr(en, "Conta", "Account").to_string() } else { user };
     let mut page = ctx.page;
     rsx! {
@@ -837,7 +841,7 @@ fn Sidebar(ctx: Ctx, ov: layers::Ov) -> Element {
                 }
             }
             div { class: "side-foot",
-                button { class: "me", onclick: move |_| ctx.ex.toggle_menu(extras::Menu::Account), span { class: "av", "{initial}" } span { class: "nm", "{name}" } }
+                button { class: "me", onclick: move |_| ctx.ex.toggle_menu(extras::Menu::Account), if avatar.is_empty() { span { class: "av", "{initial}" } } else { img { class: "av", src: "{avatar}", alt: "" } } span { class: "nm", "{name}" } }
                 button { class: "icon-btn", aria_label: tr(en, "Configurações", "Settings"), title: tr(en, "Configurações (Ctrl ,)", "Settings (Ctrl ,)"),
                     onclick: move |_| ctx.cfg_open.set(true), {icon("tune")} }
             }
@@ -1038,17 +1042,29 @@ fn SettingsHost(ctx: Ctx) -> Element {
             _ => {}
         }
     });
+    // Foto nova (Configurações › Conta) vale na barra lateral sem reabrir.
+    let foto = use_signal_sync(|| None::<String>);
+    use_effect(move || {
+        if let Some(a) = foto.read().clone() {
+            let mut av = ctx.avatar;
+            av.set(a);
+        }
+    });
     let (l_set, l_act) = (link.clone(), link);
     let cmd_w = cmd;
     let bridge = orion_settings::link::Bridge {
         set: std::sync::Arc::new(move |key, value| l_set.notify("cfg_set", json!({"key":key,"value":value}))),
-        action: std::sync::Arc::new(move |name| {
-            let r = tokio::runtime::Handle::current().block_on(l_act.call("cfg_action", json!({"name":name})));
+        action: std::sync::Arc::new(move |name, arg| {
+            let r = tokio::runtime::Handle::current().block_on(l_act.call("cfg_action", json!({"name":name,"arg":arg})));
             if r.is_ok() && matches!(name, "logout" | "graph.open") {
                 let mut c = cmd_w;
                 c.set(Some(name.to_string()));
             }
-            r.map(|v| v.as_str().unwrap_or("Pronto").to_string())
+            if let Some(a) = r.as_ref().ok().and_then(|v| v["values"]["avatar"].as_str()).filter(|a| a.starts_with("data:image/")) {
+                let mut f = foto;
+                f.set(Some(a.to_string()));
+            }
+            r.map(|v| if v.is_null() { json!("Pronto") } else { v })
         }),
     };
     let init = match values.read().as_ref() {

@@ -193,6 +193,8 @@ pub struct Settings {
     pub telegram_voice_reply: bool,
     /// ORION_TELEGRAM_EVENTS: tipos de aviso que vão ao Telegram (vírgulas). Vazio = todos (F04.31).
     pub telegram_events: String,
+    /// ORION_TELEGRAM_ENABLED: interruptor das Configurações. Desligado, o bot não sobe mesmo com token.
+    pub telegram_enabled: bool,
     pub screen_memory: bool,
     pub screen_interval_s: u64,
     pub screen_retention_days: i64,
@@ -540,6 +542,7 @@ impl Settings {
             voice_elevenlabs_voice: e.s("voice_elevenlabs_voice", orion_ai::servicos::ELEVENLABS_VOZ),
             telegram_2fa: e.b("telegram_2fa", false)?,
             telegram_events: e.s("telegram_events", ""),
+            telegram_enabled: e.b("telegram_enabled", true)?,
             voice_speak: e.b("voice_speak", true)?,
             voice_tts_voice: e.s("voice_tts_voice", "pt-BR-AntonioNeural"),
             voice_tts_engine: match e.s("voice_tts_engine", "gemini").trim().to_lowercase().as_str() {

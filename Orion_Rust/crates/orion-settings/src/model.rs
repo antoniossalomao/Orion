@@ -35,14 +35,17 @@ pub enum Item {
     Lede(&'static str),
     /// Linha de leitura com marca (o que vale sempre).
     Check(&'static str),
-    /// Barra de uso: rótulo, percentual e detalhe.
-    Bar(&'static str, u8, &'static str),
     /// Barras que o núcleo informa no `init`: chave da lista e o texto quando ela vem vazia.
     Bars(&'static str, &'static str),
     /// Linhas de estado que o núcleo informa no `init`: chave da lista e o texto quando ela vem vazia.
     Status(&'static str, &'static str),
-    /// Número grande com legenda.
-    Stat(&'static str, &'static str),
+    /// Número grande que o núcleo informa no `init` (texto em `chave`) com legenda; sem valor, some.
+    Num(&'static str, &'static str),
+    /// Interruptores que o núcleo informa no `init` (`{"id","title","desc","on"}`): chave da lista, ação que
+    /// recebe `{"id","on"}` e o texto quando a lista vem vazia.
+    Toggles(&'static str, &'static str, &'static str),
+    /// Linha que só aparece com "Mostrar avançado" ligado.
+    Adv(&'static Item),
     /// Matriz evento × canal (Windows, Som, Telegram): chave do botão ou `None` onde o canal não existe.
     Matrix(&'static [(&'static str, [Option<&'static str>; 3])]),
 }
@@ -75,6 +78,48 @@ const fn row(title: &'static str, desc: &'static str, ctl: Ctl) -> Item {
 }
 const fn sec(title: &'static str, items: &'static [Item]) -> Section {
     Section { title, items }
+}
+
+/// Campo de um pedido de texto antes de uma ação (chave de API, servidor MCP).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Field {
+    pub key: &'static str,
+    pub label: &'static str,
+    pub placeholder: &'static str,
+    /// Some da tela e não fica guardado nos valores (chaves de API).
+    pub secret: bool,
+}
+
+/// Diálogo que pede texto antes de mandar a ação; os campos vão juntos no `arg` da ação.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ask {
+    pub title: &'static str,
+    pub note: &'static str,
+    pub fields: &'static [Field],
+    pub ok: &'static str,
+}
+
+const fn chave(title: &'static str, note: &'static str) -> Ask {
+    Ask { title, note, fields: &[Field { key: "value", label: "Chave de API", placeholder: "Cole a chave aqui", secret: true }], ok: "Guardar" }
+}
+
+/// Ações que pedem texto antes de ir ao principal.
+pub fn ask(action: &str) -> Option<Ask> {
+    Some(match action {
+        "key.gemini" => chave("Chave do Gemini", "Vai para o cofre do sistema e vale na hora para o chat e a voz."),
+        "key.groq" => chave("Chave do Groq", "Vai para o cofre do sistema e vale na hora para o chat."),
+        "key.cohere" => chave("Chave do Cohere", "Vai para o cofre do sistema e vale na hora para o chat."),
+        "mcp.add" => Ask {
+            title: "Adicionar servidor MCP",
+            note: "Comando local: caminho completo do programa e os argumentos. O Orion vai executar esse comando neste computador; só adicione o que você confia. Endereço: https (http só em localhost).",
+            fields: &[
+                Field { key: "id", label: "Nome", placeholder: "ex.: github", secret: false },
+                Field { key: "target", label: "Comando ou endereço", placeholder: "C:\\caminho\\servidor.exe --porta 1 ou https://…", secret: false },
+            ],
+            ok: "Adicionar",
+        },
+        _ => return None,
+    })
 }
 
 const GERAL: Page = Page {
@@ -215,7 +260,7 @@ const MEMORIA: Page = Page {
         ]),
         sec("Fontes", &[
             Lede("Só fontes ligadas entram na busca de memória e nas ferramentas relacionadas."),
-            row("Diário", "Notas do dia no vault", Switch("src.daily", true)),
+            row("Notas do vault", "Notas e diário guardados no vault", Switch("src.vault", true)),
             row("Calendário", "Eventos da agenda", Switch("src.calendar", false)),
             row("E-mail", "Só leitura", Switch("src.email", false)),
             row("Repositórios", "README e issues dos projetos conectados", Switch("src.repos", false)),
@@ -230,14 +275,14 @@ const CONECTORES: Page = Page {
     keywords: "mcp skills plugins wasm importar claude codex telegram rotinas downloads briefing pesquisa agenda revisão",
     sections: &[
         sec("Servidores MCP", &[
-            Lede("Por comando local (stdio) ou URL (HTTP), definidos no mcp.json da pasta do Orion."),
-            row("Nenhum servidor configurado", "Adicione para as ferramentas aparecerem no chat", Btns(&[("mcp.add", "Adicionar", Normal)])),
-            row("Importar do Claude e do Codex", "Lê mcp.json, configs e skills já instaladas neste PC", Btns(&[("import.scan", "Procurar", Normal)])),
+            Lede("Por comando local (stdio) ou endereço (HTTP). As ferramentas de cada servidor aparecem no chat."),
+            Status("mcp.lista", "Nenhum servidor configurado. Adicione para as ferramentas aparecerem no chat."),
+            row("Adicionar servidor", "Comando local ou endereço HTTPS", Btns(&[("mcp.add", "Adicionar", Normal)])),
+            row("Importar do Claude e do Codex", "Lê configs e skills já instaladas neste PC. Tudo entra desligado, para você revisar.", Btns(&[("import.scan", "Procurar", Normal)])),
         ]),
         sec("Skills", &[
             Lede("Pastas com SKILL.md, no formato das skills do Claude."),
-            row("auditoria-seguranca", "Revisão de segurança de mudanças", Switch("skill.0", true)),
-            row("revisar-rust", "Unsafe, memória, concorrência e FFI", Switch("skill.1", true)),
+            Toggles("skills.lista", "skill.set", "Nenhuma skill instalada."),
         ]),
         sec("Automações", &[
             row("Briefing da manhã", "Resumo do dia com agenda e pendências", Switch("auto.briefing", false)),
@@ -250,33 +295,32 @@ const CONECTORES: Page = Page {
 const VOZ: Page = Page {
     id: "voz",
     label: "Voz e câmera",
-    keywords: "palavra orion palmas idioma estilo mini barra presença onde eu deixei rosto legenda objetos charon",
+    keywords: "palavra orion palmas idioma estilo mini barra presença onde eu deixei rosto face id objetos charon crédito",
     sections: &[
         sec("Voz", &[
             row("Palavra Orion", "Acorda o Orion por voz, reconhecida no computador", Switch("voice.wake", true)),
             row("Palmas", "Duas palmas só abrem; nunca aprovam nem executam", Switch("voice.claps", false)),
-            row("Voz do Orion", "Charon, calma. Usa a mesma chave do Gemini.", Badge("Charon", Tone::Plain)),
-            row("Crédito de voz do mês", "Ao chegar no teto, a voz fica indisponível até o dia 1º", Badge("US$ 0,40 de 10", Tone::Plain)),
+            Status("voz.estado", "Voz do Orion desligada."),
         ]),
         sec("Câmera", &[
             Lede("Começa desligada. Nada é gravado; o que a câmera vê fica no computador."),
             row("Presença", "Reconhece quando você chega ou sai", Switch("cam.presence", false)),
             row("Onde eu deixei", "Lembra onde ficaram objetos que você mostrou", Switch("cam.objects", false)),
-            row("Rosto", "Desbloqueia pausa e senha com Face ID", Switch("cam.face", false)),
-            row("Legenda", "Descreve na ilha o que a câmera vê", Switch("cam.caption", false)),
+            row("Rosto", "Face ID para entrar e aprovar. Pede câmera e presença ligadas.", Btns(&[("face.enroll", "Cadastrar", Normal), ("face.delete", "Apagar", Normal)])),
         ]),
     ],
 };
 
+const LOGS: Item = row("Logs de depuração", "Arquivos de log detalhados para suporte", Btns(&[("logs.open", "Abrir pasta", Normal)]));
+
 const SISTEMA: Page = Page {
     id: "sistema",
     label: "Sistema",
-    keywords: "ram memória inicialização atalho mica bandeja atualizações backup drive pastas versão atalhos teclado comandos terminais maestro agentes sobre obelyx licença",
+    keywords: "ram memória inicialização atalho bandeja atualizações backup drive pastas versão atalhos teclado comandos terminais maestro agentes sobre obelyx licença",
     sections: &[
-        sec("Memória RAM", &[Stat("296 MB", "em uso agora"), Bar("Núcleo e interface", 28, "84 MB"), Bar("Índice vetorial", 63, "188 MB")]),
+        sec("Memória RAM", &[Num("sys.ram", "em uso agora pelo Orion"), Bars("sys.ram.partes", "Sem leitura de memória neste momento.")]),
         sec("Janela", &[
-            row("Atalho global Ctrl + Alt + Espaço", "Abre a ilha de qualquer app. Ctrl + Alt + O captura rápida · Ctrl + Alt + P pânico", Badge("ativo", Tone::Ok)),
-            row("Fundo Mica", "Transparência do Windows 11 na barra lateral", Switch("sys.mica", true)),
+            Status("sys.atalhos", "Atalhos globais indisponíveis neste sistema."),
             row("Iniciar com o Windows", "Abre minimizado na bandeja; fechar a janela também vai para a bandeja", Switch("sys.boot", false)),
         ]),
         sec("Maestro", &[
@@ -284,13 +328,13 @@ const SISTEMA: Page = Page {
             row("Quem é o Maestro", "", Seg("maestro", &["Claude", "Codex", "Orion"], 0)),
         ]),
         sec("Atualizações e backup", &[
-            row("Atualizações", "Baixa do GitHub Releases em segundo plano e instala ao fechar", Badge("em dia", Tone::Plain)),
-            row("Backup no Google Drive", "Banco e configurações, criptografados", Badge("ontem, 03:00", Tone::Ok)),
-            row("Exportar ou importar", "Para trocar de PC", Btns(&[("export", "Exportar", Normal), ("import", "Importar", Normal)])),
+            Status("sys.atualizacao", "Sem informação de atualização."),
+            Status("sys.backup", "Backup automático desligado."),
+            row("Exportar", "Banco e configurações num arquivo criptografado, para trocar de PC", Btns(&[("export", "Exportar", Normal)])),
         ]),
         sec("Avançado", &[
-            row("Mostrar avançado", "Opções perigosas ou de suporte", Switch("sys.advanced", false)),
-            row("Logs de depuração", "Arquivos de log detalhados para suporte", Btns(&[("logs.open", "Abrir pasta", Normal)])),
+            row("Mostrar avançado", "Opções de suporte", Switch("sys.advanced", false)),
+            Adv(&LOGS),
         ]),
         sec("Sobre", &[
             row("Orion", "Um produto da Obelyx, empresa de software, automação e sites sob medida", Badge(env!("CARGO_PKG_VERSION"), Tone::Plain)),
@@ -338,7 +382,7 @@ pub fn search(q: &str) -> Vec<&'static Page> {
                 hay.push(' ');
                 hay.push_str(s.title);
                 for i in s.items {
-                    if let Row { title, desc, .. } = i {
+                    if let Row { title, desc, .. } | Adv(Row { title, desc, .. }) = i {
                         hay.push_str(&format!(" {title} {desc}"));
                     }
                 }
@@ -363,6 +407,56 @@ pub struct StatusData {
     pub desc: String,
     pub badge: String,
     pub tone: Tone,
+}
+
+/// Um interruptor que o núcleo informou (lista em `Item::Toggles`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ToggleData {
+    pub id: String,
+    pub title: String,
+    pub desc: String,
+    pub on: bool,
+}
+
+/// Um item para a pessoa escolher (resposta `pick` de uma ação).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PickItem {
+    pub id: String,
+    pub title: String,
+    pub desc: String,
+}
+
+/// Escolha pedida pelo principal depois de uma ação: título, itens e a ação que recebe `{"id"}`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pick {
+    pub title: String,
+    pub then: String,
+    pub items: Vec<PickItem>,
+}
+
+/// O que a tela faz com a resposta de uma ação: aviso, valores novos e, às vezes, uma escolha.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Reply {
+    pub toast: Option<String>,
+    pub values: Vec<(String, Value)>,
+    pub pick: Option<Pick>,
+}
+
+impl Reply {
+    /// Texto vira aviso; objeto traz `toast`, `values` e `pick` (`{"title","then","items":[{"id","title","desc"}]}`).
+    pub fn parse(v: &Value) -> Self {
+        if let Some(t) = v.as_str() {
+            return Self { toast: Some(t.to_string()), ..Default::default() };
+        }
+        let toast = v.get("toast").and_then(Value::as_str).filter(|t| !t.is_empty()).map(str::to_string);
+        let values = v.get("values").and_then(Value::as_object).map(|o| o.iter().map(|(k, x)| (k.clone(), x.clone())).collect()).unwrap_or_default();
+        let pick = v.get("pick").filter(|p| p.is_object()).map(|p| Pick {
+            title: txt(p, "title"),
+            then: txt(p, "then"),
+            items: p["items"].as_array().map(|a| a.iter().take(MAX_LIST).filter(|i| !txt(i, "id").is_empty()).map(|i| PickItem { id: txt(i, "id"), title: txt(i, "title"), desc: txt(i, "desc") }).collect()).unwrap_or_default(),
+        }).filter(|p| !p.then.is_empty());
+        Self { toast, values, pick }
+    }
 }
 
 /// Teto de itens lidos de uma lista do núcleo.
@@ -418,6 +512,22 @@ impl Values {
             .map(|b| BarData { label: txt(b, "label"), pct: b["pct"].as_f64().unwrap_or(0.0).clamp(0.0, 100.0).round() as u8, detail: txt(b, "detail") })
             .collect()
     }
+    /// Interruptores de `key`: `{"id","title","desc","on"}`; sem id fica de fora.
+    pub fn toggles(&self, key: &str) -> Vec<ToggleData> {
+        self.list(key)
+            .iter()
+            .filter(|t| !txt(t, "id").is_empty())
+            .map(|t| ToggleData { id: txt(t, "id"), title: Some(txt(t, "title")).filter(|x| !x.is_empty()).unwrap_or_else(|| txt(t, "id")), desc: txt(t, "desc"), on: t["on"].as_bool().unwrap_or(false) })
+            .collect()
+    }
+    /// Marca um interruptor de `key` (a tela muda na hora; o núcleo confirma na próxima leitura).
+    pub fn set_toggle(&mut self, key: &str, id: &str, on: bool) {
+        if let Some(Value::Array(a)) = self.0.get_mut(key) {
+            for t in a.iter_mut().filter(|t| t["id"] == id) {
+                t["on"] = json!(on);
+            }
+        }
+    }
     /// Linhas de `key`: `{"title","desc","badge","tone"}` com `tone` em `ok`, `warn` ou outro (neutro).
     pub fn status(&self, key: &str) -> Vec<StatusData> {
         self.list(key)
@@ -443,6 +553,10 @@ pub fn keys() -> Vec<&'static str> {
     for p in pages() {
         for s in p.sections {
             for i in s.items {
+                let i = match i {
+                    Adv(inner) => *inner,
+                    i => i,
+                };
                 match i {
                     Row { ctl: Switch(k, _) | Seg(k, _, _) | Text(k, _, _), .. } => out.push(*k),
                     Matrix(rows) => out.extend(rows.iter().flat_map(|r| r.1.iter().flatten().copied())),
@@ -509,7 +623,7 @@ mod tests {
             assert!(ids(k), "{k} sem lugar na tela");
         }
         // nenhuma barra fixa sobrou em Uso
-        assert!(page("uso").unwrap().sections.iter().all(|s| s.items.iter().all(|i| !matches!(i, Bar(..)))));
+        assert!(page("uso").unwrap().sections.iter().all(|s| s.items.iter().all(|i| matches!(i, Lede(..) | Bars(..)))));
     }
 
     #[test]
@@ -530,6 +644,70 @@ mod tests {
         assert!(!v.has("modelos.locais"));
         let muitos = Values::from_init(&json!({"values":{"uso.apis": (0..100).map(|i| json!({"label": format!("p{i}"), "pct": 1})).collect::<Vec<_>>()}}));
         assert_eq!(muitos.bars("uso.apis").len(), MAX_LIST);
+    }
+
+    #[test]
+    fn nenhum_valor_inventado_nas_telas() {
+        // números, gastos e estados vêm do núcleo: nenhum selo fixo além da versão e da licença
+        for p in pages() {
+            for s in p.sections {
+                for i in s.items {
+                    if let Row { ctl: Badge(t, _), title, .. } = i {
+                        assert!(["Orion", "Licença"].contains(title), "{title}: selo fixo {t}");
+                    }
+                }
+            }
+        }
+        for k in ["mcp.lista", "voz.estado", "sys.atalhos", "sys.atualizacao", "sys.backup"] {
+            assert!(pages().flat_map(|p| p.sections.iter().flat_map(|s| s.items.iter())).any(|i| matches!(i, Status(x, _) if *x == k)), "{k} sem lugar");
+        }
+    }
+
+    #[test]
+    fn acoes_que_pedem_texto() {
+        for k in ["key.gemini", "key.groq", "key.cohere"] {
+            let a = ask(k).unwrap();
+            assert_eq!(a.fields.len(), 1);
+            assert!(a.fields[0].secret, "{k}: chave aparece na tela");
+        }
+        let mcp = ask("mcp.add").unwrap();
+        assert_eq!(mcp.fields.iter().map(|f| f.key).collect::<Vec<_>>(), ["id", "target"]);
+        assert!(ask("logout").is_none());
+        // toda ação com diálogo existe em algum botão
+        let botoes: Vec<&str> = pages()
+            .flat_map(|p| p.sections.iter().flat_map(|s| s.items.iter()))
+            .filter_map(|i| if let Row { ctl: Btns(b), .. } = i { Some(b.iter().map(|x| x.0)) } else { None })
+            .flatten()
+            .collect();
+        for k in ["key.gemini", "key.groq", "key.cohere", "mcp.add"] {
+            assert!(botoes.contains(&k), "{k} sem botão");
+        }
+    }
+
+    #[test]
+    fn interruptores_e_respostas_do_nucleo() {
+        let mut v = Values::from_init(&json!({"values":{"skills.lista":[{"id":"a","title":"Auditoria","on":true},{"id":"","on":true},{"id":"b"}]}}));
+        let t = v.toggles("skills.lista");
+        assert_eq!(t.len(), 2);
+        assert_eq!(t[1].title, "b");
+        assert!(t[0].on && !t[1].on);
+        v.set_toggle("skills.lista", "b", true);
+        assert!(v.toggles("skills.lista")[1].on);
+
+        let r = Reply::parse(&json!("Pronto"));
+        assert_eq!(r.toast.as_deref(), Some("Pronto"));
+        let r = Reply::parse(&json!({"toast":"Guardada","values":{"mcp.lista":[]},"pick":{"title":"Modelos","then":"local.get","items":[{"id":"q","title":"Qwen"},{"title":"sem id"}]}}));
+        assert_eq!(r.values.len(), 1);
+        let p = r.pick.unwrap();
+        assert_eq!(p.items.len(), 1);
+        assert_eq!(p.then, "local.get");
+        assert!(Reply::parse(&json!({"pick":{"items":[]}})).pick.is_none(), "escolha sem ação seguinte não abre");
+    }
+
+    #[test]
+    fn avancado_entra_na_busca_e_nas_chaves() {
+        assert!(search("logs").iter().any(|p| p.id == "sistema"));
+        assert!(keys().contains(&"sys.advanced"));
     }
 
     #[test]

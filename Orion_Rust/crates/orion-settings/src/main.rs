@@ -30,7 +30,16 @@ fn main() {
             {"title":"2 · Groq","desc":"Sem cota até 00:00","badge":"esgotada","tone":"warn"},
             {"title":"3 · Cohere","desc":"Chave no cofre do sistema, sem teto diário","badge":"configurado","tone":"plain"}
         ],
-        "modelos.locais":[{"title":"Qwen 2.5 7B","desc":"Em uso quando não há internet ou cota","badge":"ativo","tone":"ok"}]
+        "modelos.locais":[{"title":"Qwen 2.5 7B","desc":"Em uso quando não há internet ou cota","badge":"ativo","tone":"ok"}],
+        "mcp.lista":[{"title":"github","desc":"Comando local","badge":"conectado","tone":"ok"}],
+        "skills.lista":[{"id":"auditoria","title":"auditoria-seguranca","desc":"Revisão de segurança de mudanças","on":true}],
+        "voz.estado":[{"title":"Voz do Orion","desc":"Charon, pelo Gemini. Usa a mesma chave do Gemini.","badge":"Charon","tone":"plain"},
+            {"title":"Crédito de voz do mês","desc":"Ao chegar no teto, a voz fica indisponível até o dia 1º","badge":"US$ 0,40 de 10,00","tone":"plain"}],
+        "sys.ram":"296 MB",
+        "sys.ram.partes":[{"label":"Núcleo","pct":72,"detail":"214 MB"},{"label":"Janelas (interface e ilha)","pct":28,"detail":"82 MB"}],
+        "sys.atalhos":[{"title":"Atalhos globais","desc":"Ctrl + Alt + Espaço abre a mini barra · Ctrl + Alt + O captura rápida · Ctrl + Alt + P pânico","badge":"ativos","tone":"ok"}],
+        "sys.atualizacao":[{"title":"Atualizações","desc":"Baixa do GitHub Releases em segundo plano e instala ao fechar","badge":"versão 0.1.0","tone":"plain"}],
+        "sys.backup":[{"title":"Backup automático","desc":"Banco e configurações, criptografados","badge":"11/12, 03:00","tone":"ok"}]
     }});
     run(Launch { init, link: Link::preview(), page });
 }

@@ -44,6 +44,9 @@ impl Despacho {
     }
 }
 
+/// Bandeja e atalhos globais registrados nesta abertura (as Configurações mostram o estado real).
+pub static ATALHOS_ATIVOS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Liga bandeja, atalhos e o pulso de ativação. Devolve `false` quando não há bandeja (fora do Windows ou atalho em uso).
 pub fn iniciar(api: orion_client::net::Api, rt: tokio::runtime::Handle, d: Arc<Despacho>) -> bool {
     #[cfg(windows)]
@@ -60,6 +63,7 @@ pub fn iniciar(api: orion_client::net::Api, rt: tokio::runtime::Handle, d: Arc<D
                 return false;
             }
         };
+        ATALHOS_ATIVOS.store(true, Ordering::Relaxed);
         std::thread::spawn(move || loop {
             while let Ok(a) = rx.try_recv() {
                 use orion_platform::DesktopAction as A;
