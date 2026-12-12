@@ -125,8 +125,6 @@ html, body, #main { height: 100%; }
 .fine { margin-top: 8px; font-size: 10px; color: var(--mute); }
 
 /* ---- página em migração ---- */
-.soon { margin: auto; max-width: 420px; padding: 0 20px 60px; animation: rise .4s var(--ease) both; }
-.soon .btn { margin-top: 18px; }
 
 @media (prefers-reduced-motion: reduce) { .island, .island .ring, .home, .chat, .row, .login .card, .login .card > * { animation-duration: .01s; } .island .ring { animation: none; } }
 

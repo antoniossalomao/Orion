@@ -95,9 +95,6 @@ enum Page {
     Conhecimento,
     Arquivadas,
     Maestro,
-    /// Configurações (orion-settings) como página da janela.
-    /// Página ainda não migrada: o principal abre a versão anterior.
-    Soon(&'static str),
 }
 
 /// Aparência escolhida em Configurações › Geral (índices das opções): fonte do chat, tamanho do texto,
@@ -365,14 +362,6 @@ fn open_conv(ctx: Ctx, id: String, name: String) {
     });
 }
 
-/// Página ainda não migrada: avisa o principal (que abre a anterior) e mostra o aviso na janela.
-#[allow(dead_code)]
-fn go_soon(ctx: Ctx, which: &'static str) {
-    let mut page = ctx.page;
-    ctx.link().notify("abrir", json!({"page":which}));
-    page.set(Page::Soon(which));
-}
-
 fn scroll_end() {
     let _ = document::eval("setTimeout(()=>{var e=document.getElementById('msgs');if(e)e.scrollTo({top:e.scrollHeight,behavior:'smooth'})},40)");
 }
@@ -552,7 +541,7 @@ fn App() -> Element {
     let init = &launch.init;
     let user = init["user"].as_str().unwrap_or("").to_string();
     let scene = launch.scene.clone();
-    let main_scene = matches!(scene.as_str(), "home" | "chat" | "collapsed" | "soon" | "memoria" | "configuracoes" | "aprovacoes" | "projetos" | "rotinas" | "voz" | "camera" | "paleta" | "captura" | "mini" | "nuvem" | "conhecimento" | "arquivadas" | "maestro") || extras::is_chat_scene(&scene);
+    let main_scene = matches!(scene.as_str(), "home" | "chat" | "collapsed" | "memoria" | "configuracoes" | "aprovacoes" | "projetos" | "rotinas" | "voz" | "camera" | "paleta" | "captura" | "mini" | "nuvem" | "conhecimento" | "arquivadas" | "maestro") || extras::is_chat_scene(&scene);
     let chat_scene = extras::is_chat_scene(&scene) || matches!(scene.as_str(), "paleta" | "mini");
     let ctx = Ctx {
         link: use_signal(|| launch.link.clone()),
@@ -570,7 +559,6 @@ fn App() -> Element {
             "conhecimento" => Page::Conhecimento,
             "arquivadas" => Page::Arquivadas,
             "maestro" => Page::Maestro,
-            "soon" => Page::Soon("aprovacoes"),
             "aprovacoes" => Page::Approvals,
             "projetos" => Page::Projects,
             "rotinas" => Page::Routines,
@@ -816,7 +804,6 @@ fn MainView(ctx: Ctx, ov: layers::Ov) -> Element {
                         c.write().push(Conv { id, title, day: "Mais antigos".into(), pinned: false });
                     } } },
                     Page::Maestro => rsx! { Maestro { link: ctx.link, en: ctx.en } },
-                    Page::Soon(which) => rsx! { Soon { ctx, which } },
                 }
             }
             if *ctx.cfg_open.read() { SettingsHost { ctx } }
@@ -1135,25 +1122,6 @@ fn SettingsHost(ctx: Ctx) -> Element {
             div { class: "setwrap", role: "dialog", aria_modal: "true", onclick: move |e| e.stop_propagation(),
                 orion_settings::ui::SettingsPane { init, link: orion_settings::link::Link::hosted(bridge), page: None, on_escape: move |()| open.set(false) }
             }
-        }
-    }
-}
-
-#[component]
-fn Soon(ctx: Ctx, which: &'static str) -> Element {
-    let en = ctx.en;
-    let name = match (which, en) {
-        ("aprovacoes", false) => "Aprovações",
-        ("aprovacoes", true) => "Approvals",
-        (_, false) => "Configurações",
-        (_, true) => "Settings",
-    };
-    rsx! {
-        div { class: "soon",
-            div { class: "eyebrow", {tr(en, "Em migração", "Migrating")} }
-            h1 { "{name}" }
-            p { class: "lead", {tr(en, "Esta tela ainda é a versão anterior do Orion. Ela abre numa janela à parte até chegar aqui.", "This screen is still the previous Orion version. It opens in a separate window until it moves here.")} }
-            button { class: "btn ghost", onclick: move |_| ctx.link().notify("abrir", json!({"page":which})), {tr(en, "Abrir", "Open")} " " {icon("chevR")} }
         }
     }
 }
