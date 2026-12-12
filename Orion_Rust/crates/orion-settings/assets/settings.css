@@ -98,3 +98,23 @@ button.sw { padding: 0; }
 .dlg .fld .sinp { width: 100%; }
 .dlg .srow { padding: 8px 0; }
 .dlg .btn:disabled { opacity: .45; pointer-events: none; }
+
+/* ---- movimento: abertura, troca de página e indicadores ---- */
+/* o aviso usava transform para centralizar e a animação de entrada o apagava: centraliza com translate */
+.toast { transform: none; translate: -50% 0; }
+/* as seções da página entram em cascata curta */
+.scroll > .sec:nth-of-type(2) { animation-delay: .04s; } .scroll > .sec:nth-of-type(3) { animation-delay: .08s; }
+.scroll > .sec:nth-of-type(4) { animation-delay: .12s; } .scroll > .sec:nth-of-type(n+5) { animation-delay: .16s; }
+/* o traço do item ativo cresce do centro */
+.ni.on::before { animation: s-mark .3s var(--ease-out, var(--ease)) both; }
+@keyframes s-mark { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+/* barras de uso enchem ao abrir */
+.meter i { transform-origin: left; animation: o-fill .7s var(--ease-out, var(--ease)) .1s both; transition: width .4s var(--ease); }
+/* segmentos e linhas reagem ao passar o mouse */
+.seg button { transition: background .18s, color .18s, box-shadow .18s; }
+.seg button:active { transform: scale(.96); }
+.srow { transition: background .2s; } .srow:hover { background: linear-gradient(90deg, transparent, rgba(255,255,255,.015) 20%, rgba(255,255,255,.015) 80%, transparent); }
+.badge { transition: color .2s, border-color .2s; }
+/* Configurações por cima da janela principal: o fundo escurece e o painel surge em escala */
+.scrim { animation: o-fade .2s var(--ease-out, var(--ease)) both; backdrop-filter: blur(2px); }
+.setwrap { animation: o-pop .3s var(--ease-out, var(--ease)) both; }
