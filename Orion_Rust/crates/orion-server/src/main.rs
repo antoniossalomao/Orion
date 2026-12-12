@@ -9,6 +9,7 @@ mod janela;
 mod janela_avisos;
 mod janela_anexos;
 mod janela_extras;
+mod janela_comandos;
 mod janela_trabalho;
 mod janela_isso;
 mod janela_canvas;
