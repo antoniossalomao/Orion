@@ -36,22 +36,8 @@ impl Channel {
         let init: Value = serde_json::from_str(first.trim()).map_err(|e| e.to_string())?;
         let defaults = init.get("init").cloned().ok_or("falta a linha init")?;
         let ch = Self::default();
-        let reader = ch.pending.clone();
-        std::thread::spawn(move || {
-            for v in json_lines(std::io::stdin().lock()) {
-                if v.get("ev").is_some() {
-                    on_event(v);
-                    continue;
-                }
-                if let Some(reply) = v["id"].as_u64().and_then(|id| reader.lock().remove(&id)) {
-                    reply(parse_reply(&v));
-                }
-            }
-            // principal fechou o canal: nada mais responde, então os pedidos pendentes falham
-            for (_, reply) in reader.lock().drain() {
-                reply(Err(SEM_RESPOSTA.into()));
-            }
-        });
+        let pending = ch.pending.clone();
+        std::thread::spawn(move || serve(std::io::stdin().lock(), &pending, on_event));
         Ok((ch, defaults))
     }
 
@@ -118,6 +104,24 @@ pub fn json_lines(mut reader: impl BufRead) -> impl Iterator<Item = Value> {
     })
 }
 
+/// Lê as linhas do principal até o canal fechar: aviso `{"ev":…}` vai para `on_event`, resposta vai para o
+/// pedido de mesmo id (em qualquer ordem). Quando o canal fecha, os pedidos ainda pendentes falham.
+fn serve(reader: impl BufRead, pending: &Pending, on_event: impl Fn(Value)) {
+    for v in json_lines(reader) {
+        if v.get("ev").is_some() {
+            on_event(v);
+            continue;
+        }
+        if let Some(reply) = v["id"].as_u64().and_then(|id| pending.lock().remove(&id)) {
+            reply(parse_reply(&v));
+        }
+    }
+    // principal fechou o canal: nada mais responde, então os pedidos pendentes falham
+    for (_, reply) in pending.lock().drain() {
+        reply(Err(SEM_RESPOSTA.into()));
+    }
+}
+
 /// `{"err":"…"}` vira `Err`; senão `ok` (ou `null`).
 pub fn parse_reply(v: &Value) -> Result<Value, String> {
     match v.get("err").and_then(Value::as_str) {
@@ -154,5 +158,53 @@ mod tests {
         ch.request("x", Value::Null, Box::new(|_| {}));
         assert_eq!(ch.next.load(Ordering::Relaxed), 1);
         assert!(!ch.pending.lock().contains_key(&0));
+    }
+
+    fn guarda(pending: &Pending, id: u64) -> std::sync::mpsc::Receiver<Result<Value, String>> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        pending.lock().insert(id, Box::new(move |r| {
+            let _ = tx.send(r);
+        }));
+        rx
+    }
+
+    #[test]
+    fn respostas_fora_de_ordem_chegam_ao_pedido_certo_e_avisos_vao_a_parte() {
+        let pending: Pending = Default::default();
+        let (um, dois, tres) = (guarda(&pending, 1), guarda(&pending, 2), guarda(&pending, 3));
+        let entrada = concat!(
+            "{\"id\":2,\"ok\":\"segundo\"}\n",
+            "{\"ev\":\"acao\",\"nome\":\"paleta\"}\n",
+            "{\"id\":1,\"err\":\"negado\"}\n",
+            "{\"id\":7,\"ok\":\"sem dono\"}\n",
+        );
+        let avisos = std::sync::Mutex::new(vec![]);
+        serve(entrada.as_bytes(), &pending, |v| avisos.lock().unwrap().push(v));
+        assert_eq!(dois.recv().unwrap(), Ok(json!("segundo")));
+        assert_eq!(um.recv().unwrap(), Err("negado".into()));
+        assert_eq!(tres.recv().unwrap(), Err(SEM_RESPOSTA.into()), "canal fechou sem resposta: o pedido falha, não fica preso");
+        assert_eq!(avisos.into_inner().unwrap(), vec![json!({"ev":"acao","nome":"paleta"})]);
+        assert!(pending.lock().is_empty());
+    }
+
+    #[test]
+    fn resposta_repetida_nao_chama_o_pedido_duas_vezes() {
+        let pending: Pending = Default::default();
+        let rx = guarda(&pending, 1);
+        serve("{\"id\":1,\"ok\":1}\n{\"id\":1,\"ok\":2}\n".as_bytes(), &pending, |_| {});
+        assert_eq!(rx.recv().unwrap(), Ok(json!(1)));
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn ids_dos_pedidos_crescem_sem_repetir() {
+        let ch = Channel::default();
+        for _ in 0..3 {
+            ch.request("x", Value::Null, Box::new(|_| {}));
+        }
+        assert_eq!(ch.next.load(Ordering::Relaxed), 3);
+        let outro = ch.clone();
+        assert!(ch == outro, "clone é o mesmo canal");
+        assert!(ch != Channel::default());
     }
 }

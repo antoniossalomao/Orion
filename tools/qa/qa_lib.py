@@ -149,7 +149,7 @@ def digitar(texto: str, pausa: float = 0.4) -> None:
     time.sleep(pausa)
 
 
-# Atalhos do Orion (crates/orion-app/src/keys.rs)
+# Atalhos do Orion (crates/orion-client/src/keys.rs)
 A = {
     "paleta": "^k",
     "nova_conversa": "^+o",
@@ -165,7 +165,7 @@ A = {
 
 
 def clicar_texto(janela, texto_re: str, timeout: float = 8) -> None:
-    """Clica no 1º controle UIA cujo nome casa. iced expõe pouca árvore: se faltar, o passo falha com print."""
+    """Clica no 1º controle UIA cujo nome casa. a janela Dioxus (WebView2) pode expor nomes diferentes: se faltar, o passo falha com print."""
     fim = time.time() + timeout
     while time.time() < fim:
         for c in janela.descendants():

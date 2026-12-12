@@ -297,4 +297,75 @@ mod tests {
         assert!(open_store(&db).is_ok());
         lock();
     }
+
+    /// Banco cifrado gravado por uma versão antiga do Orion (esquema v1): a versão nova abre com a senha
+    /// e migra o esquema dentro do SQLCipher, sem perder dados e sem deixar nada em claro.
+    #[test]
+    fn banco_cifrado_de_versao_antiga_abre_e_migra_depois_de_atualizar() {
+        let _g = SERIAL.lock();
+        let tmp = tempfile::tempdir().unwrap();
+        let claro = tmp.path().join("antigo.db");
+        {
+            let c = orion_store::rusqlite::Connection::open(&claro).unwrap();
+            c.execute_batch(include_str!("../../orion-store/sql/v01.sql")).unwrap();
+            c.execute_batch(
+                "INSERT INTO meta VALUES ('schema_version', '1');
+                 INSERT INTO sessions VALUES ('s1', 'web', 'antiga', 1.0, 1.0, 0);
+                 INSERT INTO messages(session_id, role, text, created_at) VALUES ('s1','user','lembrete-cifrado',1.0);",
+            )
+            .unwrap();
+        }
+        let db = tmp.path().join("orion.db");
+        let criada = dbkey::create("senha-forte-123", Kdf::TESTE).unwrap();
+        orion_store::crypto::encrypt_copy(&claro, &db, &criada.master).unwrap();
+        criada.file.save(&key_path(&db)).unwrap();
+        std::fs::remove_file(&claro).unwrap();
+        assert!(is_encrypted(&db));
+
+        lock();
+        assert!(open_store(&db).is_err(), "sem a senha não abre");
+        unlock_with_password(&db, "senha-forte-123").unwrap();
+        {
+            let s = open_store(&db).unwrap();
+            let v: String = s.conn().query_row("SELECT value FROM meta WHERE key='schema_version'", [], |r| r.get(0)).unwrap();
+            assert_eq!(v, orion_store::schema::SCHEMA_VERSION.to_string());
+            assert_eq!(s.history("s1", 10, 0).unwrap()[0].text, "lembrete-cifrado");
+        }
+        // abrir de novo não migra outra vez e o arquivo continua cifrado
+        assert!(open_store(&db).is_ok());
+        let bytes = std::fs::read(&db).unwrap();
+        assert!(!bytes.starts_with(b"SQLite format 3") && !bytes.windows(16).any(|w| w == b"lembrete-cifrado"));
+        lock();
+    }
+
+    /// Queda de energia entre as duas renomeações da migração: o `orion.db` sumiu e o cifrado ficou em
+    /// `orion.db.enc`. A próxima abertura termina a troca e o banco abre com a senha.
+    #[test]
+    fn migracao_interrompida_entre_as_renomeacoes_termina_na_proxima_abertura() {
+        let _g = SERIAL.lock();
+        let tmp = tempfile::tempdir().unwrap();
+        let db = banco_em_claro(tmp.path());
+        encrypt_database(&db, "senha-forte-123", Kdf::TESTE).unwrap();
+        std::fs::rename(&db, tmp_path(&db)).unwrap();
+        assert!(!db.exists());
+        lock();
+        unlock_with_password(&db, "senha-forte-123").unwrap();
+        let v: String = open_store(&db).unwrap().conn().query_row("SELECT v FROM extra", [], |r| r.get(0)).unwrap();
+        assert_eq!(v, "segredo-da-memoria");
+        assert!(db.exists() && !tmp_path(&db).exists());
+        lock();
+    }
+
+    /// Banco cifrado de uma versão mais nova (volta de versão): recusa com mensagem, nunca abre pela metade.
+    #[test]
+    fn banco_cifrado_de_versao_futura_e_recusado_com_aviso() {
+        let _g = SERIAL.lock();
+        let tmp = tempfile::tempdir().unwrap();
+        let db = banco_em_claro(tmp.path());
+        encrypt_database(&db, "senha-forte-123", Kdf::TESTE).unwrap();
+        open_store(&db).unwrap().conn().execute("UPDATE meta SET value='999' WHERE key='schema_version'", []).unwrap();
+        let e = open_store(&db).err().unwrap();
+        assert!(e.to_string().contains("só entende até"), "{e}");
+        lock();
+    }
 }

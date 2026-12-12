@@ -254,3 +254,47 @@ pub fn format_gb(gb: f32, lang: Language) -> String {
         Language::En => raw,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gigabytes_com_virgula_em_portugues_e_sem_casa_quando_inteiro() {
+        assert_eq!(format_gb(12.0, Language::PtBr), "12 GB");
+        assert_eq!(format_gb(12.34, Language::PtBr), "12,3 GB");
+        assert_eq!(format_gb(12.34, Language::En), "12.3 GB");
+        assert_eq!(format_gb(0.96, Language::En), "1 GB", "arredonda antes de decidir a casa decimal");
+        assert_eq!(format_gb(0.0, Language::PtBr), "0 GB");
+    }
+
+    #[test]
+    fn etapas_e_estrelas_nos_dois_idiomas() {
+        assert_eq!(step_counter(3, Language::PtBr), "Etapa 3 de 5");
+        assert_eq!(step_counter(3, Language::En), "Step 3 of 5");
+        assert_eq!(star_name(1, Language::En), "Betelgeuse");
+        assert_eq!(star_name(3, Language::PtBr), "Cinturão");
+        assert_eq!(star_name(3, Language::En), "Orion's Belt");
+        assert_eq!(star_name(99, Language::PtBr), "Rigel");
+        assert_eq!(Language::default(), Language::PtBr);
+        assert_eq!(Language::En.to_string(), "English");
+    }
+
+    #[test]
+    fn passos_da_instalacao_citam_o_tamanho_dos_modelos() {
+        for lang in Language::ALL {
+            let passos = install_step_texts(7.5, lang);
+            assert!(passos.iter().all(|p| !p.trim().is_empty()));
+            assert!(passos[5].contains(&format_gb(7.5, lang)), "{}", passos[5]);
+        }
+    }
+
+    #[test]
+    fn textos_dos_dois_idiomas_sao_diferentes_e_nao_vazios() {
+        let (pt, en) = (texts(Language::PtBr), texts(Language::En));
+        for (a, b) in [(pt.next, en.next), (pt.install, en.install), (pt.s1_title, en.s1_title), (pt.cancel_confirm, en.cancel_confirm)] {
+            assert!(!a.trim().is_empty() && !b.trim().is_empty());
+            assert_ne!(a, b, "texto sem tradução: {a}");
+        }
+    }
+}

@@ -2,11 +2,19 @@ name: Compila no Windows (PR)
 # Checagem mínima de PR, o mais leve possível (decisão de 11/12/2026): só `cargo check` no Windows, sem
 # testes, sem Vulkan e sem SQLCipher. Pega erro de compilação do código `cfg(windows)` antes do merge.
 # Os testes rodam à mão (`cargo test --workspace`).
+# Também roda a cada merge na `main` (mesmo check), para a main nunca ficar vermelha sem ninguém ver, e
+# pelo botão "Run workflow". É este check que a regra de branch protegida da `main` deve exigir (#111).
 on:
   pull_request:
     paths:
       - "Orion_Rust/**"
       - ".github/workflows/pr-check.yml"
+  push:
+    branches: [main]
+    paths:
+      - "Orion_Rust/**"
+      - ".github/workflows/pr-check.yml"
+  workflow_dispatch:
 concurrency:
   group: pr-check-${{ github.ref }}
   cancel-in-progress: true
