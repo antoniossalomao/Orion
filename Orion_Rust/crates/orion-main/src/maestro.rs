@@ -710,8 +710,8 @@ pub fn Maestro(link: Signal<Link>, en: bool) -> Element {
                 }
                 i { class: "mz-sep" }
                 for (k, lbl, kind) in [("chat", tr(en, "Chat", "Chat"), "chat"), ("nota", tr(en, "Nota", "Note"), "nota"), ("globe", tr(en, "Página", "Page"), "pagina"), ("frame", tr(en, "Moldura", "Frame"), "moldura")] {
-                    button { class: "btn ghost sm mz-add", key: "{kind}", onclick: move |_| cv.add_node(kind),
-                        {ic(match k { "chat" => "chat", "nota" => "note", other => other })} "{lbl}" }
+                    button { class: "btn ghost sm mz-add", key: "{kind}", title: "{lbl}", aria_label: "{lbl}", onclick: move |_| cv.add_node(kind),
+                        {ic(match k { "chat" => "chat", "nota" => "note", other => other })} span { class: "mz-lbl", "{lbl}" } }
                 }
                 div { class: "mz-grow" }
                 div { class: "mz-menu",
