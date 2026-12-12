@@ -54,7 +54,18 @@ static LEMBRETE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^lem:(\d{1,9}):
 static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^https?://\S+$").unwrap());
 static REF_LEMBRETE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^reminder:(\d{1,9})(?::n\d+)?$").unwrap());
 
-pub const BOAS_VINDAS: &str = "Orion aqui. Escreva o que precisa e eu respondo.\n\n/nova — começa uma conversa nova (a atual fica arquivada)\n/ler <link> — guarda para ler depois (resumo de 5 linhas no vault)\n/capturar — guarda no vault o próximo texto, link, foto ou voz (ou /capturar <texto>)\n/briefing — o que há para hoje\n/painel — modelos, CLIs, aprovações e política num só lugar\n/tela — memória da tela: estado, pausar, retomar ou limpar\n/camera [pergunta] — uma foto da webcam, descrita (pede aprovação no app)\n/panico — corta rede, execução, tela e escuta; /panico sair para voltar\n/ajuda — mostra isto de novo\n\nAções que mexem no computador chegam aqui com botões para aprovar ou negar.";
+pub const BOAS_VINDAS: &str = "Orion aqui. Escreva o que precisa e eu respondo.\n\n/nova — começa uma conversa nova (a atual fica arquivada)\n/ler <link> — guarda para ler depois (resumo de 5 linhas no vault)\n/capturar — guarda no vault o próximo texto, link, foto ou voz (ou /capturar <texto>)\n/briefing — o que há para hoje\n/status — pânico, modos, aprovações e nuvem num relance\n/nuvem — tarefas na nuvem e o estado de cada uma\n/painel — modelos, CLIs, aprovações e política num só lugar\n/tela — memória da tela: estado, pausar, retomar ou limpar\n/camera [pergunta] — uma foto da webcam, descrita (pede aprovação no app)\n/panico — corta rede, execução, tela e escuta; /panico sair para voltar\n/ajuda — mostra isto de novo\n\nAções que mexem no computador chegam aqui com botões para aprovar ou negar.";
+
+/// Lista do `/nuvem`: uma linha por tarefa, as mais novas primeiro.
+pub fn texto_nuvem(t: &[crate::nuvem::TarefaNuvem]) -> String {
+    if t.is_empty() {
+        return "Nenhuma tarefa na nuvem.".into();
+    }
+    let mut v: Vec<&crate::nuvem::TarefaNuvem> = t.iter().collect();
+    v.sort_by(|a, b| b.criada.total_cmp(&a.criada));
+    let linhas: Vec<String> = v.iter().take(15).map(|x| format!("• [{}] {} — {}", x.servico, x.titulo.chars().take(80).collect::<String>(), x.estado)).collect();
+    format!("Tarefas na nuvem:\n{}\n\nAbrir uma nova e trazer o resultado é pelo app.", linhas.join("\n"))
+}
 
 /// Erro da API do Telegram. Nunca carrega a URL (ela contém o token).
 #[derive(Debug, Clone, thiserror::Error)]
@@ -104,6 +115,9 @@ pub struct TelegramChannel {
     /// RotinaStore (REGRAS.md: automação sua vale pelo arquivo concedido).
     pub rotinas: Mutex<Option<Arc<RotinaStore>>>,
     pub executor_rotinas: Mutex<Option<Arc<Executor>>>,
+    /// `/nuvem` e `/status` (F14.06): só lê as tarefas na nuvem; abrir tarefa nova é pelo app
+    /// (REGRAS.md: tarefa na nuvem só por pedido seu, pelas CLIs oficiais).
+    pub nuvem: Mutex<Option<Arc<crate::nuvem::Nuvem>>>,
     pub speaker: Mutex<Option<Arc<dyn crate::voice::Speaker>>>,
     remote_cards: Mutex<HashMap<String, (i64, i64)>>,
     approval_delivery: tokio::sync::Mutex<()>,
@@ -160,6 +174,7 @@ impl TelegramChannel {
             vida: Mutex::new(None),
             rotinas: Mutex::new(None),
             executor_rotinas: Mutex::new(None),
+            nuvem: Mutex::new(None),
             speaker: Mutex::new(None),
             remote_cards: Mutex::new(HashMap::new()),
             approval_delivery: tokio::sync::Mutex::new(()),
@@ -553,6 +568,18 @@ impl TelegramChannel {
                 self.dizer(chat_id, &r).await;
             }
             "/rotina" => self.on_rotina(chat_id, &arg()).await,
+            "/status" => {
+                let r = self.status_texto().await;
+                self.dizer(chat_id, &r).await;
+            }
+            "/nuvem" => {
+                let n = self.nuvem.lock().clone();
+                let r = match n {
+                    Some(n) => texto_nuvem(&n.listar().await),
+                    None => "Tarefas na nuvem desligadas (ORION_NUVEM).".into(),
+                };
+                self.dizer(chat_id, &r).await;
+            }
             "/briefing" => {
                 let (ops, ag) = (self.ops.clone(), self.agenda.lock().clone());
                 let r = tokio::task::spawn_blocking(move || crate::briefing::build_briefing(&ops, crate::util::agora(), "Antônio", ag.as_deref()))
@@ -577,6 +604,26 @@ impl TelegramChannel {
                 }
             }
         }
+    }
+
+    /// `/status`: estado do Orion num relance (só leitura).
+    async fn status_texto(&self) -> String {
+        let modos = self.modos.lock().clone();
+        let liga = |b: bool| if b { "ligado" } else { "desligado" };
+        let mut l = vec!["Orion no ar.".to_string()];
+        if let Some(m) = modos {
+            l.push(format!("• Pânico: {}", liga(m.panico())));
+            l.push(format!("• Modo autônomo: {}", liga(m.autonomo())));
+            l.push(format!("• Não perturbe: {}", liga(m.nao_perturbe())));
+        }
+        l.push(format!("• Aprovações pendentes: {}", self.approvals.pending(None, false).len()));
+        let n = self.nuvem.lock().clone();
+        if let Some(n) = n {
+            let t = n.listar().await;
+            let rodando = t.iter().filter(|x| matches!(x.estado.as_str(), "rodando" | "running" | "pendente" | "pending" | "in_progress")).count();
+            l.push(format!("• Tarefas na nuvem: {} ({rodando} rodando)", t.len()));
+        }
+        l.join("\n")
     }
 
     /// `/rotina` lista as suas; `/rotina <nome>` roda uma concedida. Passo que pede aprovação vira o
@@ -993,6 +1040,15 @@ pub fn dividir(texto: &str, limite: usize) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn nuvem_lista_mais_novas_primeiro() {
+        let t = |id: &str, criada: f64| crate::nuvem::TarefaNuvem { id: id.into(), servico: "codex".into(), titulo: format!("tarefa {id}"), url: String::new(), estado: "rodando".into(), criada, pasta: String::new() };
+        let r = texto_nuvem(&[t("a", 1.0), t("b", 2.0)]);
+        assert!(r.find("tarefa b").unwrap() < r.find("tarefa a").unwrap());
+        assert_eq!(texto_nuvem(&[]), "Nenhuma tarefa na nuvem.");
+        assert!(BOAS_VINDAS.contains("/status") && BOAS_VINDAS.contains("/nuvem"));
+    }
+
     use super::*;
     fn channel() -> TelegramChannel {
         let memory = Arc::new(Store::open(":memory:").unwrap());

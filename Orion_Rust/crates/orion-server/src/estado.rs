@@ -1230,7 +1230,12 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         tela: tela.clone().map(|t| Arc::new(move || t.estado()) as orion_core::painel::Fonte),
         voz: Some(voz_painel),
     });
+    let nuvem = settings.nuvem.then(|| {
+        let pasta = if settings.nuvem_dir.trim().is_empty() { std::env::current_dir().unwrap_or_default() } else { std::path::PathBuf::from(settings.nuvem_dir.trim()) };
+        Arc::new(orion_core::nuvem::Nuvem::new(memory.clone(), pasta, settings.codex_env.clone(), 180.0))
+    });
     if let Some(t) = &telegram {
+        *t.nuvem.lock() = nuvem.clone();
         let p = painel.clone();
         *t.painel.lock() = Some(Arc::new(move || orion_core::painel::texto_do_painel(&p.montar())));
     }
@@ -1276,10 +1281,7 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         tarefas_bg,
         maestro,
         canvas,
-        nuvem: settings.nuvem.then(|| {
-            let pasta = if settings.nuvem_dir.trim().is_empty() { std::env::current_dir().unwrap_or_default() } else { std::path::PathBuf::from(settings.nuvem_dir.trim()) };
-            Arc::new(orion_core::nuvem::Nuvem::new(memory.clone(), pasta, settings.codex_env.clone(), 180.0))
-        }),
+        nuvem,
         camera_descrever,
         vigia,
         legenda,
