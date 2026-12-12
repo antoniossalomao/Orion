@@ -1,10 +1,13 @@
 //! Lado do processo principal: abre a interface do primeiro uso como processo filho e atende os pedidos
 //! dela (testar chave, criar a conta, escolher pasta…) com o núcleo que já está aberto aqui.
 use futures::future::BoxFuture;
+use futures::FutureExt;
 use serde_json::{json, Value};
 use std::io::Write;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
+
+const FALHOU: &str = "O Orion encontrou um erro ao fazer isso. Os detalhes ficaram no log; tente de novo ou feche e abra o Orion.";
 
 /// Como o primeiro uso terminou.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,7 +52,11 @@ pub fn run(defaults: Value, rt: tokio::runtime::Handle, handler: Handler) -> Res
             in_flight.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         }
         rt.spawn(async move {
-            let r = fut.await;
+            // Um pânico no pedido vira erro na tela: antes o pedido ficava sem resposta para sempre.
+            let r = match std::panic::AssertUnwindSafe(fut).catch_unwind().await {
+                Ok(r) => r,
+                Err(_) => Err(FALHOU.to_string()),
+            };
             if op == "configurar" {
                 if r.is_ok() {
                     configured.store(true, std::sync::atomic::Ordering::SeqCst);

@@ -772,6 +772,19 @@ pub async fn vault_search(_: Admin, State(st): State<Estado>, Query(q): Query<Va
     .map_err(anyhow::Error::from)?
 }
 
+/// Grafo do vault escolhido para a tela Memória (notas privadas ficam de fora).
+pub async fn vault_grafo(_: Admin, State(st): State<Estado>) -> ApiResult<Json<Value>> {
+    tokio::task::spawn_blocking(move || -> ApiResult<Json<Value>> {
+        let mgr = orion_vault::VaultManager::new(st.settings.vault_dir.clone())
+            .map_err(|e| ApiError::new(500, format!("Erro ao carregar Vault: {}", e)))?
+            .without_git();
+        mgr.index_all().map_err(|e| ApiError::new(500, format!("Erro ao ler o Vault: {}", e)))?;
+        Ok(Json(mgr.graph(5000)))
+    })
+    .await
+    .map_err(anyhow::Error::from)?
+}
+
 pub async fn vault_save(_: Admin, State(st): State<Estado>, Json(req): Json<VaultSaveReq>) -> ApiResult<Json<Value>> {
     tokio::task::spawn_blocking(move || -> ApiResult<Json<Value>> {
         let mgr = orion_vault::VaultManager::new(st.settings.vault_dir.clone())

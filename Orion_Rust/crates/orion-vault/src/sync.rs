@@ -523,6 +523,67 @@ impl VaultManager {
         ilhas
     }
 
+    /// Grafo do vault no formato da tela Memória: `t` (tipos), `f` (pastas), `n` (notas como
+    /// `[nome, tipo, pasta, data, status, tags, x, y, caminho]`) e `e` (pares de índices ligados).
+    /// Notas privadas ficam de fora. Chame `index_all` antes.
+    pub fn graph(&self, limit: usize) -> serde_json::Value {
+        let cache = self.notes_cache.read();
+        let mut notes: Vec<&ParsedNote> = cache.values().filter(|n| !n.metadata.is_private).collect();
+        notes.sort_by(|a, b| a.metadata.rel_path.cmp(&b.metadata.rel_path));
+        notes.truncate(limit);
+        let rel = |n: &ParsedNote| n.metadata.rel_path.replace('\\', "/");
+        let mut folders: Vec<String> = Vec::new();
+        let mut folder_idx: HashMap<String, usize> = HashMap::new();
+        let mut by_name: HashMap<String, usize> = HashMap::new();
+        let mut nodes = Vec::with_capacity(notes.len());
+        for (i, n) in notes.iter().enumerate() {
+            let path = rel(n);
+            let (folder, file) = path.rsplit_once('/').unwrap_or(("", path.as_str()));
+            let stem = file.trim_end_matches(".md").to_string();
+            let fi = *folder_idx.entry(folder.to_string()).or_insert_with(|| {
+                folders.push(folder.to_string());
+                folders.len() - 1
+            });
+            for key in [stem.to_lowercase(), path.trim_end_matches(".md").to_lowercase(), n.metadata.title.to_lowercase()] {
+                by_name.entry(key).or_insert(i);
+            }
+            let fm = &n.metadata.frontmatter;
+            let date = fm
+                .date
+                .as_deref()
+                .map(|d| d.trim().chars().take(10).collect::<String>())
+                .filter(|d| d.len() == 10 && d.as_bytes()[4] == b'-' && d.as_bytes()[7] == b'-')
+                .or_else(|| n.metadata.last_modified_epoch.and_then(|t| chrono::DateTime::from_timestamp(t, 0)).map(|d| d.format("%Y-%m-%d").to_string()))
+                .unwrap_or_default();
+            let (x, y) = spread(&path);
+            nodes.push(serde_json::json!([
+                stem,
+                graph_kind(&fm.note_type, &path),
+                fi,
+                date,
+                fm.status.clone().unwrap_or_default(),
+                n.metadata.tags.join(" "),
+                x,
+                y,
+                path
+            ]));
+        }
+        let mut edges = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for (i, n) in notes.iter().enumerate() {
+            for l in n.metadata.wikilinks.iter().cloned().chain(frontmatter_links(&n.raw_content)) {
+                let key = l.split(['|', '#']).next().unwrap_or(&l).trim().trim_end_matches(".md").to_lowercase();
+                if let Some(&j) = by_name.get(&key) {
+                    if i != j && seen.insert((i.min(j), i.max(j))) {
+                        edges.push(i);
+                        edges.push(j);
+                    }
+                }
+            }
+        }
+        serde_json::json!({"t": GRAPH_KINDS, "f": folders, "n": nodes, "e": edges})
+    }
+
     fn scan_dir<F>(&self, root: &Path, callback: &mut F) -> Result<(), VaultError>
     where
         F: FnMut(String, String),
@@ -598,7 +659,6 @@ fn walk_md_files(dir: &Path) -> Result<Vec<PathBuf>, std::io::Error> {
     Ok(files)
 }
 
-
 /// Links `[[Nota]]` escritos no frontmatter (propriedades como `projeto: "[[Orion]]"`). O parser só
 /// extrai os do corpo, mas uma nota ligada por propriedade não é uma ilha.
 fn frontmatter_links(raw: &str) -> Vec<String> {
@@ -615,6 +675,54 @@ fn frontmatter_links(raw: &str) -> Vec<String> {
         texto = &texto[i + 2 + j + 2..];
     }
     links
+}
+
+/// Tipos da tela Memória, na ordem das cores e dos filtros dela.
+const GRAPH_KINDS: [&str; 7] = ["projeto", "area", "conceito", "pesquisa", "recurso", "conversa", "relatorio"];
+
+/// Tipo da nota pelo `type` do frontmatter (com ou sem acento); sem ele, conversas e relatórios do Orion
+/// pela pasta e o resto como recurso.
+fn graph_kind(note_type: &str, path: &str) -> usize {
+    let t: String = note_type
+        .trim()
+        .to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ã' => 'a',
+            'é' | 'ê' => 'e',
+            'í' => 'i',
+            'ó' | 'ô' | 'õ' => 'o',
+            'ú' => 'u',
+            'ç' => 'c',
+            c => c,
+        })
+        .collect();
+    let base = t.split(['-', '_', ' ']).next().unwrap_or("");
+    match base {
+        "projeto" | "project" => 0,
+        "area" => 1,
+        "conceito" | "concept" | "moc" => 2,
+        "pesquisa" | "research" => 3,
+        "recurso" | "resource" | "referencia" => 4,
+        "conversa" | "conversation" | "chat" => 5,
+        "relatorio" | "report" | "diario" => 6,
+        _ => {
+            let p = path.to_lowercase();
+            if p.contains("relatório") || p.contains("relatorio") {
+                6
+            } else if p.contains("/memória/") || p.contains("/memoria/") {
+                5
+            } else {
+                4
+            }
+        }
+    }
+}
+
+/// Posição inicial estável (a mesma a cada abertura) a partir do caminho; as forças assentam o resto.
+fn spread(path: &str) -> (i64, i64) {
+    let h = path.bytes().fold(2166136261u32, |h, b| (h ^ b as u32).wrapping_mul(16777619));
+    (((h & 0xffff) as i64 * 800 / 0xffff) - 400, (((h >> 16) & 0xffff) as i64 * 800 / 0xffff) - 400)
 }
 
 #[cfg(test)]
@@ -654,5 +762,36 @@ mod tests {
 
         let results = mgr.search("sincronização");
         assert_eq!(results.len(), 1);
+    }
+
+    #[test]
+    fn grafo_do_vault_liga_notas_e_esconde_privadas() {
+        let dir = tempdir().unwrap();
+        let v = dir.path();
+        std::fs::create_dir_all(v.join("01 Projetos/Orion")).unwrap();
+        std::fs::write(v.join("01 Projetos/Orion/Orion.md"), "---\ntype: projeto\ndate: 2026-10-01\nstatus: ativo\n---\n# Orion\nVer [[Ideias]] e [[Ideias|de novo]].").unwrap();
+        std::fs::write(v.join("Ideias.md"), "---\ntype: conceito\nprojeto: \"[[Orion]]\"\n---\nTexto").unwrap();
+        std::fs::write(v.join("Diário.md"), "---\ntype: recurso\ntags: [privado]\n---\nsegredo [[Orion]]").unwrap();
+        let mgr = VaultManager::new(Some(v.to_path_buf())).unwrap().without_git();
+        mgr.index_all().unwrap();
+        let g = mgr.graph(5000);
+        let n = g["n"].as_array().unwrap();
+        assert_eq!(n.len(), 2, "privada fica de fora");
+        let orion = n.iter().find(|x| x[0] == "Orion").unwrap();
+        assert_eq!(orion[1], 0);
+        assert_eq!(orion[3], "2026-10-01");
+        assert_eq!(orion[4], "ativo");
+        assert_eq!(orion[8], "01 Projetos/Orion/Orion.md");
+        assert_eq!(g["f"][orion[2].as_u64().unwrap() as usize], "01 Projetos/Orion");
+        assert_eq!(g["e"].as_array().unwrap().len(), 2, "um link só, sem repetir");
+        assert_eq!(g["t"].as_array().unwrap().len(), 7);
+    }
+
+    #[test]
+    fn tipo_pela_propriedade_ou_pela_pasta() {
+        assert_eq!(graph_kind("Área", "x.md"), 1);
+        assert_eq!(graph_kind("relatório-diário", "x.md"), 6);
+        assert_eq!(graph_kind("", "03 Recursos/Orion/Memória/2026-10-17 conversa.md"), 5);
+        assert_eq!(graph_kind("", "Notas soltas.md"), 4);
     }
 }

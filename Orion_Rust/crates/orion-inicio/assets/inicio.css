@@ -100,3 +100,18 @@ html, body { background: #05060a; }
 .ic.on { color: var(--danger, #f07c88); background: rgba(240,124,136,.12); }
 .composer .anexos { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 .composer .anexos span { padding: 3px 9px; border-radius: 99px; font-size: 11.5px; color: var(--ink2); background: rgba(255,255,255,.06); }
+
+/* ---- acabamento do início: mesmo foco e mesmo enviar do chat ---- */
+/* o composer do chat acende no acento ao focar e o enviar é o botão do acento; o início seguia branco */
+.composer .box:focus-within { border-color: var(--acc-line); box-shadow: var(--hi), 0 24px 60px -30px #000, 0 0 0 3px rgba(74,140,153,.08); }
+.ic.send { transition: background .2s, color .2s, box-shadow .2s, transform .14s; }
+.ic.send.on { background: linear-gradient(180deg, #5b9faa, #437f8c); color: var(--acc-ink); box-shadow: 0 6px 16px -8px rgba(74,140,153,.7); }
+.ic.send.on:hover { transform: translateY(-1px); box-shadow: 0 8px 20px -8px rgba(74,140,153,.85); }
+.ic:active { transform: scale(.94); }
+.chip { transition: border-color .2s, color .2s, transform .22s var(--ease-out, var(--ease)), background .2s; }
+.chip:active { transform: translateY(0) scale(.98); }
+.flt { transition: border-color .2s, color .2s, background .2s, opacity .2s; } .flt:active { transform: scale(.97); }
+.quick button:active, .pills button:active { transform: scale(.97); }
+/* a saudação e a esfera entram juntas, a esfera um pouco depois, crescendo */
+.home .sphere { animation: sphere-in 1s var(--ease-out, var(--ease)) .15s both; }
+@keyframes sphere-in { from { opacity: 0; transform: scale(.92); } to { opacity: 1; transform: none; } }

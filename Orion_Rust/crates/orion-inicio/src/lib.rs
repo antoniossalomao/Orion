@@ -205,6 +205,8 @@ struct Viz {
     i: i64,
     tipo: usize,
     label: String,
+    /// Caminho da nota no vault (`pasta/arquivo.md`); vazio nos nós da memória do núcleo.
+    path: String,
     folder: String,
     date: String,
     status: String,
@@ -226,6 +228,7 @@ fn parse_viz(n: &Value) -> Option<Viz> {
         i: n["i"].as_i64()?,
         tipo: n["tipo"].as_u64().unwrap_or(4) as usize,
         label: s(n, "label"),
+        path: s(n, "path"),
         folder: s(n, "folder"),
         date: s(n, "date"),
         status: s(n, "status"),
@@ -270,6 +273,8 @@ pub fn Memoria(props: MemoriaProps) -> Element {
     let mut q = use_signal(String::new);
     let mut lidas_on = use_signal(|| false);
     let mut cut = use_signal(|| 0u64);
+    // A alça da linha do tempo começa no fim uma vez só; antes, levá-la ao começo (0) a fazia voltar ao fim.
+    let mut cut_ready = use_signal(|| false);
     let mut stats = use_signal(Stats::default);
     let mut sel = use_signal(|| None::<Viz>);
     let mut ajustes = use_signal(|| false);
@@ -303,7 +308,8 @@ pub fn Memoria(props: MemoriaProps) -> Element {
                     st.dates = v["dates"].as_u64().unwrap_or(0);
                     st.date = s(&v, "date");
                     st.first = s(&v, "first");
-                    if *cut.peek() == 0 {
+                    if !*cut_ready.peek() && st.dates > 0 {
+                        cut_ready.set(true);
                         cut.set(st.dates.saturating_sub(1));
                     }
                 }
@@ -391,7 +397,9 @@ pub fn Memoria(props: MemoriaProps) -> Element {
                             dt { "Conexões" } dd { "{n.deg}" }
                         }
                         div { class: "acts",
-                            button { class: "btn ghost", onclick: { let h = props.on_abrir_nota; let p = format!("{}/{}.md", n.folder, n.label); move |_| h.call(p.clone()) }, "Abrir nota" }
+                            if let Some(p) = note_path(&n) {
+                                button { class: "btn ghost", onclick: { let h = props.on_abrir_nota; move |_| h.call(p.clone()) }, "Abrir nota" }
+                            }
                             button { class: "btn ghost", onclick: move |_| send(json!({"k":"local"})),
                                 {match n.local { 0 => "Grafo local", 1 => "Local · 1 nível", _ => "Local · 2 níveis" }}
                             }
@@ -426,6 +434,18 @@ pub fn Memoria(props: MemoriaProps) -> Element {
     }
 }
 
+/// Arquivo que "Abrir nota" abre: o caminho do vault; sem ele, `pasta/nome.md` (snapshot de exemplo).
+/// Nós da memória do núcleo (fatos, tópicos, conversas) não são arquivos: sem botão.
+fn note_path(n: &Viz) -> Option<String> {
+    if !n.path.is_empty() {
+        return Some(n.path.clone());
+    }
+    if n.folder.starts_with("Memória/") {
+        return None;
+    }
+    Some(if n.folder.is_empty() { format!("{}.md", n.label) } else { format!("{}/{}.md", n.folder, n.label) })
+}
+
 impl Viz {
     fn tipo_nome(&self) -> &'static str {
         ["Projeto", "Área", "Conceito", "Pesquisa", "Recurso", "Conversa com IA", "Relatório"][self.tipo.min(6)]
@@ -442,6 +462,17 @@ mod tests {
         assert_eq!(greet(9), "Bom dia");
         assert_eq!(greet(15), "Boa tarde");
         assert_eq!(greet(21), "Boa noite");
+    }
+
+    #[test]
+    fn abrir_nota_usa_o_caminho_do_vault() {
+        let mut n = Viz { i: 0, tipo: 0, label: "Orion".into(), path: "01 Projetos/Orion/Orion.md".into(), folder: "01 Projetos/Orion".into(),
+            date: String::new(), status: String::new(), tags: String::new(), deg: 0, local: 0, nb: vec![] };
+        assert_eq!(note_path(&n).as_deref(), Some("01 Projetos/Orion/Orion.md"));
+        n.path.clear();
+        assert_eq!(note_path(&n).as_deref(), Some("01 Projetos/Orion/Orion.md"));
+        n.folder = "Memória/Fatos".into();
+        assert_eq!(note_path(&n), None);
     }
 
     #[test]

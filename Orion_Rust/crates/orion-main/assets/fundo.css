@@ -132,3 +132,28 @@
 .mz-ctx .btn, .mz-edact .btn { display: inline-flex; align-items: center; padding: 5px 12px; font-size: 12.5px; } .mz-ctx .btn .gi, .mz-edact .btn .gi { margin: 0 6px 0 0; }
 .mz-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; pointer-events: none; text-align: center; }
 .mz-empty small { font: 500 11px var(--font); letter-spacing: .08em; color: var(--mute); } .mz-empty h2 { margin: 0; font: 500 26px var(--display); } .mz-empty p { margin: 0; font-size: 14px; color: var(--mute); } .mz-empty em { font: normal 12px var(--font); color: #4a4f57; }
+
+/* ---- acabamento: listas em cascata, hover nas linhas e estados vazios ---- */
+.pg-rows > *, .bg-cards > * { animation: o-rise .34s var(--ease-out, var(--ease)) both; }
+.pg-rows > :nth-child(2), .bg-cards > :nth-child(2) { animation-delay: .04s; } .pg-rows > :nth-child(3), .bg-cards > :nth-child(3) { animation-delay: .08s; }
+.pg-rows > :nth-child(4), .bg-cards > :nth-child(4) { animation-delay: .12s; } .pg-rows > :nth-child(n+5), .bg-cards > :nth-child(n+5) { animation-delay: .16s; }
+.pg-li { transition: background .18s; } .pg-li:hover { background: rgba(255,255,255,.018); }
+.bg-card { transition: border-color .2s; } .bg-card:hover { border-color: var(--line2); }
+.pg-none { margin: 4px 0; padding: 26px 16px; text-align: center; font-size: 13px; border: 1px dashed rgba(255,255,255,.08); border-radius: 14px; animation: o-fade .3s var(--ease-out, var(--ease)) both; }
+.mz-tab { transition: background .18s, color .18s, border-color .18s; }
+/* Memória carregando: um anel discreto acima do texto */
+.mem-wait { animation: o-fade .3s var(--ease-out, var(--ease)) both; }
+.mem-wait.load::before { content: ""; justify-self: center; width: 18px; height: 18px; margin-bottom: 6px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,.12); border-top-color: var(--acc); animation: spin .9s linear infinite; }
+/* títulos de página iguais em todas as telas de lista (Projetos, Rotinas e Aprovações usam 26 px, peso 400) */
+.pg-in { padding-top: 44px; }
+.pg-tt h1 { font: 400 26px/1.2 var(--display); }
+.pg-tt p { font-size: 13.5px; line-height: 1.5; margin-top: 6px; }
+
+/* ---- Maestro: nós surgem em escala, reagem ao hover e o selecionado ganha halo ---- */
+.mz-node { animation: o-pop .3s var(--ease-out, var(--ease)) both; transition: border-color .2s, box-shadow .25s; }
+.mz-node:not(.moldura):not(.sel):hover { border-color: #353a42; box-shadow: 0 16px 36px -18px #000; }
+.mz-node.sel { box-shadow: 0 0 0 1px rgba(74,140,153,.5), 0 0 28px -8px rgba(74,140,153,.35), 0 12px 30px -18px #000; }
+.mz-tab:active, .mz-add:active { transform: scale(.97); }
+/* Conhecimento: editar e esquecer aparecem inteiros no hover ou no foco da linha */
+.pg-li .pg-lr .icon-btn { opacity: .45; transition: opacity .2s, background .2s, color .2s; }
+.pg-li:hover .pg-lr .icon-btn, .pg-li:focus-within .pg-lr .icon-btn { opacity: 1; }
