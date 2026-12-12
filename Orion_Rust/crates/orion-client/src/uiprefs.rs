@@ -42,3 +42,22 @@ pub fn save(scale: u32, compact: bool) -> std::io::Result<()> {
 
 pub fn shortcut()->bool{file().and_then(|p|std::fs::read_to_string(p.with_file_name("shortcut.txt")).ok()).is_none_or(|s|s.trim()!="false")}
 pub fn save_shortcut(on:bool)->std::io::Result<()>{if let Some(path)=file(){write_atomic(&path.with_file_name("shortcut.txt"),if on{"true"}else{"false"})}else{Ok(())}}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn grava_inteiro_sem_deixar_temporario() {
+        let d = tempfile::tempdir().unwrap();
+        let alvo = d.path().join("sub").join("interface.txt");
+        super::write_atomic(&alvo, "scale=115\ncompact=true\n").unwrap();
+        super::write_atomic(&alvo, "scale=130\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&alvo).unwrap(), "scale=130\n");
+        assert!(!alvo.with_extension("tmp").exists());
+    }
+
+    #[test]
+    fn degraus_de_escala_incluem_o_padrao() {
+        assert!(super::SCALES.contains(&100));
+        assert!(super::SCALES.windows(2).all(|w| w[0] < w[1]));
+    }
+}

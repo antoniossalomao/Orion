@@ -89,3 +89,13 @@ pub fn print(code: &str, english: Option<bool>) -> Result<(), String> {
         "Não foi possível abrir o navegador para imprimir".to_string()
     })
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn codigo_com_caractere_estranho_nao_vira_pagina() {
+        for ruim in ["", "ORION 7K2Q", "<script>", "ORION-7K2Q\n"] {
+            assert!(super::print(ruim, Some(false)).is_err(), "{ruim:?}");
+        }
+    }
+}
