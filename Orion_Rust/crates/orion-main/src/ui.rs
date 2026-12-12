@@ -25,6 +25,8 @@ mod layers;
 const CSS: &str = include_str!("../assets/main.css");
 /// Estilos das páginas Segundo plano, Conhecimento, Arquivadas e Maestro (classes `pg-`, `bg-`, `cn-`, `mz-`).
 const CSS_FUNDO: &str = include_str!("../assets/fundo.css");
+/// Acabamento de movimento e desenho da janela; vai por último para valer sobre o CSS de cada tela.
+const CSS_POLISH: &str = include_str!("../assets/polish.css");
 pub const WINDOW_W: f64 = 1440.0;
 pub const WINDOW_H: f64 = 900.0;
 
@@ -57,7 +59,7 @@ pub fn run(launch: Launch) {
         .with_min_inner_size(LogicalSize::new(1000.0, 640.0))
         .with_window_icon(icon);
     // Base do orion-ui uma só vez, depois o CSS desta janela, o das telas Início/Memória (orion-inicio) e os canvas delas.
-    let head = orion_ui::head_html(&format!("{CSS}{CSS_FUNDO}{}{}{}{}{}{}{}", crate::overlays::CSS, orion_island::CSS, crate::work::CSS, orion_inicio::CSS, orion_settings::ui::CSS, layers::CSS, extras::CSS)) + &format!("<script>{}{}</script>", orion_inicio::CEU_JS, orion_inicio::MEMORIA_JS);
+    let head = orion_ui::head_html(&format!("{CSS}{CSS_FUNDO}{}{}{}{}{}{}{}{}", crate::overlays::CSS, orion_island::CSS, crate::work::CSS, orion_inicio::CSS, orion_settings::ui::CSS, layers::CSS, extras::CSS, CSS_POLISH)) + &format!("<script>{}{}</script>", orion_inicio::CEU_JS, orion_inicio::MEMORIA_JS);
     let cfg = Config::new()
         .with_window(window)
         .with_menu(None)
@@ -1016,7 +1018,7 @@ fn MemoryPage(ctx: Ctx) -> Element {
         Some(Ok(Some(vault))) => rsx! { Memoria { vault: Some(vault), lidas: Vec::<String>::new(), on_abrir_nota: on_abrir } },
         Some(Ok(None)) => rsx! { div { class: "mem-wait", p { {tr(en, "Nenhuma nota indexada no vault ainda.", "No notes indexed in the vault yet.")} } small { {tr(en, "Confira a pasta do vault nas Configurações.", "Check the vault folder in Settings.")} } } },
         Some(Err(e)) => rsx! { div { class: "mem-wait", p { {tr(en, "Não consegui carregar o grafo do vault.", "I couldn't load the vault graph.")} } small { "{e}" } } },
-        _ => rsx! { div { class: "mem-wait", p { {tr(en, "Lendo o vault…", "Reading the vault…")} } } },
+        _ => rsx! { div { class: "mem-wait loading", p { {tr(en, "Lendo o vault…", "Reading the vault…")} } } },
     }
 }
 
