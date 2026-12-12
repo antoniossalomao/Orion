@@ -2,7 +2,8 @@
 //!
 //! Principal → filho: `{"init":{valores}}` na primeira linha e depois `{"id":N,"ok":…}` ou `{"id":N,"err":"…"}`.
 //! Filho → principal: `{"id":0,"op":"set","arg":{"key":…,"value":…}}` (sem resposta) e
-//! `{"id":N,"op":"action","arg":{"name":…}}` (com resposta: o texto do aviso).
+//! `{"id":N,"op":"action","arg":{"name":…,"arg":…}}` (com resposta: o texto do aviso, ou um objeto com
+//! `toast`, `values` a atualizar na tela e `pick` para a pessoa escolher um item da lista).
 use serde_json::{json, Value};
 use std::sync::Arc;
 
@@ -10,7 +11,7 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub struct Bridge {
     pub set: Arc<dyn Fn(&str, Value) + Send + Sync>,
-    pub action: Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>,
+    pub action: Arc<dyn Fn(&str, Value) -> Result<Value, String> + Send + Sync>,
 }
 
 /// Cliente da janela. Em `preview` (sem processo principal) aceita tudo e responde com um aviso de exemplo.
@@ -53,15 +54,15 @@ impl Link {
         }
     }
 
-    /// Pede uma ação ao principal e devolve o aviso para mostrar. Bloqueia a thread que chama.
-    pub fn action(&self, name: &str) -> Result<String, String> {
+    /// Pede uma ação ao principal, com o que a pessoa digitou ou escolheu em `arg` (ou `null`), e devolve a
+    /// resposta: texto do aviso ou objeto (`toast`, `values`, `pick`). Bloqueia a thread que chama.
+    pub fn action(&self, name: &str, arg: Value) -> Result<Value, String> {
         if let Some(b) = &self.bridge {
-            return (b.action)(name);
+            return (b.action)(name, arg);
         }
         if self.preview {
-            return Ok("Pronto (exemplo)".into());
+            return Ok(json!("Pronto (exemplo)"));
         }
-        let r = self.ch.call_blocking("action", json!({"name":name}))?;
-        Ok(r.as_str().unwrap_or("Pronto").to_string())
+        self.ch.call_blocking("action", json!({"name":name,"arg":arg}))
     }
 }

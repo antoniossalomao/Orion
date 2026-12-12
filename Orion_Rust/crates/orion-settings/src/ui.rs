@@ -1,7 +1,7 @@
 //! Janela das Configurações em Dioxus: navegação à esquerda com busca, página à direita em linhas
 //! simples (título e apoio de um lado, controle do outro). Mesmo estilo base do instalador (`orion-ui`).
 use crate::link::Link;
-use crate::model::{self, Btn, Ctl, Item, Page, Tone, Values};
+use crate::model::{self, Ask, Btn, Ctl, Item, Page, Pick, Reply, Tone, Values};
 use dioxus::desktop::use_window;
 use dioxus::prelude::*;
 use orion_ui::{center, round_corners, TitleBar, OBELYX_SVG};
@@ -69,24 +69,41 @@ fn App() -> Element {
 /// e à janela principal (`orion-main`), que a abre como página.
 #[component]
 pub fn SettingsPane(init: Value, link: Link, page: Option<String>, on_escape: EventHandler<()>) -> Element {
-    let values = use_signal(|| Values::from_init(&init));
+    let mut values = use_signal(|| Values::from_init(&init));
     let mut page = use_signal(|| page.as_deref().and_then(model::page).map_or("geral", |p| p.id));
     let mut query = use_signal(String::new);
     let mut toast = use_signal(|| None::<String>);
     let mut confirm = use_signal(|| None::<(&'static str, &'static str)>);
+    // diálogo que pede texto antes da ação (chave, servidor MCP) e o que já foi digitado nele
+    let mut asking = use_signal(|| None::<(&'static str, Ask)>);
+    let mut form = use_signal(std::collections::HashMap::<&'static str, String>::new);
+    // escolha que o principal devolveu (ex.: modelos locais que cabem na placa)
+    let mut picking = use_signal(|| None::<Pick>);
 
     let found: Vec<&'static Page> = model::search(&query.read());
     let current = model::page(page()).filter(|p| found.iter().any(|f| f.id == p.id)).or(found.first().copied());
 
     let act = use_callback({
         let link = link.clone();
-        move |name: &'static str| {
+        move |(name, arg): (String, Value)| {
             let link = link.clone();
             dioxus::core::spawn_forever(async move {
-                let r = tokio::task::spawn_blocking(move || link.action(name)).await.unwrap_or_else(|e| Err(e.to_string()));
-                toast.set(Some(r.unwrap_or_else(|e| e)));
-                tokio::time::sleep(std::time::Duration::from_millis(2600)).await;
-                toast.set(None);
+                let r = tokio::task::spawn_blocking(move || link.action(&name, arg)).await.unwrap_or_else(|e| Err(e.to_string()));
+                let reply = match r {
+                    Ok(v) => Reply::parse(&v),
+                    Err(e) => Reply { toast: Some(e), ..Default::default() },
+                };
+                for (k, v) in reply.values {
+                    values.write().set(&k, v);
+                }
+                if reply.pick.is_some() {
+                    picking.set(reply.pick);
+                }
+                if let Some(t) = reply.toast {
+                    toast.set(Some(t));
+                    tokio::time::sleep(std::time::Duration::from_millis(2600)).await;
+                    toast.set(None);
+                }
             });
         }
     });
@@ -95,6 +112,11 @@ pub fn SettingsPane(init: Value, link: Link, page: Option<String>, on_escape: Ev
         if e.key() == Key::Escape {
             if confirm.peek().is_some() {
                 confirm.set(None);
+            } else if asking.peek().is_some() {
+                asking.set(None);
+                form.write().clear();
+            } else if picking.peek().is_some() {
+                picking.set(None);
             } else if !query.peek().is_empty() {
                 query.set(String::new());
             } else {
@@ -140,7 +162,7 @@ pub fn SettingsPane(init: Value, link: Link, page: Option<String>, on_escape: Ev
                 }
                 main { class: "page",
                     if let Some(p) = current {
-                        PageView { key: "{p.id}", page: *p, values, link: link.clone(), act, confirm }
+                        PageView { key: "{p.id}", page: *p, values, link: link.clone(), act, confirm, asking }
                     } else {
                         p { class: "snone big", "Nada encontrado para “{query}”" }
                     }
@@ -154,8 +176,54 @@ pub fn SettingsPane(init: Value, link: Link, page: Option<String>, on_escape: Ev
                         p { class: "note", "Esta ação não pode ser desfeita." }
                         div { class: "acts",
                             button { class: "btn ghost", onclick: move |_| confirm.set(None), "Cancelar" }
-                            button { class: "btn danger solid", onclick: move |_| { confirm.set(None); act.call(name); }, "{label}" }
+                            button { class: "btn danger solid", onclick: move |_| { confirm.set(None); act.call((name.to_string(), Value::Null)); }, "{label}" }
                         }
+                    }
+                }
+            }
+            if let Some((name, a)) = asking() {
+                div { class: "veil", onclick: move |_| { asking.set(None); form.write().clear(); },
+                    div { class: "dlg", onclick: move |e| e.stop_propagation(),
+                        h2 { "{a.title}" }
+                        p { class: "note", "{a.note}" }
+                        for f in a.fields.iter() {
+                            label { class: "fld", key: "{f.key}",
+                                span { "{f.label}" }
+                                input { class: "sinp", r#type: if f.secret { "password" } else { "text" }, placeholder: f.placeholder, autocomplete: "off",
+                                    value: "{form.read().get(f.key).cloned().unwrap_or_default()}",
+                                    oninput: { let k = f.key; move |e: FormEvent| { form.write().insert(k, e.value()); } } }
+                            }
+                        }
+                        div { class: "acts",
+                            button { class: "btn ghost", onclick: move |_| { asking.set(None); form.write().clear(); }, "Cancelar" }
+                            button { class: "btn primary",
+                                disabled: a.fields.iter().any(|f| form.read().get(f.key).is_none_or(|v| v.trim().is_empty())),
+                                onclick: move |_| {
+                                    let arg = json!(form.read().iter().map(|(k, v)| (k.to_string(), json!(v.trim()))).collect::<serde_json::Map<_, _>>());
+                                    asking.set(None);
+                                    form.write().clear();
+                                    act.call((name.to_string(), arg));
+                                },
+                                "{a.ok}"
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(pk) = picking() {
+                div { class: "veil", onclick: move |_| picking.set(None),
+                    div { class: "dlg", onclick: move |e| e.stop_propagation(),
+                        h2 { "{pk.title}" }
+                        if pk.items.is_empty() { p { class: "note", "Nada para escolher agora." } }
+                        for it in pk.items.iter() {
+                            div { class: "srow", key: "{it.id}",
+                                div { class: "rt", b { "{it.title}" } if !it.desc.is_empty() { span { "{it.desc}" } } }
+                                div { class: "rc",
+                                    button { class: "btn ghost", onclick: { let (then, id) = (pk.then.clone(), it.id.clone()); move |_| { picking.set(None); act.call((then.clone(), json!({"id": id}))); } }, "Escolher" }
+                                }
+                            }
+                        }
+                        div { class: "acts", button { class: "btn ghost", onclick: move |_| picking.set(None), "Fechar" } }
                     }
                 }
             }
@@ -168,8 +236,9 @@ fn PageView(
     page: Page,
     values: Signal<Values>,
     link: Link,
-    act: Callback<&'static str>,
+    act: Callback<(String, Value)>,
     confirm: Signal<Option<(&'static str, &'static str)>>,
+    asking: Signal<Option<(&'static str, Ask)>>,
 ) -> Element {
     rsx! {
         div { class: "scroll",
@@ -179,7 +248,7 @@ fn PageView(
                 section { class: "sec", key: "{i}", style: "animation-delay:{i * 40}ms",
                     h2 { "{s.title}" }
                     for (j, it) in s.items.iter().enumerate() {
-                        ItemView { key: "{j}", item: *it, values, link: link.clone(), act, confirm }
+                        ItemView { key: "{j}", item: *it, values, link: link.clone(), act, confirm, asking }
                     }
                 }
             }
@@ -192,8 +261,9 @@ fn ItemView(
     item: Item,
     values: Signal<Values>,
     link: Link,
-    act: Callback<&'static str>,
+    act: Callback<(String, Value)>,
     confirm: Signal<Option<(&'static str, &'static str)>>,
+    mut asking: Signal<Option<(&'static str, Ask)>>,
 ) -> Element {
     match item {
         Item::Lede(t) => rsx! { p { class: "lede", "{t}" } },
@@ -203,14 +273,78 @@ fn ItemView(
                 span { "{t}" }
             }
         },
-        Item::Bar(label, pct, detail) => rsx! {
-            div { class: "bar-row",
-                span { class: "bl", "{label}" }
-                div { class: if pct >= 100 { "meter full" } else { "meter" }, i { style: "width:{pct}%" } }
-                span { class: "bd", "{detail}" }
+        Item::Bars(k, empty) => {
+            let (has, bars) = { let v = values.read(); (v.has(k), v.bars(k)) };
+            if bars.is_empty() {
+                let msg = if has { empty } else { "Ainda sem dados do Orion." };
+                return rsx! { p { class: "lede", "{msg}" } };
             }
-        },
-        Item::Stat(v, c) => rsx! { div { class: "stat", b { "{v}" } span { "{c}" } } },
+            rsx! {
+                for (n, b) in bars.into_iter().enumerate() {
+                    div { class: "bar-row", key: "{n}",
+                        span { class: "bl", "{b.label}" }
+                        div { class: if b.pct >= 100 { "meter full" } else { "meter" }, i { style: "width:{b.pct}%" } }
+                        span { class: "bd", "{b.detail}" }
+                    }
+                }
+            }
+        }
+        Item::Status(k, empty) => {
+            let (has, rows) = { let v = values.read(); (v.has(k), v.status(k)) };
+            if rows.is_empty() {
+                let msg = if has { empty } else { "Ainda sem dados do Orion." };
+                return rsx! { p { class: "lede", "{msg}" } };
+            }
+            rsx! {
+                for (n, r) in rows.into_iter().enumerate() {
+                    div { class: "srow", key: "{n}",
+                        div { class: "rt",
+                            b { "{r.title}" }
+                            if !r.desc.is_empty() { span { "{r.desc}" } }
+                        }
+                        div { class: "rc",
+                            if !r.badge.is_empty() {
+                                span { class: match r.tone { Tone::Ok => "badge ok", Tone::Warn => "badge warn", Tone::Plain => "badge" }, "{r.badge}" }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Item::Num(k, c) => {
+            let n = values.read().text(k);
+            if n.is_empty() {
+                return rsx! {};
+            }
+            rsx! { div { class: "stat", b { "{n}" } span { "{c}" } } }
+        }
+        Item::Toggles(k, action, empty) => {
+            let (has, list) = { let v = values.read(); (v.has(k), v.toggles(k)) };
+            if list.is_empty() {
+                let msg = if has { empty } else { "Ainda sem dados do Orion." };
+                return rsx! { p { class: "lede", "{msg}" } };
+            }
+            rsx! {
+                for t in list.into_iter() {
+                    div { class: "srow", key: "{t.id}",
+                        div { class: "rt",
+                            b { "{t.title}" }
+                            if !t.desc.is_empty() { span { "{t.desc}" } }
+                        }
+                        div { class: "rc",
+                            button { class: if t.on { "sw on" } else { "sw" }, role: "switch", aria_checked: "{t.on}", aria_label: "{t.title}",
+                                onclick: { let id = t.id.clone(); let on = !t.on; move |_| { values.write().set_toggle(k, &id, on); act.call((action.to_string(), json!({"id": id, "on": on}))); } } }
+                        }
+                    }
+                }
+            }
+        }
+        Item::Adv(inner) => {
+            if !values.read().on("sys.advanced", false) {
+                return rsx! {};
+            }
+            rsx! { ItemView { item: *inner, values, link, act, confirm, asking } }
+        }
         Item::Matrix(rows) => rsx! {
             div { class: "matrix",
                 div { class: "mh", span { "Evento" } span { "Windows" } span { "Som" } span { "Telegram" } }
@@ -252,15 +386,17 @@ fn ItemView(
                             }
                         },
                         Ctl::Text(k, ph, secret) => rsx! {
+                            // o principal recebe o texto ao sair do campo, não a cada tecla (instruções extras reconfiguram o núcleo)
                             input { class: "sinp", r#type: if secret { "password" } else { "text" }, placeholder: ph, value: "{values.read().text(k)}",
-                                oninput: { let link = link.clone(); move |e: FormEvent| { values.write().set(k, json!(e.value())); link.set(k, json!(e.value())); } } }
+                                oninput: move |e: FormEvent| values.write().set(k, json!(e.value())),
+                                onchange: { let link = link.clone(); move |e: FormEvent| link.set(k, json!(e.value())) } }
                         },
                         Ctl::Btns(bs) => rsx! {
                             for (name, label, kind) in bs.iter() {
                                 button {
                                     key: "{name}",
                                     class: if matches!(kind, Btn::Danger) { "btn ghost danger" } else { "btn ghost" },
-                                    onclick: { let (name, label, kind) = (*name, *label, *kind); move |_| if matches!(kind, Btn::Danger) { confirm.set(Some((name, label))) } else { act.call(name) } },
+                                    onclick: { let (name, label, kind) = (*name, *label, *kind); move |_| if matches!(kind, Btn::Danger) { confirm.set(Some((name, label))) } else if let Some(a) = model::ask(name) { asking.set(Some((name, a))) } else { act.call((name.to_string(), Value::Null)) } },
                                     "{label}"
                                 }
                             }

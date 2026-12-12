@@ -109,7 +109,7 @@ impl Janela {
                 self.api.camera_close();
                 Ok(Value::Null)
             }
-            "visao_instalar" => Err("A instalação dos recursos de visão ainda é feita pelo Orion anterior (ORION_JANELA=iced).".into()),
+            "visao_instalar" => Err("A instalação dos recursos de visão ainda não tem botão nesta janela.".into()),
             "abrir_url" => {
                 let u = s(arg, "url");
                 if u.starts_with("https://") {

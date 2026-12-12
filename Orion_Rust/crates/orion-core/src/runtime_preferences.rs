@@ -46,7 +46,7 @@ preferences! {
     rerank: bool, memory_soft_forgetting: bool, rerank_model_dir: String, extra_safe_roots: Vec<PathBuf>, blocked_roots: Vec<PathBuf>, repos: Vec<PathBuf>,
     tone_directness: u8, tone_formality: u8, tone_custom: String,
     gateway_model_fast: String, gateway_model_heavy: String, vision_model: String,
-    hotkeys: String, telegram_events: String, water_every_min: u32, bedtime_at: String, wake_pc: bool,
+    hotkeys: String, telegram_events: String, telegram_enabled: bool, water_every_min: u32, bedtime_at: String, wake_pc: bool,
 }
 
 impl RuntimePreferences {

@@ -201,7 +201,8 @@
       var dt = Math.min(0.05, (t - last) / 1000 || 0.016); last = t;
       if (canvas.clientWidth !== W || canvas.clientHeight !== H || dpr !== (window.devicePixelRatio || 1)) resize();
       if (S.alpha > 0.002) { for (var s = 0; s < (reduce ? 40 : 3) && S.alpha > 0.002; s++) step(); S.dirty = true; if (S.alpha <= 0.002) { if (S.fitAtRest) { S.fitAtRest = false; fit(); } stats(); } }
-      if (S.spin && !S.drag && S.sel < 0) { S.rot += dt * 0.045; S.dirty = true; }
+      // Configurações › Geral › Movimento reduzido para a rotação, além da preferência do sistema
+      if (S.spin && !S.drag && S.sel < 0 && !document.querySelector('.app.m-red')) { S.rot += dt * 0.045; S.dirty = true; }
       if (S.dirty) { S.dirty = false; draw(); }
       requestAnimationFrame(frame);
     }

@@ -125,8 +125,6 @@ html, body, #main { height: 100%; }
 .fine { margin-top: 8px; font-size: 10px; color: var(--mute); }
 
 /* ---- página em migração ---- */
-.soon { margin: auto; max-width: 420px; padding: 0 20px 60px; animation: rise .4s var(--ease) both; }
-.soon .btn { margin-top: 18px; }
 
 @media (prefers-reduced-motion: reduce) { .island, .island .ring, .home, .chat, .row, .login .card, .login .card > * { animation-duration: .01s; } .island .ring { animation: none; } }
 
@@ -150,3 +148,11 @@ html, body, #main { height: 100%; }
 .item.more .gi { transition: transform .2s var(--ease); } .item.more.open .gi { transform: rotate(90deg); }
 .more-list { display: flex; flex-direction: column; gap: 1px; padding-left: 10px; animation: fadein .2s var(--ease) both; }
 .mrow.bot .via { margin-bottom: 4px; font: 500 10.5px var(--mono); letter-spacing: .02em; color: var(--mute); }
+img.av { object-fit: cover; padding: 0; }
+/* Configurações › Geral: fonte, tamanho e largura da conversa, e movimento reduzido */
+.app.f-1 .bub, .app.f-1 .mrow.bot .txt, .app.f-1 .ta { font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+.app.s-0 .bub, .app.s-0 .mrow.bot .txt, .app.s-0 .ta { font-size: 12.5px; }
+.app.s-2 .bub, .app.s-2 .mrow.bot .txt, .app.s-2 .ta { font-size: 15px; }
+.app.w-0 .col { max-width: 600px; }
+.app.w-2 .col { max-width: 920px; }
+.app.m-red *, .app.m-red *::before, .app.m-red *::after { animation-duration: .01s !important; animation-iteration-count: 1 !important; transition-duration: .01s !important; }

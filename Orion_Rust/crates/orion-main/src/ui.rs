@@ -95,9 +95,44 @@ enum Page {
     Conhecimento,
     Arquivadas,
     Maestro,
-    /// Configurações (orion-settings) como página da janela.
-    /// Página ainda não migrada: o principal abre a versão anterior.
-    Soon(&'static str),
+}
+
+/// Aparência escolhida em Configurações › Geral (índices das opções): fonte do chat, tamanho do texto,
+/// largura da transcrição e movimento. Vira classes na raiz da janela.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Look {
+    pub font: usize,
+    pub size: usize,
+    pub width: usize,
+    pub motion: usize,
+}
+
+impl Look {
+    pub fn from_init(v: &Value) -> Self {
+        let n = |k: &str, d: usize, max: usize| v[k].as_u64().map_or(d, |x| (x as usize).min(max));
+        Self { font: n("font", 0, 1), size: n("size", 1, 2), width: n("width", 1, 2), motion: n("motion", 0, 1) }
+    }
+
+    /// Aplica uma opção que mudou; outras chaves não mexem na aparência.
+    pub fn with(mut self, key: &str, pick: usize) -> Self {
+        match key {
+            "font" => self.font = pick.min(1),
+            "size" => self.size = pick.min(2),
+            "width" => self.width = pick.min(2),
+            "motion" => self.motion = pick.min(1),
+            _ => {}
+        }
+        self
+    }
+
+    /// O movimento reduzido também tira o texto em tempo real (a resposta aparece inteira no fim).
+    pub fn reduced(&self) -> bool {
+        self.motion == 1
+    }
+
+    pub fn class(&self) -> String {
+        format!("f-{} s-{} w-{}{}", self.font, self.size, self.width, if self.reduced() { " m-red" } else { "" })
+    }
 }
 
 /// Tudo o que as telas compartilham. Os sinais são `Copy`: cada tela pega o que precisa.
@@ -108,6 +143,10 @@ struct Ctx {
     user: Signal<String>,
     /// Como o Orion chama a pessoa (saudação).
     name: Signal<String>,
+    /// Foto de perfil (`data:` URL) escolhida em Configurações › Conta; vazia mostra a inicial.
+    avatar: Signal<String>,
+    /// Fonte, tamanho, largura e movimento escolhidos em Configurações › Geral.
+    look: Signal<Look>,
     face_available: bool,
     screen: Signal<Screen>,
     page: Signal<Page>,
@@ -353,14 +392,6 @@ fn open_conv(ctx: Ctx, id: String, name: String) {
     });
 }
 
-/// Página ainda não migrada: avisa o principal (que abre a anterior) e mostra o aviso na janela.
-#[allow(dead_code)]
-fn go_soon(ctx: Ctx, which: &'static str) {
-    let mut page = ctx.page;
-    ctx.link().notify("abrir", json!({"page":which}));
-    page.set(Page::Soon(which));
-}
-
 fn scroll_end() {
     let _ = document::eval("setTimeout(()=>{var e=document.getElementById('msgs');if(e)e.scrollTo({top:e.scrollHeight,behavior:'smooth'})},40)");
 }
@@ -552,13 +583,15 @@ fn App() -> Element {
     let init = &launch.init;
     let user = init["user"].as_str().unwrap_or("").to_string();
     let scene = launch.scene.clone();
-    let main_scene = matches!(scene.as_str(), "home" | "chat" | "collapsed" | "soon" | "memoria" | "configuracoes" | "aprovacoes" | "projetos" | "rotinas" | "voz" | "camera" | "paleta" | "captura" | "mini" | "nuvem" | "conhecimento" | "arquivadas" | "maestro") || extras::is_chat_scene(&scene);
+    let main_scene = matches!(scene.as_str(), "home" | "chat" | "collapsed" | "memoria" | "configuracoes" | "aprovacoes" | "projetos" | "rotinas" | "voz" | "camera" | "paleta" | "captura" | "mini" | "nuvem" | "conhecimento" | "arquivadas" | "maestro") || extras::is_chat_scene(&scene);
     let chat_scene = extras::is_chat_scene(&scene) || matches!(scene.as_str(), "paleta" | "mini");
     let ctx = Ctx {
         link: use_signal(|| launch.link.clone()),
         en: launch.english,
         user: use_signal(|| user),
         name: use_signal(|| init["name"].as_str().filter(|n| !n.is_empty()).map(str::to_string).unwrap_or_else(|| init["user"].as_str().unwrap_or("").to_string())),
+        avatar: use_signal(|| init["avatar"].as_str().filter(|a| a.starts_with("data:image/")).unwrap_or("").to_string()),
+        look: use_signal(|| Look::from_init(&init["look"])),
         face_available: init["face_id"].as_bool().unwrap_or(true),
         screen: use_signal(|| if main_scene || init["logged_in"].as_bool() == Some(true) { Screen::Main } else { Screen::Login }),
         page: use_signal(|| match scene.as_str() {
@@ -568,7 +601,6 @@ fn App() -> Element {
             "conhecimento" => Page::Conhecimento,
             "arquivadas" => Page::Arquivadas,
             "maestro" => Page::Maestro,
-            "soon" => Page::Soon("aprovacoes"),
             "aprovacoes" => Page::Approvals,
             "projetos" => Page::Projects,
             "rotinas" => Page::Routines,
@@ -622,8 +654,9 @@ fn App() -> Element {
     let w = window.clone();
     let screen = *ctx.screen.read();
     let version = env!("CARGO_PKG_VERSION").to_string();
+    let look = ctx.look.read().class();
     rsx! {
-        div { class: "app", tabindex: "0",
+        div { class: "app {look}", tabindex: "0",
             onkeydown: move |e| {
                 if *ctx.screen.peek() == Screen::Main && layers::on_key(ctx, ov, &e) {
                     return;
@@ -820,7 +853,6 @@ fn MainView(ctx: Ctx, ov: layers::Ov) -> Element {
                         c.write().push(Conv { id, title, day: "Mais antigos".into(), pinned: false });
                     } } },
                     Page::Maestro => rsx! { Maestro { link: ctx.link, en: ctx.en } },
-                    Page::Soon(which) => rsx! { Soon { ctx, which } },
                 }
             }
             if *ctx.cfg_open.read() { SettingsHost { ctx } }
@@ -843,6 +875,7 @@ fn Sidebar(ctx: Ctx, ov: layers::Ov) -> Element {
     let groups = group_recents(&convs);
     let user = ctx.user.read().clone();
     let initial = user.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "O".into());
+    let avatar = ctx.avatar.read().clone();
     let name = if user.is_empty() { tr(en, "Conta", "Account").to_string() } else { user };
     let mut page = ctx.page;
     let mut more = use_signal(|| false);
@@ -901,7 +934,7 @@ fn Sidebar(ctx: Ctx, ov: layers::Ov) -> Element {
                 }
             }
             div { class: "side-foot",
-                button { class: "me", onclick: move |_| ctx.ex.toggle_menu(extras::Menu::Account), span { class: "av", "{initial}" } span { class: "nm", "{name}" } }
+                button { class: "me", onclick: move |_| ctx.ex.toggle_menu(extras::Menu::Account), if avatar.is_empty() { span { class: "av", "{initial}" } } else { img { class: "av", src: "{avatar}", alt: "" } } span { class: "nm", "{name}" } }
                 button { class: "icon-btn", aria_label: tr(en, "Configurações", "Settings"), title: tr(en, "Configurações (Ctrl ,)", "Settings (Ctrl ,)"),
                     onclick: move |_| ctx.cfg_open.set(true), {icon("tune")} }
             }
@@ -1023,7 +1056,8 @@ fn Chat(ctx: Ctx, ov: layers::Ov) -> Element {
     let en = ctx.en;
     let busy = *ctx.busy.read();
     let msgs = ctx.msgs.read().clone();
-    let live = ctx.live.read().clone();
+    // movimento reduzido: sem texto em tempo real, só os pontos até a resposta chegar inteira
+    let live = if ctx.look.read().reduced() { String::new() } else { ctx.live.read().clone() };
     rsx! {
         div { class: "chat",
             ChatHead { ex: ctx.ex, link: ctx.link(), en, convs: ctx.convs, active: ctx.active, title: ctx.title, on_home: move |()| new_chat(ctx) }
@@ -1140,17 +1174,44 @@ fn SettingsHost(ctx: Ctx) -> Element {
             _ => {}
         }
     });
+    // Aparência nova (Configurações › Geral) vale na janela na hora.
+    let aparencia = use_signal_sync(|| None::<(String, usize)>);
+    use_effect(move || {
+        if let Some((k, pick)) = aparencia.read().clone() {
+            let mut look = ctx.look;
+            let novo = look.peek().with(&k, pick);
+            look.set(novo);
+        }
+    });
+    // Foto nova (Configurações › Conta) vale na barra lateral sem reabrir.
+    let foto = use_signal_sync(|| None::<String>);
+    use_effect(move || {
+        if let Some(a) = foto.read().clone() {
+            let mut av = ctx.avatar;
+            av.set(a);
+        }
+    });
     let (l_set, l_act) = (link.clone(), link);
     let cmd_w = cmd;
     let bridge = orion_settings::link::Bridge {
-        set: std::sync::Arc::new(move |key, value| l_set.notify("cfg_set", json!({"key":key,"value":value}))),
-        action: std::sync::Arc::new(move |name| {
-            let r = tokio::runtime::Handle::current().block_on(l_act.call("cfg_action", json!({"name":name})));
+        set: std::sync::Arc::new(move |key, value| {
+            if let (true, Some(pick)) = (matches!(key, "font" | "size" | "width" | "motion"), value.as_u64()) {
+                let mut a = aparencia;
+                a.set(Some((key.to_string(), pick as usize)));
+            }
+            l_set.notify("cfg_set", json!({"key":key,"value":value}))
+        }),
+        action: std::sync::Arc::new(move |name, arg| {
+            let r = tokio::runtime::Handle::current().block_on(l_act.call("cfg_action", json!({"name":name,"arg":arg})));
             if r.is_ok() && matches!(name, "logout" | "graph.open") {
                 let mut c = cmd_w;
                 c.set(Some(name.to_string()));
             }
-            r.map(|v| v.as_str().unwrap_or("Pronto").to_string())
+            if let Some(a) = r.as_ref().ok().and_then(|v| v["values"]["avatar"].as_str()).filter(|a| a.starts_with("data:image/")) {
+                let mut f = foto;
+                f.set(Some(a.to_string()));
+            }
+            r.map(|v| if v.is_null() { json!("Pronto") } else { v })
         }),
     };
     let init = match values.read().as_ref() {
@@ -1167,21 +1228,17 @@ fn SettingsHost(ctx: Ctx) -> Element {
     }
 }
 
-#[component]
-fn Soon(ctx: Ctx, which: &'static str) -> Element {
-    let en = ctx.en;
-    let name = match (which, en) {
-        ("aprovacoes", false) => "Aprovações",
-        ("aprovacoes", true) => "Approvals",
-        (_, false) => "Configurações",
-        (_, true) => "Settings",
-    };
-    rsx! {
-        div { class: "soon",
-            div { class: "eyebrow", {tr(en, "Em migração", "Migrating")} }
-            h1 { "{name}" }
-            p { class: "lead", {tr(en, "Esta tela ainda é a versão anterior do Orion. Ela abre numa janela à parte até chegar aqui.", "This screen is still the previous Orion version. It opens in a separate window until it moves here.")} }
-            button { class: "btn ghost", onclick: move |_| ctx.link().notify("abrir", json!({"page":which})), {tr(en, "Abrir", "Open")} " " {icon("chevR")} }
-        }
+#[cfg(test)]
+mod tests {
+    use super::Look;
+    use serde_json::json;
+
+    #[test]
+    fn aparencia_vira_classes_da_janela() {
+        assert_eq!(Look::from_init(&serde_json::Value::Null).class(), "f-0 s-1 w-1", "sem escolha: Geist, médio, média");
+        let l = Look::from_init(&json!({"font":1,"size":9,"width":0,"motion":1}));
+        assert_eq!(l.class(), "f-1 s-2 w-0 m-red", "fora da faixa fica no maior");
+        assert!(l.reduced());
+        assert_eq!(l.with("size", 0).with("tone", 2).class(), "f-1 s-0 w-0 m-red");
     }
 }

@@ -94,3 +94,7 @@ button.sw { padding: 0; }
 .dlg .note { margin-top: 8px; }
 .setpane { position: relative; width: 100%; height: 100%; min-height: 0; display: grid; outline: none; }
 .setpane .cfg { height: 100%; border-top: 0; }
+.dlg .fld { display: grid; gap: 6px; margin-top: 14px; font-size: 11.5px; color: var(--mute); }
+.dlg .fld .sinp { width: 100%; }
+.dlg .srow { padding: 8px 0; }
+.dlg .btn:disabled { opacity: .45; pointer-events: none; }
