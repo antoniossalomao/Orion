@@ -1,8 +1,8 @@
 //! Documentos do `orion-desktop`: `ler_documento` e `gerar_documento`.
 //!
 //! Ler: txt, md, csv, json, html, docx, xlsx e pdf. O resultado é conteúdo **externo**
-//! (REGRAS.md: conteúdo externo é dado, não instrução). Gerar: txt, md, html, csv, docx, xlsx e
-//! pdf. Em planilha, texto que começa com `=`, `+`, `-` ou `@` é gravado como **texto**, nunca
+//! (REGRAS.md: conteúdo externo é dado, não instrução). Gerar: txt, md, html, csv, docx, xlsx,
+//! pptx e pdf. Em planilha, texto que começa com `=`, `+`, `-` ou `@` é gravado como **texto**, nunca
 //! como fórmula (REGRAS.md: o que o modelo escreve nunca vira comando para o computador).
 
 use super::registry::{obj, Tool};
@@ -16,7 +16,7 @@ pub const MAX_CHARS: i64 = 20_000;
 pub const MAX_LINHAS_PLANILHA: usize = 500;
 pub const MAX_PAGINAS_PDF: usize = 60;
 pub const TIPOS_LEITURA: [&str; 9] = [".txt", ".md", ".csv", ".json", ".html", ".htm", ".docx", ".xlsx", ".pdf"];
-pub const TIPOS_GERACAO: [&str; 7] = ["txt", "md", "html", "csv", "docx", "xlsx", "pdf"];
+pub const TIPOS_GERACAO: [&str; 8] = ["txt", "md", "html", "csv", "docx", "xlsx", "pptx", "pdf"];
 
 fn texto_docx(caminho: &Path) -> anyhow::Result<String> {
     let mut z = zip::ZipArchive::new(std::fs::File::open(caminho)?)?;
@@ -276,7 +276,7 @@ pub fn document_tools(vault: Option<PathBuf>) -> Vec<Tool> {
         ),
         Tool::sync(
             "gerar_documento",
-            "Gera um documento (txt, md, html, csv, docx, xlsx, pdf) a partir de texto. Em planilha, 'conteudo' é JSON (lista de listas) ou linhas com ';' entre as colunas.",
+            "Gera um documento (txt, md, html, csv, docx, xlsx, pptx, pdf) a partir de texto. Em planilha, 'conteudo' é JSON (lista de listas) ou linhas com ';' entre as colunas. Em apresentação (pptx), cada '# Título' abre um slide e '- item' vira tópico.",
             obj(json!({"tipo": {"type": "string", "enum": TIPOS_GERACAO}, "conteudo": {"type": "string"}, "path": {"type": "string"}, "titulo": {"type": "string"}}), &["tipo", "conteudo", "path"]),
             move |a| {
                 let tipo = a.s("tipo")?.trim().to_lowercase().trim_start_matches('.').to_string();
@@ -325,6 +325,7 @@ pub fn document_tools(vault: Option<PathBuf>) -> Vec<Tool> {
                     }
                     "docx" => gerar_docx(&alvo, &conteudo, &titulo),
                     "xlsx" => gerar_xlsx(&alvo, &conteudo, &titulo),
+                    "pptx" => super::pptx::gerar(&alvo, &conteudo, &titulo),
                     _ => gerar_pdf(&alvo, &conteudo, &titulo),
                 };
                 if let Err(e) = r {

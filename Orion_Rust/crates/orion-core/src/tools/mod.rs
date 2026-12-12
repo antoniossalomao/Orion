@@ -12,6 +12,7 @@ pub mod ooxml;
 pub mod ops_tools;
 pub mod processes;
 pub mod system_tools;
+pub mod pptx;
 pub mod vision;
 pub mod web;
 pub mod registry;

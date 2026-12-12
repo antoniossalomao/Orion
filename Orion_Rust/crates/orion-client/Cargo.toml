@@ -13,3 +13,6 @@ fluent-bundle = "0.15.3"
 reqwest.workspace = true
 futures.workspace = true
 async-stream.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

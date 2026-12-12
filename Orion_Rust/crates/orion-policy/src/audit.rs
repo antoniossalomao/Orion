@@ -161,12 +161,25 @@ impl RateLimiter {
             fila.pop_front();
         }
         if fila.len() >= maximo as usize {
-            let espera = (janela as f64 - (agora - fila[0])) as i64;
+            // limite 0 (ferramenta MCP mal configurada) com fila vazia: `fila[0]` daria pânico
+            let espera = fila.front().map_or(janela as f64, |t| janela as f64 - (agora - t)) as i64;
             return Some(format!(
                 "limite: '{ferramenta}' atingiu {maximo} chamadas em {janela}s (aguarde ~{espera}s)"
             ));
         }
         fila.push_back(agora);
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn limite_zero_nega_sem_panico() {
+        let r = RateLimiter::new(HashMap::from([("x".to_string(), (0, 60))]), std::sync::Arc::new(|| 0.0));
+        assert!(r.check("x").is_some());
+        assert!(r.check("sem_limite").is_none());
     }
 }

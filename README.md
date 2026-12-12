@@ -64,7 +64,7 @@ Sem release, o instalador só usa o pacote que estiver ao lado dele. Com release
 
 ## Guia das telas
 
-A barra lateral traz Nova conversa, Memória e Maestro; o item **Mais** abre Buscar (Ctrl K), Aprovações, Projetos, Rotinas, Segundo plano, Conhecimento e Arquivadas. Abaixo ficam seus projetos (clique para abrir uma conversa nele) e as conversas recentes (Fixadas, Hoje, Ontem, Mais antigos). Ctrl B recolhe e mostra a barra. O menu da conta, no rodapé, abre Configurações (Ctrl ,), Privacidade e autonomia, Atalhos e Sair.
+A barra lateral traz Nova conversa, Memória e Maestro; o item **Mais** abre Buscar (Ctrl K), Aprovações, Projetos, Rotinas, Segundo plano, Conhecimento e Arquivadas. Abaixo ficam seus projetos (clique para abrir uma conversa nele) e as conversas recentes (Fixadas, Hoje, Ontem, Mais antigos). O menu da conta, no rodapé, abre Configurações (Ctrl ,), Privacidade e autonomia, Atalhos e Sair.
 
 | Tela | Para que serve |
 |---|---|
@@ -105,7 +105,6 @@ A barra lateral traz Nova conversa, Memória e Maestro; o item **Mais** abre Bus
 | Ctrl+Alt+P | Global | Pânico |
 | Ctrl K | Janela | Paleta |
 | Ctrl , | Janela | Configurações |
-| Ctrl B | Janela | Recolhe e mostra a barra lateral |
 | Esc | Janela | Fecha a camada, o menu ou as Configurações |
 
 Os quatro atalhos globais podem ser trocados em Configurações; se outro app já usa a combinação, o Orion volta à anterior e avisa. O menu da bandeja traz Abrir mini barra, Captura rápida, Isso?, Orçamento e rotinas, Pânico e Sair do Orion.

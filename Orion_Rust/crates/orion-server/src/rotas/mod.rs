@@ -305,6 +305,7 @@ pub fn router(st: Estado) -> Router {
         .route("/transcricao/propostas/:id/:acao", post(decidir_proposta))
         .route("/mcp/servidores", get(servidores_mcp))
         .route("/mcp/servidores/:nome/testar", post(testar_servidor_mcp))
+        .route("/mcp/servidores/:nome/aceitar", post(aceitar_mudancas_mcp))
         .route("/mcp/prompts", get(prompts_mcp))
         .route("/mcp/prompts/:servidor/:nome", post(obter_prompt_mcp))
         .route("/branches/:id", get(caminhos))
