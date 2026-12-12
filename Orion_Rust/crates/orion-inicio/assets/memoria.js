@@ -34,7 +34,7 @@
     var dates = Array.from(new Set(nodes.map(function (n) { return n.date; }).filter(Boolean))).sort();
 
     var S = { filt: [true, true, true, true, true, false, false].map(function (_, i) { return i < 6; }), q: '', read: false, cut: dates.length - 1,
-      F: { c: 0.5, r: 0.5, l: 0.5, d: 0.5 }, k0: 1, sel: -1, hov: -1, local: null, k: 1, px: 0, py: 0, rot: 0.55, pitch: 0.42, spin: !reduce, alpha: 1, fitAtRest: true, dirty: true, drag: null, mx: 0, my: 0 };
+      F: { c: 0.5, r: 0.5, l: 0.5, d: 0.5 }, k0: 1, sel: -1, hov: -1, local: null, k: 1, px: 0, py: 0, rot: 0.55, pitch: 0.42, spin: !reduce, fv: 0, lastF: -1, alpha: 1, fitAtRest: true, dirty: true, drag: null, mx: 0, my: 0 };
     S.filt[6] = false;
 
     // ---- forças (repulsão limitada por grade, molas dos links, gravidade esférica) ----
@@ -123,7 +123,9 @@
     function draw() {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
       project();
-      var focus = S.sel >= 0 ? S.sel : S.hov, fnb = nbOf(focus), fset = {}; fnb.forEach(function (j) { fset[j] = 1; });
+      // foco com esmaecer: ao sair do nó, o destaque some aos poucos em vez de cortar
+      var focus = S.sel >= 0 ? S.sel : S.hov; if (focus < 0 && S.fv > 0.01 && S.lastF >= 0 && S.lastF < N) focus = S.lastF;
+      var fv = focus >= 0 ? Math.max(S.fv, 0.0001) : 0, fnb = nbOf(focus), fset = {}; fnb.forEach(function (j) { fset[j] = 1; });
       var hasQ = !!S.q;
       function lit(i) {
         if (hasQ) return matches(i);
@@ -133,14 +135,14 @@
       }
       // arestas
       var ea = Math.min(0.085, 0.4 / Math.sqrt(links.length / 600 + 1));
-      ctx.lineWidth = 0.6; ctx.strokeStyle = 'rgba(150,164,214,' + (ea * (focus >= 0 || hasQ || S.read ? 0.45 : 1)).toFixed(3) + ')'; ctx.beginPath();
+      ctx.lineWidth = 0.6; ctx.strokeStyle = 'rgba(150,164,214,' + (ea * (hasQ || S.read ? 0.45 : 1 - 0.55 * fv)).toFixed(3) + ')'; ctx.beginPath();
       for (var l = 0; l < links.length; l++) {
         var a = proj[links[l][0]], b = proj[links[l][1]]; if (!a.ok || !b.ok) continue;
         ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
       }
       ctx.stroke();
       if (focus >= 0) {
-        var fc = RGB[nodes[focus].t], fa = Math.max(0.15, Math.min(0.5, 1.05 / Math.sqrt(Math.max(1, fnb.length))));
+        var fc = RGB[nodes[focus].t], fa = fv * Math.max(0.15, Math.min(0.5, 1.05 / Math.sqrt(Math.max(1, fnb.length))));
         ctx.strokeStyle = 'rgba(' + fc[0] + ',' + fc[1] + ',' + fc[2] + ',' + fa.toFixed(2) + ')'; ctx.lineWidth = 1.05; ctx.beginPath();
         fnb.forEach(function (j) { if (proj[focus].ok && proj[j].ok) { ctx.moveTo(proj[focus].x, proj[focus].y); ctx.lineTo(proj[j].x, proj[j].y); } });
         ctx.stroke();
@@ -162,7 +164,8 @@
           });
         }
         var nr = rr * (isf ? 1.28 : 1);
-        ctx.fillStyle = col + (on ? 0.97 * Math.max(0.55, br) : 0.12).toFixed(3) + ')'; ctx.beginPath(); ctx.arc(p.x, p.y, nr, 0, 6.2832); ctx.fill();
+        var offA = hasQ || S.read ? 0.12 : 0.97 * Math.max(0.55, br) * (1 - fv) + 0.12 * fv;
+        ctx.fillStyle = col + (on ? 0.97 * Math.max(0.55, br) : offA).toFixed(3) + ')'; ctx.beginPath(); ctx.arc(p.x, p.y, nr, 0, 6.2832); ctx.fill();
         if (on) {
           ctx.fillStyle = 'rgba(255,255,255,' + (0.55 * br).toFixed(3) + ')'; ctx.beginPath(); ctx.arc(p.x, p.y, nr * 0.46, 0, 6.2832); ctx.fill();
           if (star && nr > 3) {
@@ -200,6 +203,8 @@
       if (!canvas.isConnected) return;
       var dt = Math.min(0.05, (t - last) / 1000 || 0.016); last = t;
       if (canvas.clientWidth !== W || canvas.clientHeight !== H || dpr !== (window.devicePixelRatio || 1)) resize();
+      var wantF = S.sel >= 0 || S.hov >= 0 ? 1 : 0; if (wantF) S.lastF = S.sel >= 0 ? S.sel : S.hov;
+      if (S.fv !== wantF) { S.fv = reduce || Math.abs(wantF - S.fv) < 0.01 ? wantF : S.fv + (wantF - S.fv) * (1 - Math.exp(-dt * 12)); S.dirty = true; }
       if (S.alpha > 0.002) { for (var s = 0; s < (reduce ? 40 : 3) && S.alpha > 0.002; s++) step(); S.dirty = true; if (S.alpha <= 0.002) { if (S.fitAtRest) { S.fitAtRest = false; fit(); } stats(); } }
       // Configurações › Geral › Movimento reduzido para a rotação, além da preferência do sistema
       if (S.spin && !S.drag && S.sel < 0 && !document.querySelector('.app.m-red')) { S.rot += dt * 0.045; S.dirty = true; }
