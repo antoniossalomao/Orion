@@ -69,7 +69,11 @@ pub fn print(code: &str, english: Option<bool>) -> Result<(), String> {
         file.write_all(html.as_bytes()).map_err(|_| "Não foi possível preparar a página de impressão".to_string())?;
     }
     #[cfg(windows)]
-    let aberto = std::process::Command::new("cmd").args(["/C", "start", ""]).arg(&path).spawn();
+    let aberto = {
+        use std::os::windows::process::CommandExt;
+        // `cmd /C start` sem CREATE_NO_WINDOW abre um terminal antes do navegador
+        std::process::Command::new("cmd").creation_flags(0x0800_0000).args(["/C", "start", ""]).arg(&path).spawn()
+    };
     #[cfg(not(windows))]
     let aberto = std::process::Command::new("xdg-open").arg(&path).spawn();
     if let Ok(mut g) = PAGINAS.lock() {

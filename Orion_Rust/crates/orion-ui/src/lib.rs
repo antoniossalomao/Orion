@@ -96,23 +96,73 @@ pub fn center(window: &dioxus::desktop::DesktopContext) {
     }
 }
 
-/// Barra de título própria: marca, nome, versão, minimizar e fechar.
+/// Barra de título própria: marca, nome, versão, minimizar, maximizar (só em janela que muda de tamanho) e fechar.
+/// Com `maximizable`, dois cliques seguidos na barra também maximizam ou restauram, como no Windows.
 #[component]
-pub fn TitleBar(title: String, version: String, on_close: EventHandler<()>) -> Element {
+pub fn TitleBar(title: String, version: String, on_close: EventHandler<()>, #[props(default)] maximizable: bool) -> Element {
     let window = use_window();
-    let (w_min, w_drag) = (window.clone(), window);
+    let mut maximized = use_signal({
+        let w = window.clone();
+        move || w.is_maximized()
+    });
+    // maximizar pelo sistema (Win + seta, arrastar para o topo) também troca o ícone
+    let id = window.id();
+    let w_ev = window.clone();
+    dioxus::desktop::use_wry_event_handler(move |event, _| {
+        if let dioxus::desktop::tao::event::Event::WindowEvent { window_id, event: dioxus::desktop::tao::event::WindowEvent::Resized(_), .. } = event {
+            if *window_id == id {
+                let now = w_ev.is_maximized();
+                if *maximized.peek() != now {
+                    maximized.set(now);
+                }
+            }
+        }
+    });
+    let last_down = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None::<std::time::Instant>)));
+    let (w_min, w_drag, w_max) = (window.clone(), window.clone(), window);
+    let w_toggle = w_max.clone();
+    let mut toggle = move || {
+        let now = !w_toggle.is_maximized();
+        w_toggle.set_maximized(now);
+        maximized.set(now);
+    };
+    let mut toggle_bar = toggle.clone();
+    let is_max = *maximized.read();
     rsx! {
-        div { class: "bar", onmousedown: move |_| w_drag.drag(),
+        div { class: "bar",
+            onmousedown: move |e| {
+                if e.trigger_button() != Some(dioxus::html::input_data::MouseButton::Primary) {
+                    return;
+                }
+                let agora = std::time::Instant::now();
+                let duplo = maximizable && last_down.get().is_some_and(|t| agora.duration_since(t) < std::time::Duration::from_millis(450));
+                if duplo {
+                    last_down.set(None);
+                    toggle_bar();
+                } else {
+                    last_down.set(Some(agora));
+                    w_drag.drag();
+                }
+            },
             div { class: "brand",
                 span { dangerous_inner_html: BELT_SVG }
                 b { "{title}" }
                 span { "v{version}" }
             }
             div { class: "ctl", onmousedown: move |e| e.stop_propagation(),
-                button { aria_label: "Minimizar", onclick: move |_| w_min.set_minimized(true),
+                button { aria_label: "Minimizar", title: "Minimizar", onclick: move |_| w_min.set_minimized(true),
                     svg { view_box: "0 0 10 10", path { d: "M0 5h10" } }
                 }
-                button { class: "x", aria_label: "Fechar", onclick: move |_| on_close.call(()),
+                if maximizable {
+                    button { aria_label: if is_max { "Restaurar" } else { "Maximizar" }, title: if is_max { "Restaurar" } else { "Maximizar" }, onclick: move |_| toggle(),
+                        if is_max {
+                            svg { view_box: "0 0 10 10", path { d: "M2.5 2.5V.5h7v7h-2M.5 2.5h7v7h-7z" } }
+                        } else {
+                            svg { view_box: "0 0 10 10", path { d: "M.5 .5h9v9h-9z" } }
+                        }
+                    }
+                }
+                button { class: "x", aria_label: "Fechar", title: "Fechar", onclick: move |_| on_close.call(()),
                     svg { view_box: "0 0 10 10", path { d: "M0 0l10 10M10 0L0 10" } }
                 }
             }

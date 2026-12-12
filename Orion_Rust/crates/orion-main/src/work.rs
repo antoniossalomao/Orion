@@ -289,6 +289,26 @@ pub fn Approvals(link: Link, en: bool, on_open_conv: EventHandler<(String, Strin
     let launch = use_context::<Launch>();
     let mut pending = use_signal(|| approvals_from(&pick(&launch.init, "approvals", sample_approvals)));
     let mut acts = use_signal(|| acts_from(&pick(&launch.init, "acts", sample_acts)));
+    // o `init` só traz as listas de quem já tinha entrado ao abrir a janela: a página pede as atuais ao abrir
+    use_future({
+        let link = link.clone();
+        move || {
+            let link = link.clone();
+            async move {
+                if link.is_preview() {
+                    return;
+                }
+                if let Ok(v) = link.call("aprovacoes", Value::Null).await {
+                    if v["approvals"].is_array() {
+                        pending.set(approvals_from(&v["approvals"]));
+                    }
+                    if v["acts"].is_array() {
+                        acts.set(acts_from(&v["acts"]));
+                    }
+                }
+            }
+        }
+    });
     let mut filter = use_signal(|| 0usize);
     let list = pending.read().clone();
     let shown: Vec<Act> = acts.read().iter().filter(|a| act_visible(*filter.read(), &a.kind)).cloned().collect();
@@ -378,6 +398,22 @@ pub fn Approvals(link: Link, en: bool, on_open_conv: EventHandler<(String, Strin
 pub fn Projects(link: Link, en: bool, on_open: EventHandler<String>) -> Element {
     let launch = use_context::<Launch>();
     let mut items = use_signal(|| projects_from(&pick(&launch.init, "projects_full", sample_projects)));
+    use_future({
+        let link = link.clone();
+        move || {
+            let link = link.clone();
+            async move {
+                if link.is_preview() {
+                    return;
+                }
+                if let Ok(v) = link.call("projetos_cheio", Value::Null).await {
+                    if v.is_array() {
+                        items.set(projects_from(&v));
+                    }
+                }
+            }
+        }
+    });
     let mut q = use_signal(String::new);
     let mut form = use_signal(|| false);
     let (mut name, mut instr, mut root, mut git) = (use_signal(String::new), use_signal(String::new), use_signal(String::new), use_signal(String::new));
@@ -438,13 +474,12 @@ pub fn Projects(link: Link, en: bool, on_open: EventHandler<String>) -> Element 
                     for p in shown {
                         {
                             let n = p.n.clone();
-                            let link = link.clone();
                             let repo_name = p.repo.split('/').nth(1).unwrap_or("").to_string();
                             let repo_tone: &'static str = if p.ci { "ok" } else { "" };
                             let rot_label = format!("{} {}", p.rot, match (en, p.rot > 1) { (true, true) => "routines", (true, false) => "routine", (false, true) => "rotinas", (false, false) => "rotina" });
                             let vault_label = tr(en, "Nota no vault", "Vault note").to_string();
                             rsx! {
-                                button { class: "wk-proj", key: "{p.n}", onclick: move |_| { link.notify("abrir_projeto", json!({"name":n})); on_open.call(n.clone()); },
+                                button { class: "wk-proj", key: "{p.n}", onclick: move |_| on_open.call(n.clone()),
                                     b { "{p.n}" }
                                     span { class: "wk-pd", "{p.d}" }
                                     div { class: "wk-tags",
@@ -472,6 +507,22 @@ pub fn Projects(link: Link, en: bool, on_open: EventHandler<String>) -> Element 
 pub fn Routines(link: Link, en: bool) -> Element {
     let launch = use_context::<Launch>();
     let mut items = use_signal(|| routines_from(&pick(&launch.init, "routines", sample_routines)));
+    use_future({
+        let link = link.clone();
+        move || {
+            let link = link.clone();
+            async move {
+                if link.is_preview() {
+                    return;
+                }
+                if let Ok(v) = link.call("rotinas", Value::Null).await {
+                    if v.is_array() {
+                        items.set(routines_from(&v));
+                    }
+                }
+            }
+        }
+    });
     let mut form = use_signal(|| false);
     let (mut name, mut when, mut prompt, mut out) = (use_signal(String::new), use_signal(String::new), use_signal(String::new), use_signal(String::new));
     let mut busy = use_signal(|| false);

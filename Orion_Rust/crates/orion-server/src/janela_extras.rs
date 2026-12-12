@@ -88,7 +88,7 @@ impl Janela {
             "arquivadas_listar" => self.api.get("/sessoes?arquivadas=true&limite=100").await.map(|v| map_arquivadas(&v)),
             "desarquivar" => self.api.patch(&format!("/sessoes/{}", s(arg, "id")), json!({"arquivada":false})).await.map(|_| Value::Null),
             "apagar_arquivada" => self.api.delete(&format!("/sessoes/{}", s(arg, "id"))).await.map(|_| Value::Null),
-            "fixar" => self.api.patch(&format!("/sessoes/{}", s(arg, "id")), json!({"favorita":arg["on"].as_bool().unwrap_or(true)})).await.map(|_| Value::Null),
+            "fixar" => self.api.patch(&format!("/sessoes/{}", s(arg, "id")), json!({"favorita":arg["pinned"].as_bool().or(arg["on"].as_bool()).unwrap_or(true)})).await.map(|_| Value::Null),
             "renomear" => self.api.patch(&format!("/sessoes/{}", s(arg, "id")), json!({"titulo":s(arg,"title")})).await.map(|_| Value::Null),
             "arquivar" => self.api.patch(&format!("/sessoes/{}", s(arg, "id")), json!({"arquivada":true})).await.map(|_| Value::Null),
             "apagar" => self.api.delete(&format!("/sessoes/{}", s(arg, "id"))).await.map(|_| Value::Null),

@@ -171,8 +171,9 @@ fn Group(label: String) -> Element {
 }
 
 fn select_model(ex: Extras, name: &str) {
-    let mut model = ex.model;
+    let (mut model, mut menu) = (ex.model, ex.menu);
     model.set(name.to_string());
+    menu.set(Menu::None);
 }
 
 /// Seletor de modelo sob o compositor do chat ("Auto ▾"); o menu abre para cima.
@@ -305,12 +306,11 @@ pub fn ChatHead(ex: Extras, link: Link, en: bool, convs: Signal<Vec<Conv>>, acti
 
 /// Menu da conta (rodapé da barra lateral).
 #[component]
-pub fn AccountMenu(ex: Extras, link: Link, en: bool, name: String, on_settings: EventHandler<()>) -> Element {
+pub fn AccountMenu(ex: Extras, en: bool, name: String, on_settings: EventHandler<()>, on_logout: EventHandler<()>) -> Element {
     if *ex.menu.read() != Menu::Account {
         return rsx! {};
     }
     let mut menu = ex.menu;
-    let l = link.clone();
     rsx! {
         div { class: "pop-scrim", onclick: move |_| menu.set(Menu::None) }
         div { class: "pop acct", role: "menu",
@@ -320,7 +320,7 @@ pub fn AccountMenu(ex: Extras, link: Link, en: bool, name: String, on_settings: 
             Mi { icon: "shield", label: tr(en, "Privacidade e autonomia", "Privacy and autonomy"), desc: String::new(), danger: false, checked: false, onclick: move |_| { menu.set(Menu::None); on_settings.call(()); } }
             Mi { icon: "keys", label: tr(en, "Atalhos", "Shortcuts"), desc: String::new(), danger: false, checked: false, onclick: move |_| { menu.set(Menu::None); on_settings.call(()); } }
             div { class: "xsep" }
-            Mi { icon: "logout", label: tr(en, "Sair", "Sign out"), desc: String::new(), danger: false, checked: false, onclick: move |_| { menu.set(Menu::None); l.notify("sair", Value::Null); } }
+            Mi { icon: "logout", label: tr(en, "Sair", "Sign out"), desc: String::new(), danger: false, checked: false, onclick: move |_| { menu.set(Menu::None); on_logout.call(()); } }
         }
     }
 }

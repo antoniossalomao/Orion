@@ -133,13 +133,15 @@ impl Janela {
             "projetos" => self.projetos().await,
             "conversa" => self.conversa(s(&arg, "id")).await,
             "enviar" => {
-                let r = self.enviar(s(&arg, "conv"), s(&arg, "text"), &ids(&arg, "attachments"), &ids(&arg, "images")).await;
+                let pedido = Pedido { projeto: s(&arg, "project"), assinatura: arg.get("assinatura").filter(|a| a.is_object()).cloned() };
+                let r = self.enviar_com(s(&arg, "conv"), s(&arg, "text"), &ids(&arg, "attachments"), &ids(&arg, "images"), &pedido).await;
                 // a janela fechou enquanto o Orion respondia: avisa que a resposta ficou pronta
                 if let Some(t) = r.as_ref().ok().map(|v| s(v, "text")).filter(|t| !t.is_empty() && !self.aberta()) {
                     crate::janela_avisos::disparar(self, crate::janela_avisos::Evento::Resposta, t).await;
                 }
                 r
             }
+            "grafo" => self.grafo().await,
             "permitir_privado" => self.permitir_privado(s(&arg, "conv"), s(&arg, "text")).await,
             "anexar" => crate::janela_anexos::anexar(&self.api, self.projeto_da(s(&arg, "conv")).await).await,
             "aprovar" => self.aprovar(s(&arg, "id"), arg["allow"].as_bool().unwrap_or(false)).await,
@@ -287,13 +289,37 @@ impl Janela {
         Ok(json!({"messages": map_historico(&v)}))
     }
 
+    /// Grafo da Memória no formato do snapshot do `orion-inicio` (`t`, `f`, `n`, `e`, `at`), a partir das notas
+    /// que o núcleo indexou do vault escolhido nas Configurações (o mesmo `/grafo/completo` da interface anterior).
+    async fn grafo(&self) -> Result<Value, String> {
+        let v = self.api.get("/grafo/completo?limite=2000").await?;
+        Ok(grafo_snapshot(&v, &chrono::Local::now().format("%Y-%m-%d").to_string()))
+    }
+
+    /// Id do projeto pelo nome (conversa nova aberta num projeto).
+    async fn projeto_id(&self, nome: &str) -> Option<String> {
+        if nome.is_empty() {
+            return None;
+        }
+        let v = self.api.get("/projects").await.ok()?;
+        v.as_array()?.iter().find(|p| s(p, "name") == nome && !p["archived"].as_bool().unwrap_or(false)).and_then(|p| match &p["id"] {
+            Value::String(x) => Some(x.clone()),
+            Value::Number(n) => Some(n.to_string()),
+            _ => None,
+        })
+    }
+
     /// Garante a conversa real (cria quando a interface ainda tem `novo-N`). O `/chat` recebe o id e ativa a sessão na mesma chamada.
     async fn conversa_real(&self, conv: &str) -> Result<String, String> {
+        self.conversa_real_em(conv, None).await
+    }
+
+    async fn conversa_real_em(&self, conv: &str, projeto: Option<String>) -> Result<String, String> {
         let conhecida = self.alias.lock().get(conv).cloned();
         let id = match conhecida {
             Some(real) => real,
             None if conv.is_empty() || conv.starts_with("novo-") => {
-                let v = self.api.post("/sessoes", json!({"project_id": Value::Null})).await?;
+                let v = self.api.post("/sessoes", json!({"project_id": projeto})).await?;
                 let real = s(&v, "sessao_id").to_string();
                 if real.is_empty() {
                     return Err("O núcleo não criou a conversa.".into());
@@ -314,17 +340,31 @@ impl Janela {
     }
 
     async fn enviar(&self, conv: &str, text: &str, anexos: &[String], imagens: &[String]) -> Result<Value, String> {
-        let id = self.conversa_real(conv).await?;
+        self.enviar_com(conv, text, anexos, imagens, &Pedido::default()).await
+    }
+
+    /// Como [`Self::enviar`], com o projeto da conversa nova e o modelo escolhido no seletor.
+    async fn enviar_com(&self, conv: &str, text: &str, anexos: &[String], imagens: &[String], pedido: &Pedido<'_>) -> Result<Value, String> {
+        let nova = (conv.is_empty() || conv.starts_with("novo-")) && !self.alias.lock().contains_key(conv);
+        let projeto = if nova { self.projeto_id(pedido.projeto).await } else { None };
+        let id = self.conversa_real_em(conv, projeto).await?;
         let mut body = json!({"texto": text, "canal": "web", "anexos": anexos, "imagens": imagens, "sessao_id": id});
-        // conversa criada com Claude ou Codex: o turno vai pela CLI da assinatura, que aceita só texto
-        if let Some(agente) = crate::janela_cfg::modelo_da_conversa(&self.dados, &id) {
+        // Claude/Codex escolhidos no seletor da mensagem ou na criação da conversa: o servidor roda a CLI
+        // oficial, nunca cai na API (REGRAS.md: nada de API paga). A CLI aceita só texto.
+        let assinatura = pedido.assinatura.clone()
+            .or_else(|| crate::janela_cfg::modelo_da_conversa(&self.dados, &id).map(|agente| json!({"agente": agente})));
+        if let Some(a) = assinatura {
             if !anexos.is_empty() || !imagens.is_empty() {
-                return Err(crate::janela_cfg::so_texto(&agente));
+                return Err(crate::janela_cfg::so_texto(s(&a, "agente")));
             }
-            body["assinatura"] = json!({"agente": agente});
+            body["assinatura"] = a;
         }
         let ui = conv.to_string();
-        let r = consumir(&self.api, "/chat", body, &|t| self.avisar(json!({"ev":"chat_delta","conv":ui,"text":t}))).await?;
+        let mut r = consumir(&self.api, "/chat", body, &|t| self.avisar(json!({"ev":"chat_delta","conv":ui,"text":t}))).await?;
+        // pela CLI da assinatura o fluxo não diz o modelo: vale o que foi pedido
+        if let (true, Some(a)) = (r.model.is_empty(), &pedido.assinatura) {
+            r.model = format!("assinatura:{}:{}", s(a, "agente"), s(a, "modelo"));
+        }
         Ok(r.json(&id))
     }
 
@@ -601,7 +641,90 @@ impl Janela {
     }
 }
 
+/// Extras de um envio vindos da janela.
+#[derive(Default)]
+struct Pedido<'a> {
+    /// Nome do projeto escolhido para a conversa nova (vazio = sem projeto).
+    projeto: &'a str,
+    /// `{agente, modelo, esforco}` do seletor de modelo, quando é Claude ou Codex.
+    assinatura: Option<Value>,
+}
+
 // ---------- mapeamentos puros (testáveis) ----------
+
+/// Tipos do núcleo (`nota`, `fato`, `topico`, `evento`) → tipos do grafo (Projeto, Área, Conceito, Pesquisa,
+/// Recurso, Conversa com IA, Relatório), pela pasta da nota, como na interface anterior.
+fn tipo_do_grafo(tipo: &str, pasta: &str) -> u64 {
+    match tipo {
+        "fato" => 2,
+        "topico" => 3,
+        "evento" => 5,
+        _ => {
+            let p = pasta.to_lowercase();
+            if p.starts_with("01") || p.contains("projeto") {
+                0
+            } else if p.starts_with("02") || p.contains("area") || p.contains("área") {
+                1
+            } else if p.contains("conceito") {
+                2
+            } else if p.contains("pesquisa") || p.contains("radar") {
+                3
+            } else if p.contains("conversas") {
+                5
+            } else if p.contains("relat") {
+                6
+            } else {
+                4
+            }
+        }
+    }
+}
+
+/// `/grafo/completo` (`nodes`, `links`) → snapshot do grafo (`t`, `f`, `n`, `e`, `at`). Cada nó vira
+/// `[título, tipo, pasta, data, status, tags, x, y]`; a posição inicial é uma espiral determinística e o
+/// próprio grafo assenta por forças na tela. `e` é a lista plana de pares de índices.
+fn grafo_snapshot(v: &Value, hoje: &str) -> Value {
+    const TIPOS: [&str; 7] = ["projeto", "area", "conceito", "pesquisa", "recurso", "conversa", "relatorio"];
+    let mut pastas: Vec<String> = vec![];
+    let mut indice: HashMap<String, usize> = HashMap::new();
+    let mut nos: Vec<Value> = vec![];
+    for n in arr(v, "nodes") {
+        let id = s(n, "id");
+        if id.is_empty() || indice.contains_key(id) {
+            continue;
+        }
+        let tipo = s(n, "tipo");
+        let pasta = match tipo {
+            "fato" => "Memória/Fatos",
+            "topico" => "Memória/Tópicos",
+            "evento" => "Memória/Conversas",
+            _ => s(n, "pasta"),
+        };
+        let fi = match pastas.iter().position(|p| p == pasta) {
+            Some(i) => i,
+            None => {
+                pastas.push(pasta.to_string());
+                pastas.len() - 1
+            }
+        };
+        let ts = n["ts"].as_f64().unwrap_or(0.0) / 1000.0;
+        let data = if ts > 0.0 { chrono::DateTime::from_timestamp(ts as i64, 0).map(|d| d.format("%Y-%m-%d").to_string()).unwrap_or_default() } else { String::new() };
+        let i = nos.len();
+        let (r, a) = (14.0 * (i as f64 + 1.0).sqrt(), i as f64 * 2.399_963);
+        let label: String = Some(s(n, "label")).filter(|l| !l.is_empty()).unwrap_or(id).chars().take(140).collect();
+        nos.push(json!([label, tipo_do_grafo(tipo, pasta), fi, data, "", "", (r * a.cos()).round(), (r * a.sin()).round()]));
+        indice.insert(id.to_string(), i);
+    }
+    let mut ligacoes: Vec<usize> = vec![];
+    for l in arr(v, "links") {
+        if let (Some(a), Some(b)) = (indice.get(s(l, "source")), indice.get(s(l, "target"))) {
+            if a != b {
+                ligacoes.extend([*a, *b]);
+            }
+        }
+    }
+    json!({"t": TIPOS, "f": pastas, "n": nos, "e": ligacoes, "at": hoje})
+}
 
 pub(crate) fn s<'a>(v: &'a Value, k: &str) -> &'a str {
     v.get(k).and_then(Value::as_str).unwrap_or("")
@@ -776,7 +899,11 @@ fn map_historico(v: &Value) -> Value {
         .unwrap_or(&[])
         .iter()
         .filter(|m| matches!(s(m, "role"), "user" | "assistant"))
-        .map(|m| (m["id"].as_i64().unwrap_or(0), json!({"role":s(m,"role"),"text":s(m,"content")})))
+        .map(|m| {
+            let prov = &m["provenance"];
+            let model = ["model", "modelo", "endpoint", "tier"].iter().find_map(|k| prov.get(*k).and_then(Value::as_str)).unwrap_or("");
+            (m["id"].as_i64().unwrap_or(0), json!({"role":s(m,"role"),"text":s(m,"content"),"model":model}))
+        })
         .collect();
     msgs.sort_by_key(|m| m.0);
     Value::Array(msgs.into_iter().map(|m| m.1).collect())
@@ -790,11 +917,13 @@ struct Reunido {
     approval: Option<Value>,
     /// O núcleo parou o turno: só há provedores que treinam e o conteúdo é privado.
     private_confirm: bool,
+    /// Modelo que respondeu (`tier` do fluxo), mostrado sob a resposta.
+    model: String,
 }
 
 impl Reunido {
     fn json(&self, conv: &str) -> Value {
-        json!({"conv":conv,"text":self.text,"tools":self.tools.iter().map(|t| t.1.clone()).collect::<Vec<_>>(),"approval":self.approval,"private_confirm":self.private_confirm})
+        json!({"conv":conv,"text":self.text,"tools":self.tools.iter().map(|t| t.1.clone()).collect::<Vec<_>>(),"approval":self.approval,"private_confirm":self.private_confirm,"model":self.model})
     }
 
     fn tool(&mut self, v: &Value) {
@@ -844,7 +973,7 @@ async fn consumir(api: &Api, path: &str, body: Value, delta: &(dyn Fn(&str) + Se
                 delta(&t);
                 r.text.push_str(&t);
             }
-            Chat::Model(_) => {}
+            Chat::Model(m) => r.model = m,
             Chat::Tool(v) => r.tool(&v),
             Chat::Approval { id, tool, reason, args, .. } => {
                 r.aprovacao(&tool, &reason, &args);
@@ -901,6 +1030,31 @@ mod tests {
         assert_eq!(h.as_array().unwrap().len(), 2);
         assert_eq!(h[0]["role"], "user");
         assert_eq!(h[1]["text"], "resposta");
+        let v = json!({"mensagens":[{"id":1,"role":"assistant","content":"a","provenance":{"modelo":"assinatura:claude"}}]});
+        assert_eq!(map_historico(&v)[0]["model"], "assinatura:claude");
+    }
+
+    #[test]
+    fn grafo_do_nucleo_vira_snapshot_da_memoria() {
+        let v = json!({"nodes":[
+            {"id":"doc:01 Projetos/Orion/Orion.md","tipo":"nota","label":"Orion","ts":1765000000000.0,"pasta":"01 Projetos/Orion"},
+            {"id":"doc:03 Recursos/Claude/Conversas/x.md","tipo":"nota","label":"Conversa X","ts":0.0,"pasta":"03 Recursos/Claude/Conversas"},
+            {"id":"fato:1","tipo":"fato","label":"Prefere Rust"},
+            {"id":"fato:1","tipo":"fato","label":"duplicado"}],
+            "links":[{"source":"doc:01 Projetos/Orion/Orion.md","target":"fato:1"},{"source":"fato:1","target":"fora"},{"source":"fato:1","target":"fato:1"}]});
+        let g = grafo_snapshot(&v, "2026-12-12");
+        let n = g["n"].as_array().unwrap();
+        assert_eq!(n.len(), 3, "id repetido entra uma vez");
+        assert_eq!(n[0][0], "Orion");
+        assert_eq!(n[0][1], 0, "pasta 01 é projeto");
+        assert_eq!(g["f"][n[0][2].as_u64().unwrap() as usize], "01 Projetos/Orion");
+        assert_eq!(n[0][3], "2025-12-06");
+        assert_eq!(n[1][1], 5, "conversas");
+        assert_eq!(n[2][1], 2, "fato é conceito");
+        assert_eq!(g["e"], json!([0, 2]), "só ligações entre nós que existem e sem laço");
+        assert_eq!(g["at"], "2026-12-12");
+        assert_eq!(g["t"].as_array().unwrap().len(), 7);
+        assert_ne!((n[0][6].as_f64(), n[0][7].as_f64()), (n[1][6].as_f64(), n[1][7].as_f64()), "nós nascem em posições diferentes");
     }
 
     #[test]
