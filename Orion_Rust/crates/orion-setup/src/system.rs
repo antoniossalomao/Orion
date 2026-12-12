@@ -212,23 +212,68 @@ fn detect_gpu() -> (String, u32, String) {
             }
         }
     }
-    // Sem NVIDIA: pergunta aos adaptadores Vulkan (AMD, Intel, etc.). A VRAM não é informada pelo wgpu: fica 0.
-    let instance = iced::wgpu::Instance::new(&iced::wgpu::InstanceDescriptor {
-        backends: iced::wgpu::Backends::VULKAN,
-        ..Default::default()
-    });
-    let best = instance
-        .enumerate_adapters(iced::wgpu::Backends::VULKAN)
-        .into_iter()
-        .map(|a| a.get_info())
-        .filter(|i| {
-            matches!(i.device_type, iced::wgpu::DeviceType::DiscreteGpu | iced::wgpu::DeviceType::IntegratedGpu)
-        })
-        .min_by_key(|i| i.device_type != iced::wgpu::DeviceType::DiscreteGpu);
-    if let Some(info) = best {
-        return (info.name, 0, "Vulkan".into());
+    // Sem NVIDIA: pergunta ao DXGI (AMD, Intel, etc.). A API mostrada é Vulkan quando o carregador do driver existe.
+    if let Some((name, vram_gb)) = dxgi_gpu() {
+        let api = if vulkan_loader_present() { "Vulkan" } else { "Verificar driver Vulkan" };
+        return (name, vram_gb, api.into());
     }
     ("Não identificada".into(), 0, "Verificar driver Vulkan".into())
+}
+
+/// Placa de vídeo real com mais memória dedicada, pelo DXGI: nome e VRAM em GB. Menos de 1 GB dedicado
+/// (placa integrada) conta como VRAM não informada, como antes.
+#[cfg(windows)]
+fn dxgi_gpu() -> Option<(String, u32)> {
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE};
+    let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1() }.ok()?;
+    let mut best: Option<(String, u64)> = None;
+    let mut index = 0;
+    while let Ok(adapter) = unsafe { factory.EnumAdapters1(index) } {
+        index += 1;
+        let Ok(desc) = (unsafe { adapter.GetDesc1() }) else { continue };
+        if desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 {
+            continue;
+        }
+        let len = desc.Description.iter().position(|&c| c == 0).unwrap_or(desc.Description.len());
+        let name = String::from_utf16_lossy(&desc.Description[..len]).trim().to_string();
+        if name.is_empty() || name.contains("Microsoft Basic Render Driver") {
+            continue;
+        }
+        let memory = desc.DedicatedVideoMemory as u64;
+        if best.as_ref().is_none_or(|(_, m)| memory > *m) {
+            best = Some((name, memory));
+        }
+    }
+    best.map(|(name, memory)| (name, vram_gb_from_bytes(memory)))
+}
+
+#[cfg(not(windows))]
+fn dxgi_gpu() -> Option<(String, u32)> {
+    None
+}
+
+/// VRAM dedicada em GB inteiros; abaixo de 1 GB (placa integrada) fica 0, "não informada".
+#[cfg_attr(not(windows), allow(dead_code))]
+fn vram_gb_from_bytes(bytes: u64) -> u32 {
+    const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
+    if (bytes as f64) < GIB {
+        0
+    } else {
+        (bytes as f64 / GIB).round() as u32
+    }
+}
+
+/// O carregador do Vulkan (`vulkan-1.dll`) vem com o driver da placa: sem ele o modelo local não roda na GPU.
+fn vulkan_loader_present() -> bool {
+    #[cfg(windows)]
+    {
+        let root = std::env::var_os("SystemRoot").map(std::path::PathBuf::from).unwrap_or_else(|| r"C:\Windows".into());
+        root.join("System32").join("vulkan-1.dll").is_file()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
 }
 
 /// Categoria exibida na Etapa 3.
@@ -1082,6 +1127,13 @@ mod testes_do_pc {
     fn rodape_da_etapa_3_diz_quando_a_vram_nao_veio() {
         assert!(pc(&[("C:", 100)], 0).step3_footer(Language::PtBr).contains("VRAM não informada"));
         assert!(pc(&[("C:", 100)], 8).step3_footer(Language::En).contains("GPU 8 GB"));
+    }
+
+    #[test]
+    fn vram_da_placa_integrada_fica_nao_informada() {
+        assert_eq!(vram_gb_from_bytes(128 * 1024 * 1024), 0);
+        assert_eq!(vram_gb_from_bytes(8 * 1024 * 1024 * 1024 - 300 * 1024 * 1024), 8);
+        assert_eq!(vram_gb_from_bytes(12 * 1024 * 1024 * 1024), 12);
     }
 
     #[test]

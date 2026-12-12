@@ -15,11 +15,10 @@ path = "src/main.rs"
 
 [dependencies]
 orion-local.workspace = true
-orion-sky = { workspace = true, features = ["iced"] }
+orion-sky.workspace = true
 orion-ui = { path = "../orion-ui" }
 orion-updater = { path = "../orion-updater" }
 cpal.workspace = true
-iced.workspace = true
 dioxus = { version = "0.7", default-features = false, features = ["desktop", "macro", "hooks", "signals", "html", "launch", "document"] }
 image.workspace = true
 parking_lot.workspace = true
@@ -34,6 +33,10 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 # Seletor de pasta nativo preso à janela (mesma versão e recursos que o dioxus-desktop já usa).
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
+
+[target.'cfg(windows)'.dependencies]
+# Detecção da GPU pelo DXGI (nome e VRAM dedicada), sem depender de wgpu.
+windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dxgi"] }
 
 [dev-dependencies]
 tempfile.workspace = true
