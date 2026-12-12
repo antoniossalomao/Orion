@@ -20,6 +20,7 @@ pub mod vida;
 pub mod voz;
 pub mod workspace;
 pub mod resources;
+pub mod trabalho;
 
 use crate::estado::Estado;
 use crate::http::{host_permitido, request_id};
@@ -202,6 +203,8 @@ pub fn router(st: Estado) -> Router {
         .route("/tarefas-bg/:id/propostas/:indice", post(decidir_proposta_bg))
         .route("/canvas", get(canvas::list).post(canvas::create_workspace))
         .route("/canvas-config", get(canvas::config).put(canvas::set_config))
+        .route("/desfazer", get(trabalho::desfazer_listar))
+        .route("/desfazer/:id", post(trabalho::desfazer))
         .route("/canvas/:id", get(canvas::get_workspace).patch(canvas::rename_workspace).delete(canvas::delete_workspace))
         .route("/canvas/:id/nos", post(canvas::add_node))
         .route("/canvas/:id/nos/:nid", axum::routing::put(canvas::update_node).delete(canvas::remove_node))

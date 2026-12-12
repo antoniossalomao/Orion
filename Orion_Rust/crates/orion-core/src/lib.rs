@@ -20,6 +20,7 @@ pub mod capture;
 pub mod channels;
 pub mod config;
 pub mod conversor;
+pub mod desfazer;
 pub mod desligar;
 pub mod development;
 pub mod doctor;

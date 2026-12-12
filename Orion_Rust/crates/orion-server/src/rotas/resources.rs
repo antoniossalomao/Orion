@@ -87,6 +87,9 @@ pub struct TerminalCommand {
     command: String,
     #[serde(default)]
     directory: String,
+    /// Sua confirmação na janela para comando que não é leitura provada.
+    #[serde(default)]
+    confirmed: bool,
 }
 pub async fn terminal_run(
     _: Admin,
@@ -101,6 +104,12 @@ pub async fn terminal_run(
     }
     if !st.tool_permissions.lock().desktop_tools {
         return erro(409, "habilite Ferramentas do computador nas Configurações");
+    }
+    // REGRAS.md: shell só roda sem confirmação o que é leitura provada; pasta bloqueada é negada
+    match super::trabalho::avaliar(&st, &request.command) {
+        Err(e) => return erro(403, e),
+        Ok(Some(reason)) if !request.confirmed => return Ok(Json(json!({"confirmar": true, "motivo": reason}))),
+        Ok(_) => {}
     }
     // O comando digitado no terminal é ação explícita da pessoa autenticada, não do modelo.
     st.ops

@@ -117,7 +117,7 @@ impl Janela {
                 }
                 Ok(Value::Null)
             }
-            _ => return None,
+            _ => return self.trabalho(op, arg).await,
         })
     }
 
@@ -209,8 +209,9 @@ impl Janela {
         let id = self.alias.lock().get(conv).cloned().unwrap_or_else(|| conv.to_string());
         let c = self.api.get(&format!("/sessoes/{id}/contexto")).await.unwrap_or(Value::Null);
         let pct = c["uso_pct"].as_u64().or(c["used_pct"].as_u64()).unwrap_or(0);
+        let (diff, changes, diff_id) = self.diff_pendente(&id).await;
         Ok(json!({"project":s(&c,"project_name"),"branch":"","model":s(&c,"modelo"),"note_path":"","note_commit":"",
-            "used_pct":pct,"used_text":"","changes":[],"tree":[],"diff":[],"terminal":[],"artifacts":[]}))
+            "used_pct":pct,"used_text":"","changes":changes,"tree":[],"diff":diff,"diff_id":diff_id,"terminal":[],"artifacts":[]}))
     }
 }
 
