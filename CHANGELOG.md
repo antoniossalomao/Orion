@@ -108,7 +108,7 @@ Primeira versão usável no Windows: um executável em Rust (`orion.exe`) com o 
 
 ### Removido
 
-- Interface em iced (`orion-app`) e a dependência `iced` do workspace: a desinstalação e "O que mudou" do instalador passaram a Dioxus, no visual do instalador, e a GPU é detectada pelo DXGI, que também mostra a VRAM de placas AMD e Intel. (#177, #181)
+- Interface em iced (`orion-app`) e a dependência `iced` do workspace: a desinstalação e "O que mudou" do instalador passaram a Dioxus, no visual do instalador, e a GPU é detectada pelo DXGI, que também mostra a VRAM de placas AMD e Intel. (#177, #181) A janela principal em Dioxus volta a abrir "O que mudou" na primeira abertura visível depois de uma atualização.
 - Página "Em migração" da janela principal. (#181)
 - Das Configurações: "Fundo Mica", "Legenda" da câmera e "Importar" do backup, que não tinham efeito. (#179)
 - Workflow de testes `rust-windows.yml`; os testes rodam à mão (`cargo test --workspace`). (#173)
