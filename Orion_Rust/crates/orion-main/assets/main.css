@@ -198,3 +198,13 @@ button:focus-visible, [role="menuitem"]:focus-visible { outline: 2px solid var(-
 .bub { transition: background .2s, border-color .2s; } .mrow.user:hover .bub { border-color: rgba(255,255,255,.09); }
 /* foco: fica só o anel da camada comum (orion-ui/motion.css), sem contorno dobrado */
 button:focus-visible, [role="menuitem"]:focus-visible { outline: none; }
+
+/* ---- entrada: o céu respira devagar, o cartão entra em cascata e a senha errada balança a mensagem ---- */
+.login .lp .sky { animation: sky-drift 40s var(--ease-in-out, ease-in-out) infinite alternate; }
+@keyframes sky-drift { from { transform: scale(1.55); } to { transform: scale(1.62) translate(-6px, 4px); } }
+.login .card > * { animation: o-rise .4s var(--ease-out, var(--ease)) both; }
+.login .card > :nth-child(2) { animation-delay: .05s; } .login .card > :nth-child(3) { animation-delay: .1s; }
+.login .card > :nth-child(4) { animation-delay: .15s; } .login .card > :nth-child(n+5) { animation-delay: .2s; }
+.login .msg.bad { animation: shake .42s var(--ease); }
+.login .inp:focus { box-shadow: var(--hi), 0 0 0 3px rgba(74,140,153,.08); }
+.foot2 { animation: o-fade .8s var(--ease-out, var(--ease)) .3s both; }
