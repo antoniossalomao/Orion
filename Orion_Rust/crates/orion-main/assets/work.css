@@ -54,3 +54,24 @@
 .wk-form h3 { font: 450 16px var(--font); margin-bottom: 4px; }
 .wk-inp { width: 100%; padding: 11px 14px; border: 1px solid var(--line2); border-radius: 8px; background: #0b0c0e; color: var(--ink); font: 400 14px var(--font); user-select: text; }
 .wk-inp:focus { outline: none; border-color: var(--acc-line); } .wk-inp:disabled { opacity: .5; }
+
+/* ---- acabamento: cores do acento iguais às do resto da janela, cartões vivos e estados vazios ---- */
+/* o primário e o interruptor usavam um ciano próprio (#45b6cc, #3f8392); passam ao acento da marca */
+.wk-btn.wk-primary { background: linear-gradient(180deg, #5b9faa, #437f8c); color: var(--acc-ink); box-shadow: 0 6px 16px -8px rgba(74,140,153,.7); }
+.wk-btn.wk-primary:hover:not(:disabled) { background: linear-gradient(180deg, #67abb6, #4b8a97); }
+.wk-sw.on { background: var(--acc); }
+.wk-btn, .wk-seg button { transition: background .18s, border-color .18s, color .18s, transform .14s; }
+.wk-btn:active:not(:disabled), .wk-seg button:active { transform: scale(.97); }
+/* listas e cartões entram em cascata curta */
+.wk-cards > *, .wk-grid > *, .wk-list > *, .wk-form { animation: o-rise .34s var(--ease-out, var(--ease)) both; }
+.wk-cards > :nth-child(2), .wk-grid > :nth-child(2), .wk-list > :nth-child(2) { animation-delay: .04s; }
+.wk-cards > :nth-child(3), .wk-grid > :nth-child(3), .wk-list > :nth-child(3) { animation-delay: .08s; }
+.wk-cards > :nth-child(4), .wk-grid > :nth-child(4), .wk-list > :nth-child(4) { animation-delay: .12s; }
+.wk-cards > :nth-child(n+5), .wk-grid > :nth-child(n+5), .wk-list > :nth-child(n+5) { animation-delay: .16s; }
+.wk-card { transition: border-color .2s, box-shadow .25s; } .wk-card:hover { border-color: #353a42; box-shadow: 0 14px 36px -22px #000; }
+.wk-proj { transition: background .18s, border-color .18s, transform .22s var(--ease-out, var(--ease)), box-shadow .22s; }
+.wk-proj:hover { transform: translateY(-2px); box-shadow: 0 18px 40px -24px #000; } .wk-proj:active { transform: translateY(0) scale(.99); }
+.wk-li { transition: background .18s; } .wk-li:hover { background: rgba(255,255,255,.018); }
+.wk-search { transition: border-color .2s, box-shadow .2s; } .wk-search:focus-within { box-shadow: 0 0 0 3px rgba(74,140,153,.08); }
+/* vazio: um quadro tracejado discreto, centrado, em vez de uma linha solta */
+.wk-none { margin: 4px 0; padding: 26px 16px; text-align: center; font-size: 13px; border: 1px dashed rgba(255,255,255,.08); border-radius: 14px; animation: o-fade .3s var(--ease-out, var(--ease)) both; }

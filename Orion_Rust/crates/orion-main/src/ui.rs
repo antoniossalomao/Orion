@@ -1017,7 +1017,7 @@ fn MemoryPage(ctx: Ctx) -> Element {
         Some(Ok(Some(vault))) => rsx! { Memoria { vault: Some(vault), lidas: Vec::<String>::new(), on_abrir_nota: on_abrir } },
         Some(Ok(None)) => rsx! { div { class: "mem-wait", p { {tr(en, "Nenhuma nota indexada no vault ainda.", "No notes indexed in the vault yet.")} } small { {tr(en, "Confira a pasta do vault nas Configurações.", "Check the vault folder in Settings.")} } } },
         Some(Err(e)) => rsx! { div { class: "mem-wait", p { {tr(en, "Não consegui carregar o grafo do vault.", "I couldn't load the vault graph.")} } small { "{e}" } } },
-        _ => rsx! { div { class: "mem-wait", p { {tr(en, "Lendo o vault…", "Reading the vault…")} } } },
+        _ => rsx! { div { class: "mem-wait load", p { {tr(en, "Lendo o vault…", "Reading the vault…")} } } },
     }
 }
 
