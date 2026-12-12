@@ -1,5 +1,5 @@
 /* Segundo plano, Conhecimento, Arquivadas (pg-, bg-, cn-) e Maestro (mz-) · mesmas medidas e cores do iced */
-.warn { color: #e9b467; } .acc { color: var(--acc); } .bad { color: var(--danger); } .mute { color: var(--mute); } .dim { color: #4a4f57; } .ok { color: var(--ok); }
+.warn { color: var(--warn); } .acc { color: var(--acc); } .bad { color: var(--danger); } .mute { color: var(--mute); } .dim { color: #4a4f57; } .ok { color: var(--ok); }
 .mono { font-family: var(--mono); }
 
 /* ---- página de lista: coluna de 800 px, título 32 px ---- */
@@ -176,3 +176,19 @@
 .bg-card, .bg-list, .bg-empty { background: #0c0d0f; border-color: rgba(255,255,255,.08); }
 .mz-node { background: #0c0d0f; }
 .mz-node.sel { box-shadow: 0 0 0 1px rgba(74,140,153,.5), 0 12px 30px -18px #000; }
+
+/* direção sóbria: nota do Maestro neutra, sem âmbar */
+.mz-node.nota { background: #0c0d0f; border-color: rgba(255,255,255,.12); }
+.mz-node.nota.sel { border-color: rgba(255,255,255,.4); }
+.mz-mini { background: #0c0d0f; border-color: rgba(255,255,255,.08); }
+.mz-mini .r.note { background: rgba(169,174,182,.55); }
+.mz-mini .r.sel { background: rgba(255,255,255,.7); }
+.mz-mini .view { border-color: rgba(255,255,255,.35); background: rgba(255,255,255,.03); }
+
+/* meio-termo: grafite com camadas e sombra suave */
+.pg { background: transparent; }
+.bg-card, .bg-list, .bg-empty { background: #15181c; border-color: rgba(255,255,255,.07); box-shadow: 0 10px 26px -18px rgba(0,0,0,.9); }
+.mz-node, .mz-node.nota { background: #15181c; box-shadow: 0 10px 26px -18px rgba(0,0,0,.9); }
+.mz-node.sel, .mz-node.nota.sel { border-color: var(--acc-line); }
+.mz-mini .r.sel { background: var(--acc); }
+.mz-mini .view { border-color: var(--acc-line); }

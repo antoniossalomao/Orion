@@ -18,7 +18,7 @@ pub const VAULT_JSON: &str = include_str!("../assets/vault.json");
 pub const READ_NOTES: [&str; 5] = ["Orion", "Orion - Arquitetura", "Rust", "Orion - Estado e plano", "Ollama e LLM Local"];
 
 pub const TIPOS: [(&str, &str, &str); 7] = [
-    ("projeto", "Projetos", "#e9b467"),
+    ("projeto", "Projetos", "#6fb3c0"),
     ("area", "Áreas", "#d98f6a"),
     ("conceito", "Conceitos", "#9fb2ea"),
     ("pesquisa", "Pesquisas", "#82cfa6"),

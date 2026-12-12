@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  var COLORS = ['#e9b467', '#d98f6a', '#9fb2ea', '#82cfa6', '#a7abb6', '#e796bf', '#6a6e78'];
+  var COLORS = ['#6fb3c0', '#d98f6a', '#9fb2ea', '#82cfa6', '#a7abb6', '#e796bf', '#6a6e78'];
   var TIPOS = ['Projeto', 'Área', 'Conceito', 'Pesquisa', 'Recurso', 'Conversa com IA', 'Relatório'];
   var FOCAL = 900;
   function hex(c) { return [parseInt(c.substr(1, 2), 16), parseInt(c.substr(3, 2), 16), parseInt(c.substr(5, 2), 16)]; }

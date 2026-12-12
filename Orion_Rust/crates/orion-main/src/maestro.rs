@@ -180,7 +180,7 @@ fn dot_color(n: &Node, busy: bool) -> &'static str {
             _ => "#4a4f57",
         },
         "chat" if busy => "#4a8c99",
-        "nota" => "#e9b467",
+        "nota" => "#a9aeb6",
         "pagina" => "#7d9be0",
         "chat" if n.msgs.iter().any(|m| m.role == "ai") => "#7d838c",
         _ => "#4a4f57",
