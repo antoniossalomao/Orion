@@ -593,6 +593,25 @@ fn walk_md_files(dir: &Path) -> Result<Vec<PathBuf>, std::io::Error> {
     Ok(files)
 }
 
+
+/// Links `[[Nota]]` escritos no frontmatter (propriedades como `projeto: "[[Orion]]"`). O parser só
+/// extrai os do corpo, mas uma nota ligada por propriedade não é uma ilha.
+fn frontmatter_links(raw: &str) -> Vec<String> {
+    let Some(rest) = raw.strip_prefix("---\n").or_else(|| raw.strip_prefix("---\r\n")) else { return vec![] };
+    let Some(end) = rest.find("\n---") else { return vec![] };
+    let mut links = vec![];
+    let mut texto = &rest[..end];
+    while let Some(i) = texto.find("[[") {
+        let Some(j) = texto[i + 2..].find("]]") else { break };
+        let alvo = texto[i + 2..i + 2 + j].trim();
+        if !alvo.is_empty() {
+            links.push(alvo.to_string());
+        }
+        texto = &texto[i + 2 + j + 2..];
+    }
+    links
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -631,23 +650,4 @@ mod tests {
         let results = mgr.search("sincronização");
         assert_eq!(results.len(), 1);
     }
-}
-
-
-/// Links `[[Nota]]` escritos no frontmatter (propriedades como `projeto: "[[Orion]]"`). O parser só
-/// extrai os do corpo, mas uma nota ligada por propriedade não é uma ilha.
-fn frontmatter_links(raw: &str) -> Vec<String> {
-    let Some(rest) = raw.strip_prefix("---\n").or_else(|| raw.strip_prefix("---\r\n")) else { return vec![] };
-    let Some(end) = rest.find("\n---") else { return vec![] };
-    let mut links = vec![];
-    let mut texto = &rest[..end];
-    while let Some(i) = texto.find("[[") {
-        let Some(j) = texto[i + 2..].find("]]") else { break };
-        let alvo = texto[i + 2..i + 2 + j].trim();
-        if !alvo.is_empty() {
-            links.push(alvo.to_string());
-        }
-        texto = &texto[i + 2 + j + 2..];
-    }
-    links
 }

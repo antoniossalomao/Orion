@@ -114,7 +114,7 @@ fn luhn_ok(d: &[u32]) -> bool {
             }
         })
         .sum();
-    sum % 10 == 0
+    sum.is_multiple_of(10)
 }
 
 /// O número do cartão é o começo da sequência de dígitos que passa no Luhn (13 a 19 dígitos): o que vem depois

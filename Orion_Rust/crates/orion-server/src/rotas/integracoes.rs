@@ -16,7 +16,7 @@ type Corpo = Json<Value>;
 fn projeto_disponivel(st: &Estado, scope: &str) -> ApiResult<()> {
     if let Some(p) = scope.strip_prefix("project:") {
         let r = st.memory.query("SELECT archived FROM projects WHERE id=?", &[&p])?;
-        if r.first().map_or(true, |x| x["archived"].as_i64().unwrap_or(0) != 0) {
+        if r.first().is_none_or(|x| x["archived"].as_i64().unwrap_or(0) != 0) {
             return erro(409, "project_unavailable");
         }
     }

@@ -230,7 +230,7 @@ impl Drop for CameraStream {
 
 /// Captura um único quadro usando `nokhwa` (Media Foundation no Windows / nativo) e devolve em JPEG em memória.
 pub fn capturar_nokhwa(dispositivo: i32) -> Result<Vec<u8>, CameraError> {
-    if dispositivo < 0 || dispositivo > 16 {
+    if !(0..=16).contains(&dispositivo) {
         return Err(CameraError("índice de câmera inválido".into()));
     }
     let mut camera = open_camera(dispositivo)?;
@@ -286,7 +286,7 @@ fn argv_ffmpeg(dispositivo: i32) -> Option<Vec<String>> {
 /// Tenta a captura nativa via `nokhwa` (Media Foundation) primeiro; se falhar (ex: sem driver físico ou mock),
 /// recorre ao `ffmpeg` como fallback.
 pub fn foto_jpeg(dispositivo: i32, timeout_s: f64) -> Result<Vec<u8>, CameraError> {
-    if dispositivo < 0 || dispositivo > 16 {
+    if !(0..=16).contains(&dispositivo) {
         return Err(CameraError("índice de câmera inválido".into()));
     }
     // Tenta primeiro captura nativa com nokhwa

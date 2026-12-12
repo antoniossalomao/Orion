@@ -1187,7 +1187,7 @@ mod tests {
         assert_eq!(pan, (450.0, 350.0));
         let b = n("b", 0.0, 0.0, 4000.0, 100.0);
         let (z, _) = fit(&[&b], 1000.0, 800.0);
-        assert!(z < 0.3 && z >= ZOOM_MIN);
+        assert!((ZOOM_MIN..0.3).contains(&z));
         assert_eq!(fit(&[], 10.0, 10.0).0, 1.0);
     }
 

@@ -124,7 +124,7 @@ impl FilePlans {
                 }
                 p = x.parent();
             }
-            if !e.canonicalize().map_or(false, |c| c.starts_with(root)) {
+            if !e.canonicalize().is_ok_and(|c| c.starts_with(root)) {
                 return Err(MCPError::new("file_plan_symlink_denied"));
             }
         }

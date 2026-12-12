@@ -130,7 +130,7 @@ fn fts_query_remove_stopwords_e_usa_prefixo_em_termos_longos() {
 fn fts_query_neutraliza_sintaxe_fts() {
     for sujo in ["\"", "a OR", "NEAR(a b)", "col:valor", "*", "a*b", "()", "--", "'; DROP TABLE facts;--"] {
         if let Some(q) = fts_query(sujo) {
-            let limpo = q.replace('"', "").replace('*', "").replace(" OR ", " ");
+            let limpo = q.replace(['"', '*'], "").replace(" OR ", " ");
             assert!(!limpo.contains(['(', ')', ':']), "{sujo} → {q}");
         }
     }

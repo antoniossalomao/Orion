@@ -377,13 +377,13 @@ mod tests {
                     let base = if y < 16 {
                         180 // testa clara
                     } else if y < 32 {
-                        if (x >= 12 && x <= 24) || (x >= 40 && x <= 52) {
+                        if (12..=24).contains(&x) || (40..=52).contains(&x) {
                             50 + variacao // órbitas/olhos escuros
                         } else {
                             160 // centro/nariz alto
                         }
                     } else if y < 48 {
-                        if x >= 26 && x <= 38 {
+                        if (26..=38).contains(&x) {
                             200 // ponte nasal clara
                         } else {
                             140 // bochechas

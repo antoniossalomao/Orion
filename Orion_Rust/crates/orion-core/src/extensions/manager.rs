@@ -32,10 +32,7 @@ impl From<SkillError> for PluginError {
 
 pub fn public_plugin(row: &Map<String, Value>) -> Value {
     let m = &row["manifest"];
-    let origem = match row["origin"].as_str() {
-        Some(o @ ("local" | "orion" | "catalogo")) => o,
-        _ => "imported",
-    };
+    let origem = row["origin"].as_str().unwrap_or("imported");
     let conexoes: Vec<Value> = m["mcp"].as_array().map(|a| a.iter().map(|c| json!({"id": c["id"], "transport": c["transport"], "tools": c["tools"]})).collect()).unwrap_or_default();
     json!({"id": row["id"], "state": row["state"], "selected_digest": row["selected_digest"], "previous_digest": row["previous_digest"],
            "version": row["version"], "error": row["error"], "name": m["name"], "description": m["description"], "license": m["license"],

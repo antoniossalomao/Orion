@@ -411,7 +411,7 @@ pub fn app_dir_for(picked: PathBuf) -> PathBuf {
 /// que um usuário comum troque os arquivos do app.
 pub fn under_program_files(dir: &Path) -> bool {
     let dir = dir.to_string_lossy().to_lowercase();
-    ["ProgramFiles", "ProgramW6432"].iter().filter_map(|v| std::env::var_os(v)).any(|base| {
+    ["ProgramFiles", "ProgramW6432"].iter().filter_map(std::env::var_os).any(|base| {
         let base = base.to_string_lossy().trim_end_matches('\\').to_lowercase();
         !base.is_empty() && dir.strip_prefix(&base).is_some_and(|rest| rest.starts_with('\\'))
     })
@@ -927,6 +927,24 @@ impl InstallPlan {
     }
 }
 
+/// "Mostrar animações" desligado no Windows (`SPI_GETCLIENTAREAANIMATION`); fora do Windows, falso.
+#[cfg(windows)]
+fn windows_reduce_motion() -> bool {
+    #[link(name = "user32")]
+    extern "system" {
+        fn SystemParametersInfoW(action: u32, param: u32, pv_param: *mut std::ffi::c_void, win_ini: u32) -> i32;
+    }
+    let mut enabled: i32 = 1;
+    // SAFETY: `enabled` é um BOOL válido durante a chamada; SPI_GETCLIENTAREAANIMATION (0x1042) só escreve nele.
+    let ok = unsafe { SystemParametersInfoW(0x1042, 0, &mut enabled as *mut i32 as *mut std::ffi::c_void, 0) };
+    ok != 0 && enabled == 0
+}
+
+#[cfg(not(windows))]
+fn windows_reduce_motion() -> bool {
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1072,22 +1090,4 @@ mod tests {
         assert_eq!(config["ORION_WAKE_ENABLED"], false);
         plan.rollback();
     }
-}
-
-/// "Mostrar animações" desligado no Windows (`SPI_GETCLIENTAREAANIMATION`); fora do Windows, falso.
-#[cfg(windows)]
-fn windows_reduce_motion() -> bool {
-    #[link(name = "user32")]
-    extern "system" {
-        fn SystemParametersInfoW(action: u32, param: u32, pv_param: *mut std::ffi::c_void, win_ini: u32) -> i32;
-    }
-    let mut enabled: i32 = 1;
-    // SAFETY: `enabled` é um BOOL válido durante a chamada; SPI_GETCLIENTAREAANIMATION (0x1042) só escreve nele.
-    let ok = unsafe { SystemParametersInfoW(0x1042, 0, &mut enabled as *mut i32 as *mut std::ffi::c_void, 0) };
-    ok != 0 && enabled == 0
-}
-
-#[cfg(not(windows))]
-fn windows_reduce_motion() -> bool {
-    false
 }

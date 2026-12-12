@@ -114,7 +114,7 @@ impl ConversationNote {
             for d in &self.decisions {
                 out.push_str(&format!("- {}\n", d));
             }
-            out.push_str("\n");
+            out.push('\n');
         }
 
         out.push_str("## Diálogo\n\n");

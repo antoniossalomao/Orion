@@ -139,7 +139,7 @@ impl Development {
             let nomes = String::from_utf8(nomes).map_err(|_| MCPError::new("git_command_failed"))?;
             for nome in nomes.split('\0').filter(|n| !n.is_empty()) {
                 let p = root.join(nome);
-                let fora = p.canonicalize().map_or(false, |r| !r.starts_with(&root));
+                let fora = p.canonicalize().is_ok_and(|r| !r.starts_with(&root));
                 if fora || fs::symlink_metadata(&p).is_ok_and(|m| m.file_type().is_symlink()) || self.policy.path_guard.check_read(&p.to_string_lossy()).is_some() {
                     return Err(MCPError::new("git_diff_secret_or_link_denied"));
                 }

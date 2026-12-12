@@ -310,7 +310,7 @@ impl Local for Interno {
                         .build()
                         .map_err(|_| "falha ao iniciar Telegram")?;
                     let sent = client
-                        .post(format!("https://api.telegram.org/bot{}/sendMessage", &*token))
+                        .post(format!("https://api.telegram.org/bot{}/sendMessage", *token))
                         .json(&serde_json::json!({"chat_id":user,"text":format!("Seu código para entrar no Orion: {code}. Válido por 5 minutos.")}))
                         .send()
                         .await;
@@ -1111,6 +1111,20 @@ fn instalar_atualizacao_guardada(quando: &str) {
     }
 }
 
+/// F14.11: aviso ao dono pelo Telegram quando a senha da janela nativa erra. Funciona com o núcleo
+/// trancado (token do cofre do sistema). Não leva senha nem usuário digitado.
+async fn avisar_falha_login_nativa(chat_id: i64) {
+    let Some(token) = orion_ai::secrets::get_secret("ORION_TELEGRAM_TOKEN").map(zeroize::Zeroizing::new) else { return };
+    if !token.chars().all(|c| c.is_ascii_alphanumeric() || ":_-".contains(c)) {
+        return;
+    }
+    let Ok(client) = reqwest::Client::builder().timeout(Duration::from_secs(15)).redirect(reqwest::redirect::Policy::none()).build() else { return };
+    let texto = "⚠️ Tentativa de entrada no Orion com senha errada neste computador. Se não foi você, troque a senha.";
+    if client.post(format!("https://api.telegram.org/bot{}/sendMessage", *token)).json(&serde_json::json!({"chat_id": chat_id, "text": texto})).send().await.is_err() {
+        tracing::warn!("aviso de login no Telegram falhou");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     /// A interface do primeiro uso (Dioxus) tem a própria lista de provedores: tem de ser a mesma do app.
@@ -1484,19 +1498,5 @@ mod tests {
         assert!(!api.bloqueado());
         assert!(api.health().await.is_ok(), "depois de abrir, o núcleo responde");
         let _ = std::fs::remove_dir_all(dir);
-    }
-}
-
-/// F14.11: aviso ao dono pelo Telegram quando a senha da janela nativa erra. Funciona com o núcleo
-/// trancado (token do cofre do sistema). Não leva senha nem usuário digitado.
-async fn avisar_falha_login_nativa(chat_id: i64) {
-    let Some(token) = orion_ai::secrets::get_secret("ORION_TELEGRAM_TOKEN").map(zeroize::Zeroizing::new) else { return };
-    if !token.chars().all(|c| c.is_ascii_alphanumeric() || ":_-".contains(c)) {
-        return;
-    }
-    let Ok(client) = reqwest::Client::builder().timeout(Duration::from_secs(15)).redirect(reqwest::redirect::Policy::none()).build() else { return };
-    let texto = "⚠️ Tentativa de entrada no Orion com senha errada neste computador. Se não foi você, troque a senha.";
-    if client.post(format!("https://api.telegram.org/bot{}/sendMessage", &*token)).json(&serde_json::json!({"chat_id": chat_id, "text": texto})).send().await.is_err() {
-        tracing::warn!("aviso de login no Telegram falhou");
     }
 }

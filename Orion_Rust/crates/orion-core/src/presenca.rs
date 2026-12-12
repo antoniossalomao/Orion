@@ -136,12 +136,11 @@ impl Presenca {
                 *g = "presente";
                 return (*g, *g != anterior);
             }
-            if oc >= self.away_s {
-                if sinais.bt_perto == Some(false) || sinais.rosto_presente == Some(false) || (sinais.bt_perto.is_none() && sinais.rosto_presente.is_none()) {
+            if oc >= self.away_s
+                && (sinais.bt_perto == Some(false) || sinais.rosto_presente == Some(false) || (sinais.bt_perto.is_none() && sinais.rosto_presente.is_none())) {
                     *g = "ausente";
                     return (*g, *g != anterior);
                 }
-            }
         }
         if sinais.rosto_presente == Some(false) && sinais.bt_perto == Some(false) {
             *g = "ausente";

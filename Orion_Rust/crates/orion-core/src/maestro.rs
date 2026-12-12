@@ -405,7 +405,7 @@ impl Maestro {
                 None => Ok((ORION.to_string(), text)),
             };
         }
-        let Some(d) = self.delegator.clone().filter(|_| clis.iter().any(|c| *c == who) || who == "claude") else {
+        let Some(d) = self.delegator.clone().filter(|_| clis.contains(&who) || who == "claude") else {
             return Err(format!("o Maestro escolhido ({who}) não está instalado: troque em Configurações > Terminais"));
         };
         let r = tokio::task::spawn_blocking(move || {

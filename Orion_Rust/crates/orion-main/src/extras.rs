@@ -290,10 +290,7 @@ pub fn ChatHead(ex: Extras, link: Link, en: bool, convs: Signal<Vec<Conv>>, acti
                 if let Some(r) = renaming {
                     input { class: "rn", value: "{r}", autofocus: true, spellcheck: "false",
                         oninput: move |e| renaming_sig.set(Some(e.value())),
-                        onkeydown: move |e| match e.key() {
-                            Key::Enter => commit_rename(ex, &l_commit, convs, active, title),
-                            _ => {}
-                        } }
+                        onkeydown: move |e| if e.key() == Key::Enter { commit_rename(ex, &l_commit, convs, active, title) } }
                 } else {
                     button { class: "ttl-btn", onclick: move |_| ex.toggle_menu(Menu::Conv), b { "{current}" } {xi("chev")} }
                 }
