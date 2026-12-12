@@ -1074,7 +1074,7 @@ fn Chat(ctx: Ctx, ov: layers::Ov) -> Element {
                         Bubble { key: "{i}", ctx, index: i, m: m.clone() }
                     }
                     if busy && !live.is_empty() {
-                        div { class: "mrow bot", div { class: "txt md", crate::chatmd::ChatMd { text: live.clone(), en } } }
+                        div { class: "mrow bot live", div { class: "txt md", crate::chatmd::ChatMd { text: live.clone(), en } } }
                     }
                     if busy { div { class: "typing", i {} i {} i {} } }
                 }
