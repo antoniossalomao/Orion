@@ -391,6 +391,24 @@ pub struct SetupChoices {
     pub send_crash_reports: bool,
 }
 
+/// O instalador roda elevado e cria a pasta de dados com o ACL herdado de `C:\ProgramData`: o grupo
+/// Usuários só lê. O Orion abre sem elevação e precisa gravar `orion.db` ali ("Acesso negado", os error 5).
+/// SID `S-1-5-32-545` (Usuários) não depende do idioma do Windows.
+// ponytail: Usuários em geral; pasta por usuário se o perfil compartilhado virar problema de privacidade.
+#[cfg(windows)]
+fn liberar_pasta_de_dados(dir: &Path) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    let out = std::process::Command::new("icacls")
+        .arg(dir)
+        .args(["/grant", "*S-1-5-32-545:(OI)(CI)M"])
+        .creation_flags(0x0800_0000)
+        .output()
+        .map_err(|e| format!("falha ao liberar {}: {e}", dir.display()))?;
+    if out.status.success() { Ok(()) } else { Err(format!("falha ao liberar {}: {}", dir.display(), String::from_utf8_lossy(&out.stdout).trim())) }
+}
+#[cfg(not(windows))]
+fn liberar_pasta_de_dados(_: &Path) -> Result<(), String> { Ok(()) }
+
 impl SetupChoices {
     pub fn new(pc: &PcInfo) -> Self {
         Self {
@@ -539,6 +557,7 @@ impl InstallPlan {
         let data_existed = data_dir.exists();
         std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
         if !data_existed { self.created_paths.push(data_dir.clone()); }
+        if self.root_override.is_none() { liberar_pasta_de_dados(&data_dir)?; }
         let selected: Vec<_> = choices.models.iter().filter(|m| m.selected && m.id != VISION_PACK).collect();
         let mut config = serde_json::json!({
             "ORION_DATA_DIR": choices.data_dir,

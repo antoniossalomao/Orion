@@ -392,6 +392,9 @@ fn Step4(st: Signal<SetupState>) -> Element {
         input { class: "text", r#type: "text", placeholder: "{t.s4_wake_bundle}", value: "{wake}",
             oninput: move |e| st.write().choices.wake_bundle = e.value(),
             onkeydown: move |e| e.stop_propagation() }
+        if !wake.trim().is_empty() && !std::path::Path::new(wake.trim()).is_dir() {
+            p { class: "hint bad", style: "margin-top:8px", "{t.s4_wake_missing}" }
+        }
         p { class: "hint", style: "margin-top:8px", "{t.s4_wake_hint}" }
     }
 }
