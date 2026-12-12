@@ -125,7 +125,7 @@ impl Calendar {
         if !b.reviewed_read_only {
             return Err(MCPError::new("calendar_read_review_required"));
         }
-        if b.timezone.parse::<chrono_tz::Tz>().is_err() {
+        if jiff::tz::TimeZone::get(&b.timezone).is_err() {
             return Err(MCPError::new("calendar_timezone_invalid"));
         }
         let conn = self.host.get(&b.connection_id);
