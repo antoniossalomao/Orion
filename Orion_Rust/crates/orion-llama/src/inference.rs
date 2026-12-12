@@ -1,4 +1,6 @@
 //! llama.cpp estático no worker; pesos/contexto são liberados quando ele termina.
+//! F03.14: o worker atende um pedido por linha e mantém o modelo carregado entre eles; quem decide
+//! quando ele termina é o Orion, fechando a entrada depois do prazo sem uso.
 use anyhow::ensure;
 use llama_cpp_2::{
     context::params::{KvCacheType, LlamaContextParams},
@@ -10,8 +12,9 @@ use llama_cpp_2::{
     sampling::LlamaSampler,
 };
 use orion_local::protocol::{Request, Response, MAX_REQUEST};
-use std::io::{Read, Write};
+use std::io::{BufRead, Read, Write};
 use std::num::NonZeroU32;
+use std::path::PathBuf;
 
 fn emit(event: Response) -> anyhow::Result<()> {
     let mut out = std::io::stdout().lock();
@@ -21,35 +24,93 @@ fn emit(event: Response) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Pesos carregados e com que escolha de GPU; outro modelo ou outra escolha recarrega.
+struct Loaded {
+    path: PathBuf,
+    gpu: bool,
+    model: LlamaModel,
+}
+
 pub fn worker() -> anyhow::Result<()> {
     let mut system = sysinfo::System::new();
     system.refresh_memory();
-    let mut input = Vec::new();
-    std::io::stdin().take(MAX_REQUEST + 1).read_to_end(&mut input)?;
-    ensure!(input.len() as u64 <= MAX_REQUEST, "pedido local grande demais");
-    let request: Request = serde_json::from_slice(&input)?;
-    request.validate()?;
-    orion_local::job::require_current_limit(orion_local::ram_limit(system.total_memory()))?;
-    let result = generate(&request);
-    if result.is_err() {
-        // Nunca imprimir prompt, caminho, pesos ou erro nativo no protocolo/log.
-        emit(Response::Error {
-            message: "inferência local falhou; confira modelo, memória e suporte Vulkan".into(),
-        })?;
+    let limit = orion_local::ram_limit(system.total_memory());
+    let mut backend: Option<LlamaBackend> = None;
+    let mut loaded: Option<Loaded> = None;
+    let stdin = std::io::stdin();
+    let mut input = stdin.lock();
+    // Fim da entrada encerra o worker e devolve pesos e contexto ao sistema.
+    while let Some(request) = next_request(&mut input)? {
+        orion_local::job::require_current_limit(limit)?;
+        let result = serve(&mut backend, &mut loaded, &request);
+        if result.is_err() {
+            // Nunca imprimir prompt, caminho, pesos ou erro nativo no protocolo/log.
+            emit(Response::Error {
+                message: "inferência local falhou; confira modelo, memória e suporte Vulkan".into(),
+            })?;
+            return result;
+        }
     }
-    result
+    Ok(())
 }
 
-fn generate(r: &Request) -> anyhow::Result<()> {
-    let mut backend = LlamaBackend::init()?;
-    backend.void_logs();
+/// Lê o próximo pedido: uma linha JSON. Sem quebra de linha antes do fim da entrada também vale (um
+/// pedido só, o formato antigo). `None` quando a entrada acabou.
+fn next_request(input: &mut impl BufRead) -> anyhow::Result<Option<Request>> {
+    let mut line = Vec::new();
+    if input.take(MAX_REQUEST + 2).read_until(b'\n', &mut line)? == 0 {
+        return Ok(None);
+    }
+    if line.last() == Some(&b'\n') {
+        line.pop();
+    }
+    if line.last() == Some(&b'\r') {
+        line.pop();
+    }
+    if line.is_empty() {
+        return Ok(None);
+    }
+    ensure!(line.len() as u64 <= MAX_REQUEST, "pedido local grande demais");
+    let request: Request = serde_json::from_slice(&line)?;
+    request.validate()?;
+    Ok(Some(request))
+}
+
+/// Carrega o modelo só quando chega o primeiro pedido, que só vem depois de o teto estar aplicado.
+fn serve(backend: &mut Option<LlamaBackend>, loaded: &mut Option<Loaded>, r: &Request) -> anyhow::Result<()> {
+    if backend.is_none() {
+        let mut fresh = LlamaBackend::init()?;
+        fresh.void_logs();
+        *backend = Some(fresh);
+    }
+    let Some(backend) = backend.as_ref() else {
+        anyhow::bail!("backend local indisponível");
+    };
     let gpu = r.gpu && cfg!(feature = "vulkan") && backend.supports_gpu_offload();
     ensure!(!r.gpu || gpu, "Vulkan indisponível; selecione CPU explicitamente");
-    // Sem mmap: a memória comprometida dos pesos entra no teto imposto pelo Windows.
-    let params = LlamaModelParams::default()
-        .with_n_gpu_layers(if gpu { 999 } else { 0 })
-        .with_use_mmap(false);
-    let model = LlamaModel::load_from_file(&backend, &r.model, &params)?;
+    if !loaded.as_ref().is_some_and(|l| l.path == r.model && l.gpu == gpu) {
+        // Libera os pesos anteriores antes de carregar outros: os dois juntos podem passar do teto.
+        *loaded = None;
+        // Sem mmap: a memória comprometida dos pesos entra no teto imposto pelo Windows.
+        let params = LlamaModelParams::default()
+            .with_n_gpu_layers(if gpu { 999 } else { 0 })
+            .with_use_mmap(false);
+        let model = LlamaModel::load_from_file(backend, &r.model, &params)?;
+        *loaded = Some(Loaded {
+            path: r.model.clone(),
+            gpu,
+            model,
+        });
+    }
+    let Some(current) = loaded.as_ref() else {
+        anyhow::bail!("modelo local não carregado");
+    };
+    generate(backend, &current.model, r)
+}
+
+/// Uma resposta com o modelo já carregado. O contexto (cache de atenção) é desta resposta só e sai
+/// da memória ao terminar; os pesos ficam.
+fn generate(backend: &LlamaBackend, model: &LlamaModel, r: &Request) -> anyhow::Result<()> {
     let messages = r
         .messages
         .iter()
@@ -74,11 +135,11 @@ fn generate(r: &Request) -> anyhow::Result<()> {
     let mut context = match r.kv_q8 {
         true => model
             .new_context(
-                &backend,
+                backend,
                 base.clone().with_type_k(KvCacheType::Q8_0).with_type_v(KvCacheType::Q8_0).with_flash_attention_policy(FLASH_ATTN_ENABLED),
             )
-            .or_else(|_| model.new_context(&backend, base))?,
-        false => model.new_context(&backend, base)?,
+            .or_else(|_| model.new_context(backend, base))?,
+        false => model.new_context(backend, base)?,
     };
     let mut batch = LlamaBatch::new(256, 1);
     let mut history: Vec<i32> = tokens.iter().map(|t| t.0).collect();

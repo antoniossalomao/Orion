@@ -4,7 +4,9 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 
 ## [Não lançado]
 
-Nada ainda.
+### Adicionado
+
+- **Manter o modelo local carregado:** em Configurações › Modelos › Modelo local, "Manter carregado" deixa o modelo na memória por 5, 15 ou 30 minutos depois da resposta, e a próxima começa mais rápido. O padrão continua descarregando ao fim de cada resposta; o teto de 30% da RAM vale sempre. Sem aceite no Windows. (#92, #190)
 
 ## [0.1.0] — 2026-12-12 · V1
 

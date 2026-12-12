@@ -104,8 +104,23 @@ pub fn patch_recurso(key: &str, on: bool, saved: &Value) -> Option<Map<String, V
     Some(p)
 }
 
+/// F03.14: opções de "Manter carregado" em Configurações › Modelos, em minutos (0 = descarrega ao responder).
+const MANTER_MIN: [u32; 4] = [0, 5, 15, 30];
+
+/// Minutos da opção escolhida em "Manter carregado".
+pub fn minutos_manter(pick: usize) -> u32 {
+    MANTER_MIN.get(pick).copied().unwrap_or(0)
+}
+
+/// Opção que mostra o valor salvo: a maior que não passa dele (um valor do `.env` fora da lista, como 10,
+/// aparece como 5 min até você escolher outra).
+fn indice_manter(minutos: u64) -> usize {
+    MANTER_MIN.iter().rposition(|m| u64::from(*m) <= minutos).unwrap_or(0)
+}
+
 /// Valores dos interruptores de recurso a partir das preferências salvas.
 pub fn valores_recurso(saved: &Value, v: &mut Map<String, Value>) {
+    v.insert("local.keep".into(), json!(indice_manter(saved["local_model_keep_min"].as_u64().unwrap_or(0))));
     v.insert("auto.briefing".into(), json!(!s(saved, "briefing_at").is_empty()));
     v.insert("auto.research".into(), json!(!s(saved, "research_at").is_empty()));
     v.insert("auto.telegram".into(), json!(saved["telegram_enabled"].as_bool().unwrap_or(true)));

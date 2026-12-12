@@ -503,6 +503,11 @@ impl Janela {
                     None => Ok(()),
                 }
             }
+            // F03.14: o gerador novo, criado na recarga, passa o prazo ao worker que já está de pé
+            Plano::ManterModelo => match self.api.put("/config/runtime", json!({"local_model_keep_min": crate::janela_cfg::minutos_manter(pick)})).await {
+                Ok(_) => self.api.reconfigure().await.map(|_| ()),
+                Err(e) => Err(e),
+            },
             Plano::Inicio => orion_client::onboarding::set_autostart(on),
             Plano::Apelido => self.apelido(value.as_str().unwrap_or("")).await,
             Plano::Telegram => {
@@ -659,6 +664,8 @@ enum Plano {
     Recurso,
     /// Tom e instruções extras das respostas (`tone_directness`, `tone_custom`).
     Tom,
+    /// Minutos que o modelo local fica carregado depois da resposta (`local_model_keep_min`).
+    ManterModelo,
     Inicio,
     /// Como o Orion te chama: nome do perfil (`/config/name`).
     Apelido,
@@ -688,6 +695,7 @@ fn plano_cfg(key: &str) -> Plano {
         "call" => Plano::Apelido,
         "maestro" => Plano::Maestro,
         k if crate::janela_avisos::e_telegram(k) => Plano::Telegram,
+        "local.keep" => Plano::ManterModelo,
         k if crate::janela_cfg::e_recurso(k) => Plano::Recurso,
         "tone" | "tone_text" => Plano::Tom,
         k => SOURCES.iter().find(|(chave, _)| *chave == k).map_or(Plano::Local, |(_, campo)| Plano::Fonte(campo)),
