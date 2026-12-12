@@ -7132,6 +7132,7 @@ dependencies = [
  "orion-policy",
  "orion-store",
  "orion-testkit",
+ "orion-vault",
  "orion-voice",
  "ort",
  "parking_lot",

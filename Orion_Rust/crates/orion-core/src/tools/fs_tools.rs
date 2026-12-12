@@ -7,7 +7,7 @@ use super::registry::{obj, Tool};
 use crate::util::expanduser;
 use serde_json::{json, Value};
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Bytes por chamada.
 pub const MAX_ESCRITA: usize = 5 * 1024 * 1024;
@@ -78,13 +78,15 @@ fn destino(arquivo: &Path, criterio: &str) -> std::io::Result<String> {
     })
 }
 
-pub fn fs_tools() -> Vec<Tool> {
+/// `vault`: a pasta do vault, quando configurada. Texto com segredo ou dado pessoal não é gravado lá dentro
+/// (F02.24, `vault_guard`); fora do vault a política continua decidindo sozinha.
+pub fn fs_tools(vault: Option<PathBuf>) -> Vec<Tool> {
     vec![
         Tool::sync(
             "escrever_arquivo",
-            "Grava texto num arquivo ('w' sobrescreve, 'a' acrescenta). Fora das pastas seguras (Documents, Downloads, Desktop) ou em arquivo sensível, pede confirmação do Antônio.",
+            "Grava texto num arquivo ('w' sobrescreve, 'a' acrescenta). Fora das pastas seguras (Documents, Downloads, Desktop) ou em arquivo sensível, pede confirmação do Antônio. No vault, texto com chave, senha ou dado pessoal é recusado.",
             obj(json!({"path": {"type": "string"}, "conteudo": {"type": "string"}, "modo": {"type": "string", "enum": ["w", "a"]}}), &["path", "conteudo"]),
-            |a| {
+            move |a| {
                 let modo = a.s_or("modo", "w");
                 if modo != "w" && modo != "a" {
                     return Ok(json!({"erro": "modo inválido: use 'w' (sobrescrever) ou 'a' (acrescentar)"}));
@@ -96,6 +98,9 @@ pub fn fs_tools() -> Vec<Tool> {
                 let alvo = expanduser(&a.s("path")?);
                 if alvo.is_dir() {
                     return Ok(json!({"erro": format!("é uma pasta, não um arquivo: {}", alvo.display())}));
+                }
+                if let Err(e) = crate::vault_guard::checar_destino(vault.as_deref(), &alvo, &String::from_utf8_lossy(&dados)) {
+                    return Ok(json!({"erro": e}));
                 }
                 if let Some(p) = alvo.parent() {
                     std::fs::create_dir_all(p)?;

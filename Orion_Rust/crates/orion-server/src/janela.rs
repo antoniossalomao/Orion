@@ -550,13 +550,12 @@ impl Janela {
         self.api.put("/canvas-config", json!({"maestro": agente})).await.map(|_| ())
     }
 
+    /// Pelo interruptor só desliga; ligar pede a senha no diálogo (`liberar.tools.N`, F02.17).
     async fn ferramenta(&self, i: usize, on: bool) -> Result<(), String> {
-        let mut t = self.api.get("/config/tools").await?;
-        let k = ["desktop_tools", "web_tools", "without_confirmation"].get(i).ok_or("ferramenta desconhecida")?;
-        t[k] = json!(on);
-        let body = json!({"desktop_tools":t["desktop_tools"].as_bool().unwrap_or(false),"web_tools":t["web_tools"].as_bool().unwrap_or(false),
-            "without_confirmation":t["without_confirmation"].as_bool().unwrap_or(false)});
-        self.api.put("/config/tools", body).await.map(|_| ())
+        if on {
+            return Err("Liberar ferramentas pede a sua senha.".into());
+        }
+        crate::janela_cfg::ferramentas(&self.api, i, false, None).await
     }
 
     async fn cfg_action(&self, name: &str, arg: &Value) -> Result<Value, String> {

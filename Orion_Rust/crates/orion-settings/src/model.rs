@@ -99,8 +99,27 @@ pub struct Ask {
     pub ok: &'static str,
 }
 
+/// F02.17: campo da senha do Orion nos diálogos de mudança sensível; vai junto no `arg` como `senha`.
+const SENHA: Field = Field { key: "senha", label: "Sua senha do Orion", placeholder: "Para confirmar", secret: true };
+
 const fn chave(title: &'static str, note: &'static str) -> Ask {
-    Ask { title, note, fields: &[Field { key: "value", label: "Chave de API", placeholder: "Cole a chave aqui", secret: true }], ok: "Guardar" }
+    Ask { title, note, fields: &[Field { key: "value", label: "Chave de API", placeholder: "Cole a chave aqui", secret: true }, SENHA], ok: "Guardar" }
+}
+
+const fn liberar(title: &'static str, note: &'static str) -> Ask {
+    Ask { title, note, fields: &[SENHA], ok: "Ligar" }
+}
+
+/// Interruptores que só ligam com a senha (F02.17): ao ligar, abre o diálogo e manda a ação devolvida; desligar
+/// é direto.
+pub fn ask_on(key: &str) -> Option<(&'static str, Ask)> {
+    Some(match key {
+        "tools.0" => ("liberar.tools.0", liberar("Ligar ferramentas do computador", "O Orion vai poder mexer em arquivos, abrir aplicativos e rodar comandos neste computador. Confirme com a sua senha.")),
+        "tools.1" => ("liberar.tools.1", liberar("Ligar ferramentas da web", "O Orion vai poder buscar e abrir páginas com os serviços configurados. Confirme com a sua senha.")),
+        "tools.2" => ("liberar.tools.2", liberar("Agir sem confirmação", "O Orion deixa de pedir aprovação a cada ação onde ela não é obrigatória. Confirme com a sua senha.")),
+        "auto" => ("liberar.auto", liberar("Ligar o modo autônomo", "O Orion pode dar mais passos por pedido. Confirme com a sua senha.")),
+        _ => return None,
+    })
 }
 
 /// Ações que pedem texto antes de ir ao principal.
@@ -109,6 +128,12 @@ pub fn ask(action: &str) -> Option<Ask> {
         "key.gemini" => chave("Chave do Gemini", "Vai para o cofre do sistema e vale na hora para o chat e a voz."),
         "key.groq" => chave("Chave do Groq", "Vai para o cofre do sistema e vale na hora para o chat."),
         "key.cohere" => chave("Chave do Cohere", "Vai para o cofre do sistema e vale na hora para o chat."),
+        "export" => Ask {
+            title: "Exportar backup",
+            note: "Banco e configurações num arquivo criptografado. Confirme com a sua senha e depois escolha a pasta.",
+            fields: &[SENHA],
+            ok: "Continuar",
+        },
         "mcp.add" => Ask {
             title: "Adicionar servidor MCP",
             note: "Comando local: caminho completo do programa e os argumentos. O Orion vai executar esse comando neste computador; só adicione o que você confia. Endereço: https (http só em localhost).",
@@ -673,8 +698,8 @@ mod tests {
     fn acoes_que_pedem_texto() {
         for k in ["key.gemini", "key.groq", "key.cohere"] {
             let a = ask(k).unwrap();
-            assert_eq!(a.fields.len(), 1);
-            assert!(a.fields[0].secret, "{k}: chave aparece na tela");
+            assert_eq!(a.fields.iter().map(|f| f.key).collect::<Vec<_>>(), ["value", "senha"]);
+            assert!(a.fields.iter().all(|f| f.secret), "{k}: chave ou senha aparece na tela");
         }
         let mcp = ask("mcp.add").unwrap();
         assert_eq!(mcp.fields.iter().map(|f| f.key).collect::<Vec<_>>(), ["id", "target"]);
