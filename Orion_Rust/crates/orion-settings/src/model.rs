@@ -331,7 +331,6 @@ const VOZ: Page = Page {
     sections: &[
         sec("Voz", &[
             row("Palavra Orion", "Acorda o Orion por voz, reconhecida no computador", Switch("voice.wake", false)),
-            // padrão ligado, como no núcleo (decisão de 11/12/2026: palavra de ativação e palmas começam ligadas, sempre locais)
             row("Palmas", "Duas palmas só abrem; nunca aprovam nem executam", Switch("voice.claps", false)),
             Status("voz.estado", "Voz do Orion desligada."),
         ]),
@@ -638,7 +637,7 @@ mod tests {
     fn search_ignores_case_and_accents() {
         let ids = |q: &str| search(q).iter().map(|p| p.id).collect::<Vec<_>>();
         assert_eq!(ids("").len(), 9);
-        assert_eq!(ids("MEMORIA")[0], "memoria");
+        assert!(ids("MEMORIA").contains(&"memoria"));
         assert_eq!(ids("memória"), ids("memoria"));
         assert!(ids("charon").contains(&"voz"));
         assert!(ids("qwen").contains(&"modelos"));

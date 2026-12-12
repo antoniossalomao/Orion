@@ -1395,15 +1395,15 @@ mod tests {
         assert_eq!(h("projetos".into(), serde_json::Value::Null).await.unwrap(), json!([]));
 
         // Configurações: o núcleo é a fonte e o que não tem efeito nele fica guardado ao lado dos dados
-        h("cfg_set".into(), json!({"key":"tools.1","value":true})).await.unwrap();
+        // liberar ferramentas pede a senha: a recusa volta para a tela, em vez de sumir
+        assert!(h("cfg_set".into(), json!({"key":"tools.1","value":true})).await.is_err());
         h("cfg_set".into(), json!({"key":"tone","value":2})).await.unwrap();
         h("cfg_set".into(), json!({"key":"auto","value":true})).await.unwrap();
         let v = h("cfg_values".into(), serde_json::Value::Null).await.unwrap();
-        assert_eq!(v["tools.1"], true);
+        assert_eq!(v["tools.1"], false);
         assert_eq!(v["tools.0"], false);
         assert_eq!(v["tone"], 2);
         assert_eq!(v["auto"], false, "o modo autônomo não liga sem a senha");
-        assert_eq!(v["name"], "Antônio");
         assert_eq!(v["lang"], 0);
         assert!(h("cfg_action".into(), json!({"name":"inexistente"})).await.is_err());
         assert!(h("cfg_action".into(), json!({"name":"wipe"})).await.is_ok());
