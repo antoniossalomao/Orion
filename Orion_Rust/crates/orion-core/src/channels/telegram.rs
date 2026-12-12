@@ -55,7 +55,23 @@ static LEMBRETE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^lem:(\d{1,9}):
 static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^https?://\S+$").unwrap());
 static REF_LEMBRETE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^reminder:(\d{1,9})(?::n\d+)?$").unwrap());
 
-pub const BOAS_VINDAS: &str = "Orion aqui. Escreva o que precisa e eu respondo.\n\n/nova — começa uma conversa nova (a atual fica arquivada)\n/ler <link> — guarda para ler depois (resumo de 5 linhas no vault)\n/capturar — guarda no vault o próximo texto, link, foto ou voz (ou /capturar <texto>)\n/briefing — o que há para hoje\n/status — pânico, modos, aprovações e nuvem num relance\n/nuvem — tarefas na nuvem e o estado de cada uma\n/painel — modelos, CLIs, aprovações e política num só lugar\n/tela — memória da tela: estado, pausar, retomar ou limpar\n/camera [pergunta] — uma foto da webcam, descrita (pede aprovação no app)\n/panico — corta rede, execução, tela e escuta; /panico sair para voltar\n/ajuda — mostra isto de novo\n\nAções que mexem no computador chegam aqui com botões para aprovar ou negar.";
+pub const BOAS_VINDAS: &str = "Orion aqui. Escreva o que precisa e eu respondo.\n\n/nova — começa uma conversa nova (a atual fica arquivada)\n/ler <link> — guarda para ler depois (resumo de 5 linhas no vault)\n/capturar — guarda no vault o próximo texto, link, foto ou voz (ou /capturar <texto>)\n/briefing — o que há para hoje (/briefing voz manda também em áudio)\n/status — pânico, modos, aprovações e nuvem num relance\n/nuvem — tarefas na nuvem e o estado de cada uma\n/painel — modelos, CLIs, aprovações e política num só lugar\n/tela — memória da tela: estado, pausar, retomar ou limpar\n/camera [pergunta] — uma foto da webcam, descrita (pede aprovação no app)\n/panico — corta rede, execução, tela e escuta; /panico sair para voltar\n/ajuda — mostra isto de novo\n\nAções que mexem no computador chegam aqui com botões para aprovar ou negar.";
+
+/// `/briefing voz` (ou `audio`, `falado`) pede o briefing também em áudio.
+pub fn briefing_falado(arg: &str) -> bool {
+    matches!(orion_ai::router::sem_acento(arg.trim()).as_str(), "voz" | "audio" | "falado")
+}
+
+/// Texto do briefing sem marcas que a voz leria em voz alta (marcadores, negrito, travessões).
+pub fn para_fala(t: &str) -> String {
+    t.lines()
+        .map(|l| l.trim().trim_start_matches(['•', '-', '*', '#']).trim().replace("**", "").replace(" — ", ", "))
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join(". ")
+        .replace(":.", ":")
+        .replace("..", ".")
+}
 
 /// Lista do `/nuvem`: uma linha por tarefa, as mais novas primeiro.
 pub fn texto_nuvem(t: &[crate::nuvem::TarefaNuvem]) -> String {
@@ -604,6 +620,14 @@ impl TelegramChannel {
                     .await
                     .unwrap_or_default();
                 self.dizer(chat_id, &r).await;
+                // F15.16: `/briefing voz` também manda o briefing falado (pedido seu; no pânico não fala)
+                if briefing_falado(&arg()) {
+                    if self.speaker.lock().is_none() {
+                        self.dizer(chat_id, "Voz desligada: ligue a voz nas Configurações para ouvir o briefing.").await;
+                    } else if !panico && self.send_audio_reply(chat_id, &para_fala(&r)).await.is_err() {
+                        self.dizer(chat_id, "Não consegui gerar o áudio do briefing agora.").await;
+                    }
+                }
             }
             "/nova" => {
                 if let Ok(atual) = self.memory.active_session(CANAL) {
@@ -1111,6 +1135,8 @@ mod tests {
         assert!(r.find("tarefa b").unwrap() < r.find("tarefa a").unwrap());
         assert_eq!(texto_nuvem(&[]), "Nenhuma tarefa na nuvem.");
         assert!(BOAS_VINDAS.contains("/status") && BOAS_VINDAS.contains("/nuvem"));
+        assert!(briefing_falado("Voz") && briefing_falado(" áudio ") && !briefing_falado(""));
+        assert_eq!(para_fala("Bom dia.\n• **10:00** — reunião\n\n- comprar pão"), "Bom dia.. 10:00, reunião. comprar pão".replace("..", "."));
     }
 
     use super::*;
