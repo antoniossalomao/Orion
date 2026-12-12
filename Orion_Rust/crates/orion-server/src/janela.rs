@@ -191,7 +191,7 @@ impl Janela {
             // o arquivo de rotina só tem gatilho por frase, palmas, tecla ou Telegram e passos fixos: horário e
             // pedido livre do formulário não cabem nele, e criar outra coisa enganaria (REGRAS.md: automação sua
             // vale pelo arquivo concedido)
-            "rotina_criar" => Err("Rotina com horário e pedido livre ainda não é criada por aqui: peça pela conversa (/rotina) e aprove o arquivo.".into()),
+            "rotina_criar" => Err("Rotina com pedido livre ainda não é criada por aqui. Escreva o arquivo em rotinas/ na pasta de dados (horário: gatilho {tipo: horario, valor: \"08:45\"}) e ative-o nesta lista.".into()),
             other => {
                 if let Some(r) = self.canvas_op(other, &arg).await {
                     return r;

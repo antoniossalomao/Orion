@@ -972,7 +972,9 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
             let tb = orion_core::tarefas_bg::TarefasBg::new(memory.clone(), ops.clone(), a.clone(), Some(custos.clone()), Some(modos.clone()));
             let tb = Arc::new(tb);
             tb.retomar_fila();
-            (Some(Arc::new(ex)), Some(tb))
+            let ex = Arc::new(ex);
+            relogio_de_rotinas(rotinas.clone(), ex.clone());
+            (Some(ex), Some(tb))
         }
         None => (None, None),
     };
@@ -1505,4 +1507,29 @@ mod tests {
         assert_eq!(nome_do_usuario(Some(&perfil)), "Maria");
         assert_eq!(nome_do_usuario(None), orion_core::jobs::JobsConfig::default().nome);
     }
+}
+
+/// Gatilho `horario` das rotinas (F12.11): a cada minuto novo, roda as concedidas daquele HH:MM.
+/// O executor confere concessão, pânico e não perturbe (REGRAS.md: automação sua vale pelo arquivo
+/// concedido; pânico é corte; não perturbe só segura).
+fn relogio_de_rotinas(rotinas: Arc<orion_core::rotinas::RotinaStore>, ex: Arc<orion_core::rotinas::Executor>) {
+    tokio::spawn(async move {
+        let mut ultimo = String::new();
+        loop {
+            let agora = chrono::Local::now().format("%H:%M").to_string();
+            if agora != ultimo {
+                ultimo = agora.clone();
+                let (r, a) = (rotinas.clone(), agora.clone());
+                let devidas = tokio::task::spawn_blocking(move || r.devidas(&a)).await.unwrap_or_default();
+                for nome in devidas {
+                    let ex = ex.clone();
+                    tokio::spawn(async move {
+                        let r = ex.executar(&nome, "horario").await;
+                        tracing::info!(target: "orion.audit", "rotina_horario rotina={nome} status={}", r.status);
+                    });
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+        }
+    });
 }

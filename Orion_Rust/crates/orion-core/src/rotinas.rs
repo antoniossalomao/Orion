@@ -22,6 +22,7 @@ use std::sync::{Arc, LazyLock};
 use unicode_normalization::UnicodeNormalization;
 
 static NOME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z0-9][a-z0-9_-]{0,31}$").unwrap());
+static HORARIO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([01]\d|2[0-3]):[0-5]\d$").unwrap());
 static FERRAMENTA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z][a-z0-9_]{0,63}$").unwrap());
 pub const MAX_ARQUIVO: u64 = 16 * 1024;
 pub const MAX_PASSOS: usize = 20;
@@ -31,7 +32,7 @@ pub const DIRETAS: [&str; 1] = ["controlar_midia"];
 pub const LIBERAVEIS: [&str; 1] = ["abrir_app"];
 pub const TIPO: &str = "rotina";
 /// O não perturbe segura estes.
-pub const GATILHOS_AUTOMATICOS: [&str; 2] = ["palmas", "tecla"];
+pub const GATILHOS_AUTOMATICOS: [&str; 3] = ["palmas", "tecla", "horario"];
 
 pub fn normalizar_frase(texto: &str) -> String {
     let sem: String = texto.to_lowercase().nfkd().filter(|c| !unicode_normalization::char::is_combining_mark(*c)).collect();
@@ -81,7 +82,7 @@ impl Rotina {
             return Err(format!("passos: entre 1 e {MAX_PASSOS}"));
         }
         for g in &self.gatilhos {
-            if !["frase", "palmas", "tecla", "telegram"].contains(&g.tipo.as_str()) {
+            if !["frase", "palmas", "tecla", "telegram", "horario"].contains(&g.tipo.as_str()) {
                 return Err(format!("gatilhos: tipo '{}' inválido", g.tipo));
             }
             if g.valor.as_ref().is_some_and(|v| v.chars().count() > 80) {
@@ -89,6 +90,9 @@ impl Rotina {
             }
             if g.tipo == "frase" && g.valor.as_deref().is_none_or(|v| normalizar_frase(v).is_empty()) {
                 return Err("gatilho 'frase' precisa de um valor".into());
+            }
+            if g.tipo == "horario" && g.valor.as_deref().is_none_or(|v| !HORARIO.is_match(v.trim())) {
+                return Err("gatilho 'horario' precisa de um valor HH:MM (ex.: 08:45)".into());
             }
         }
         if let Some(ruim) = self.liberar.iter().find(|x| !LIBERAVEIS.contains(&x.as_str())) {
@@ -206,6 +210,17 @@ impl RotinaStore {
     }
 
     /// A rotina concedida cuja frase bate exatamente (sem acento, caixa nem pontuação).
+    /// Rotinas concedidas com gatilho `horario` igual a `hhmm` (F12.11). Quem roda decide o executor,
+    /// que ainda confere a concessão, o pânico e o não perturbe.
+    pub fn devidas(&self, hhmm: &str) -> Vec<String> {
+        self.listar()
+            .into_iter()
+            .filter(|c| c.estado == "concedida")
+            .filter(|c| c.rotina.as_ref().is_some_and(|r| r.gatilhos.iter().any(|g| g.tipo == "horario" && g.valor.as_deref().map(str::trim) == Some(hhmm))))
+            .map(|c| c.nome)
+            .collect()
+    }
+
     pub fn por_frase(&self, texto: &str) -> Option<Carregada> {
         let alvo = normalizar_frase(texto);
         if alvo.is_empty() {
@@ -266,6 +281,7 @@ impl Executor {
         let exige: Option<&[&str]> = match origem {
             "frase" => Some(&["frase"]),
             "telegram" => Some(&["telegram", "frase"]),
+            "horario" => Some(&["horario"]),
             _ => None,
         };
         if exige.is_some_and(|e| !rotina.gatilhos.iter().any(|g| e.contains(&g.tipo.as_str()))) {
