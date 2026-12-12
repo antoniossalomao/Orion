@@ -252,75 +252,48 @@ button:focus-visible, [role="menuitem"]:focus-visible { outline: none; }
 .ttl-btn .ttl-pin { display: inline-flex; width: 13px; height: 13px; margin-right: 6px; color: var(--accent, #a9d3db); }
 .ttl-btn .ttl-pin svg { width: 13px; height: 13px; }
 
-/* ======== v2 do chat: cabeçalho de vidro, bolhas com o acento, ferramentas em chip, aprovação em cartão e composer de vidro ======== */
-.chat { position: relative; isolation: isolate; }
-.chat::before { content: ""; position: absolute; z-index: -1; inset: auto 10% 0; height: 46%; pointer-events: none;
-  background: radial-gradient(60% 70% at 50% 100%, rgba(74,140,153,.10), transparent 70%), radial-gradient(40% 50% at 80% 100%, rgba(90,96,190,.07), transparent 70%); }
-.chat-head { position: relative; z-index: 2; background: rgba(10,11,14,.55); backdrop-filter: blur(10px); border-bottom-color: rgba(255,255,255,.06); }
-.msgs { -webkit-mask: linear-gradient(to bottom, transparent 0, #000 22px, #000 calc(100% - 18px), transparent 100%); mask: linear-gradient(to bottom, transparent 0, #000 22px, #000 calc(100% - 18px), transparent 100%); }
-/* sua mensagem: vidro com um toque do acento */
-.bub { border: 1px solid rgba(74,140,153,.28); background: linear-gradient(180deg, rgba(74,140,153,.16), rgba(74,140,153,.07)); box-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 10px 26px -18px rgba(0,0,0,.8); color: #eef2f4; }
-.mrow.user:hover .bub { border-color: rgba(74,140,153,.45); }
-/* modelo que respondeu: chip com ponto */
-.mrow.bot .via { display: inline-flex; align-items: center; gap: 6px; width: fit-content; padding: 2px 9px 2px 7px; border-radius: 99px; border: 1px solid rgba(255,255,255,.07); background: rgba(255,255,255,.025); }
-.mrow.bot .via::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #bfe4ea, var(--acc)); box-shadow: 0 0 6px rgba(74,140,153,.7); }
-/* ferramentas (call-chip / status-mark): cada uso vira um chip; a que roda tem anel girando */
-.tl { gap: 6px; }
-.tool { width: fit-content; max-width: 100%; padding: 4px 10px 4px 8px; border-radius: 9px; border: 1px solid rgba(255,255,255,.06); background: rgba(255,255,255,.022); }
-.tool .dot { width: 7px; height: 7px; background: var(--ok); box-shadow: 0 0 6px rgba(116,207,174,.5); opacity: 1; }
-.tool .dot.run { background: transparent; box-shadow: none; border: 1.5px solid rgba(74,140,153,.3); border-top-color: var(--acc); width: 10px; height: 10px; animation: spin .8s linear infinite; }
-.tool .td { padding: 1px 6px; border-radius: 5px; background: rgba(255,255,255,.04); color: var(--ink2); }
-/* aprovação (cartao-de-aprovacao, tema escuro): faixa âmbar, cabeçalho com ponto e ações à direita */
-.appr { position: relative; overflow: hidden; padding: 14px 16px 14px 20px; border-color: rgba(230,178,92,.32); background: linear-gradient(180deg, rgba(230,178,92,.08), rgba(230,178,92,.03)); }
-.appr::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: linear-gradient(180deg, #f0c27a, #c98f3a); }
-.appr .at b { display: flex; align-items: center; gap: 8px; color: #f3dcb3; }
-.appr .at b::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 3px rgba(230,178,92,.16); animation: appr-dot 2s ease-in-out infinite; }
-@keyframes appr-dot { 50% { box-shadow: 0 0 0 5px rgba(230,178,92,.06); } }
-.appr .at small { margin-top: 4px; padding: 3px 8px; width: fit-content; max-width: 100%; border-radius: 6px; background: rgba(0,0,0,.25); border: 1px solid rgba(255,255,255,.05); }
-.appr .ab .btn.primary { background: linear-gradient(180deg, #e9b866, #c98f3a); border-color: transparent; color: #241703; font-weight: 600; }
-.appr .ab .btn.primary:hover:not(:disabled) { background: linear-gradient(180deg, #f0c47a, #d29a45); }
-/* composer do chat: mesmo vidro com borda em gradiente do início */
-.cmp { border: 1px solid transparent; border-radius: 18px;
-  background: linear-gradient(180deg, rgba(20,23,30,.88), rgba(12,14,19,.92)) padding-box,
-              linear-gradient(135deg, rgba(74,140,153,.5), rgba(255,255,255,.07) 35%, rgba(255,255,255,.05) 65%, rgba(120,150,230,.36)) border-box;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 24px 60px -28px #000, 0 0 50px -28px rgba(74,140,153,.4); backdrop-filter: blur(8px); }
-.cmp:focus-within { border-color: transparent;
-  background: linear-gradient(180deg, rgba(22,26,34,.9), rgba(13,15,20,.93)) padding-box,
-              linear-gradient(135deg, rgba(110,180,195,.8), rgba(74,140,153,.25) 40%, rgba(255,255,255,.06) 65%, rgba(140,165,240,.55)) border-box;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 24px 60px -28px #000, 0 0 60px -22px rgba(74,140,153,.55); }
-.fine { opacity: .75; }
-@media (prefers-reduced-motion: reduce) { .appr .at b::before { animation: none; } }
-/* o chat agora fica sobre o mesmo céu do início (Fundo); o painel de contexto ganha vidro para não brigar com as estrelas */
-.content .oi > .chatrow { flex: 1; min-height: 0; }
-.chatrow .xp { background: rgba(9,10,13,.62); backdrop-filter: blur(10px); }
-
-/* ======== v2 da barra lateral e da casca ======== */
-/* barra de título: linha de baixo em gradiente do acento, apagando nas pontas */
-.app > .bar { position: relative; }
-.app > .bar::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; pointer-events: none;
-  background: linear-gradient(90deg, transparent, rgba(74,140,153,.35) 30%, rgba(120,150,230,.25) 70%, transparent); }
-/* barra lateral de vidro escuro, com névoa leve do acento no topo */
-.side { background: linear-gradient(180deg, rgba(74,140,153,.06), transparent 28%), rgba(9,10,13,.72); backdrop-filter: blur(12px); border-right-color: rgba(255,255,255,.06); }
-/* "Nova conversa" vira o botão principal da barra: pílula com borda em gradiente e + no acento */
-.side .nav > .item:first-child { margin-bottom: 6px; padding: 9px 12px; border: 1px solid transparent; border-radius: 11px; color: var(--ink);
-  background: linear-gradient(180deg, rgba(255,255,255,.045), rgba(255,255,255,.015)) padding-box, linear-gradient(#0e1014, #0e1014) padding-box,
-              linear-gradient(135deg, rgba(74,140,153,.55), rgba(255,255,255,.07) 45%, rgba(120,150,230,.3)) border-box;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 8px 22px -16px rgba(74,140,153,.6); }
-.side .nav > .item:first-child .gi { color: var(--acc); }
-.side .nav > .item:first-child:hover { background: linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.025)) padding-box, linear-gradient(#0e1014, #0e1014) padding-box,
-  linear-gradient(135deg, rgba(110,180,195,.8), rgba(255,255,255,.1) 45%, rgba(140,165,240,.45)) border-box; }
+/* ======== direção sóbria (pedido do Antônio, 12/12/2026): fundo preto, superfícies em cinza muito escuro,
+   bordas finas discretas e o azul petróleo usado pouco. Vale para tudo fora da tela inicial. ======== */
+.app { background: #000; }
+.app > .bar { background: #000; }
+.root { border-top-color: rgba(255,255,255,.06); }
+/* telas que usam o fundo do início (Memória): preto, sem névoa nem estrelas; o início continua como está */
+.content .oi:not(:has(.home)) { background: #000; }
+.content .oi:not(:has(.home)) > canvas.ceu { display: none; }
+/* barra lateral */
+.side { background: #000; border-right-color: rgba(255,255,255,.06); }
+.side .item.on { background: rgba(255,255,255,.06); }
+.side .item.on .gi { color: var(--ink); }
+.side .nav > .item:first-child { margin-bottom: 4px; border: 1px solid rgba(255,255,255,.08); border-radius: 10px; color: var(--ink); }
+.side .nav > .item:first-child:hover { border-color: rgba(255,255,255,.16); background: rgba(255,255,255,.04); }
 .side .nav > .item:first-child.on::before { display: none; }
-/* item ativo: pílula com um toque do acento e ícone aceso */
-.side .item.on { background: linear-gradient(90deg, rgba(74,140,153,.16), rgba(74,140,153,.04)); color: var(--ink); }
-.side .item.on .gi { color: #8fc7d2; }
-.side .item .gi { transition: color .2s, transform .2s var(--ease-out, var(--ease)); }
-.side .item:hover .gi { transform: translateX(1px); }
-/* títulos de seção com fio que some à direita */
-.side .head { display: flex; align-items: center; gap: 8px; }
-.side .head::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, rgba(255,255,255,.07), transparent); }
-/* projetos: pasta no acento quando ativa */
-.side .lists > .item .gi { color: var(--mute); }
-/* rodapé: cartão do usuário com anel em gradiente no avatar */
-.side-foot { background: rgba(255,255,255,.015); border-top-color: rgba(255,255,255,.06); }
-.side-foot .av { box-shadow: 0 0 0 2px rgba(9,10,13,1), 0 0 0 3.5px rgba(74,140,153,.55); }
-.side-foot .me:hover .av { box-shadow: 0 0 0 2px rgba(9,10,13,1), 0 0 0 3.5px rgba(143,199,210,.85); }
+.side-foot { border-top-color: rgba(255,255,255,.06); }
+/* chat: preto, cabeçalho com fio fino, bolhas e cartões em cinza escuro */
+.chat-head { background: #000; border-bottom-color: rgba(255,255,255,.06); }
+.chatrow .xp { background: #000; border-left-color: rgba(255,255,255,.06); }
+.msgs { -webkit-mask: linear-gradient(to bottom, transparent 0, #000 18px, #000 calc(100% - 14px), transparent 100%); mask: linear-gradient(to bottom, transparent 0, #000 18px, #000 calc(100% - 14px), transparent 100%); }
+.bub { background: #141518; border: 1px solid rgba(255,255,255,.07); color: #eceef0; }
+.mrow.user:hover .bub { border-color: rgba(255,255,255,.12); }
+.mrow.bot .via { display: inline-flex; align-items: center; gap: 6px; width: fit-content; }
+.mrow.bot .via::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--mute); }
+.tl { gap: 6px; }
+.tool { width: fit-content; max-width: 100%; padding: 4px 10px 4px 8px; border-radius: 8px; border: 1px solid rgba(255,255,255,.06); background: #0c0d0f; }
+.tool .dot { width: 6px; height: 6px; background: var(--ink2); box-shadow: none; opacity: .8; }
+.tool .dot.run { background: transparent; border: 1.5px solid rgba(255,255,255,.15); border-top-color: var(--ink); width: 10px; height: 10px; opacity: 1; animation: spin .8s linear infinite; }
+.tool .td { color: var(--mute); }
+/* aprovação: cartão neutro com borda fina, sem âmbar; o ponto discreto marca que espera você */
+.appr { border: 1px solid rgba(255,255,255,.1); background: #0c0d0f; animation: o-rise .3s var(--ease-out, var(--ease)) both; }
+.appr .at b { display: flex; align-items: center; gap: 8px; }
+.appr .at b::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--acc); }
+.appr .ab .btn.primary { background: #eceef0; border-color: transparent; color: #000; font-weight: 500; }
+.appr .ab .btn.primary:hover:not(:disabled) { background: #fff; }
+/* composer do chat e enviar: cinza escuro com borda fina; o enviar é claro sobre preto */
+.cmp { background: #0c0d0f; border: 1px solid rgba(255,255,255,.08); box-shadow: none; }
+.cmp:focus-within { border-color: rgba(255,255,255,.18); box-shadow: none; }
+.go { background: #eceef0; color: #000; box-shadow: none; }
+.go:not(:disabled):hover { background: #fff; box-shadow: none; transform: none; }
+.go:disabled { background: rgba(255,255,255,.12); color: var(--mute); opacity: 1; }
+.go.stop { background: rgba(255,255,255,.1); color: var(--ink); }
+.fine { opacity: .7; }
+/* menus e modais: superfícies cinza escuro com borda fina */
+.pop, .xmodal, .setwrap, .ov-pal, .ov-cap { background: #0c0d0f; border-color: rgba(255,255,255,.08); }
