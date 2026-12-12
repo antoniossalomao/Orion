@@ -160,8 +160,8 @@ pub fn apply_tool_permissions(
 /// Política com audit no banco: falha de gravação nega o que não for leitura
 /// (REGRAS.md: falha de auditoria nega a ação).
 pub fn build_policy(settings: &Settings, ops: Option<Arc<Operations>>) -> PolicyEngine {
-    let mut safe = orion_policy::paths::default_safe_roots();
-    safe.extend(settings.extra_safe_roots.iter().cloned());
+    // F10.23: Documentos, Downloads, Área de trabalho, a pasta dos projetos e as que você adicionou
+    let safe = orion_policy::paths::trusted_roots(&settings.repos, &settings.extra_safe_roots);
     let guard = PathGuard { protected_roots: vec![project_root()], safe_roots: safe, system_roots: orion_policy::paths::system_roots(), blocked_roots: settings.blocked_roots.clone() };
     let approvals = Arc::new(ApprovalStore::new(settings.approval_ttl_s, orion_policy::wall_clock()));
     PolicyEngine::new(guard).with_approvals(approvals).with_audit(Arc::new(move |evento| {

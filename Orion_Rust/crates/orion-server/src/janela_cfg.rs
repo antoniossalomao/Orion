@@ -137,6 +137,10 @@ pub async fn valores(api: &Api, dados: &Path, saved: &Value, v: &mut Map<String,
     let app = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
     let baixada = app.as_deref().and_then(orion_updater::staged_version);
     v.insert("sys.atualizacao".into(), json!([linha_atualizacao(env!("CARGO_PKG_VERSION"), baixada.as_deref())]));
+    if saved.is_object() {
+        v.insert("pastas.confiaveis".into(), linhas_confiaveis(saved));
+        v.insert("pastas.bloqueadas".into(), linhas_bloqueadas(saved));
+    }
     let perfil = orion_core::onboarding::Profile::load(dados).ok().flatten();
     let pasta = saved["backup_dir"].as_str().filter(|p| !p.is_empty()).map(PathBuf::from).or_else(|| perfil.as_ref().and_then(|p| p.backup.clone())).or_else(|| perfil.as_ref().filter(|p| p.drive_backup).map(|_| dados.join("backups")));
     let drive = perfil.as_ref().is_some_and(|p| p.drive_backup);
@@ -180,6 +184,10 @@ pub async fn acao(api: &Api, dados: &Path, name: &str, arg: &Value) -> Option<Re
         "avatar.pick" => trocar_avatar(dados).await,
         "face.enroll" => api.post("/resources/face/enroll", json!({})).await.map(|r| json!(format!("Rosto cadastrado com {} fotos.", r["samples"].as_i64().unwrap_or(0)))),
         "face.delete" => api.post("/resources/face/delete", json!({})).await.map(|_| json!("Rosto apagado deste computador.")),
+        "pastas.confiar" => adicionar_pasta(api, dados, Lista::Confiaveis).await,
+        "pastas.bloquear" => adicionar_pasta(api, dados, Lista::Bloqueadas).await,
+        "pastas.desconfiar" => remover_pasta(api, Lista::Confiaveis, s(arg, "id")).await,
+        "pastas.desbloquear" => remover_pasta(api, Lista::Bloqueadas, s(arg, "id")).await,
         _ => return None,
     })
 }
@@ -355,6 +363,175 @@ pub fn guardar_avatar(dados: &Path, bytes: &[u8]) -> Result<(), String> {
         let _ = std::fs::remove_file(dados.join(outro));
     }
     Ok(())
+}
+
+// ---------- pastas confiáveis e bloqueadas (F10.23, F02.23) ----------
+
+/// Qual lista de pastas a ação muda nas preferências de recursos.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lista {
+    /// `extra_safe_roots`: o Orion grava sem pedir confirmação.
+    Confiaveis,
+    /// `blocked_roots`: nada é lido nem gravado, com ou sem autorização.
+    Bloqueadas,
+}
+
+impl Lista {
+    fn campo(self) -> &'static str {
+        match self {
+            Lista::Confiaveis => "extra_safe_roots",
+            Lista::Bloqueadas => "blocked_roots",
+        }
+    }
+    fn acao_remover(self) -> &'static str {
+        match self {
+            Lista::Confiaveis => "pastas.desconfiar",
+            Lista::Bloqueadas => "pastas.desbloquear",
+        }
+    }
+}
+
+/// Lista de caminhos de um campo das preferências salvas.
+fn caminhos(saved: &Value, campo: &str) -> Vec<String> {
+    saved[campo].as_array().map(|a| a.iter().filter_map(Value::as_str).filter(|p| !p.trim().is_empty()).map(str::to_string).collect()).unwrap_or_default()
+}
+
+fn mesma_pasta(a: &str, b: &str) -> bool {
+    orion_policy::paths::norm(a) == orion_policy::paths::norm(b)
+}
+
+/// Confere a pasta escolhida antes de ela entrar numa lista e devolve o caminho resolvido (`~`, `..` e
+/// links), que é o que a política compara. Pura: o chamador passa a pasta pessoal, a de dados e as listas.
+pub fn validar_pasta(escolhida: &str, lista: Lista, saved: &Value, home: &Path, dados: &Path) -> Result<String, String> {
+    let escolhida = escolhida.trim();
+    if escolhida.is_empty() || !Path::new(escolhida).is_absolute() {
+        return Err("Escolha uma pasta com o caminho completo.".into());
+    }
+    if !Path::new(escolhida).is_dir() {
+        return Err("Essa pasta não existe neste computador.".into());
+    }
+    let resolvida = orion_policy::paths::resolved_display(escolhida);
+    if Path::new(&resolvida).parent().is_none() {
+        return Err("Escolha uma pasta, não a raiz de um disco.".into());
+    }
+    let home = home.to_string_lossy();
+    if mesma_pasta(&resolvida, &home) || Path::new(home.as_ref()).parent().is_some_and(|p| mesma_pasta(&resolvida, &p.to_string_lossy())) {
+        return Err("Escolha uma pasta dentro da sua pasta pessoal, não ela inteira.".into());
+    }
+    let atuais = caminhos(saved, lista.campo());
+    if atuais.iter().any(|p| mesma_pasta(p, &resolvida)) {
+        return Err("Essa pasta já está na lista.".into());
+    }
+    if atuais.len() >= 50 {
+        return Err("A lista chegou ao limite de 50 pastas. Remova uma antes.".into());
+    }
+    if lista == Lista::Confiaveis {
+        let guarda = orion_policy::PathGuard::default();
+        if guarda.check_system(&resolvida).is_some() {
+            return Err("Pastas do sistema não viram confiáveis: cada leitura ou gravação nelas pede sua aprovação.".into());
+        }
+        let alvo = orion_policy::paths::norm(&resolvida);
+        let dentro = |raiz: &str| {
+            let raiz = orion_policy::paths::norm(raiz);
+            let sep = std::path::MAIN_SEPARATOR;
+            alvo == raiz || alvo.starts_with(&format!("{}{sep}", raiz.trim_end_matches(['/', '\\'])))
+        };
+        if dentro(&dados.to_string_lossy()) {
+            return Err("A pasta de dados do Orion não vira confiável: lá ficam o banco e as configurações.".into());
+        }
+        if caminhos(saved, "blocked_roots").iter().any(|b| dentro(b)) {
+            return Err("Essa pasta está bloqueada. Desbloqueie antes de confiar nela.".into());
+        }
+    }
+    Ok(resolvida)
+}
+
+/// Grava a lista nova nas preferências e reconstrói o núcleo, para valer sem reabrir o Orion.
+async fn aplicar_lista(api: &Api, lista: Lista, nova: Vec<String>, feito: String) -> Result<Value, String> {
+    let r = api.put("/config/runtime", json!({(lista.campo()): nova})).await?;
+    let toast = match api.reconfigure().await {
+        Ok(_) => feito,
+        Err(e) => format!("{feito} Ainda não valeu: {e}"),
+    };
+    let saved = &r["saved"];
+    Ok(json!({"toast": toast, "values": {"pastas.confiaveis": linhas_confiaveis(saved), "pastas.bloqueadas": linhas_bloqueadas(saved)}}))
+}
+
+async fn adicionar_pasta(api: &Api, dados: &Path, lista: Lista) -> Result<Value, String> {
+    let escolhida = tokio::task::spawn_blocking(|| orion_client::onboarding::choose(orion_client::onboarding::Field::Vault)).await.map_err(|e| e.to_string())??;
+    let Some(escolhida) = escolhida else { return Ok(Value::Null) };
+    let saved = api.get("/config/runtime").await?["saved"].clone();
+    let home = orion_core::downloads::dirs_home();
+    let pasta = validar_pasta(&escolhida, lista, &saved, &home, dados)?;
+    let mut nova = caminhos(&saved, lista.campo());
+    nova.push(pasta.clone());
+    let feito = match lista {
+        Lista::Confiaveis => format!("{pasta} agora é confiável."),
+        Lista::Bloqueadas => format!("{pasta} bloqueada. Notas do vault dentro dela saem da busca na próxima indexação."),
+    };
+    aplicar_lista(api, lista, nova, feito).await
+}
+
+/// Sem `id`, devolve a escolha das pastas que dá para tirar; com `id`, tira essa pasta da lista.
+async fn remover_pasta(api: &Api, lista: Lista, id: &str) -> Result<Value, String> {
+    let saved = api.get("/config/runtime").await?["saved"].clone();
+    let atuais = caminhos(&saved, lista.campo());
+    if id.is_empty() {
+        if atuais.is_empty() {
+            return Ok(json!(match lista {
+                Lista::Confiaveis => "Nenhuma pasta adicionada por você. As padrão e a dos projetos ficam.",
+                Lista::Bloqueadas => "Nenhuma pasta bloqueada.",
+            }));
+        }
+        return Ok(json!({"pick": escolha_remover(lista, &atuais)}));
+    }
+    let nova: Vec<String> = atuais.iter().filter(|p| p.as_str() != id).cloned().collect();
+    if nova.len() == atuais.len() {
+        return Err("Essa pasta não está mais na lista.".into());
+    }
+    let feito = match lista {
+        Lista::Confiaveis => format!("{id} não é mais confiável: gravar lá volta a pedir confirmação."),
+        Lista::Bloqueadas => format!("{id} desbloqueada."),
+    };
+    aplicar_lista(api, lista, nova, feito).await
+}
+
+/// Escolha das pastas que você mesmo pôs na lista (as padrão não saem daqui).
+pub fn escolha_remover(lista: Lista, atuais: &[String]) -> Value {
+    let titulo = match lista {
+        Lista::Confiaveis => "Remover pasta confiável",
+        Lista::Bloqueadas => "Desbloquear pasta",
+    };
+    let itens: Vec<Value> = atuais.iter().map(|p| json!({"id": p, "title": p, "desc": ""})).collect();
+    json!({"title": titulo, "then": lista.acao_remover(), "items": itens})
+}
+
+/// Pastas confiáveis para a tela: as padrão do sistema, a dos projetos e as suas, cada uma com a origem.
+pub fn linhas_confiaveis(saved: &Value) -> Value {
+    let projetos: Vec<PathBuf> = caminhos(saved, "repos").into_iter().map(PathBuf::from).collect();
+    let suas: Vec<PathBuf> = caminhos(saved, "extra_safe_roots").into_iter().map(PathBuf::from).collect();
+    let padrao = orion_policy::paths::default_safe_roots();
+    let e = |lista: &[PathBuf], p: &Path| lista.iter().any(|x| mesma_pasta(&x.to_string_lossy(), &p.to_string_lossy()));
+    Value::Array(
+        orion_policy::paths::trusted_roots(&projetos, &suas)
+            .iter()
+            .map(|p| {
+                let (desc, badge) = if e(&padrao, p) {
+                    ("Padrão do sistema", "padrão")
+                } else if e(&projetos, p) {
+                    ("Pasta dos projetos, escolhida no primeiro uso", "projetos")
+                } else {
+                    ("Adicionada por você", "sua")
+                };
+                json!({"title": p.to_string_lossy(), "desc": desc, "badge": badge, "tone": "plain"})
+            })
+            .collect(),
+    )
+}
+
+/// Pastas bloqueadas para a tela.
+pub fn linhas_bloqueadas(saved: &Value) -> Value {
+    Value::Array(caminhos(saved, "blocked_roots").iter().map(|p| json!({"title": p, "desc": "Nada daqui é lido nem gravado pelo Orion", "badge": "bloqueada", "tone": "warn"})).collect())
 }
 
 // ---------- linhas para a tela (puras, testáveis) ----------
