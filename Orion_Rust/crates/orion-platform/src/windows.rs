@@ -8,7 +8,7 @@ use tray_icon::{
     Icon, TrayIcon, TrayIconBuilder,
 };
 
-/// Vive na thread da UI; iced fornece o laço de mensagens do Windows.
+/// Vive na thread que roda o laço de mensagens do Windows (a que [`spawn_shell`] abre).
 pub struct NativeShell {
     _tray: TrayIcon,
     keys: GlobalHotKeyManager,
