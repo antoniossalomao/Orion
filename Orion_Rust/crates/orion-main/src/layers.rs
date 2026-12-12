@@ -20,6 +20,8 @@ pub struct Ov {
     qcap_open: Signal<bool>,
     qcap_text: Signal<String>,
     qcap_kind: Signal<CapKind>,
+    /// "Isso?" (Ctrl Alt I) aberto.
+    isso_open: Signal<bool>,
     mini: Signal<bool>,
     /// Voz da mini-janela: microfone aberto.
     mic: Signal<bool>,
@@ -39,6 +41,7 @@ pub fn use_ov(scene: &str) -> Ov {
         qcap_open: use_signal(|| scene == "captura"),
         qcap_text: use_signal(String::new),
         qcap_kind: use_signal(|| CapKind::Tarefa),
+        isso_open: use_signal(|| scene == "isso"),
         mini: use_signal(|| scene == "mini"),
         mic: use_signal(|| false),
         toast: use_signal(|| None),
@@ -48,7 +51,7 @@ pub fn use_ov(scene: &str) -> Ov {
 
 impl Ov {
     fn any_open(&self) -> bool {
-        *self.pal_open.peek() || *self.qcap_open.peek()
+        *self.pal_open.peek() || *self.qcap_open.peek() || *self.isso_open.peek()
     }
 
     fn toast(&self, msg: String) {
@@ -105,6 +108,11 @@ pub fn on_action(ctx: Ctx, ov: Ov, nome: &str) {
     window.set_focus();
     match nome {
         "captura" => open_capture(ov),
+        "isso" => {
+            close_all(ov);
+            let mut o = ov.isso_open;
+            o.set(true);
+        }
         "mini" if !*ov.mini.peek() => toggle_mini(ctx, ov),
         "painel" => {
             let mut open = ctx.cfg_open;
@@ -123,9 +131,10 @@ pub fn on_action(ctx: Ctx, ov: Ov, nome: &str) {
 }
 
 fn close_all(ov: Ov) {
-    let (mut p, mut c) = (ov.pal_open, ov.qcap_open);
+    let (mut p, mut c, mut i) = (ov.pal_open, ov.qcap_open, ov.isso_open);
     p.set(false);
     c.set(false);
+    i.set(false);
     refocus();
 }
 
@@ -259,6 +268,7 @@ pub fn Layers(ctx: Ctx, ov: Ov) -> Element {
     rsx! {
         if *ov.pal_open.read() { Palette { ctx, ov } }
         if *ov.qcap_open.read() { QuickCapture { ctx, ov } }
+        if *ov.isso_open.read() { Isso { ctx, ov } }
         if *ov.mini.read() { MiniWindow { ctx, ov } }
         if let Some(t) = toast { div { class: "ov-toast", key: "{t}", "{t}" } }
     }
@@ -354,6 +364,84 @@ fn QuickCapture(ctx: Ctx, ov: Ov) -> Element {
                         }
                     }
                     span { class: "ov-dest", {tr(en, "Vai para ", "Goes to ")} code { "00 Inbox" } " · Ctrl + Alt + O" }
+                }
+            }
+        }
+    }
+}
+
+/// "Isso?": a foto da tela que o atalho tirou e a pergunta sobre ela. A imagem só sai do computador
+/// quando você envia a pergunta (e, na primeira vez, depois do aceite pedido pelo núcleo).
+#[component]
+fn Isso(ctx: Ctx, ov: Ov) -> Element {
+    let en = ctx.en;
+    let shot = use_resource(move || {
+        let link = ctx.link();
+        async move { link.call("isso_ultima", Value::Null).await }
+    });
+    let mut q = use_signal(String::new);
+    let mut answer = use_signal(|| None::<String>);
+    let mut consent = use_signal(|| false);
+    let mut busy = use_signal(|| false);
+    let ask = move |accepted: bool| {
+        let Some(Ok(v)) = shot.peek().clone() else { return };
+        let id = v["id"].as_str().unwrap_or("").to_string();
+        let pergunta = q.peek().trim().to_string();
+        if *busy.peek() {
+            return;
+        }
+        busy.set(true);
+        answer.set(None);
+        let link = ctx.link();
+        spawn(async move {
+            match link.call("isso_perguntar", json!({"id":id,"pergunta":pergunta,"aceito":accepted})).await {
+                Ok(r) if r["aviso"].as_str() == Some("primeira_vez") => consent.set(true),
+                Ok(r) => {
+                    consent.set(false);
+                    answer.set(Some(r["texto"].as_str().unwrap_or("").to_string()));
+                }
+                Err(e) => answer.set(Some(e)),
+            }
+            busy.set(false);
+        });
+    };
+    let mut ask_k = ask;
+    let mut ask_b = ask;
+    let mut ask_c = ask;
+    let value = q.read().clone();
+    let state = shot.read().clone();
+    rsx! {
+        div { class: "ov-scrim light", onclick: move |_| close_all(ov),
+            div { class: "ov-cap ov-isso", role: "dialog", aria_modal: "true", aria_label: "Isso?", onclick: move |e| e.stop_propagation(),
+                match state {
+                    None => rsx! { div { class: "ov-isso-msg", {tr(en, "Lendo a captura…", "Reading the capture…")} } },
+                    Some(Err(e)) => rsx! { div { class: "ov-isso-msg err", "{e}" } },
+                    Some(Ok(v)) => {
+                        let img = v["img"].as_str().unwrap_or("").to_string();
+                        rsx! {
+                            img { class: "ov-isso-img", src: "{img}", alt: tr(en, "Captura da tela", "Screen capture") }
+                            div { class: "ov-head",
+                                {ico("search")}
+                                input { class: "ov-q", value: "{value}", placeholder: tr(en, "O que você quer saber sobre isso?", "What do you want to know about this?"),
+                                    onmounted: move |e| async move { let _ = e.set_focus(true).await; },
+                                    oninput: move |e| q.set(e.value()),
+                                    onkeydown: move |e| if e.key() == Key::Enter { e.prevent_default(); ask_k(false); } }
+                                button { class: "go", disabled: *busy.read(), aria_label: tr(en, "Perguntar", "Ask"), onclick: move |_| ask_b(false), {icon("send")} }
+                            }
+                            if *consent.read() {
+                                div { class: "ov-isso-consent",
+                                    span { {tr(en, "A captura vai ao provedor de visão configurado para responder. Enviar?", "The capture goes to the configured vision provider to answer. Send?")} }
+                                    button { class: "btn primary sm", onclick: move |_| ask_c(true), {tr(en, "Enviar", "Send")} }
+                                    button { class: "btn ghost sm", onclick: move |_| close_all(ov), {tr(en, "Cancelar", "Cancel")} }
+                                }
+                            }
+                            div { class: "ov-isso-ans",
+                                if *busy.read() { span { class: "dim", {tr(en, "Olhando…", "Looking…")} } }
+                                else if let Some(a) = answer.read().clone() { span { "{a}" } }
+                                else { span { class: "dim", {tr(en, "A imagem só sai do computador quando você perguntar. Esc fecha.", "The image only leaves this computer when you ask. Esc closes.")} } }
+                            }
+                        }
+                    }
                 }
             }
         }

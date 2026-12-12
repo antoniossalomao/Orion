@@ -10,6 +10,7 @@ mod janela_avisos;
 mod janela_anexos;
 mod janela_extras;
 mod janela_trabalho;
+mod janela_isso;
 mod janela_canvas;
 mod janela_camera;
 mod janela_voz;
