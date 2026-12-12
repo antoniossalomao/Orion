@@ -1,0 +1,252 @@
+//! Páginas Uso e Modelos das Configurações: transforma o que o núcleo conta (cotas, tetos das CLIs,
+//! ordem dos provedores e modelos locais) nas listas que a janela desenha (`uso.*` e `modelos.*`).
+//!
+//! Só mapeamento puro, sem rede nem banco. Nenhum número é inventado: o que o núcleo não informa
+//! não vira barra (REGRAS.md: custo zero (sem API paga)).
+use serde_json::{json, Value};
+
+fn arr(v: &Value) -> &[Value] {
+    v.as_array().map_or(&[], Vec::as_slice)
+}
+
+fn txt<'a>(v: &'a Value, k: &str) -> &'a str {
+    v.get(k).and_then(Value::as_str).unwrap_or("")
+}
+
+/// Número com ponto nos milhares, como na tela: 1500 → "1.500".
+fn milhar(n: i64) -> String {
+    let d = n.unsigned_abs().to_string();
+    let mut out = String::new();
+    for (i, c) in d.chars().enumerate() {
+        if i > 0 && (d.len() - i) % 3 == 0 {
+            out.push('.');
+        }
+        out.push(c);
+    }
+    if n < 0 {
+        format!("-{out}")
+    } else {
+        out
+    }
+}
+
+fn chamadas(n: i64) -> String {
+    if n == 1 {
+        "1 chamada".into()
+    } else {
+        format!("{} chamadas", milhar(n))
+    }
+}
+
+fn pct(usado: i64, limite: i64) -> i64 {
+    if limite <= 0 {
+        return 0;
+    }
+    ((100.0 * usado as f64 / limite as f64).round() as i64).clamp(0, 100)
+}
+
+/// Barras de "APIs gratuitas" a partir de `Custos::resumo` (rota `/config/cota`).
+pub(crate) fn barras_cota(resumo: &Value) -> Value {
+    let itens: Vec<Value> = arr(resumo)
+        .iter()
+        .filter(|r| !txt(r, "nome").is_empty())
+        .map(|r| {
+            let (usado, limite) = (r["usado"].as_i64().unwrap_or(0).max(0), r["limite"].as_i64().unwrap_or(0));
+            let mes = r["periodo"] == "mes";
+            let quando = if mes { "no mês" } else { "hoje" };
+            let detail = if limite <= 0 {
+                format!("{} {quando}, sem limite", chamadas(usado))
+            } else if usado >= limite {
+                (if mes { "esgotada até o dia 1º" } else { "esgotada até 00:00" }).to_string()
+            } else {
+                format!("{} de {} {quando}", milhar(usado), milhar(limite))
+            };
+            json!({"label": txt(r, "nome"), "pct": pct(usado, limite), "detail": detail})
+        })
+        .collect();
+    json!(itens)
+}
+
+/// Nome de tela de um provedor do orçamento semanal (`cli:claude` → "Claude").
+fn nome_cli(provider: &str) -> String {
+    match provider.strip_prefix("cli:").unwrap_or(provider) {
+        "claude" => "Claude".into(),
+        "codex" => "Codex".into(),
+        "gemini" => "Gemini CLI".into(),
+        outro => outro.to_string(),
+    }
+}
+
+/// Barras de "Assinaturas" a partir do orçamento semanal (rota `/budget`, campo `quotas`). É estimativa
+/// local em chamadas, não o uso oficial; o teto que bloqueia é 95% (`Budget::reserve`).
+pub(crate) fn barras_assinaturas(quotas: &Value) -> Value {
+    let itens: Vec<Value> = arr(quotas)
+        .iter()
+        .filter(|q| !txt(q, "provider").is_empty() && q["weekly_calls"].as_i64().unwrap_or(0) > 0)
+        .map(|q| {
+            let (usado, semana) = (q["used"].as_i64().unwrap_or(0).max(0), q["weekly_calls"].as_i64().unwrap_or(0));
+            let teto = q["weekly_cap"].as_i64().unwrap_or(semana * 95 / 100);
+            let detail = if usado >= teto {
+                match q["reset_at"].as_i64().and_then(|t| chrono::DateTime::from_timestamp(t, 0)) {
+                    Some(t) => format!("teto da semana até {}", t.with_timezone(&chrono::Local).format("%d/%m %H:%M")),
+                    None => "teto da semana atingido".to_string(),
+                }
+            } else {
+                format!("{} de {} na semana", milhar(usado), milhar(semana))
+            };
+            json!({"label": nome_cli(txt(q, "provider")), "pct": pct(usado, semana), "detail": detail})
+        })
+        .collect();
+    json!(itens)
+}
+
+/// "Ordem das APIs gratuitas": a fila do gateway (rota `/config/provedores/ordem`) com o estado da
+/// cota diária de cada um (`prov:<id>` em `/config/cota`). O primeiro que ainda tem cota é o ativo.
+pub(crate) fn linhas_ordem(ordem: &Value, resumo: &Value) -> Value {
+    let mut ativo = false;
+    let itens: Vec<Value> = arr(&ordem["ordem"])
+        .iter()
+        .filter_map(Value::as_str)
+        .enumerate()
+        .map(|(i, id)| {
+            let nome = orion_ai::provedores::catalogado(id).map_or(id, |c| c.nome);
+            let cota = arr(resumo).iter().find(|r| txt(r, "provedor") == format!("prov:{id}"));
+            let (usado, limite) = cota.map_or((0, 0), |c| (c["usado"].as_i64().unwrap_or(0).max(0), c["limite"].as_i64().unwrap_or(0)));
+            let (desc, badge, tone) = if limite > 0 && usado >= limite {
+                ("Sem cota até 00:00".to_string(), "esgotada", "warn")
+            } else {
+                let desc = if limite > 0 {
+                    format!("{} de {} chamadas hoje", milhar(usado), milhar(limite))
+                } else {
+                    "Chave no cofre do sistema, sem teto diário".to_string()
+                };
+                if ativo {
+                    (desc, "configurado", "plain")
+                } else {
+                    ativo = true;
+                    (desc, "ativo", "ok")
+                }
+            };
+            json!({"title": format!("{} · {nome}", i + 1), "desc": desc, "badge": badge, "tone": tone})
+        })
+        .collect();
+    json!(itens)
+}
+
+/// "Modelo local": modelos de conversa do catálogo que estão instalados ou baixando (rota `/modelos-locais`).
+pub(crate) fn linhas_locais(lista: &Value) -> Value {
+    let itens: Vec<Value> = arr(&lista["modelos"])
+        .iter()
+        .filter(|m| txt(m, "tipo") == "llm")
+        .filter_map(|m| {
+            let nome = txt(m, "nome");
+            let (instalado, baixando, pausado) = (m["instalado"] == true, m["baixando"] == true, m["pausado"] == true);
+            let (desc, badge, tone) = if instalado && m["ativo"] == true {
+                ("Em uso quando não há internet ou cota".to_string(), "ativo", "ok")
+            } else if instalado {
+                ("Instalado, não é o modelo em uso".to_string(), "instalado", "plain")
+            } else if baixando || pausado {
+                let total = m["bytes"].as_u64().unwrap_or(0);
+                let feito = m["baixados"].as_u64().unwrap_or(0).min(total);
+                let p = if total > 0 { 100 * feito / total } else { 0 };
+                (format!("{p}% baixado"), if baixando { "baixando" } else { "pausado" }, "plain")
+            } else {
+                return None;
+            };
+            Some(json!({"title": nome, "desc": desc, "badge": badge, "tone": tone}))
+        })
+        .collect();
+    json!(itens)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn milhar_como_na_tela() {
+        assert_eq!(milhar(0), "0");
+        assert_eq!(milhar(930), "930");
+        assert_eq!(milhar(1500), "1.500");
+        assert_eq!(milhar(1_234_567), "1.234.567");
+        assert_eq!(chamadas(1), "1 chamada");
+        assert_eq!(chamadas(2000), "2.000 chamadas");
+    }
+
+    #[test]
+    fn cota_vira_barra_sem_inventar() {
+        let r = json!([
+            {"provedor":"gateway","nome":"Gateway de modelos","usado":930,"limite":1500,"periodo":"dia","pct":62,"estado":"ok"},
+            {"provedor":"groq","nome":"Groq (transcrição)","usado":2000,"limite":2000,"periodo":"dia","pct":100,"estado":"estourada"},
+            {"provedor":"brave","nome":"Brave Search","usado":2500,"limite":2000,"periodo":"mes","pct":125,"estado":"estourada"},
+            {"provedor":"gemini","nome":"Gemini (busca, embeddings, imagem)","usado":7,"limite":0,"periodo":"dia","pct":0,"estado":"sem_limite"},
+            {"provedor":"x","nome":"","usado":1,"limite":1}
+        ]);
+        let b = barras_cota(&r);
+        let b = b.as_array().unwrap();
+        assert_eq!(b.len(), 4, "item sem nome fica de fora");
+        assert_eq!(b[0], json!({"label":"Gateway de modelos","pct":62,"detail":"930 de 1.500 hoje"}));
+        assert_eq!(b[1]["detail"], "esgotada até 00:00");
+        assert_eq!(b[1]["pct"], 100);
+        assert_eq!(b[2]["detail"], "esgotada até o dia 1º");
+        assert_eq!(b[2]["pct"], 100, "barra não passa de 100");
+        assert_eq!(b[3], json!({"label":"Gemini (busca, embeddings, imagem)","pct":0,"detail":"7 chamadas hoje, sem limite"}));
+        assert_eq!(barras_cota(&Value::Null), json!([]));
+    }
+
+    #[test]
+    fn assinaturas_mostram_estimativa_e_teto() {
+        let q = json!([
+            {"provider":"cli:claude","used":82,"weekly_calls":200,"weekly_cap":190,"reset_at":1_800_000_000},
+            {"provider":"cli:codex","used":190,"weekly_calls":200,"weekly_cap":190,"reset_at":1_800_000_000},
+            {"provider":"cli:gemini","used":0,"weekly_calls":0}
+        ]);
+        let b = barras_assinaturas(&q);
+        let b = b.as_array().unwrap();
+        assert_eq!(b.len(), 2, "sem teto semanal não há barra");
+        assert_eq!(b[0], json!({"label":"Claude","pct":41,"detail":"82 de 200 na semana"}));
+        assert_eq!(b[1]["label"], "Codex");
+        assert!(b[1]["detail"].as_str().unwrap().starts_with("teto da semana até "));
+        assert_eq!(nome_cli("cli:gemini"), "Gemini CLI");
+        assert_eq!(nome_cli("groq"), "groq");
+        assert_eq!(barras_assinaturas(&json!([])), json!([]));
+    }
+
+    #[test]
+    fn ordem_marca_o_ativo_e_a_esgotada() {
+        let ordem = json!({"ordem":["groq","gemini","cohere"],"fixa":false});
+        let resumo = json!([
+            {"provedor":"prov:groq","usado":1000,"limite":1000},
+            {"provedor":"prov:gemini","usado":930,"limite":1500}
+        ]);
+        let l = linhas_ordem(&ordem, &resumo);
+        let l = l.as_array().unwrap();
+        assert_eq!(l.len(), 3);
+        assert_eq!(l[0], json!({"title":"1 · Groq","desc":"Sem cota até 00:00","badge":"esgotada","tone":"warn"}));
+        assert_eq!(l[1], json!({"title":"2 · Google AI Studio (Gemini)","desc":"930 de 1.500 chamadas hoje","badge":"ativo","tone":"ok"}));
+        assert_eq!(l[2], json!({"title":"3 · Cohere","desc":"Chave no cofre do sistema, sem teto diário","badge":"configurado","tone":"plain"}));
+        assert_eq!(linhas_ordem(&json!({"ordem":[]}), &Value::Null), json!([]));
+        assert_eq!(linhas_ordem(&json!({"ordem":["novo"]}), &Value::Null)[0]["title"], "1 · novo");
+    }
+
+    #[test]
+    fn locais_so_os_de_conversa_presentes() {
+        let m = json!({"pasta":"/x","modelos":[
+            {"id":"a","nome":"Qwen 2.5 7B","tipo":"llm","bytes":100,"instalado":true,"ativo":true,"baixando":false,"pausado":false,"baixados":0},
+            {"id":"b","nome":"Llama 3.2 3B","tipo":"llm","bytes":100,"instalado":true,"ativo":false},
+            {"id":"c","nome":"Phi","tipo":"llm","bytes":200,"instalado":false,"baixando":true,"baixados":50},
+            {"id":"d","nome":"Mistral","tipo":"llm","bytes":200,"instalado":false,"pausado":true,"baixados":300},
+            {"id":"e","nome":"Gemma","tipo":"llm","bytes":200,"instalado":false},
+            {"id":"f","nome":"Whisper","tipo":"stt","bytes":200,"instalado":true}
+        ]});
+        let l = linhas_locais(&m);
+        let l = l.as_array().unwrap();
+        assert_eq!(l.len(), 4, "não instalado e não-conversa ficam de fora");
+        assert_eq!(l[0], json!({"title":"Qwen 2.5 7B","desc":"Em uso quando não há internet ou cota","badge":"ativo","tone":"ok"}));
+        assert_eq!(l[1]["badge"], "instalado");
+        assert_eq!(l[2], json!({"title":"Phi","desc":"25% baixado","badge":"baixando","tone":"plain"}));
+        assert_eq!(l[3]["desc"], "100% baixado");
+        assert_eq!(l[3]["badge"], "pausado");
+        assert_eq!(linhas_locais(&Value::Null), json!([]));
+    }
+}

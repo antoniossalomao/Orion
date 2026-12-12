@@ -577,6 +577,14 @@ pub async fn escuta_pausar(_: Admin, State(st): State<Estado>, Json(c): Json<Esc
     Ok(Json(json!({"pausada": e.pausada()})))
 }
 
+/// Cota gratuita de cada provedor no período corrente (hoje, ou o mês no Brave), para a página Uso
+/// das Configurações. Só lê e não mostra segredo (REGRAS.md: painel só lê e nunca mostra segredo).
+pub async fn cota_resumo(_: Admin, State(st): State<Estado>) -> ApiResult<Json<Value>> {
+    let custos = st.custos.clone();
+    let resumo = tokio::task::spawn_blocking(move || custos.resumo()).await.map_err(anyhow::Error::from)?;
+    Ok(Json(json!(resumo)))
+}
+
 /// REGRAS.md: painel só lê e nunca mostra segredo.
 pub async fn budget_status(_: Admin, State(st): State<Estado>) -> Json<Value> {
     Json(json!({"quotas":st.budget.summary(),"source":"estimativa_local_em_chamadas"}))

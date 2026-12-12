@@ -210,6 +210,44 @@ fn ItemView(
                 span { class: "bd", "{detail}" }
             }
         },
+        Item::Bars(k, empty) => {
+            let (has, bars) = { let v = values.read(); (v.has(k), v.bars(k)) };
+            if bars.is_empty() {
+                let msg = if has { empty } else { "Ainda sem dados do Orion." };
+                return rsx! { p { class: "lede", "{msg}" } };
+            }
+            rsx! {
+                for (n, b) in bars.into_iter().enumerate() {
+                    div { class: "bar-row", key: "{n}",
+                        span { class: "bl", "{b.label}" }
+                        div { class: if b.pct >= 100 { "meter full" } else { "meter" }, i { style: "width:{b.pct}%" } }
+                        span { class: "bd", "{b.detail}" }
+                    }
+                }
+            }
+        }
+        Item::Status(k, empty) => {
+            let (has, rows) = { let v = values.read(); (v.has(k), v.status(k)) };
+            if rows.is_empty() {
+                let msg = if has { empty } else { "Ainda sem dados do Orion." };
+                return rsx! { p { class: "lede", "{msg}" } };
+            }
+            rsx! {
+                for (n, r) in rows.into_iter().enumerate() {
+                    div { class: "srow", key: "{n}",
+                        div { class: "rt",
+                            b { "{r.title}" }
+                            if !r.desc.is_empty() { span { "{r.desc}" } }
+                        }
+                        div { class: "rc",
+                            if !r.badge.is_empty() {
+                                span { class: match r.tone { Tone::Ok => "badge ok", Tone::Warn => "badge warn", Tone::Plain => "badge" }, "{r.badge}" }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         Item::Stat(v, c) => rsx! { div { class: "stat", b { "{v}" } span { "{c}" } } },
         Item::Matrix(rows) => rsx! {
             div { class: "matrix",

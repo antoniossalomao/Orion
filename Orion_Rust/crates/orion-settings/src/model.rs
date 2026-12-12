@@ -37,6 +37,10 @@ pub enum Item {
     Check(&'static str),
     /// Barra de uso: rótulo, percentual e detalhe.
     Bar(&'static str, u8, &'static str),
+    /// Barras que o núcleo informa no `init`: chave da lista e o texto quando ela vem vazia.
+    Bars(&'static str, &'static str),
+    /// Linhas de estado que o núcleo informa no `init`: chave da lista e o texto quando ela vem vazia.
+    Status(&'static str, &'static str),
     /// Número grande com legenda.
     Stat(&'static str, &'static str),
     /// Matriz evento × canal (Windows, Som, Telegram): chave do botão ou `None` onde o canal não existe.
@@ -156,7 +160,7 @@ const PRIVACIDADE: Page = Page {
 const MODELOS: Page = Page {
     id: "modelos",
     label: "Modelos",
-    keywords: "auto claude codex gemini orion provedores ordem chaves llama.cpp qwen fallback baixar locais gpu",
+    keywords: "auto claude codex gemini groq cohere openrouter nvidia orion provedores ordem chaves llama.cpp qwen fallback baixar locais gpu",
     sections: &[
         sec("Seletor do chat", &[
             Lede("Claude, Codex e Gemini usam as assinaturas pelas CLIs oficiais. Orion usa as APIs gratuitas e o modelo local."),
@@ -164,11 +168,7 @@ const MODELOS: Page = Page {
         ]),
         sec("Ordem das APIs gratuitas", &[
             Lede("Quando uma cota acaba, passa para a próxima. Se todas acabarem ou não houver internet, usa o modelo local."),
-            row("1 · Gemini", "Chave guardada no cofre do sistema", Badge("ativo", Tone::Ok)),
-            row("2 · Groq", "Sem cota até 00:00", Badge("esgotada", Tone::Warn)),
-            row("3 · Cohere", "Chave guardada no cofre do sistema", Badge("configurado", Tone::Plain)),
-            row("4 · OpenRouter (free)", "Sem chave", Badge("sem chave", Tone::Plain)),
-            row("5 · NVIDIA NIM", "Sem chave", Badge("sem chave", Tone::Plain)),
+            Status("modelos.ordem", "Nenhuma API gratuita com chave. Sem chave, o Orion usa o modelo local."),
         ]),
         sec("Chaves de API", &[
             Lede("Guardadas no cofre do sistema (Credential Manager). Não aparecem na tela nem em log."),
@@ -177,7 +177,8 @@ const MODELOS: Page = Page {
             row("Cohere", "Obtenha em dashboard.cohere.com", Btns(&[("key.cohere", "Trocar", Normal)])),
         ]),
         sec("Modelo local", &[
-            row("Qwen 2.5 7B · GPU", "Reserva sem internet. O Orion roda só na GPU.", Badge("instalado", Tone::Ok)),
+            Lede("Reserva sem internet. O Orion roda só na GPU."),
+            Status("modelos.locais", "Nenhum modelo local instalado."),
             row("Baixar outro modelo", "Mostra só os que cabem na sua placa de vídeo", Btns(&[("local.list", "Escolher", Normal)])),
         ]),
     ],
@@ -186,16 +187,16 @@ const MODELOS: Page = Page {
 const USO: Page = Page {
     id: "uso",
     label: "Uso",
-    keywords: "limite tokens cotas painel semana",
+    keywords: "limite tokens cotas painel semana gemini groq brave claude codex",
     sections: &[
-        sec("APIs gratuitas · hoje", &[
-            Bar("Gemini (API)", 62, "930 de 1.500"),
-            Bar("Groq", 100, "esgotada até 00:00"),
-            Bar("Cohere", 18, "180 de 1.000"),
-            Bar("OpenRouter (free)", 40, "20 de 50"),
-            Bar("NVIDIA NIM", 9, "90 de 1.000"),
+        sec("APIs gratuitas", &[
+            Lede("Chamadas que o próprio Orion registrou. As cotas viram à meia-noite; a do Brave, no dia 1º."),
+            Bars("uso.apis", "Nenhuma cota gratuita configurada."),
         ]),
-        sec("Assinaturas", &[Bar("Claude", 41, "41%"), Bar("Codex", 23, "23%"), Bar("Gemini CLI", 12, "12%")]),
+        sec("Assinaturas", &[
+            Lede("Estimativa local em chamadas pelas CLIs na semana, não o uso oficial da assinatura."),
+            Bars("uso.assinaturas", "Nenhum teto semanal configurado para as CLIs. Sem teto, o Orion não conta esse uso."),
+        ]),
     ],
 };
 
@@ -347,6 +348,30 @@ pub fn search(q: &str) -> Vec<&'static Page> {
         .collect()
 }
 
+/// Uma barra que o núcleo informou (lista em `Item::Bars`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct BarData {
+    pub label: String,
+    pub pct: u8,
+    pub detail: String,
+}
+
+/// Uma linha de estado que o núcleo informou (lista em `Item::Status`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct StatusData {
+    pub title: String,
+    pub desc: String,
+    pub badge: String,
+    pub tone: Tone,
+}
+
+/// Teto de itens lidos de uma lista do núcleo.
+const MAX_LIST: usize = 32;
+
+fn txt(v: &Value, k: &str) -> String {
+    v.get(k).and_then(Value::as_str).unwrap_or("").to_string()
+}
+
 /// Valores atuais: o padrão do desenho, sobrescrito pelo que o núcleo informou.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Values(HashMap<String, Value>);
@@ -377,6 +402,38 @@ impl Values {
         let n = !self.on(key, default);
         self.set(key, json!(n));
         n
+    }
+    /// O núcleo informou esta chave? Sem ela a tela diz que ainda não há dados, em vez de inventar.
+    pub fn has(&self, key: &str) -> bool {
+        self.0.contains_key(key)
+    }
+    fn list(&self, key: &str) -> Vec<Value> {
+        self.0.get(key).and_then(Value::as_array).map(|a| a.iter().take(MAX_LIST).cloned().collect()).unwrap_or_default()
+    }
+    /// Barras de `key`: `{"label","pct","detail"}`; percentual limitado a 0..=100, sem rótulo fica de fora.
+    pub fn bars(&self, key: &str) -> Vec<BarData> {
+        self.list(key)
+            .iter()
+            .filter(|b| !txt(b, "label").is_empty())
+            .map(|b| BarData { label: txt(b, "label"), pct: b["pct"].as_f64().unwrap_or(0.0).clamp(0.0, 100.0).round() as u8, detail: txt(b, "detail") })
+            .collect()
+    }
+    /// Linhas de `key`: `{"title","desc","badge","tone"}` com `tone` em `ok`, `warn` ou outro (neutro).
+    pub fn status(&self, key: &str) -> Vec<StatusData> {
+        self.list(key)
+            .iter()
+            .filter(|r| !txt(r, "title").is_empty())
+            .map(|r| StatusData {
+                title: txt(r, "title"),
+                desc: txt(r, "desc"),
+                badge: txt(r, "badge"),
+                tone: match r["tone"].as_str() {
+                    Some("ok") => Tone::Ok,
+                    Some("warn") => Tone::Warn,
+                    _ => Tone::Plain,
+                },
+            })
+            .collect()
     }
 }
 
@@ -439,6 +496,40 @@ mod tests {
         assert!(ids("charon").contains(&"voz"));
         assert!(ids("qwen").contains(&"modelos"));
         assert!(ids("xyzzy").is_empty());
+    }
+
+    #[test]
+    fn uso_e_modelos_vem_do_nucleo() {
+        let ids = |k: &str| {
+            pages()
+                .flat_map(|p| p.sections.iter().flat_map(|s| s.items.iter()))
+                .any(|i| matches!(i, Bars(x, _) | Status(x, _) if *x == k))
+        };
+        for k in ["uso.apis", "uso.assinaturas", "modelos.ordem", "modelos.locais"] {
+            assert!(ids(k), "{k} sem lugar na tela");
+        }
+        // nenhuma barra fixa sobrou em Uso
+        assert!(page("uso").unwrap().sections.iter().all(|s| s.items.iter().all(|i| !matches!(i, Bar(..)))));
+    }
+
+    #[test]
+    fn listas_do_nucleo_sao_lidas_com_cuidado() {
+        let v = Values::from_init(&json!({"values":{
+            "uso.apis":[{"label":"Groq","pct":140,"detail":"esgotada até 00:00"},{"label":"","pct":5},{"label":"Brave","pct":-3}],
+            "modelos.ordem":[{"title":"1 · Gemini","desc":"Chave no cofre","badge":"ativo","tone":"ok"},{"title":"2 · Groq","badge":"esgotada","tone":"warn"},{"title":"3 · Cohere","tone":"x"}],
+            "uso.assinaturas":[]
+        }}));
+        let b = v.bars("uso.apis");
+        assert_eq!(b.len(), 2, "sem rótulo fica de fora");
+        assert_eq!(b[0].pct, 100);
+        assert_eq!(b[1].pct, 0);
+        assert_eq!(b[1].detail, "");
+        let s = v.status("modelos.ordem");
+        assert_eq!(s.iter().map(|r| r.tone).collect::<Vec<_>>(), vec![Tone::Ok, Tone::Warn, Tone::Plain]);
+        assert!(v.has("uso.assinaturas") && v.bars("uso.assinaturas").is_empty());
+        assert!(!v.has("modelos.locais"));
+        let muitos = Values::from_init(&json!({"values":{"uso.apis": (0..100).map(|i| json!({"label": format!("p{i}"), "pct": 1})).collect::<Vec<_>>()}}));
+        assert_eq!(muitos.bars("uso.apis").len(), MAX_LIST);
     }
 
     #[test]
