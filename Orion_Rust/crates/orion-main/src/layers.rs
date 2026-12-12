@@ -126,6 +126,16 @@ fn close_all(ov: Ov) {
     let (mut p, mut c) = (ov.pal_open, ov.qcap_open);
     p.set(false);
     c.set(false);
+    refocus();
+}
+
+/// Fechar a paleta (Esc) tira da página o campo que tinha o foco, e o foco cai no `body`, fora do `.app`
+/// que trata as teclas: Ctrl K parava de funcionar e o clique seguinte em Buscar às vezes só devolvia o
+/// foco à janela. Depois do quadro seguinte, se ninguém pegou o foco, devolve-o ao `.app`.
+fn refocus() {
+    let _ = document::eval(
+        "requestAnimationFrame(()=>{const a=document.activeElement;if(!a||a===document.body){const r=document.querySelector('.app');if(r)r.focus({preventScroll:true});}})",
+    );
 }
 
 /// O microfone do ditado está ligado?
@@ -140,6 +150,9 @@ pub fn toggle_palette(ov: Ov) {
     open.set(!now);
     q.set(String::new());
     sel.set(0);
+    if now {
+        refocus();
+    }
 }
 
 fn open_capture(ov: Ov) {
