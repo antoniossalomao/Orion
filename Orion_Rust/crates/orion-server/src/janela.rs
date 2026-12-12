@@ -372,6 +372,12 @@ impl Janela {
 
     /// Como [`Self::enviar`], com o projeto da conversa nova e o modelo escolhido no seletor.
     async fn enviar_com(&self, conv: &str, text: &str, anexos: &[String], imagens: &[String], pedido: &Pedido<'_>) -> Result<Value, String> {
+        // comando de barra seu (/mcp, /nuvem, /maestro…): responde sem o modelo
+        if anexos.is_empty() && imagens.is_empty() {
+            if let Some(r) = self.comando_do_chat(conv, text).await {
+                return r;
+            }
+        }
         let nova = (conv.is_empty() || conv.starts_with("novo-")) && !self.alias.lock().contains_key(conv);
         let projeto = if nova { self.projeto_id(pedido.projeto).await } else { None };
         let id = self.conversa_real_em(conv, projeto).await?;
