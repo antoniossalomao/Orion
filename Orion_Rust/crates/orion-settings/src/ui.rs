@@ -386,8 +386,10 @@ fn ItemView(
                             }
                         },
                         Ctl::Text(k, ph, secret) => rsx! {
+                            // o principal recebe o texto ao sair do campo, não a cada tecla (instruções extras reconfiguram o núcleo)
                             input { class: "sinp", r#type: if secret { "password" } else { "text" }, placeholder: ph, value: "{values.read().text(k)}",
-                                oninput: { let link = link.clone(); move |e: FormEvent| { values.write().set(k, json!(e.value())); link.set(k, json!(e.value())); } } }
+                                oninput: move |e: FormEvent| values.write().set(k, json!(e.value())),
+                                onchange: { let link = link.clone(); move |e: FormEvent| link.set(k, json!(e.value())) } }
                         },
                         Ctl::Btns(bs) => rsx! {
                             for (name, label, kind) in bs.iter() {

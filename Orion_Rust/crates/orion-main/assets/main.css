@@ -142,3 +142,10 @@ html, body, #main { height: 100%; }
 /* HUD da câmera sob a ilha do Face ID */
 .mhud { position: absolute; z-index: 19; top: 92px; left: 50%; translate: -50% 0; }
 img.av { object-fit: cover; padding: 0; }
+/* Configurações › Geral: fonte, tamanho e largura da conversa, e movimento reduzido */
+.app.f-1 .bub, .app.f-1 .mrow.bot .txt, .app.f-1 .ta { font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+.app.s-0 .bub, .app.s-0 .mrow.bot .txt, .app.s-0 .ta { font-size: 12.5px; }
+.app.s-2 .bub, .app.s-2 .mrow.bot .txt, .app.s-2 .ta { font-size: 15px; }
+.app.w-0 .col { max-width: 600px; }
+.app.w-2 .col { max-width: 920px; }
+.app.m-red *, .app.m-red *::before, .app.m-red *::after { animation-duration: .01s !important; animation-iteration-count: 1 !important; transition-duration: .01s !important; }
