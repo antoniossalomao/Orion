@@ -143,6 +143,10 @@ impl Janela {
                 r
             }
             "grafo" => self.grafo().await,
+            "editar" => {
+                let assinatura = arg.get("assinatura").filter(|a| a.is_object()).cloned();
+                self.editar(s(&arg, "conv"), s(&arg, "original"), arg["ordem"].as_u64(), s(&arg, "text"), assinatura).await
+            }
             "permitir_privado" => self.permitir_privado(s(&arg, "conv"), s(&arg, "text")).await,
             "anexar" => crate::janela_anexos::anexar(&self.api, self.projeto_da(s(&arg, "conv")).await).await,
             "aprovar" => self.aprovar(s(&arg, "id"), arg["allow"].as_bool().unwrap_or(false)).await,
@@ -296,8 +300,6 @@ impl Janela {
         Ok(json!({"messages": map_historico(&v)}))
     }
 
-    /// Grafo da Memória no formato do snapshot do `orion-inicio` (`t`, `f`, `n`, `e`, `at`), a partir das notas
-    /// que o núcleo indexou do vault escolhido nas Configurações (o mesmo `/grafo/completo` da interface anterior).
     /// Grafo da Memória: as notas do vault escolhido (com o caminho de cada uma, para "Abrir nota" e com
     /// a data de cada nota para a linha do tempo). Sem vault ou sem notas, o grafo da memória do núcleo.
     async fn grafo(&self) -> Result<Value, String> {
@@ -381,6 +383,30 @@ impl Janela {
         if let (true, Some(a)) = (r.model.is_empty(), &pedido.assinatura) {
             r.model = format!("assinatura:{}:{}", s(a, "agente"), s(a, "modelo"));
         }
+        Ok(r.json(&id))
+    }
+
+    /// Editar um pedido (ou regenerar a resposta: o mesmo pedido com o mesmo texto). O núcleo guarda a versão
+    /// antiga e tudo o que veio depois como substituído e refaz o turno (`/historico/{id}/editar`).
+    /// A janela não conhece o id da mensagem: acha o pedido `ordem` (0 = primeiro pedido da conversa) se o
+    /// texto bater, senão o último pedido com esse texto.
+    async fn editar(&self, conv: &str, original: &str, ordem: Option<u64>, text: &str, assinatura: Option<Value>) -> Result<Value, String> {
+        if text.trim().is_empty() {
+            return Err("Escreva o pedido antes de reenviar.".into());
+        }
+        let id = self.alias.lock().get(conv).cloned().unwrap_or_else(|| conv.to_string());
+        if id.is_empty() || id.starts_with("novo-") {
+            return Err("Essa conversa ainda não foi salva; envie o pedido de novo.".into());
+        }
+        self.api.post("/sessoes/ativar", json!({"sessao_id": id})).await?;
+        let v = self.api.get(&format!("/historico?sessao={id}&limite=100")).await?;
+        let mid = pedido_para_editar(&v, original, ordem).ok_or("Não achei esse pedido na conversa. Abra a conversa de novo e tente outra vez.")?;
+        let mut body = json!({"texto": text, "canal": "web"});
+        if let Some(a) = assinatura.or_else(|| crate::janela_cfg::modelo_da_conversa(&self.dados, &id).map(|agente| json!({"agente": agente}))) {
+            body["assinatura"] = a;
+        }
+        let ui = conv.to_string();
+        let r = consumir(&self.api, &format!("/historico/{mid}/editar"), body, &|t| self.avisar(json!({"ev":"chat_delta","conv":ui,"text":t}))).await?;
         Ok(r.json(&id))
     }
 
@@ -908,6 +934,20 @@ fn map_projetos(v: &Value) -> Value {
 }
 
 /// `/historico` → `[{role,text}]` em ordem de leitura (o núcleo pode devolver do mais novo para o mais antigo).
+/// Id do pedido a editar no `/historico`: o de posição `ordem` entre os pedidos se o texto bater; senão o
+/// último pedido com o mesmo texto.
+fn pedido_para_editar(v: &Value, original: &str, ordem: Option<u64>) -> Option<i64> {
+    let mut pedidos: Vec<(i64, &str)> = arr(v, "mensagens").iter().filter(|m| s(m, "role") == "user").filter_map(|m| Some((m["id"].as_i64()?, s(m, "content")))).collect();
+    pedidos.sort_by_key(|p| p.0);
+    let alvo = original.trim();
+    if let Some(&(id, t)) = ordem.and_then(|o| pedidos.get(o as usize)) {
+        if t.trim() == alvo {
+            return Some(id);
+        }
+    }
+    pedidos.iter().rev().find(|(_, t)| t.trim() == alvo).map(|p| p.0)
+}
+
 fn map_historico(v: &Value) -> Value {
     let mut msgs: Vec<(i64, Value)> = v["mensagens"]
         .as_array()
@@ -1020,6 +1060,19 @@ fn abrir_pasta(dir: &std::path::Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn acha_o_pedido_a_editar_pela_ordem_ou_pelo_texto() {
+        let v = json!({"mensagens":[
+            {"id":12,"role":"assistant","content":"oi"},
+            {"id":11,"role":"user","content":"olá"},
+            {"id":13,"role":"user","content":"faça X"},
+            {"id":15,"role":"user","content":"faça X"}]});
+        assert_eq!(pedido_para_editar(&v, "faça X", Some(1)), Some(13));
+        assert_eq!(pedido_para_editar(&v, "faça X", Some(5)), Some(15), "ordem fora: o último com o texto");
+        assert_eq!(pedido_para_editar(&v, "olá", Some(2)), Some(11));
+        assert_eq!(pedido_para_editar(&v, "outro", None), None);
+    }
 
     #[test]
     fn sessoes_viram_lista_da_mais_recente_sem_arquivadas() {

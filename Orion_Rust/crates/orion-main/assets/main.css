@@ -110,6 +110,18 @@ html, body, #main { height: 100%; }
 .mrow.bot .txt { font-size: 13.5px; line-height: 1.7; color: #dfe3e8; user-select: text; white-space: pre-wrap; }
 .mrow.bot .msg-copy { opacity: 0; margin-top: 4px; transition: opacity .15s; }
 .mrow.bot:hover .msg-copy, .mrow.bot .msg-copy:focus-visible { opacity: 1; }
+.mrow.bot .msg-acts { display: flex; gap: 2px; }
+.mrow.user { align-items: flex-start; gap: 4px; }
+.mrow.user .msg-edit { opacity: 0; margin-top: 4px; transition: opacity .15s; }
+.mrow.user:hover .msg-edit, .mrow.user .msg-edit:focus-visible { opacity: 1; }
+.bub-edit { width: min(78%, 560px); display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 14px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.1); }
+.bub-edit .ta { width: 100%; resize: vertical; min-height: 60px; background: transparent; border: 0; outline: none; color: inherit; font-size: 13.5px; line-height: 1.55; }
+.bub-edit .be-acts { display: flex; justify-content: flex-end; gap: 6px; }
+.item.conv { display: flex; align-items: center; gap: 6px; }
+.item.conv > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item.conv .pin-mark { display: inline-flex; width: 12px; height: 12px; color: var(--mute); flex: none; }
+.item.conv .pin-mark svg { width: 12px; height: 12px; }
+@media (prefers-reduced-motion: reduce) { .mrow.user .msg-edit, .mrow.bot .msg-copy { transition: none; } }
 .mrow.bot .txt b { font-weight: 550; color: #fff; }
 .tl { display: flex; flex-direction: column; gap: 5px; margin-top: 12px; }
 .tool { display: flex; align-items: center; gap: 9px; font-size: 11.5px; color: var(--mute); min-width: 0; }
@@ -244,3 +256,5 @@ button:focus-visible, [role="menuitem"]:focus-visible { outline: none; }
 @keyframes typing-b { 0%, 70%, 100% { transform: none; opacity: .3; } 35% { transform: translateY(-3px); opacity: 1; } }
 .tool { animation: o-rise .3s var(--ease-out, var(--ease)) both; }
 .res { animation: o-pop .3s var(--ease-pop, var(--ease)) both; }
+.ttl-btn .ttl-pin { display: inline-flex; width: 13px; height: 13px; margin-right: 6px; color: var(--accent, #a9d3db); }
+.ttl-btn .ttl-pin svg { width: 13px; height: 13px; }

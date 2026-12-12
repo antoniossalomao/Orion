@@ -274,7 +274,9 @@ pub fn ChatHead(ex: Extras, link: Link, en: bool, convs: Signal<Vec<Conv>>, acti
                             _ => {}
                         } }
                 } else {
-                    button { class: "ttl-btn", onclick: move |_| ex.toggle_menu(Menu::Conv), b { "{current}" } {xi("chev")} }
+                    button { class: "ttl-btn", onclick: move |_| ex.toggle_menu(Menu::Conv),
+                        if pinned { span { class: "ttl-pin", title: tr(en, "Conversa fixada", "Pinned chat"), {xi("pin")} } }
+                        b { "{current}" } {xi("chev")} }
                 }
                 if open {
                     div { class: "pop-scrim", onclick: move |_| menu.set(Menu::None) }
