@@ -257,3 +257,148 @@ pub fn caminho(grafo: &Value, de: &str, para: &str) -> Vec<String> {
     }
     vec![]
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn loja() -> Store {
+        Store::open(":memory:").unwrap()
+    }
+
+    fn aresta(s: &Store, src: &str, rel: &str, dst: &str, kind: &str) {
+        s.conn()
+            .execute("INSERT INTO edges(src, rel, dst, weight, kind, created_at) VALUES (?,?,?,1,?,1)", [src, rel, dst, kind])
+            .unwrap();
+    }
+
+    fn nota(s: &Store, fonte: &str, titulo: &str) {
+        s.conn()
+            .execute("INSERT INTO documents(source, title, content_hash, indexed_at) VALUES (?,?,'h',1)", [fonte, titulo])
+            .unwrap();
+    }
+
+    fn ids(g: &Value) -> HashSet<String> {
+        g["nodes"].as_array().unwrap().iter().map(|n| n["id"].as_str().unwrap().to_string()).collect()
+    }
+
+    #[test]
+    fn plano_tira_acento_caixa_e_espaco_sobrando() {
+        assert_eq!(plano("  Antônio   SALOMÃO "), "antonio salomao");
+        assert_eq!(plano(""), "");
+    }
+
+    #[test]
+    fn caminho_mais_curto_sem_direcao() {
+        let g = json!({"links":[
+            {"source":"a","target":"b"},{"source":"b","target":"c"},{"source":"c","target":"d"},
+            {"source":"d","target":"a"},{"source":"x","target":"y"}]});
+        assert_eq!(caminho(&g, "a", "a"), ["a"]);
+        assert_eq!(caminho(&g, "a", "d"), ["a", "d"], "a aresta d→a vale nos dois sentidos");
+        assert_eq!(caminho(&g, "b", "d").len(), 3);
+        assert!(caminho(&g, "a", "x").is_empty(), "ilhas separadas não se ligam");
+        assert!(caminho(&json!({}), "a", "b").is_empty());
+    }
+
+    #[test]
+    fn achar_no_prefere_nome_igual_depois_comeco_trecho_e_palavras() {
+        let nos = vec![
+            json!({"id":"topic:orion v1","label":"Orion V1"}),
+            json!({"id":"topic:orion","label":"Orion"}),
+            json!({"id":"topic:projeto","label":"Projeto Lyra local"}),
+            json!({"id":"sem-label"}),
+        ];
+        assert_eq!(achar_no(&nos, "órion").unwrap()["id"], "topic:orion");
+        assert_eq!(achar_no(&nos, "orion v").unwrap()["id"], "topic:orion v1");
+        assert_eq!(achar_no(&nos, "lyra").unwrap()["id"], "topic:projeto");
+        assert_eq!(achar_no(&nos, "sem-label").unwrap()["id"], "sem-label", "sem label casa pelo id");
+        assert!(achar_no(&nos, "").is_none());
+        assert!(achar_no(&nos, "banana nanica").is_none());
+    }
+
+    #[test]
+    fn fato_liga_ao_topico_que_cita_por_palavra_inteira() {
+        let nos = vec![
+            ("topic:ads".to_string(), json!({"tipo":"topico","label":"ADS"})),
+            ("topic:or".to_string(), json!({"tipo":"topico","label":"or"})),
+            ("topic:unimar".to_string(), json!({"tipo":"topico","label":"Unimar"})),
+            ("fato:1".to_string(), json!({"tipo":"fato","label":"Estuda ADS na UNIMAR"})),
+            ("fato:2".to_string(), json!({"tipo":"fato","label":"Comprou adesivos"})),
+        ];
+        let mut ligacoes = vec![];
+        ligar_fatos_a_coisas(&nos, &mut ligacoes);
+        let pares: HashSet<(String, String)> =
+            ligacoes.iter().map(|l| (l["source"].as_str().unwrap().into(), l["target"].as_str().unwrap().into())).collect();
+        assert_eq!(pares, HashSet::from([("fato:1".into(), "topic:ads".into()), ("fato:1".into(), "topic:unimar".into())]));
+        assert!(ligacoes.iter().all(|l| l["rel"] == "cita"));
+    }
+
+    #[test]
+    fn fato_liga_a_no_maximo_tres_coisas() {
+        let mut nos: Vec<(String, Value)> = ["alfa", "beta", "gama", "delta"].iter().map(|t| (format!("topic:{t}"), json!({"tipo":"topico","label":t}))).collect();
+        nos.push(("fato:1".into(), json!({"tipo":"fato","label":"alfa beta gama delta"})));
+        let mut ligacoes = vec![];
+        ligar_fatos_a_coisas(&nos, &mut ligacoes);
+        assert_eq!(ligacoes.len(), 3);
+    }
+
+    #[test]
+    fn monta_fatos_notas_topicos_e_falas_da_memoria_pessoal() {
+        let s = loja();
+        let fato = s.add_fact("Antônio estuda na Unimar", "teste", None).unwrap();
+        let sessao = s.new_session("web", None, None).unwrap();
+        let msg = s.add_message(&sessao.id, "user", "quero falar da unimar", None, None).unwrap();
+        nota(&s, "01 Projetos/Orion/Decisões.md", "Decisões");
+        nota(&s, "03 Recursos/Leitura.md", "Leitura");
+        aresta(&s, &format!("message:{}", msg.id), "sobre", "topic:unimar", "");
+        aresta(&s, "doc:01 Projetos/Orion/Decisões.md", "liga", "doc:03 Recursos/Leitura.md", "vault");
+        aresta(&s, "message:999999", "sobre", "topic:fantasma", "");
+
+        let g = montar(&s, None, None, "").unwrap();
+        let nos = ids(&g);
+        for esperado in [format!("fato:{}", fato.id), format!("message:{}", msg.id), "topic:unimar".into(), "doc:01 Projetos/Orion/Decisões.md".into()] {
+            assert!(nos.contains(&esperado), "faltou {esperado}: {nos:?}");
+        }
+        assert!(!nos.contains("message:999999"), "fala apagada não vira nó");
+        let evento = g["nodes"].as_array().unwrap().iter().find(|n| n["tipo"] == "evento").unwrap();
+        assert_eq!(evento["ator"], "Antônio");
+        assert_eq!(evento["label"], "quero falar da unimar");
+        let links = g["links"].as_array().unwrap();
+        assert!(links.iter().all(|l| nos.contains(l["source"].as_str().unwrap()) && nos.contains(l["target"].as_str().unwrap())), "nenhuma ponta solta");
+        assert!(links.iter().any(|l| l["rel"] == "cita"), "o fato cita o tópico Unimar");
+        assert_eq!(g["truncado"], false);
+        let rota = caminho(&g, &format!("fato:{}", fato.id), &format!("message:{}", msg.id));
+        assert_eq!(rota.len(), 3, "fato → tópico → fala: {rota:?}");
+
+        // filtro de pasta: a ligação do vault só entra quando as duas notas estão no filtro
+        let so_projetos = montar(&s, None, None, "01 Projetos/").unwrap();
+        assert!(ids(&so_projetos).contains("doc:01 Projetos/Orion/Decisões.md"));
+        assert!(!ids(&so_projetos).contains("doc:03 Recursos/Leitura.md"));
+        assert!(so_projetos["links"].as_array().unwrap().iter().all(|l| l["rel"] != "liga"));
+    }
+
+    #[test]
+    fn projeto_nao_ve_arestas_da_memoria_pessoal() {
+        let s = loja();
+        aresta(&s, "topic:a", "liga", "topic:b", "");
+        let g = montar(&s, Some("proj-x"), None, "").unwrap();
+        assert!(g["links"].as_array().unwrap().is_empty());
+        assert!(g["nodes"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn limite_guarda_os_nos_mais_ligados_sem_ponta_solta() {
+        let s = loja();
+        for i in 0..10 {
+            aresta(&s, "topic:centro", "liga", &format!("topic:folha{i}"), "");
+        }
+        aresta(&s, "topic:folha0", "liga", "topic:folha1", "");
+        let g = montar(&s, None, Some(3), "").unwrap();
+        assert_eq!(g["truncado"], true);
+        assert_eq!(g["total"], 11);
+        let nos = ids(&g);
+        assert_eq!(nos.len(), 3);
+        assert!(nos.contains("topic:centro") && nos.contains("topic:folha0") && nos.contains("topic:folha1"));
+        assert!(g["links"].as_array().unwrap().iter().all(|l| nos.contains(l["source"].as_str().unwrap()) && nos.contains(l["target"].as_str().unwrap())));
+    }
+}
