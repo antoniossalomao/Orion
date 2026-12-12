@@ -15,6 +15,57 @@ const CHAVES: &[(&str, &str, &str)] = &[("key.gemini", "ORION_KEY_GEMINI", "Gemi
 const AVATARES: &[(&str, &str)] = &[("avatar.png", "image/png"), ("avatar.jpg", "image/jpeg"), ("avatar.webp", "image/webp")];
 const AVATAR_MAX: usize = 10 * 1024 * 1024;
 
+/// Opções de Configurações › Modelos › "Padrão para conversas novas", na ordem do seletor.
+pub const MODELOS: usize = 4;
+
+/// Opções de Configurações › Sistema › Maestro, na ordem do seletor (as mesmas de `/canvas-config`).
+pub const MAESTROS: [&str; 3] = ["claude", "codex", "orion"];
+
+/// Conversas criadas com Claude ou Codex como padrão: id da sessão → agente da assinatura.
+const MODELOS_FILE: &str = "janela-modelos.json";
+const MODELOS_MAX: usize = 500;
+
+/// Agente da assinatura para o padrão escolhido. Auto e Orion seguem pelo agente do Orion (APIs gratuitas e
+/// modelo local); Claude e Codex vão pela CLI oficial (`/chat` com `assinatura`).
+pub fn agente_padrao(pick: u64) -> Option<&'static str> {
+    match pick {
+        1 => Some("claude"),
+        2 => Some("codex"),
+        _ => None,
+    }
+}
+
+fn modelos_ler(dados: &Path) -> Vec<(String, String)> {
+    std::fs::read(dados.join(MODELOS_FILE))
+        .ok()
+        .filter(|b| b.len() <= 256 * 1024)
+        .and_then(|b| serde_json::from_slice::<Vec<(String, String)>>(&b).ok())
+        .unwrap_or_default()
+}
+
+/// Guarda o agente da conversa nova; as mais antigas saem quando passa do limite.
+pub fn modelo_guardar(dados: &Path, sessao: &str, agente: &str) {
+    let mut lista = modelos_ler(dados);
+    lista.retain(|(id, _)| id != sessao);
+    lista.push((sessao.to_string(), agente.to_string()));
+    let sobra = lista.len().saturating_sub(MODELOS_MAX);
+    lista.drain(..sobra);
+    if let Ok(corpo) = serde_json::to_string(&lista) {
+        let _ = orion_client::uiprefs::write_atomic(&dados.join(MODELOS_FILE), &corpo);
+    }
+}
+
+/// Agente da assinatura com que a conversa foi criada (nenhum: agente do Orion).
+pub fn modelo_da_conversa(dados: &Path, sessao: &str) -> Option<String> {
+    modelos_ler(dados).into_iter().find(|(id, _)| id == sessao).map(|(_, a)| a).filter(|a| a == "claude" || a == "codex")
+}
+
+/// Recusa de anexo ou imagem numa conversa que roda pela CLI da assinatura.
+pub fn so_texto(agente: &str) -> String {
+    let nome = if agente == "codex" { "Codex" } else { "Claude" };
+    format!("Esta conversa usa o {nome} pela assinatura, que aceita só texto. Para anexos e imagens, mude o padrão em Configurações › Modelos para Auto ou Orion e comece uma conversa nova.")
+}
+
 /// Interruptores que viram uma mudança nas preferências de recursos (`/config/runtime`).
 pub fn e_recurso(key: &str) -> bool {
     matches!(key, "auto.briefing" | "auto.research" | "auto.telegram" | "cam.presence" | "cam.objects")

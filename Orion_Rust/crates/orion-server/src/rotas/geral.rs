@@ -692,6 +692,29 @@ pub async fn language_save(_: Admin, State(st): State<Estado>, Json(choice): Jso
     Ok(Json(json!({"ok":true})))
 }
 
+#[derive(Deserialize)]
+pub struct NameChoice { name: String }
+
+/// Como o Orion chama a pessoa (Configurações › Conta): o nome do perfil, o mesmo que a persona usa.
+/// Vale para a persona quando o núcleo é refeito (`reconfigure`) ou na próxima abertura.
+pub async fn name_save(_: Admin, State(st): State<Estado>, Json(choice): Json<NameChoice>) -> ApiResult<Json<Value>> {
+    let name = choice.name.split_whitespace().collect::<Vec<_>>().join(" ");
+    if name.is_empty() || name.chars().count() > 80 || name.chars().any(char::is_control) {
+        return erro(422, "informe como o Orion deve chamar você (até 80 caracteres)");
+    }
+    let Some(mut profile) = orion_core::onboarding::Profile::load(&st.settings.data_dir)? else {
+        return erro(409, "sem perfil do primeiro uso: o nome vem da conta");
+    };
+    profile.name = name;
+    let mut staged = tempfile::NamedTempFile::new_in(&st.settings.data_dir).map_err(anyhow::Error::from)?;
+    use std::io::Write;
+    staged.write_all(&serde_json::to_vec_pretty(&profile).map_err(anyhow::Error::from)?).map_err(anyhow::Error::from)?;
+    staged.as_file().sync_all().map_err(anyhow::Error::from)?;
+    staged.persist(st.settings.data_dir.join(orion_core::onboarding::FILE)).map_err(|e| anyhow::anyhow!(e.error))?;
+    tracing::info!(target: "orion.audit", "nome do perfil alterado");
+    Ok(Json(json!({"name": profile.name})))
+}
+
 /// A ordem de prioridade dos provedores em uso (a mesma do fallback quando uma cota acaba).
 pub async fn provedores_ordem(_: Admin, State(st): State<Estado>) -> ApiResult<Json<Value>> {
     ordem_atual(&st)

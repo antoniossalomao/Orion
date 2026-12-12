@@ -151,7 +151,7 @@ const GERAL: Page = Page {
                 ("Lembretes e agendamentos", [None, None, Some("tg.0")]),
                 ("Cota, custos e briefing", [None, None, Some("tg.4")]),
             ]),
-            Lede("Mudar o Telegram aplica na hora; aviso desligado lá continua no app."),
+            Lede("Windows avisa com a janela fechada (Orion na bandeja); o som toca com ela aberta ou fechada. Mudar o Telegram aplica na hora; aviso desligado lá continua no app."),
             row("Não perturbe", "Silencia notificações e sons. Rotinas e Telegram continuam.", Switch("dnd", false)),
         ]),
     ],
@@ -164,7 +164,6 @@ const CONTA: Page = Page {
     sections: &[
         sec("Perfil", &[
             row("Foto de perfil", "PNG, JPEG ou WebP, até 10 MB", Btns(&[("avatar.pick", "Alterar", Normal)])),
-            row("Nome completo", "", Text("name", "Seu nome", false)),
             row("Como o Orion deve te chamar", "Aparece na saudação e na barra lateral", Text("call", "Apelido", false)),
         ]),
         sec("Sessão", &[row("Sair deste computador", "Pede a senha de novo para entrar", Btns(&[("logout", "Sair", Normal)]))]),
@@ -208,8 +207,8 @@ const MODELOS: Page = Page {
     keywords: "auto claude codex gemini groq cohere openrouter nvidia orion provedores ordem chaves llama.cpp qwen fallback baixar locais gpu",
     sections: &[
         sec("Seletor do chat", &[
-            Lede("Claude, Codex e Gemini usam as assinaturas pelas CLIs oficiais. Orion usa as APIs gratuitas e o modelo local."),
-            row("Padrão para conversas novas", "", Seg("model", &["Auto", "Claude", "Codex", "Gemini", "Orion"], 0)),
+            Lede("Claude e Codex usam as assinaturas pelas CLIs oficiais e aceitam só texto. Auto e Orion usam as APIs gratuitas e o modelo local."),
+            row("Padrão para conversas novas", "Vale para a conversa inteira, escolhido quando ela começa", Seg("model", &["Auto", "Claude", "Codex", "Orion"], 0)),
         ]),
         sec("Ordem das APIs gratuitas", &[
             Lede("Quando uma cota acaba, passa para a próxima. Se todas acabarem ou não houver internet, usa o modelo local."),
