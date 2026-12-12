@@ -2,7 +2,7 @@ name: Windows App completo (instalador, banco cifrado, llama e Vulkan)
 # Pacote completo para Windows: Orion Setup.exe + pasta `app` (offline) com orion.exe e orion-llama.exe,
 # banco cifrado (SQLCipher) e Vulkan (GPU) para a IA local. O Orion só existe em GPU.
 # Sem testes e sem pesos de modelo (o instalador baixa os modelos). Só manual (workflow_dispatch), como manda o ADR 0007.
-# Compila tudo num job só e publica o artefato `Orion-Windows-Completo`.
+# Compila e monta o pacote num job só e publica um único artefato, `Orion-Windows-Completo`.
 on:
   workflow_dispatch:
     inputs:
@@ -92,25 +92,13 @@ jobs:
             Copy-Item "$bin\$n" saida\
           }
           Copy-Item "$bin\orion-setup.exe" 'saida\Orion Setup.exe'
-      - uses: actions/upload-artifact@v7
-        with:
-          name: build
-          path: Orion_Rust/saida
-          if-no-files-found: error
-  pacote:
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: build
-          path: partes
       - name: Montar o pacote completo
+        shell: bash
         run: |
           set -euo pipefail
           mkdir -p pacote/app
-          cp "partes/Orion Setup.exe" pacote/
-          cp partes/orion.exe partes/orion-llama.exe pacote/app/
+          cp "saida/Orion Setup.exe" pacote/
+          cp saida/orion.exe saida/orion-llama.exe pacote/app/
           cat > pacote/LEIA-ME.txt <<TXT
           Orion para Windows: pacote completo (perfil: ${PERFIL})
           Inclui: Orion Setup.exe e a pasta app (orion.exe e orion-llama.exe), banco cifrado (SQLCipher)
@@ -120,11 +108,10 @@ jobs:
           clique em Mais informações e depois em Executar assim mesmo.
           Logs: %APPDATA%\orion\logs (Configurações > Sistema > Mostrar avançado > Abrir pasta de logs).
           TXT
-          sed -i 's/^          //' pacote/LEIA-ME.txt
-          (cd pacote && find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum | sed 's# \./# #' > SHA256SUMS.txt)
+          (cd pacote && find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum | sed -E 's#^([0-9a-f]+) [ *]\./#\1  #' > SHA256SUMS.txt)
           test -f "pacote/Orion Setup.exe" && test -f pacote/app/orion.exe && test -f pacote/app/orion-llama.exe
       - uses: actions/upload-artifact@v7
         with:
           name: Orion-Windows-Completo
-          path: pacote
+          path: Orion_Rust/pacote
           if-no-files-found: error
