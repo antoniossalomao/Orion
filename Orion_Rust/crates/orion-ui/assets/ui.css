@@ -3,7 +3,7 @@
   --bg: #0a0b0d; --titlebar: #0a0b0d; --surf: #111316; --raise: #15181b; --line: #1d2025; --line2: #262a30;
   --ink: #e8eaed; --ink2: #aab0b8; --mute: #7d838c;
   --acc: #4a8c99; --acc-soft: rgba(74,140,153,.12); --acc-line: rgba(74,140,153,.45); --acc-ink: #071a1f;
-  --ok: #74cfae; --warn: #e6b25c; --danger: #f07c88;
+  --ok: #74cfae; --warn: #c8b48c; --danger: #f07c88;
   --font: "Geist", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --display: "Geist", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   --mono: "Geist Mono", "Cascadia Mono", Consolas, monospace;
@@ -319,3 +319,6 @@ h1 { font-size: 20px; font-weight: 400; letter-spacing: -.01em; margin-top: 10px
 .opt:active .sw::after { width: 18px; } .opt:active .sw.on::after { transform: translateX(10px); }
 /* janela de confirmação surge em escala */
 .dlg { animation: o-pop .26s var(--ease-pop, ease) both; }
+
+/* direção sóbria: aviso em areia apagada, sem brilho */
+.dot.warn { box-shadow: none; }

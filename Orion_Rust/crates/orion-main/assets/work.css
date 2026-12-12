@@ -84,3 +84,11 @@
 .wk-card:hover { border-color: rgba(255,255,255,.14); box-shadow: none; }
 .wk-proj:hover { background: #0c0d0f; border-color: rgba(255,255,255,.14); box-shadow: none; transform: none; }
 .wk-dot { background: var(--ink2); box-shadow: none; }
+.wk-dot { box-shadow: none; }
+
+/* meio-termo: grafite com camadas e o azul de volta no botão principal */
+.wk { background: transparent; }
+.wk-btn.wk-primary { background: var(--acc); color: #fff; }
+.wk-btn.wk-primary:hover:not(:disabled) { background: #579ead; }
+.wk-card, .wk-form { background: #15181c; border-color: rgba(255,255,255,.07); box-shadow: 0 10px 26px -18px rgba(0,0,0,.9); }
+.wk-card:hover, .wk-proj:hover { background: #181b20; border-color: rgba(255,255,255,.13); }

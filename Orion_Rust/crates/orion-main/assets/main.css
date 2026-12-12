@@ -297,3 +297,30 @@ button:focus-visible, [role="menuitem"]:focus-visible { outline: none; }
 .fine { opacity: .7; }
 /* menus e modais: superfícies cinza escuro com borda fina */
 .pop, .xmodal, .setwrap, .ov-pal, .ov-cap { background: #0c0d0f; border-color: rgba(255,255,255,.08); }
+
+/* ======== meio-termo (pedido do Antônio, 12/12/2026: "ficou mt preto agr"): grafite quase preto com um brilho
+   fraco do azul petróleo, superfícies em camadas com sombra suave e um leve vidro nos painéis. O azul volta
+   como destaque em item ativo, foco e botão principal. Sem amarelo. A tela inicial não muda. ======== */
+.app { background: radial-gradient(900px 520px at 78% -8%, rgba(74,140,153,.11), transparent 62%), radial-gradient(760px 520px at 8% 112%, rgba(74,140,153,.05), transparent 60%), #0d0f12; }
+.app > .bar { background: transparent; }
+.content .oi:not(:has(.home)) { background: transparent; }
+.side { background: rgba(255,255,255,.018); border-right-color: rgba(255,255,255,.06); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+.side .item.on { background: var(--acc-soft); color: var(--ink); }
+.side .item.on .gi { color: var(--acc); }
+.side .nav > .item:first-child { border-color: rgba(255,255,255,.1); background: rgba(255,255,255,.03); }
+.side .nav > .item:first-child:hover { border-color: var(--acc-line); background: var(--acc-soft); }
+.chat-head { background: rgba(13,15,18,.55); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+.chatrow .xp { background: rgba(20,22,26,.6); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+.bub { background: #181b20; border-color: rgba(255,255,255,.07); box-shadow: 0 8px 22px -14px rgba(0,0,0,.8); }
+.tool { background: #14171b; border-color: rgba(255,255,255,.07); }
+.tool .dot.run { border-top-color: var(--acc); }
+.mrow.bot .via::before { background: var(--acc); }
+.appr { background: linear-gradient(180deg, rgba(74,140,153,.07), rgba(74,140,153,.02)), #14171b; border-color: rgba(74,140,153,.3); box-shadow: 0 12px 30px -18px rgba(0,0,0,.9); }
+.appr .ab .btn.primary { background: var(--acc); color: #fff; }
+.appr .ab .btn.primary:hover:not(:disabled) { background: #579ead; }
+.cmp { background: rgba(22,25,29,.78); border-color: rgba(255,255,255,.08); box-shadow: 0 14px 34px -20px rgba(0,0,0,.9); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+.cmp:focus-within { border-color: var(--acc-line); box-shadow: 0 0 0 3px var(--acc-soft), 0 14px 34px -20px rgba(0,0,0,.9); }
+.go { background: var(--acc); color: #fff; }
+.go:not(:disabled):hover { background: #579ead; }
+.go:disabled { background: rgba(255,255,255,.1); color: var(--mute); }
+.pop, .xmodal, .setwrap, .ov-pal, .ov-cap { background: rgba(20,22,26,.84); border-color: rgba(255,255,255,.09); box-shadow: 0 28px 70px -24px rgba(0,0,0,.95); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
