@@ -57,11 +57,8 @@ html, body, #main { height: 100%; }
 
 /* ---- janela com barra lateral ---- */
 .main { position: absolute; inset: 0; display: grid; grid-template-columns: 240px 1fr; transition: grid-template-columns .3s var(--ease); }
-.main.collapsed { grid-template-columns: 0 1fr; }
 .side { display: flex; flex-direction: column; min-width: 0; overflow: hidden; border-right: 1px solid rgba(255,255,255,.05); background: rgba(255,255,255,.012); width: 240px; transition: opacity .2s, transform .3s var(--ease); }
-.collapsed .side { opacity: 0; transform: translateX(-24px); pointer-events: none; }
-.side-top { display: flex; padding: 10px 12px 2px; }
-.nav { display: flex; flex-direction: column; gap: 1px; padding: 6px 10px; }
+.nav { display: flex; flex-direction: column; gap: 1px; padding: 12px 10px 6px; }
 .item { display: flex; align-items: center; gap: 11px; width: 100%; padding: 7px 10px; border-radius: 9px; text-align: left; font-size: 12.5px; color: var(--ink2);
   transition: background .18s, color .18s; }
 .item span:not(.gi) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -153,11 +150,8 @@ html, body, #main { height: 100%; }
 
 /* HUD da câmera sob a ilha do Face ID */
 .mhud { position: absolute; z-index: 19; top: 92px; left: 50%; translate: -50% 0; }
-/* barra lateral recolhida: botão para trazer de volta */
-.side-open { position: absolute; z-index: 15; top: 10px; left: 12px; background: rgba(10,11,13,.6); }
 .att.on { color: var(--danger); background: rgba(240,124,136,.12); }
 .mem-wait { flex: 1; display: grid; place-content: center; text-align: center; gap: 6px; color: var(--mute); font-size: 13px; } .mem-wait small { font-size: 11.5px; opacity: .8; }
-.main.collapsed .chat-head, .main.collapsed .content .mem .top { padding-left: 56px; }
 /* "Mais" da barra lateral: seta gira ao abrir; os itens de dentro ficam um pouco recuados */
 .item.more .gi { transition: transform .2s var(--ease); } .item.more.open .gi { transform: rotate(90deg); }
 .more-list { display: flex; flex-direction: column; gap: 1px; padding-left: 10px; animation: fadein .2s var(--ease) both; }
@@ -201,7 +195,6 @@ button:focus-visible, [role="menuitem"]:focus-visible { outline: 2px solid var(-
 /* ---- troca de página: cada tela entra com esmaecer e subida curtos ---- */
 .content > * { animation: o-page .32s var(--ease-out, var(--ease)) both; }
 @keyframes o-page { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-.side-open { animation: o-pop .26s var(--ease-pop, var(--ease)) both; }
 
 /* ---- chat: mensagens novas sobem, aprovação pendente pulsa a borda uma vez ---- */
 .appr { animation: appr-in .6s var(--ease-out, var(--ease)) both; }

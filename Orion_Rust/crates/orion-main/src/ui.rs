@@ -171,7 +171,6 @@ struct Ctx {
     /// Escolhendo ou enviando um anexo.
     attaching: Signal<bool>,
     draft: Signal<String>,
-    collapsed: Signal<bool>,
     /// Configurações abertas em modal no meio da janela.
     cfg_open: Signal<bool>,
     /// Editor de notas, menus, painel de contexto e conflito do vault (`extras.rs`).
@@ -589,7 +588,7 @@ fn App() -> Element {
     });
     let user = init["user"].as_str().unwrap_or("").to_string();
     let scene = launch.scene.clone();
-    let main_scene = matches!(scene.as_str(), "home" | "chat" | "collapsed" | "memoria" | "configuracoes" | "aprovacoes" | "projetos" | "rotinas" | "voz" | "camera" | "paleta" | "captura" | "mini" | "nuvem" | "conhecimento" | "arquivadas" | "maestro") || extras::is_chat_scene(&scene);
+    let main_scene = matches!(scene.as_str(), "home" | "chat" | "memoria" | "configuracoes" | "aprovacoes" | "projetos" | "rotinas" | "voz" | "camera" | "paleta" | "captura" | "mini" | "nuvem" | "conhecimento" | "arquivadas" | "maestro") || extras::is_chat_scene(&scene);
     let chat_scene = extras::is_chat_scene(&scene) || matches!(scene.as_str(), "paleta" | "mini");
     let ctx = Ctx {
         link: use_signal(|| launch.link.clone()),
@@ -633,7 +632,6 @@ fn App() -> Element {
         attachments: use_signal(Vec::new),
         attaching: use_signal(|| false),
         draft: use_signal(String::new),
-        collapsed: use_signal(|| scene == "collapsed"),
         cfg_open: use_signal(|| scene == "configuracoes"),
         ex: Extras::new(&scene),
     };
@@ -669,11 +667,6 @@ fn App() -> Element {
                 }
                 if e.key() == Key::Escape && ctx.ex.escape() {
                     return;
-                }
-                if e.modifiers().ctrl() && e.key() == Key::Character("b".into()) {
-                    let c = *ctx.collapsed.peek();
-                    let mut s = ctx.collapsed;
-                    s.set(!c);
                 }
             },
             TitleBar { title: "Orion".to_string(), version, maximizable: true, on_close: move |_| { close_link.notify("fechar", Value::Null); w.close(); } }
@@ -833,17 +826,11 @@ const PONTOS: &str = r##"<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/
 
 #[component]
 fn MainView(ctx: Ctx, ov: layers::Ov) -> Element {
-    let collapsed = *ctx.collapsed.read();
-    let class = if collapsed { "main collapsed" } else { "main" };
     let page = ctx.page.read().clone();
     rsx! {
-        div { class: "{class}",
+        // a barra lateral fica sempre aberta (pedido do Antônio, 12/12/2026): sem botão nem atalho de recolher
+        div { class: "main",
             Sidebar { ctx, ov }
-            if collapsed {
-                // recolhida, a barra some inteira: este botão (e Ctrl B) a traz de volta
-                button { class: "icon-btn side-open", aria_label: tr(ctx.en, "Mostrar barra lateral (Ctrl B)", "Show sidebar (Ctrl B)"), title: tr(ctx.en, "Mostrar barra lateral (Ctrl B)", "Show sidebar (Ctrl B)"),
-                    onclick: move |_| { let mut c = ctx.collapsed; c.set(false); }, {icon("panel")} }
-            }
             div { class: "content",
                 match page {
                     Page::Home => rsx! { Fundo { Home { ctx, ov } } },
@@ -873,7 +860,6 @@ fn MainView(ctx: Ctx, ov: layers::Ov) -> Element {
 #[component]
 fn Sidebar(ctx: Ctx, ov: layers::Ov) -> Element {
     let en = ctx.en;
-    let mut collapsed = ctx.collapsed;
     let page_now = ctx.page.read().clone();
     let active = ctx.active.read().clone();
     let projects = ctx.projects.read().clone();
@@ -889,10 +875,6 @@ fn Sidebar(ctx: Ctx, ov: layers::Ov) -> Element {
     let more_open = *more.read() || in_more;
     rsx! {
         aside { class: "side",
-            div { class: "side-top",
-                button { class: "icon-btn", aria_label: tr(en, "Recolher (Ctrl B)", "Collapse (Ctrl B)"), title: tr(en, "Recolher (Ctrl B)", "Collapse (Ctrl B)"),
-                    onclick: move |_| { let c = *collapsed.peek(); collapsed.set(!c); }, {icon("panel")} }
-            }
             nav { class: "nav",
                 button { class: if page_now == Page::Home && active.is_none() { "item on" } else { "item" }, onclick: move |_| new_chat(ctx), {icon("plus")} span { {tr(en, "Nova conversa", "New chat")} } }
                 button { class: if page_now == Page::Memory { "item on" } else { "item" }, onclick: move |_| page.set(Page::Memory), {icon("graph")} span { {tr(en, "Memória", "Memory")} } }
