@@ -586,6 +586,12 @@ fn rodar(cli: Cli) -> anyhow::Result<i32> {
         cli_db::unlock_if_needed(&s)?;
     }
     log::setup(&s.log_level, s.log_json, cli_db::encrypted_log(&s), &s.data_dir, orion_core::dbopen::is_encrypted(&s.db_path()));
+    // Sem console (app aberto pela janela) o pânico ia só para o stderr e sumia: vai também para o log.
+    let padrao = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        tracing::error!("pânico: {info}");
+        padrao(info);
+    }));
     match &cmd {
         Cmd::DbCifrar { stdin } => cli_db::cifrar(&s, *stdin),
         Cmd::DbSenha { stdin } => cli_db::trocar_senha(&s, *stdin),
