@@ -34,14 +34,15 @@
     var dates = Array.from(new Set(nodes.map(function (n) { return n.date; }).filter(Boolean))).sort();
 
     var S = { filt: [true, true, true, true, true, false, false].map(function (_, i) { return i < 6; }), q: '', read: false, cut: dates.length - 1,
-      F: { c: 0.5, r: 0.5, l: 0.5, d: 0.5 }, k0: 1, sel: -1, hov: -1, local: null, k: 1, px: 0, py: 0, rot: 0.55, pitch: 0.42, spin: !reduce, alpha: 1, dirty: true, drag: null, mx: 0, my: 0 };
+      F: { c: 0.5, r: 0.5, l: 0.5, d: 0.5 }, k0: 1, sel: -1, hov: -1, local: null, k: 1, px: 0, py: 0, rot: 0.55, pitch: 0.42, spin: !reduce, alpha: 1, fitAtRest: true, dirty: true, drag: null, mx: 0, my: 0 };
     S.filt[6] = false;
 
     // ---- forças (repulsão limitada por grade, molas dos links, gravidade esférica) ----
     function step() {
       // Forças ajustáveis (mesmos controles do Memória original; 0,5 em todos = comportamento padrão).
       var chg = 4 * Math.pow(20, S.F.r) / 18, distS = (25 + S.F.d * 135) / 92.5, linkS = (0.05 + S.F.l * 0.95) / 0.525;
-      var R = 210 * Math.max(0.55, Math.min(1.7, Math.pow(chg, 0.3))) * (1.25 - 0.5 * S.F.c), cell = 110, grid = {}, i, j;
+      // raio da nuvem: repulsão e distância dos links abrem, força central fecha (sem isso os controles quase não mudavam a forma)
+      var R = 210 * Math.max(0.55, Math.min(1.7, Math.pow(chg, 0.3))) * Math.pow(distS, 0.6) * (1.5 - S.F.c), cell = 110, grid = {}, i, j;
       for (i = 0; i < N; i++) { var n = nodes[i]; var key = ((n.x / cell) | 0) + ',' + ((n.y / cell) | 0) + ',' + ((n.z / cell) | 0); (grid[key] = grid[key] || []).push(i); }
       for (i = 0; i < N; i++) {
         var p = nodes[i], cx = Math.floor(p.x / cell), cy = Math.floor(p.y / cell), cz = Math.floor(p.z / cell);
@@ -199,7 +200,7 @@
       if (!canvas.isConnected) return;
       var dt = Math.min(0.05, (t - last) / 1000 || 0.016); last = t;
       if (canvas.clientWidth !== W || canvas.clientHeight !== H || dpr !== (window.devicePixelRatio || 1)) resize();
-      if (S.alpha > 0.002) { for (var s = 0; s < (reduce ? 40 : 3) && S.alpha > 0.002; s++) step(); S.dirty = true; if (S.alpha <= 0.002) { fit(); stats(); } }
+      if (S.alpha > 0.002) { for (var s = 0; s < (reduce ? 40 : 3) && S.alpha > 0.002; s++) step(); S.dirty = true; if (S.alpha <= 0.002) { if (S.fitAtRest) { S.fitAtRest = false; fit(); } stats(); } }
       if (S.spin && !S.drag && S.sel < 0) { S.rot += dt * 0.045; S.dirty = true; }
       if (S.dirty) { S.dirty = false; draw(); }
       requestAnimationFrame(frame);
@@ -245,8 +246,8 @@
         case 'read': S.read = !!c.v; break;
         case 'zoom': S.k = Math.max(0.2, Math.min(6, S.k * c.v)); break;
         case 'fit': fit(); break;
-        case 'force': S.F[c.i] = c.v; S.alpha = 1; break;
-        case 'forceReset': S.F = { c: 0.5, r: 0.5, l: 0.5, d: 0.5 }; S.alpha = 1; break;
+        case 'force': S.F[c.i] = c.v; S.alpha = Math.max(S.alpha, 0.6); S.fitAtRest = false; break; // sem reenquadrar: a mudança de tamanho fica visível
+        case 'forceReset': S.F = { c: 0.5, r: 0.5, l: 0.5, d: 0.5 }; S.alpha = 1; S.fitAtRest = true; break;
         case 'cut': S.cut = Math.max(0, Math.min(dates.length - 1, c.v | 0)); if (S.sel >= 0 && !visible(S.sel)) { S.sel = -1; S.local = null; emitSel(); } stats(); break;
         case 'select': S.sel = c.v; S.local = null; if (c.v >= 0) centre(c.v); emitSel(); break;
         case 'local': if (S.sel >= 0) { var d = S.local && S.local.c === S.sel ? S.local.d : 0; S.local = d === 0 ? { c: S.sel, d: 1 } : d === 1 ? { c: S.sel, d: 2 } : null; emitSel(); stats(); } break;

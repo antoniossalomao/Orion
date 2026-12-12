@@ -279,8 +279,10 @@ pub fn Memoria(props: MemoriaProps) -> Element {
         let data = props.vault.clone().unwrap_or_else(|| VAULT_JSON.to_string());
         let lidas = serde_json::to_string(&props.lidas).unwrap_or_else(|_| "[]".into());
         let inicial = props.selecionar.as_ref().map(|n| json!({"k":"selectByLabel","v":n}).to_string()).unwrap_or_else(|| "null".into());
+        // `await`: o script fica vivo esperando os comandos. Sem ele o eval terminava na hora e o Dioxus largava
+        // o canal: filtros, busca, forças, zoom e a linha do tempo não chegavam ao grafo.
         document::eval(&format!(
-            "(async()=>{{let c;while(!(c=document.getElementById('grafo')))await new Promise(r=>setTimeout(r,30));\
+            "await (async()=>{{let c;while(!(c=document.getElementById('grafo')))await new Promise(r=>setTimeout(r,30));\
              const m=OrionMemoria(c,{data},{lidas},v=>dioxus.send(v));const ini={inicial};if(ini)m.cmd(ini);\
              while(true){{const c2=await dioxus.recv();m.cmd(c2);}}}})()"
         ))
