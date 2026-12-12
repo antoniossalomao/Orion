@@ -147,3 +147,12 @@
 .pg-in { padding-top: 44px; }
 .pg-tt h1 { font: 400 26px/1.2 var(--display); }
 .pg-tt p { font-size: 13.5px; line-height: 1.5; margin-top: 6px; }
+
+/* ---- Maestro: nós surgem em escala, reagem ao hover e o selecionado ganha halo ---- */
+.mz-node { animation: o-pop .3s var(--ease-out, var(--ease)) both; transition: border-color .2s, box-shadow .25s; }
+.mz-node:not(.moldura):not(.sel):hover { border-color: #353a42; box-shadow: 0 16px 36px -18px #000; }
+.mz-node.sel { box-shadow: 0 0 0 1px rgba(74,140,153,.5), 0 0 28px -8px rgba(74,140,153,.35), 0 12px 30px -18px #000; }
+.mz-tab:active, .mz-add:active { transform: scale(.97); }
+/* Conhecimento: editar e esquecer aparecem inteiros no hover ou no foco da linha */
+.pg-li .pg-lr .icon-btn { opacity: .45; transition: opacity .2s, background .2s, color .2s; }
+.pg-li:hover .pg-lr .icon-btn, .pg-li:focus-within .pg-lr .icon-btn { opacity: 1; }
