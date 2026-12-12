@@ -49,6 +49,15 @@ pub fn report_face(link: &Link, view: Option<&(Phase, String, String)>) {
 /// Avisa o principal quando esta janela ganha ou perde o foco (a ilha some com o Orion em primeiro plano).
 pub fn use_focus_report(link: Link) {
     let id = window().id();
+    // a janela abre já em foco e o evento de foco não chega: sem este aviso a ilha ficava por cima do Orion
+    use_hook({
+        let link = link.clone();
+        move || {
+            if DESK.peek().is_some() {
+                link.notify("ilha_foco", json!({"value": window().is_focused()}));
+            }
+        }
+    });
     use_wry_event_handler(move |event, _| {
         if let Event::WindowEvent { window_id, event: WindowEvent::Focused(f), .. } = event {
             if *window_id == id && DESK.peek().is_some() {

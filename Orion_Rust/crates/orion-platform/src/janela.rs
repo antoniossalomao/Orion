@@ -131,6 +131,15 @@ pub fn style_island_window(hwnd: isize, radius: i32, shoulder: i32, interactive:
         if GetWindowRect(hwnd, &mut rect) == 0 { return; }
         let (width, height) = (rect.right - rect.left, rect.bottom - rect.top);
         let dpi = GetDpiForWindow(hwnd).max(96) as f32 / 96.0;
+        // Fundo da classe em preto, a cor da ilha: o que a superfície do WebView não cobre nas bordas da
+        // região (ombros e cantos) aparecia branco, o pincel padrão da classe (mesma faixa branca da janela principal).
+        static PINCEL: std::sync::Once = std::sync::Once::new();
+        PINCEL.call_once(|| {
+            let pincel = CreateSolidBrush(0);
+            if pincel != 0 {
+                SetClassLongPtrW(hwnd, GCLP_HBRBACKGROUND, pincel);
+            }
+        });
         let region = island_region(width, height, radius as f32 * dpi, shoulder as f32 * dpi);
         // O Windows assume a região só quando SetWindowRgn dá certo.
         if region != 0 && SetWindowRgn(hwnd, region, 1) == 0 { DeleteObject(region); }

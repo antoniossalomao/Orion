@@ -86,3 +86,7 @@
 .xacts { display: flex; align-items: center; gap: 8px; padding: 10px 18px; border-top: 1px solid rgba(255,255,255,.06); border-bottom: 1px solid rgba(255,255,255,.06); } .xacts .lbl { font-size: 12px; color: var(--mute); }
 .src.fin { border-right: 0; }
 .me { background: none; text-align: left; border-radius: 9px; padding: 3px 6px 3px 0; } .me:hover .nm { color: #fff; }
+/* no início o seletor de modelo cabe na janela (rola) e fica por cima dos atalhos */
+.home .pills .mchip { width: auto; margin-top: 0; }
+.home .pills .pop.up { max-height: min(460px, 55vh); }
+.home .composer { position: relative; z-index: 5; }
