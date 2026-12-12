@@ -3,6 +3,9 @@
 //! REGRAS.md: código, persona e política imutáveis para as ferramentas. Escrever dentro de
 //! `protected_roots` (a raiz do projeto) sempre pede confirmação, o que também cobre a
 //! auto-modificação. Caminhos são resolvidos (symlinks e `..`) antes de comparar.
+//!
+//! F02.23: pastas do sistema (`system_roots`) pedem aprovação caso a caso também para ler,
+//! nem a autorização persistente dispensa (`check_system`, `command_touches_system`).
 
 use std::path::{Component, Path, PathBuf};
 
@@ -166,16 +169,64 @@ pub fn system_roots() -> Vec<String> {
             norm(&v("ProgramData", r"C:\ProgramData")),
         ]
     } else {
-        ["/bin", "/sbin", "/usr", "/etc", "/System", "/Library", "/private/etc", "/boot", "/lib"]
+        // `/proc` e `/sys` expõem o ambiente dos processos (variáveis com chaves) e o kernel
+        ["/bin", "/sbin", "/usr", "/etc", "/System", "/Library", "/private/etc", "/boot", "/lib", "/proc", "/sys"]
             .iter()
             .map(|p| norm(p))
             .collect()
     }
 }
 
+/// Pastas de trabalho padrão do sistema: Documentos, Downloads e Área de trabalho. A pasta dos projetos
+/// (F10.23) entra por cima delas em [`trusted_roots`], porque vem da configuração.
 pub fn default_safe_roots() -> Vec<PathBuf> {
     let h = home();
     ["Documents", "Downloads", "Desktop"].iter().map(|d| h.join(d)).collect()
+}
+
+/// F10.23: pastas confiáveis (o Orion grava nelas sem pedir confirmação) = padrões do sistema, a pasta dos
+/// projetos e as que você adicionou nas Configurações, sem repetição.
+pub fn trusted_roots(projects: &[PathBuf], extra: &[PathBuf]) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = vec![];
+    let mut vistos: Vec<String> = vec![];
+    for p in default_safe_roots().into_iter().chain(projects.iter().cloned()).chain(extra.iter().cloned()) {
+        let chave = norm(&p.to_string_lossy());
+        if p.as_os_str().is_empty() || vistos.contains(&chave) {
+            continue;
+        }
+        vistos.push(chave);
+        out.push(p);
+    }
+    out
+}
+
+/// Variáveis que apontam para pastas do sistema no Windows (cmd e PowerShell), já em minúsculas.
+const VARIAVEIS_DE_SISTEMA: &[&str] = &[
+    "%systemroot%", "%windir%", "%programfiles%", "%programfiles(x86)%", "%programdata%", "%systemdrive%\\windows",
+    "$env:systemroot", "$env:windir", "$env:programfiles", "${env:programfiles(x86)}", "$env:programdata",
+];
+
+/// `raiz` aparece em `texto` como caminho inteiro: começa no início, depois de espaço, aspas ou separador
+/// do shell, e termina no fim, numa barra ou num separador. Assim `/usr` não casa com `~/meu/usr2` nem
+/// `/bin` com `projeto/bin`.
+fn cita_caminho(texto: &str, raiz: &str) -> bool {
+    if raiz.is_empty() {
+        return false;
+    }
+    let mut inicio = 0;
+    while let Some(i) = texto[inicio..].find(raiz) {
+        let pos = inicio + i;
+        let fim = pos + raiz.len();
+        let antes = texto[..pos].chars().next_back();
+        let depois = texto[fim..].chars().next();
+        let borda_antes = antes.is_none_or(|c| c.is_whitespace() || "\"'=:(;|&<>`,".contains(c));
+        let borda_depois = depois.is_none_or(|c| c == '/' || c.is_whitespace() || "\"';|&)<>`,".contains(c));
+        if borda_antes && borda_depois {
+            return true;
+        }
+        inicio = fim;
+    }
+    false
 }
 
 #[derive(Debug, Clone)]
@@ -243,6 +294,36 @@ impl PathGuard {
         citada.then(|| "o comando cita uma pasta bloqueada nas Configurações".to_string())
     }
 
+    /// F02.23: `Some(motivo)` se o caminho cai numa pasta do sistema. Ler ou gravar ali pede aprovação a
+    /// cada vez, mesmo com a autorização persistente ligada (o motor não deixa a concessão dispensar).
+    pub fn check_system(&self, path: &str) -> Option<String> {
+        if path.trim().is_empty() {
+            return None;
+        }
+        let alvo = norm(path);
+        self.system_roots
+            .iter()
+            .any(|r| dentro(&alvo, r))
+            .then(|| "pasta do sistema: cada leitura ou gravação aqui pede sua aprovação".to_string())
+    }
+
+    /// F02.23: comando de shell que cita uma pasta do sistema (caminho inteiro, `/` ou `\`, maiúsculas ou
+    /// minúsculas, ou as variáveis do Windows que apontam para elas). Checagem de texto, como a das pastas
+    /// bloqueadas: não pega `cd` seguido de caminho relativo; serve para pedir aprovação, não para negar.
+    pub fn command_touches_system(&self, cmd: &str) -> Option<String> {
+        if cmd.trim().is_empty() {
+            return None;
+        }
+        let texto = cmd.replace('\\', "/").to_lowercase();
+        let variavel = VARIAVEIS_DE_SISTEMA.iter().any(|v| texto.contains(&v.replace('\\', "/")));
+        let citada = variavel
+            || self.system_roots.iter().any(|r| {
+                let r = r.replace('\\', "/").to_lowercase();
+                cita_caminho(&texto, r.trim_end_matches('/'))
+            });
+        citada.then(|| "o comando cita uma pasta do sistema: cada execução assim pede sua aprovação".to_string())
+    }
+
     /// `None` se pode escrever sem confirmação; senão o motivo da confirmação.
     pub fn check_write(&self, path: &str) -> Option<String> {
         if path.trim().is_empty() {
@@ -273,7 +354,7 @@ impl PathGuard {
             return Some("arquivo/pasta de segredo, configuração de shell ou autostart".into());
         }
         if !self.safe_roots.iter().any(|r| dentro(&alvo, &norm(&r.to_string_lossy()))) {
-            return Some("fora das pastas de trabalho (Documents/Downloads/Desktop)".into());
+            return Some("fora das pastas confiáveis (Documentos, Downloads, Área de trabalho, projetos e as que você adicionou)".into());
         }
         None
     }

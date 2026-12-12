@@ -174,7 +174,7 @@ const CONTA: Page = Page {
 const PRIVACIDADE: Page = Page {
     id: "privacidade",
     label: "Privacidade",
-    keywords: "modo autônomo permissões nunca sai pausar apagar histórico ferramentas computador web abrir apps confirmação autorização",
+    keywords: "modo autônomo permissões nunca sai pausar apagar histórico ferramentas computador web abrir apps confirmação autorização pastas confiáveis bloqueadas sistema projetos",
     sections: &[
         sec("Ferramentas", &[
             Lede("Autorize uma vez neste computador; dá para mudar aqui depois. Sem confirmação por ação, o Orion pode abrir apps, executar comandos, alterar arquivos e usar a web, inclusive após ler documentos externos."),
@@ -185,10 +185,17 @@ const PRIVACIDADE: Page = Page {
         ]),
         sec("Modo autônomo", &[row("Modo autônomo", "Permite mais passos por pedido", Switch("auto", false))]),
         sec("Sempre sem aprovação", &[
-            Check("Ler arquivos e listar pastas (menos senhas, chaves e pastas bloqueadas)"),
+            Check("Ler arquivos e listar pastas (menos senhas, chaves, pastas do sistema e pastas bloqueadas)"),
             Check("Gravar notas no vault e commit na main"),
             Check("Busca na web sem dados pessoais"),
             Check("Comandos de leitura (git status, cargo check)"),
+        ]),
+        sec("Pastas", &[
+            Lede("Nas pastas confiáveis o Orion grava sem pedir confirmação. Pastas do sistema pedem sua aprovação a cada leitura ou gravação. Nas bloqueadas, nada é lido nem gravado. Mudar aqui vale na hora."),
+            Status("pastas.confiaveis", "Nenhuma pasta confiável. Sem elas, toda gravação pede confirmação."),
+            row("Pastas confiáveis", "Documentos, Downloads, Área de trabalho e a pasta dos projetos já entram", Btns(&[("pastas.confiar", "Adicionar", Normal), ("pastas.desconfiar", "Remover", Normal)])),
+            Status("pastas.bloqueadas", "Nenhuma pasta bloqueada."),
+            row("Pastas bloqueadas", "Nem leitura nem gravação, com ou sem autorização", Btns(&[("pastas.bloquear", "Bloquear", Normal), ("pastas.desbloquear", "Desbloquear", Normal)])),
         ]),
         sec("Nunca sai do computador", &[
             Check("Senhas e chaves (filtradas antes de enviar)"),
