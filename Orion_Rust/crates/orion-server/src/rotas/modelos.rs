@@ -154,6 +154,8 @@ pub async fn remover(_: Admin, State(st): State<Estado>, Path(id): Path<String>)
             b.cancela.store(true, Ordering::SeqCst);
         }
     }
+    // o modelo pode ainda estar carregado de antes da troca (F03.14): o worker sai antes do arquivo
+    crate::embedded::unload(&caminho).await;
     // um download pausado ou interrompido deixa só o `.part`: remover descarta ele também
     let _ = std::fs::remove_file(caminho.with_file_name(format!("{}.part", a.filename)));
     let removido = std::fs::remove_file(&caminho).is_ok();

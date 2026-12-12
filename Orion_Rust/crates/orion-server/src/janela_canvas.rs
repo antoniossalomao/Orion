@@ -87,17 +87,17 @@ impl Janela {
                 Err(e) => Err(e),
             },
             "canvas_chat" => self.canvas_chat(arg).await,
-            // escolha do Maestro no menu do canvas: vale para as próximas missões
+            // menu do Maestro no canvas: a mesma escolha de Configurações › Sistema › Maestro
             "maestro_agente" => match s(arg, "agent") {
                 "" => Err("Escolha quem é o Maestro.".into()),
-                agente => self.api.put("/canvas-config", json!({"agent": agente})).await.map(|_| Value::Null),
+                agente => self.api.put("/canvas-config", json!({"maestro": agente})).await.map(|_| Value::Null),
             },
             "canvas_espaco" => self.canvas_espaco(arg).await,
             "maestro_planejar" => match self.espaco_atual().await {
                 Ok(ws) => {
                     // Maestro recusado (CLI ausente, nome inválido) não planeja em silêncio com o anterior
                     let escolha = match arg["maestro"].as_str().filter(|m| !m.is_empty()) {
-                        Some(m) => self.api.put("/canvas-config", json!({"agent":m})).await.map(|_| ()),
+                        Some(m) => self.api.put("/canvas-config", json!({"maestro":m})).await.map(|_| ()),
                         None => Ok(()),
                     };
                     match escolha {

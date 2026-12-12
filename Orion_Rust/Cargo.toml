@@ -22,7 +22,7 @@ chrono = "0.4"
 include_dir = "0.7"
 tempfile = "3"
 libc = "0.2"
-chrono-tz = "0.10"
+jiff = "0.2"
 unicode-normalization = "0.1"
 serde_yaml = "0.9"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
@@ -49,8 +49,8 @@ chromiumoxide = { version = "0.9", default-features = false }
 htmd = { version = "0.5", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 quick-xml = "0.41"
-pdf-extract = "0.7"
-printpdf = "0.7"
+pdf-extract = "0.12"
+printpdf = { version = "0.13", default-features = false }
 csv = "1"
 pbkdf2 = "0.12"
 argon2 = "0.5"

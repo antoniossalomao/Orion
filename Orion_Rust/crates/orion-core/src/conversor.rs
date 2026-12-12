@@ -160,15 +160,16 @@ fn imagem(origem: &Path, saida: &str, destino_dir: &Path, stem: &str) -> R<PathB
     let falha = |_| ConversaoError("não consegui ler essa imagem".into());
     let im = image::open(origem).map_err(falha)?;
     if saida == "pdf" {
-        use printpdf::{ColorBits, ColorSpace, Image, ImageTransform, ImageXObject, Mm, PdfDocument, Px};
+        use printpdf::{Mm, Op, PdfDocument, PdfPage, PdfSaveOptions, RawImage, RawImageData, RawImageFormat, XObjectTransform};
         let rgb = im.to_rgb8();
         let (w, h) = (rgb.width() as f32, rgb.height() as f32);
         let (mm_w, mm_h) = (w * 25.4 / 96.0, h * 25.4 / 96.0);
-        let (doc, p, l) = PdfDocument::new(stem, Mm(mm_w), Mm(mm_h), "imagem");
-        let xobj = ImageXObject { width: Px(rgb.width() as usize), height: Px(rgb.height() as usize), color_space: ColorSpace::Rgb, bits_per_component: ColorBits::Bit8, interpolate: true, image_data: rgb.into_raw(), image_filter: None, clipping_bbox: None, smask: None };
-        Image::from(xobj).add_to_layer(doc.get_page(p).get_layer(l), ImageTransform { dpi: Some(96.0), ..Default::default() });
-        let f = std::fs::File::create(&alvo).map_err(|e| ConversaoError(e.to_string()))?;
-        doc.save(&mut std::io::BufWriter::new(f)).map_err(|e| ConversaoError(e.to_string()))?;
+        let mut doc = PdfDocument::new(stem);
+        let raw = RawImage { width: rgb.width() as usize, height: rgb.height() as usize, data_format: RawImageFormat::RGB8, pixels: RawImageData::U8(rgb.into_raw()), tag: Vec::new() };
+        let id = doc.add_image(&raw);
+        let ops = vec![Op::UseXobject { id, transform: XObjectTransform { dpi: Some(96.0), ..Default::default() } }];
+        let bytes = doc.with_pages(vec![PdfPage::new(Mm(mm_w), Mm(mm_h), ops)]).save(&PdfSaveOptions::default(), &mut Vec::new());
+        std::fs::write(&alvo, bytes).map_err(|e| ConversaoError(e.to_string()))?;
         return Ok(alvo);
     }
     let r = match saida {

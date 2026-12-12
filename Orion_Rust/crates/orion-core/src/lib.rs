@@ -75,6 +75,7 @@ pub mod tarefas_bg;
 pub mod tools;
 pub mod util;
 pub mod vault_backup;
+pub mod vault_guard;
 pub mod vida;
 pub mod vigia;
 pub mod visao_cli;

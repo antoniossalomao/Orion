@@ -38,6 +38,8 @@ pub struct SetupState {
     pub install_substep_progress: f32,
     pub install_started: bool,
     pub install_error: Option<String>,
+    /// Pasta recusada no seletor da etapa 2 (pasta do Windows).
+    pub folder_error: Option<String>,
     pub confirm_cancel_modal: bool,
     pub show_error_details: bool,
     pub sound: SoundController,
@@ -46,8 +48,6 @@ pub struct SetupState {
     /// Busca e categoria da lista de modelos (Etapa 3).
     pub model_query: String,
     pub model_category: Option<ModelCategory>,
-    /// Pasta recusada no seletor da Etapa 2 (caminho longo demais).
-    pub folder_error: Option<String>,
     download_worker: Option<mpsc::Receiver<(InstallPlan, Result<String, String>)>>,
     download_cancel: Arc<AtomicBool>,
     download_progress: Arc<AtomicU64>,
@@ -76,6 +76,7 @@ impl SetupState {
             install_substep_progress: 0.0,
             install_started: false,
             install_error: None,
+            folder_error: None,
             confirm_cancel_modal: false,
             show_error_details: false,
             sound: SoundController::new(),
@@ -83,7 +84,6 @@ impl SetupState {
             selected_disk_idx,
             model_query: String::new(),
             model_category: None,
-            folder_error: None,
             download_worker: None,
             download_cancel: Arc::new(AtomicBool::new(false)),
             download_progress: Arc::new(AtomicU64::new(0)),
@@ -270,50 +270,48 @@ impl SetupState {
         }
     }
 
-    /// Sem seletor de pasta (fora do Windows), alterna entre a pasta padrão e a curta.
-    pub fn cycle_app_dir(&mut self) {
-        let default_dir = crate::system::default_app_dir();
-        self.choices.app_dir = if self.choices.app_dir == default_dir { crate::system::short_app_dir() } else { default_dir };
+    /// Pasta escolhida no seletor para o app. Recusa pastas do Windows e a raiz de um disco sem subpasta.
+    pub fn choose_app_dir(&mut self, picked: &std::path::Path) -> Result<(), String> {
+        let dir = app_dir_for(picked);
+        if protected_dir(&dir) {
+            return Err(self.protected_message());
+        }
+        if crate::system::path_chars(&dir) > crate::system::MAX_APP_DIR_CHARS {
+            return Err(self.too_long(crate::system::MAX_APP_DIR_CHARS));
+        }
+        self.choices.app_dir = dir;
+        Ok(())
     }
 
-    /// Aviso de pasta recusada, mostrado na Etapa 2.
+    /// Pasta escolhida no seletor para os modelos; o disco dela passa a ser o dos avisos de espaço.
+    pub fn choose_models_dir(&mut self, picked: &std::path::Path) -> Result<(), String> {
+        let dir = models_dir_for(picked);
+        if protected_dir(&dir) {
+            return Err(self.protected_message());
+        }
+        if crate::system::path_chars(&dir) > crate::system::MAX_MODELS_DIR_CHARS {
+            return Err(self.too_long(crate::system::MAX_MODELS_DIR_CHARS));
+        }
+        let raw = dir.to_string_lossy().to_ascii_uppercase();
+        if let Some(i) = self.pc.disks.iter().position(|d| !d.mount.is_empty() && raw.starts_with(&d.mount.to_ascii_uppercase())) {
+            self.selected_disk_idx = i;
+        }
+        self.choices.models_dir = dir;
+        Ok(())
+    }
+
+    /// Caminho longo demais: a tarefa agendada (`schtasks /TR`) e os downloads `.part` não caberiam.
     fn too_long(&self, max: usize) -> String {
         match self.choices.language {
-            Language::PtBr => format!("Caminho longo demais (máximo de {max} caracteres); escolha uma pasta mais curta."),
-            Language::En => format!("Path too long (at most {max} characters); choose a shorter folder."),
+            Language::PtBr => format!("Caminho longo demais (máximo de {max} caracteres). Escolha uma pasta mais curta."),
+            Language::En => format!("Path too long (at most {max} characters). Choose a shorter folder."),
         }
     }
 
-    /// Pasta escolhida no seletor para o app (vira `...\Orion` se não for uma pasta do Orion).
-    pub fn set_app_dir(&mut self, picked: PathBuf) {
-        if !picked.is_absolute() {
-            return;
-        }
-        let dir = crate::system::app_dir_for(picked);
-        if crate::system::path_chars(&dir) > crate::system::MAX_APP_DIR_CHARS {
-            self.folder_error = Some(self.too_long(crate::system::MAX_APP_DIR_CHARS));
-            return;
-        }
-        self.folder_error = None;
-        self.choices.app_dir = dir;
-    }
-
-    /// Pasta escolhida no seletor para os modelos (aceita uma pasta que já tenha modelos).
-    pub fn set_models_dir(&mut self, picked: PathBuf) {
-        if !picked.is_absolute() {
-            return;
-        }
-        if crate::system::path_chars(&picked) > crate::system::MAX_MODELS_DIR_CHARS {
-            self.folder_error = Some(self.too_long(crate::system::MAX_MODELS_DIR_CHARS));
-            return;
-        }
-        self.folder_error = None;
-        self.choices.models_dir = picked;
-    }
-
-    pub fn cycle_models_disk(&mut self) {
-        if !self.pc.disks.is_empty() {
-            self.select_models_disk((self.selected_disk_idx + 1) % self.pc.disks.len());
+    fn protected_message(&self) -> String {
+        match self.choices.language {
+            Language::PtBr => "Essa pasta é do Windows. Escolha outra.".into(),
+            Language::En => "That folder belongs to Windows. Choose another one.".into(),
         }
     }
 
@@ -425,6 +423,41 @@ impl SetupState {
     }
 }
 
+fn last_is(path: &std::path::Path, names: &[&str]) -> bool {
+    path.file_name().and_then(|n| n.to_str()).is_some_and(|n| names.iter().any(|x| n.eq_ignore_ascii_case(x)))
+}
+
+/// Pasta que o seletor devolveu → pasta do app: sempre termina em `Orion`, para que a desinstalação
+/// (que só apaga a pasta se ela ficar vazia) nunca dependa de uma pasta que já tinha outras coisas.
+/// Uma pasta `Orion` que já existe e não é uma instalação (um repositório, por exemplo) ganha uma `Orion` dentro.
+pub fn app_dir_for(picked: &std::path::Path) -> PathBuf {
+    let is_install = picked.join(orion_updater::MANIFEST).is_file();
+    let empty = std::fs::read_dir(picked).map(|mut d| d.next().is_none()).unwrap_or(true);
+    if last_is(picked, &["Orion"]) && (is_install || empty) {
+        picked.to_path_buf()
+    } else {
+        picked.join("Orion")
+    }
+}
+
+/// Pasta que o seletor devolveu → pasta dos modelos. A raiz de um disco ganha `Orion\Modelos`.
+pub fn models_dir_for(picked: &std::path::Path) -> PathBuf {
+    if picked.parent().is_none() || picked.to_string_lossy().trim_end_matches(['\\', '/']).ends_with(':') {
+        picked.join("Orion").join("Modelos")
+    } else {
+        picked.to_path_buf()
+    }
+}
+
+/// Pastas do sistema onde o Orion não se instala.
+pub fn protected_dir(dir: &std::path::Path) -> bool {
+    let s = dir.to_string_lossy().replace('/', "\\").to_ascii_lowercase();
+    let rest = s.get(2..).unwrap_or("");
+    ["\\windows", "\\programdata\\microsoft", "\\$recycle.bin", "\\system volume information"]
+        .iter()
+        .any(|p| rest == *p || rest.starts_with(&format!("{p}\\")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -518,23 +551,14 @@ mod tests {
         assert!(app.choices.models.iter().any(|m| m.id == VISION_PACK && m.selected));
     }
 
-    #[cfg(windows)]
     #[test]
-    fn pasta_escolhida_ganha_subpasta_orion_e_caminho_longo_e_recusado() {
+    fn pasta_com_caminho_longo_e_recusada() {
         let mut app = SetupState::new_prototype_reference();
-        app.set_app_dir(PathBuf::from(r"D:\"));
-        assert_eq!(app.choices.app_dir, PathBuf::from(r"D:\Orion"));
-        app.set_app_dir(PathBuf::from(r"E:\Apps\Orion Beta"));
-        assert_eq!(app.choices.app_dir, PathBuf::from(r"E:\Apps\Orion Beta"));
-        app.set_app_dir(PathBuf::from(format!(r"D:\{}", "a".repeat(200))));
-        assert_eq!(app.choices.app_dir, PathBuf::from(r"E:\Apps\Orion Beta"));
-        assert!(app.folder_error.is_some());
-    }
-
-    #[test]
-    fn pasta_escolhida_sem_orion_no_nome_ganha_subpasta() {
-        assert_eq!(crate::system::app_dir_for(PathBuf::from("/apps")), PathBuf::from("/apps/Orion"));
-        assert_eq!(crate::system::app_dir_for(PathBuf::from("/apps/orion-dev")), PathBuf::from("/apps/orion-dev"));
+        let antes = app.choices.app_dir.clone();
+        let longa = std::env::temp_dir().join("a".repeat(200));
+        assert!(app.choose_app_dir(&longa).is_err());
+        assert_eq!(app.choices.app_dir, antes);
+        assert!(app.choose_models_dir(&longa).is_err());
     }
 
     #[test]
@@ -544,5 +568,39 @@ mod tests {
         let mut app = SetupState::new(pc, true);
         assert_eq!(app.advance(), Effect::None);
         assert_eq!(app.step, 1);
+    }
+
+    #[test]
+    fn pasta_do_app_sempre_termina_em_orion() {
+        let tmp = tempfile::tempdir().unwrap();
+        let livre = tmp.path().join("Apps");
+        std::fs::create_dir_all(&livre).unwrap();
+        assert_eq!(app_dir_for(&livre), livre.join("Orion"));
+        let vazia = tmp.path().join("Orion");
+        std::fs::create_dir_all(&vazia).unwrap();
+        assert_eq!(app_dir_for(&vazia), vazia);
+        std::fs::write(vazia.join("Cargo.toml"), b"[workspace]").unwrap();
+        assert_eq!(app_dir_for(&vazia), vazia.join("Orion"), "repositório chamado Orion não vira pasta do app");
+        std::fs::write(vazia.join(orion_updater::MANIFEST), b"{}").unwrap();
+        assert_eq!(app_dir_for(&vazia), vazia, "instalação existente é reaproveitada");
+    }
+
+    #[test]
+    fn modelos_na_raiz_do_disco_ganham_subpasta() {
+        assert_eq!(models_dir_for(std::path::Path::new("G:\\")), std::path::Path::new("G:\\").join("Orion").join("Modelos"));
+        assert_eq!(models_dir_for(std::path::Path::new("/")), std::path::Path::new("/").join("Orion").join("Modelos"));
+        assert_eq!(models_dir_for(std::path::Path::new("G:\\IA\\Modelos")), std::path::Path::new("G:\\IA\\Modelos"));
+    }
+
+    #[test]
+    fn pastas_do_windows_sao_recusadas() {
+        assert!(protected_dir(std::path::Path::new("C:\\Windows")));
+        assert!(protected_dir(std::path::Path::new("c:\\windows\\System32\\Orion")));
+        assert!(!protected_dir(std::path::Path::new("C:\\Program Files\\Orion")));
+        assert!(!protected_dir(std::path::Path::new("D:\\WindowsApps\\Orion")));
+        let mut app = SetupState::new_prototype_reference();
+        assert!(app.choose_app_dir(std::path::Path::new("C:\\Windows")).is_err());
+        assert!(app.choose_models_dir(std::path::Path::new("D:\\IA")).is_ok());
+        assert!(app.choices.models_dir.to_string_lossy().starts_with("D:"));
     }
 }
