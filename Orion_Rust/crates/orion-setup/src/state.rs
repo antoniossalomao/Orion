@@ -38,6 +38,8 @@ pub struct SetupState {
     pub install_substep_progress: f32,
     pub install_started: bool,
     pub install_error: Option<String>,
+    /// Pasta recusada no seletor da etapa 2 (pasta do Windows).
+    pub folder_error: Option<String>,
     pub confirm_cancel_modal: bool,
     pub show_error_details: bool,
     pub sound: SoundController,
@@ -74,6 +76,7 @@ impl SetupState {
             install_substep_progress: 0.0,
             install_started: false,
             install_error: None,
+            folder_error: None,
             confirm_cancel_modal: false,
             show_error_details: false,
             sound: SoundController::new(),
@@ -267,15 +270,34 @@ impl SetupState {
         }
     }
 
-    pub fn cycle_app_dir(&mut self) {
-        let default_dir = PathBuf::from(r"C:\Program Files\Orion");
-        let alt_dir = PathBuf::from(r"C:\Orion");
-        self.choices.app_dir = if self.choices.app_dir == default_dir { alt_dir } else { default_dir };
+    /// Pasta escolhida no seletor para o app. Recusa pastas do Windows e a raiz de um disco sem subpasta.
+    pub fn choose_app_dir(&mut self, picked: &std::path::Path) -> Result<(), String> {
+        let dir = app_dir_for(picked);
+        if protected_dir(&dir) {
+            return Err(self.protected_message());
+        }
+        self.choices.app_dir = dir;
+        Ok(())
     }
 
-    pub fn cycle_models_disk(&mut self) {
-        if !self.pc.disks.is_empty() {
-            self.select_models_disk((self.selected_disk_idx + 1) % self.pc.disks.len());
+    /// Pasta escolhida no seletor para os modelos; o disco dela passa a ser o dos avisos de espaço.
+    pub fn choose_models_dir(&mut self, picked: &std::path::Path) -> Result<(), String> {
+        let dir = models_dir_for(picked);
+        if protected_dir(&dir) {
+            return Err(self.protected_message());
+        }
+        let raw = dir.to_string_lossy().to_ascii_uppercase();
+        if let Some(i) = self.pc.disks.iter().position(|d| !d.mount.is_empty() && raw.starts_with(&d.mount.to_ascii_uppercase())) {
+            self.selected_disk_idx = i;
+        }
+        self.choices.models_dir = dir;
+        Ok(())
+    }
+
+    fn protected_message(&self) -> String {
+        match self.choices.language {
+            Language::PtBr => "Essa pasta é do Windows. Escolha outra.".into(),
+            Language::En => "That folder belongs to Windows. Choose another one.".into(),
         }
     }
 
@@ -387,6 +409,41 @@ impl SetupState {
     }
 }
 
+fn last_is(path: &std::path::Path, names: &[&str]) -> bool {
+    path.file_name().and_then(|n| n.to_str()).is_some_and(|n| names.iter().any(|x| n.eq_ignore_ascii_case(x)))
+}
+
+/// Pasta que o seletor devolveu → pasta do app: sempre termina em `Orion`, para que a desinstalação
+/// (que só apaga a pasta se ela ficar vazia) nunca dependa de uma pasta que já tinha outras coisas.
+/// Uma pasta `Orion` que já existe e não é uma instalação (um repositório, por exemplo) ganha uma `Orion` dentro.
+pub fn app_dir_for(picked: &std::path::Path) -> PathBuf {
+    let is_install = picked.join(orion_updater::MANIFEST).is_file();
+    let empty = std::fs::read_dir(picked).map(|mut d| d.next().is_none()).unwrap_or(true);
+    if last_is(picked, &["Orion"]) && (is_install || empty) {
+        picked.to_path_buf()
+    } else {
+        picked.join("Orion")
+    }
+}
+
+/// Pasta que o seletor devolveu → pasta dos modelos. A raiz de um disco ganha `Orion\Modelos`.
+pub fn models_dir_for(picked: &std::path::Path) -> PathBuf {
+    if picked.parent().is_none() || picked.to_string_lossy().trim_end_matches(['\\', '/']).ends_with(':') {
+        picked.join("Orion").join("Modelos")
+    } else {
+        picked.to_path_buf()
+    }
+}
+
+/// Pastas do sistema onde o Orion não se instala.
+pub fn protected_dir(dir: &std::path::Path) -> bool {
+    let s = dir.to_string_lossy().replace('/', "\\").to_ascii_lowercase();
+    let rest = s.get(2..).unwrap_or("");
+    ["\\windows", "\\programdata\\microsoft", "\\$recycle.bin", "\\system volume information"]
+        .iter()
+        .any(|p| rest == *p || rest.starts_with(&format!("{p}\\")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -487,5 +544,39 @@ mod tests {
         let mut app = SetupState::new(pc, true);
         assert_eq!(app.advance(), Effect::None);
         assert_eq!(app.step, 1);
+    }
+
+    #[test]
+    fn pasta_do_app_sempre_termina_em_orion() {
+        let tmp = tempfile::tempdir().unwrap();
+        let livre = tmp.path().join("Apps");
+        std::fs::create_dir_all(&livre).unwrap();
+        assert_eq!(app_dir_for(&livre), livre.join("Orion"));
+        let vazia = tmp.path().join("Orion");
+        std::fs::create_dir_all(&vazia).unwrap();
+        assert_eq!(app_dir_for(&vazia), vazia);
+        std::fs::write(vazia.join("Cargo.toml"), b"[workspace]").unwrap();
+        assert_eq!(app_dir_for(&vazia), vazia.join("Orion"), "repositório chamado Orion não vira pasta do app");
+        std::fs::write(vazia.join(orion_updater::MANIFEST), b"{}").unwrap();
+        assert_eq!(app_dir_for(&vazia), vazia, "instalação existente é reaproveitada");
+    }
+
+    #[test]
+    fn modelos_na_raiz_do_disco_ganham_subpasta() {
+        assert_eq!(models_dir_for(std::path::Path::new("G:\\")), std::path::Path::new("G:\\").join("Orion").join("Modelos"));
+        assert_eq!(models_dir_for(std::path::Path::new("/")), std::path::Path::new("/").join("Orion").join("Modelos"));
+        assert_eq!(models_dir_for(std::path::Path::new("G:\\IA\\Modelos")), std::path::Path::new("G:\\IA\\Modelos"));
+    }
+
+    #[test]
+    fn pastas_do_windows_sao_recusadas() {
+        assert!(protected_dir(std::path::Path::new("C:\\Windows")));
+        assert!(protected_dir(std::path::Path::new("c:\\windows\\System32\\Orion")));
+        assert!(!protected_dir(std::path::Path::new("C:\\Program Files\\Orion")));
+        assert!(!protected_dir(std::path::Path::new("D:\\WindowsApps\\Orion")));
+        let mut app = SetupState::new_prototype_reference();
+        assert!(app.choose_app_dir(std::path::Path::new("C:\\Windows")).is_err());
+        assert!(app.choose_models_dir(std::path::Path::new("D:\\IA")).is_ok());
+        assert!(app.choices.models_dir.to_string_lossy().starts_with("D:"));
     }
 }
