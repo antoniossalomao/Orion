@@ -27,7 +27,7 @@ impl Janela {
                 }
             }
             "terminal" => self.terminal(s(arg, "cmd"), arg["confirmed"].as_bool().unwrap_or(false)).await,
-            _ => return None,
+            _ => return self.isso(op, arg).await,
         })
     }
 

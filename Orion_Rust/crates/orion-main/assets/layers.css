@@ -65,3 +65,13 @@
 .app .xc { transition: border-color .2s, background .2s; } .app .xc:hover { border-color: rgba(255,255,255,.1); }
 /* linha do painel sem valor (sem projeto, sem branch): traço discreto no lugar de um ícone solto */
 .app .xr span:not(.gi):empty::before { content: "—"; color: var(--mute); }
+
+/* "Isso?": captura da tela e pergunta */
+.ov-isso { display: flex; flex-direction: column; }
+.ov-isso-img { display: block; width: 100%; max-height: 38vh; object-fit: contain; background: #05080c; border-bottom: 1px solid rgba(255,255,255,.06); animation: ov-in .22s ease both; }
+.ov-isso-msg { padding: 22px 18px; color: var(--mute); }
+.ov-isso-msg.err { color: #f0a3a3; }
+.ov-isso-consent { display: flex; align-items: center; gap: 10px; padding: 12px 18px; border-bottom: 1px solid rgba(255,255,255,.06); font-size: 13px; }
+.ov-isso-consent span { flex: 1; }
+.ov-isso-ans { padding: 14px 18px 16px; font-size: 14px; line-height: 1.55; white-space: pre-wrap; max-height: 28vh; overflow: auto; }
+.ov-isso-ans .dim { color: var(--mute); }
