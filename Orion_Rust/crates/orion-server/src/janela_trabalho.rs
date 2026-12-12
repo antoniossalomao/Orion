@@ -2,6 +2,7 @@
 //!
 //! - `desfazer {id}`: ids `u-…` são escritas do Orion com recibo (F04.13, `orion_core::desfazer`).
 //! - `diff_decidir {id,allow}`: decide a aprovação pendente mostrada na aba Diff (a mesma de `aprovar`).
+//! - Painel de contexto: árvore da pasta do projeto, alterados pelo `git status` e o branch.
 //! - `terminal {cmd,confirmed}` → `{lines, confirm}`: roda pelo `/terminal/run` (comando seu; o que não é
 //!   leitura provada volta pedindo confirmação, REGRAS.md: shell só roda sem confirmação o que é leitura provada).
 use crate::janela::Janela;
@@ -48,10 +49,85 @@ impl Janela {
         map_desfazer(&v)
     }
 
+    /// Projeto da conversa: `(nome, pasta)` pelo id que o contexto da sessão traz.
+    pub(crate) async fn projeto(&self, project_id: &str) -> (String, String) {
+        if project_id.is_empty() {
+            return Default::default();
+        }
+        let v = self.api.get("/projects").await.unwrap_or(Value::Null);
+        v.as_array().and_then(|a| a.iter().find(|p| s(p, "id") == project_id)).map(|p| (s(p, "name").to_string(), s(p, "root").to_string())).unwrap_or_default()
+    }
+
     /// Aba Diff: escritas de arquivo aguardando aprovação nesta conversa.
     pub(crate) async fn diff_pendente(&self, sessao: &str) -> (Value, Vec<String>, String) {
         let v = self.api.get("/approvals").await.unwrap_or(Value::Null);
         map_diff(&v, sessao)
+    }
+}
+
+/// Pastas que a árvore do painel não abre (geradas ou internas).
+const PULAR: [&str; 6] = [".git", "target", "node_modules", ".venv", "__pycache__", "dist"];
+/// Teto de itens da árvore e profundidade.
+const MAX_ARVORE: usize = 400;
+const MAX_PROFUNDIDADE: usize = 3;
+
+/// Git do painel: só leitura, sem `fsmonitor` nem trava opcional (REGRAS.md: Git roda sem `fsmonitor`).
+fn git(root: &std::path::Path, args: &[&str]) -> Option<String> {
+    let mut c = std::process::Command::new("git");
+    c.arg("-C").arg(root).args(["-c", "core.fsmonitor=false"]).args(args).env("GIT_OPTIONAL_LOCKS", "0").stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000);
+    }
+    let o = c.output().ok()?;
+    o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
+}
+
+/// Arquivos alterados segundo o `git status` (caminhos com `/`).
+pub(crate) fn alterados(porcelana: &str) -> Vec<String> {
+    porcelana
+        .lines()
+        .filter(|l| l.len() > 3)
+        .map(|l| {
+            let p = &l[3..];
+            p.rsplit_once(" -> ").map(|x| x.1).unwrap_or(p).trim_matches('"').replace('\\', "/")
+        })
+        .collect()
+}
+
+/// Aba Arquivos: árvore da pasta do projeto (até 3 níveis), com `M` nos alterados; e o branch.
+pub(crate) fn arvore(root: &std::path::Path) -> (Vec<Value>, Vec<String>, String) {
+    let mudados = git(root, &["status", "--porcelain", "--untracked-files=normal"]).map(|s| alterados(&s)).unwrap_or_default();
+    let branch = git(root, &["rev-parse", "--abbrev-ref", "HEAD"]).map(|s| s.trim().to_string()).unwrap_or_default();
+    let mut nos = vec![];
+    visitar(root, "", 0, &mudados, &mut nos);
+    (nos, mudados, branch)
+}
+
+/// Percorre em profundidade: cada pasta é seguida do que tem dentro; pastas antes dos arquivos.
+fn visitar(dir: &std::path::Path, rel: &str, nivel: usize, mudados: &[String], nos: &mut Vec<Value>) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let mut itens: Vec<(bool, String, std::path::PathBuf)> = rd
+        .flatten()
+        .filter_map(|e| {
+            let nome = e.file_name().to_string_lossy().into_owned();
+            let tipo = e.file_type().ok()?;
+            (!tipo.is_symlink()).then(|| (tipo.is_dir(), nome, e.path()))
+        })
+        .filter(|(d, n, _)| !(*d && (PULAR.contains(&n.as_str()) || n.starts_with('.'))))
+        .collect();
+    itens.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase())));
+    for (eh_dir, nome, caminho) in itens {
+        if nos.len() >= MAX_ARVORE {
+            return;
+        }
+        let p = if rel.is_empty() { nome } else { format!("{rel}/{nome}") };
+        let modificado = if eh_dir { mudados.iter().any(|m| m.starts_with(&format!("{p}/"))) } else { mudados.contains(&p) };
+        nos.push(json!({"path":p,"dir":eh_dir,"modified":modificado}));
+        if eh_dir && nivel + 1 < MAX_PROFUNDIDADE {
+            visitar(&caminho, &p, nivel + 1, mudados, nos);
+        }
     }
 }
 
@@ -117,6 +193,20 @@ mod tests {
         assert_eq!(l[0]["id"], "u-abc");
         assert_eq!(l[0]["undoable"], true);
         assert_eq!(l[0]["text"], "Criou C:/x.txt");
+    }
+
+    #[test]
+    fn arvore_marca_alterados_e_pula_pastas_geradas() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("src/sub")).unwrap();
+        std::fs::create_dir_all(d.path().join("target/debug")).unwrap();
+        std::fs::write(d.path().join("src/a.rs"), "").unwrap();
+        std::fs::write(d.path().join("src/sub/b.rs"), "").unwrap();
+        std::fs::write(d.path().join("README.md"), "").unwrap();
+        let (nos, _, _) = arvore(d.path());
+        let caminhos: Vec<&str> = nos.iter().map(|n| n["path"].as_str().unwrap()).collect();
+        assert_eq!(caminhos, ["src", "src/sub", "src/sub/b.rs", "src/a.rs", "README.md"]);
+        assert_eq!(alterados(" M src/a.rs\n?? novo.txt\nR  x -> src/y.rs\n"), ["src/a.rs", "novo.txt", "src/y.rs"]);
     }
 
     #[test]

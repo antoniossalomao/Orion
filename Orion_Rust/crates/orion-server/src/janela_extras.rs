@@ -228,9 +228,18 @@ impl Janela {
         let id = self.alias.lock().get(conv).cloned().unwrap_or_else(|| conv.to_string());
         let c = self.api.get(&format!("/sessoes/{id}/contexto")).await.unwrap_or(Value::Null);
         let pct = c["uso_pct"].as_u64().or(c["used_pct"].as_u64()).unwrap_or(0);
-        let (diff, changes, diff_id) = self.diff_pendente(&id).await;
-        Ok(json!({"project":s(&c,"project_name"),"branch":"","model":s(&c,"modelo"),"note_path":"","note_commit":"",
-            "used_pct":pct,"used_text":"","changes":changes,"tree":[],"diff":diff,"diff_id":diff_id,"terminal":[],"artifacts":[]}))
+        let (diff, pendentes, diff_id) = self.diff_pendente(&id).await;
+        let (nome, raiz) = self.projeto(s(&c, "project_id")).await;
+        let (tree, alterados, branch) = if raiz.is_empty() {
+            (vec![], vec![], String::new())
+        } else {
+            let r = std::path::PathBuf::from(raiz);
+            tokio::task::spawn_blocking(move || crate::janela_trabalho::arvore(&r)).await.unwrap_or_default()
+        };
+        let changes = if pendentes.is_empty() { alterados } else { pendentes };
+        let project = if nome.is_empty() { s(&c, "project_name").to_string() } else { nome };
+        Ok(json!({"project":project,"branch":branch,"model":s(&c,"modelo"),"note_path":"","note_commit":"",
+            "used_pct":pct,"used_text":"","changes":changes,"tree":tree,"diff":diff,"diff_id":diff_id,"terminal":[],"artifacts":[]}))
     }
 }
 
