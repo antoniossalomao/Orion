@@ -17,3 +17,6 @@ tokio.workspace = true
 reqwest.workspace = true
 futures.workspace = true
 async-stream.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

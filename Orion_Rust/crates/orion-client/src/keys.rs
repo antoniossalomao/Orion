@@ -238,7 +238,7 @@ fn load() {
     for line in text.lines() {
         if let Some((id, combo)) = line.split_once('=') {
             let (id, combo) = (id.trim(), combo.trim());
-            if action(id).is_some() && typable(combo) && reserved_by(combo).is_none() {
+            if action(id).is_some() && typable(combo) && reserved_by(combo).is_none() && (global_index(id).is_none() || global_key_ok(combo)) {
                 loaded.insert(id.to_string(), combo.to_string());
             }
         }
@@ -250,5 +250,86 @@ fn load() {
         if custom(a.id) && all_actions().any(|o| o.id != a.id && effective(o.id).eq_ignore_ascii_case(&effective(a.id))) {
             put(a.id, None);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Os atalhos ficam num estado global: os testes que trocam atalho rodam um de cada vez e voltam ao padrão.
+    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn padrao() {
+        *OVERRIDES.write().unwrap() = None;
+    }
+
+    #[test]
+    fn separa_modificadores_e_tecla_inclusive_o_mais() {
+        assert_eq!(split("Ctrl+Shift+O"), (vec!["Ctrl", "Shift"], "O"));
+        assert_eq!(split("Ctrl++"), (vec!["Ctrl"], "+"));
+        assert_eq!(split("Ctrl+Shift++"), (vec!["Ctrl", "Shift"], "+"));
+        assert_eq!(split("Esc"), (vec![], "Esc"));
+        assert_eq!(display("Ctrl++"), "Ctrl +");
+    }
+
+    #[test]
+    fn tecla_sem_ctrl_ou_alt_so_vale_se_for_de_funcao() {
+        assert!(typable("Ctrl+K") && typable("Alt+1") && typable("F5") && typable("Shift+F12"));
+        assert!(!typable("K") && !typable("Shift+K") && !typable("Fim"));
+    }
+
+    #[test]
+    fn global_so_aceita_letra_numero_funcao_e_espaco() {
+        assert!(global_key_ok("Ctrl+Alt+Space") && global_key_ok("Ctrl+Alt+P") && global_key_ok("Alt+9") && global_key_ok("Ctrl+F12"));
+        assert!(!global_key_ok("Ctrl+Alt+F13") && !global_key_ok("Ctrl+,") && !global_key_ok("Ctrl+Alt+Home"));
+    }
+
+    #[test]
+    fn reservados_valem_com_qualquer_modificador_nas_teclas_fixas() {
+        assert_eq!(reserved_by("ctrl+=").as_deref(), Some("Escala da interface"));
+        assert_eq!(reserved_by("Ctrl+Enter").as_deref(), Some("Enviar"));
+        assert_eq!(reserved_by("Ctrl+V").as_deref(), Some(EDITING_LABEL));
+        assert_eq!(reserved_by("Alt+Home").as_deref(), Some(EDITING_LABEL));
+        assert!(reserved_by("Ctrl+K").is_none());
+    }
+
+    #[test]
+    fn padroes_nao_conflitam_entre_si() {
+        let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        padrao();
+        for a in all_actions() {
+            assert_eq!(conflict(a.id, a.default), None, "{} começa em conflito", a.id);
+            assert!(typable(a.default), "{}", a.id);
+        }
+        for a in &GLOBAL {
+            assert!(global_key_ok(a.default), "{}", a.id);
+        }
+        assert_eq!(global_index("g_panico"), Some(3));
+        assert_eq!(global_index("palette"), None);
+    }
+
+    #[test]
+    fn troca_recusa_conflito_e_restauracao_com_padrao_tomado() {
+        let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        padrao();
+        assert_eq!(set("nada", "Ctrl+J"), Err(ShortcutError::Unknown));
+        assert_eq!(set("palette", "J"), Err(ShortcutError::NeedsModifier("J".into())));
+        assert_eq!(set("g_panico", "Ctrl+Alt+,"), Err(ShortcutError::Unsupported("Ctrl+Alt+,".into())));
+        assert_eq!(set("palette", "Ctrl+B"), Err(ShortcutError::Taken("Ctrl+B".into(), "Recolher barra lateral".into())));
+        assert_eq!(set("palette", "Ctrl+C"), Err(ShortcutError::Taken("Ctrl+C".into(), EDITING_LABEL.into())));
+
+        set("sidebar", "Ctrl+J").unwrap();
+        set("palette", "Ctrl+B").unwrap();
+        assert_eq!(effective("palette"), "Ctrl+B");
+        assert!(custom("palette") && !custom("new_chat"));
+        // o padrão da barra lateral (Ctrl+B) agora é da paleta: restaurar é recusado e nada muda
+        assert_eq!(reset("sidebar"), Err(ShortcutError::DefaultTaken("Ctrl+B".into(), "Buscar conversas e notas".into())));
+        assert_eq!(effective("sidebar"), "Ctrl+J");
+        reset("palette").unwrap();
+        reset("sidebar").unwrap();
+        assert_eq!(effective("sidebar"), "Ctrl+B");
+        assert!(ShortcutError::Taken("Ctrl+B".into(), "Recolher barra lateral".into()).message().contains("Ctrl B"));
+        padrao();
     }
 }
