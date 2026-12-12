@@ -472,16 +472,24 @@ pub struct SetupChoices {
     pub send_crash_reports: bool,
 }
 
-/// O instalador roda elevado e cria a pasta de dados com o ACL herdado de `C:\ProgramData`: o grupo
-/// Usuários só lê. O Orion abre sem elevação e precisa gravar `orion.db` ali ("Acesso negado", os error 5).
-/// SID `S-1-5-32-545` (Usuários) não depende do idioma do Windows.
-// ponytail: Usuários em geral; pasta por usuário se o perfil compartilhado virar problema de privacidade.
+/// O instalador roda elevado e cria a pasta de dados com o ACL herdado de `C:\ProgramData`: usuário comum
+/// só lê. O Orion abre sem elevação e precisa gravar `orion.db` ali ("Acesso negado", os error 5).
+/// A escrita vai só para a conta que instalou (a mesma que usa o Orion), não para o grupo Usuários:
+/// a pasta guarda `orion.key` e o banco, e outro usuário local não pode trocá-los.
+// ponytail: se quem eleva o UAC for outra conta de administrador, a escrita vai para ela; aí basta
+// rodar o instalador pela conta que vai usar o Orion.
 #[cfg(windows)]
 fn liberar_pasta_de_dados(dir: &Path) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
+    let user = std::env::var("USERNAME").ok().filter(|u| !u.trim().is_empty())
+        .ok_or_else(|| format!("falha ao liberar {}: conta do Windows desconhecida", dir.display()))?;
+    let conta = match std::env::var("USERDOMAIN").ok().filter(|d| !d.trim().is_empty()) {
+        Some(d) => format!("{d}\\{user}"),
+        None => user,
+    };
     let out = std::process::Command::new("icacls")
         .arg(dir)
-        .args(["/grant", "*S-1-5-32-545:(OI)(CI)M"])
+        .args(["/grant", &format!("{conta}:(OI)(CI)M")])
         .creation_flags(0x0800_0000)
         .output()
         .map_err(|e| format!("falha ao liberar {}: {e}", dir.display()))?;
