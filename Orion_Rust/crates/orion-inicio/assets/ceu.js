@@ -12,6 +12,8 @@
       dpr = window.devicePixelRatio || 1; W = canvas.clientWidth; H = canvas.clientHeight;
       canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
     }
+    // meteoros (Stackyard: meteoros): um risco de luz cruza o céu na diagonal de tempos em tempos
+    var met = null, nextMet = 2500 + rnd() * 4000;
     function frame(t) {
       if (!canvas.isConnected) return;
       if (canvas.width !== Math.round(canvas.clientWidth * dpr)) size();
@@ -20,6 +22,21 @@
         var s = stars[i], a = s.a * (reduce ? 0.8 : 0.65 + 0.35 * Math.sin(t / 1000 * s.sp + s.ph));
         ctx.fillStyle = 'rgba(' + s.c + ',' + a.toFixed(3) + ')';
         ctx.beginPath(); ctx.arc(s.x * W, s.y * H, s.r, 0, 6.2832); ctx.fill();
+      }
+      if (!reduce) {
+        if (!met && t > nextMet) met = { t0: t, x: (0.25 + Math.random() * 0.7) * W, y: Math.random() * H * 0.35, len: 90 + Math.random() * 90, dur: 900 + Math.random() * 600 };
+        if (met) {
+          var p = (t - met.t0) / met.dur;
+          if (p >= 1) { met = null; nextMet = t + 5000 + Math.random() * 9000; }
+          else {
+            var ang = 2.45, dist = p * Math.min(W, H) * 0.55, hx = met.x + Math.cos(ang) * dist, hy = met.y + Math.sin(ang) * dist;
+            var tx = hx - Math.cos(ang) * met.len, ty = hy - Math.sin(ang) * met.len, fade = Math.sin(Math.PI * p);
+            var g = ctx.createLinearGradient(hx, hy, tx, ty);
+            g.addColorStop(0, 'rgba(236,241,255,' + (0.75 * fade).toFixed(3) + ')'); g.addColorStop(1, 'rgba(160,190,230,0)');
+            ctx.strokeStyle = g; ctx.lineWidth = 1.1; ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(tx, ty); ctx.stroke();
+            ctx.fillStyle = 'rgba(255,255,255,' + (0.9 * fade).toFixed(3) + ')'; ctx.beginPath(); ctx.arc(hx, hy, 1.1, 0, 6.2832); ctx.fill();
+          }
+        }
       }
       if (!reduce) requestAnimationFrame(frame);
     }

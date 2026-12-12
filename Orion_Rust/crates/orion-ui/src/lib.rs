@@ -13,6 +13,9 @@ use dioxus::prelude::*;
 pub const CSS: &str = include_str!("../assets/ui.css");
 /// Camada final de movimento, foco, toque e rolagem: entra depois do CSS de cada tela.
 pub const MOTION_CSS: &str = include_str!("../assets/motion.css");
+/// Componentes da Stackyard (Obelyx) adaptados ao Orion: holofote, dica, indicador deslizante e borda de luz.
+pub const STACKYARD_CSS: &str = include_str!("../assets/stackyard.css");
+pub const STACKYARD_JS: &str = include_str!("../assets/stackyard.js");
 pub const SKY_JS: &str = include_str!("../assets/sky.js");
 /// Símbolo Obelyx (assets/obelyx/favicon.svg): selo "por OBELYX".
 pub const OBELYX_SVG: &str = include_str!("../../../../assets/obelyx/favicon.svg");
@@ -46,7 +49,7 @@ pub fn head_html(extra_css: &str) -> String {
         base64(GEIST),
         base64(GEIST_MONO)
     );
-    format!("<meta charset=\"utf-8\"><style>{fonts}{CSS}{extra_css}{MOTION_CSS}</style><script>{SKY_JS}</script>")
+    format!("<meta charset=\"utf-8\"><style>{fonts}{CSS}{extra_css}{STACKYARD_CSS}{MOTION_CSS}</style><script>{SKY_JS}</script><script>{STACKYARD_JS}</script>")
 }
 
 /// Janela sem borda de 960×600, com o ícone do Orion, fundo escuro e dados do WebView em `data_dir`.
