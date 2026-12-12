@@ -100,6 +100,44 @@ enum Page {
     Soon(&'static str),
 }
 
+/// Aparência escolhida em Configurações › Geral (índices das opções): fonte do chat, tamanho do texto,
+/// largura da transcrição e movimento. Vira classes na raiz da janela.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Look {
+    pub font: usize,
+    pub size: usize,
+    pub width: usize,
+    pub motion: usize,
+}
+
+impl Look {
+    pub fn from_init(v: &Value) -> Self {
+        let n = |k: &str, d: usize, max: usize| v[k].as_u64().map_or(d, |x| (x as usize).min(max));
+        Self { font: n("font", 0, 1), size: n("size", 1, 2), width: n("width", 1, 2), motion: n("motion", 0, 1) }
+    }
+
+    /// Aplica uma opção que mudou; outras chaves não mexem na aparência.
+    pub fn with(mut self, key: &str, pick: usize) -> Self {
+        match key {
+            "font" => self.font = pick.min(1),
+            "size" => self.size = pick.min(2),
+            "width" => self.width = pick.min(2),
+            "motion" => self.motion = pick.min(1),
+            _ => {}
+        }
+        self
+    }
+
+    /// O movimento reduzido também tira o texto em tempo real (a resposta aparece inteira no fim).
+    pub fn reduced(&self) -> bool {
+        self.motion == 1
+    }
+
+    pub fn class(&self) -> String {
+        format!("f-{} s-{} w-{}{}", self.font, self.size, self.width, if self.reduced() { " m-red" } else { "" })
+    }
+}
+
 /// Tudo o que as telas compartilham. Os sinais são `Copy`: cada tela pega o que precisa.
 #[derive(Clone, Copy, PartialEq)]
 struct Ctx {
@@ -110,6 +148,8 @@ struct Ctx {
     name: Signal<String>,
     /// Foto de perfil (`data:` URL) escolhida em Configurações › Conta; vazia mostra a inicial.
     avatar: Signal<String>,
+    /// Fonte, tamanho, largura e movimento escolhidos em Configurações › Geral.
+    look: Signal<Look>,
     face_available: bool,
     screen: Signal<Screen>,
     page: Signal<Page>,
@@ -520,6 +560,7 @@ fn App() -> Element {
         user: use_signal(|| user),
         name: use_signal(|| init["name"].as_str().filter(|n| !n.is_empty()).map(str::to_string).unwrap_or_else(|| init["user"].as_str().unwrap_or("").to_string())),
         avatar: use_signal(|| init["avatar"].as_str().filter(|a| a.starts_with("data:image/")).unwrap_or("").to_string()),
+        look: use_signal(|| Look::from_init(&init["look"])),
         face_available: init["face_id"].as_bool().unwrap_or(true),
         screen: use_signal(|| if main_scene || init["logged_in"].as_bool() == Some(true) { Screen::Main } else { Screen::Login }),
         page: use_signal(|| match scene.as_str() {
@@ -582,8 +623,9 @@ fn App() -> Element {
     let w = window.clone();
     let screen = *ctx.screen.read();
     let version = env!("CARGO_PKG_VERSION").to_string();
+    let look = ctx.look.read().class();
     rsx! {
-        div { class: "app", tabindex: "0",
+        div { class: "app {look}", tabindex: "0",
             onkeydown: move |e| {
                 if *ctx.screen.peek() == Screen::Main && layers::on_key(ctx, ov, &e) {
                     return;
@@ -921,7 +963,8 @@ fn Chat(ctx: Ctx) -> Element {
     let en = ctx.en;
     let busy = *ctx.busy.read();
     let msgs = ctx.msgs.read().clone();
-    let live = ctx.live.read().clone();
+    // movimento reduzido: sem texto em tempo real, só os pontos até a resposta chegar inteira
+    let live = if ctx.look.read().reduced() { String::new() } else { ctx.live.read().clone() };
     rsx! {
         div { class: "chat",
             ChatHead { ex: ctx.ex, link: ctx.link(), en, convs: ctx.convs, active: ctx.active, title: ctx.title, on_home: move |()| new_chat(ctx) }
@@ -1042,6 +1085,15 @@ fn SettingsHost(ctx: Ctx) -> Element {
             _ => {}
         }
     });
+    // Aparência nova (Configurações › Geral) vale na janela na hora.
+    let aparencia = use_signal_sync(|| None::<(String, usize)>);
+    use_effect(move || {
+        if let Some((k, pick)) = aparencia.read().clone() {
+            let mut look = ctx.look;
+            let novo = look.peek().with(&k, pick);
+            look.set(novo);
+        }
+    });
     // Foto nova (Configurações › Conta) vale na barra lateral sem reabrir.
     let foto = use_signal_sync(|| None::<String>);
     use_effect(move || {
@@ -1053,7 +1105,13 @@ fn SettingsHost(ctx: Ctx) -> Element {
     let (l_set, l_act) = (link.clone(), link);
     let cmd_w = cmd;
     let bridge = orion_settings::link::Bridge {
-        set: std::sync::Arc::new(move |key, value| l_set.notify("cfg_set", json!({"key":key,"value":value}))),
+        set: std::sync::Arc::new(move |key, value| {
+            if let (true, Some(pick)) = (matches!(key, "font" | "size" | "width" | "motion"), value.as_u64()) {
+                let mut a = aparencia;
+                a.set(Some((key.to_string(), pick as usize)));
+            }
+            l_set.notify("cfg_set", json!({"key":key,"value":value}))
+        }),
         action: std::sync::Arc::new(move |name, arg| {
             let r = tokio::runtime::Handle::current().block_on(l_act.call("cfg_action", json!({"name":name,"arg":arg})));
             if r.is_ok() && matches!(name, "logout" | "graph.open") {
@@ -1097,5 +1155,20 @@ fn Soon(ctx: Ctx, which: &'static str) -> Element {
             p { class: "lead", {tr(en, "Esta tela ainda é a versão anterior do Orion. Ela abre numa janela à parte até chegar aqui.", "This screen is still the previous Orion version. It opens in a separate window until it moves here.")} }
             button { class: "btn ghost", onclick: move |_| ctx.link().notify("abrir", json!({"page":which})), {tr(en, "Abrir", "Open")} " " {icon("chevR")} }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Look;
+    use serde_json::json;
+
+    #[test]
+    fn aparencia_vira_classes_da_janela() {
+        assert_eq!(Look::from_init(&serde_json::Value::Null).class(), "f-0 s-1 w-1", "sem escolha: Geist, médio, média");
+        let l = Look::from_init(&json!({"font":1,"size":9,"width":0,"motion":1}));
+        assert_eq!(l.class(), "f-1 s-2 w-0 m-red", "fora da faixa fica no maior");
+        assert!(l.reduced());
+        assert_eq!(l.with("size", 0).with("tone", 2).class(), "f-1 s-0 w-0 m-red");
     }
 }

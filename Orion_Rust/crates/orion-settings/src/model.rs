@@ -139,7 +139,7 @@ const GERAL: Page = Page {
             row("Largura da transcrição", "", Seg("width", &["Estreita", "Média", "Larga"], 1)),
         ]),
         sec("Estilo das respostas", &[
-            row("Tom das respostas", "Vale para todos os projetos; cada projeto pode ter instruções próprias", Seg("tone", &["Conciso", "Normal", "Detalhado"], 0)),
+            row("Tom das respostas", "Vale para todos os projetos; cada projeto pode ter instruções próprias", Seg("tone", &["Conciso", "Normal", "Detalhado"], 1)),
             row("Instruções extras", "Opcional. Ex.: sem preâmbulo, código completo", Text("tone_text", "Como o Orion deve responder", false)),
         ]),
         sec("Avisos", &[

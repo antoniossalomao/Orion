@@ -75,7 +75,7 @@ impl Janela {
             projects_full = self.projetos_cheio().await;
             routines = self.rotinas().await;
         }
-        json!({"user":user,"name":name,"language":language,"face_id":self.api.face_id_enabled(),"avatar":crate::janela_cfg::avatar(&self.dados),
+        json!({"user":user,"name":name,"language":language,"face_id":self.api.face_id_enabled(),"avatar":crate::janela_cfg::avatar(&self.dados),"look":self.aparencia(),
             "logged_in":logged_in,"projects":projects,"convs":convs,
             "approvals":approvals,"acts":acts,"projects_full":projects_full,"routines":routines})
     }
@@ -336,6 +336,12 @@ impl Janela {
 
     // ---------- Configurações ----------
 
+    /// Fonte, tamanho, largura e movimento guardados: a janela aplica no início (Configurações › Geral).
+    fn aparencia(&self) -> Value {
+        let m = self.cfg_ler();
+        Value::Object(["font", "size", "width", "motion"].iter().filter_map(|k| m.get(*k).filter(|v| v.is_u64()).map(|v| ((*k).to_string(), v.clone()))).collect())
+    }
+
     fn cfg_path(&self) -> PathBuf {
         self.dados.join(CFG_FILE)
     }
@@ -374,6 +380,8 @@ impl Janela {
             v.insert("voice.claps".into(), json!(saved["clap_enabled"].as_bool().unwrap_or(false)));
             v.insert("mem.sync".into(), json!(saved["vault_sync"].as_bool().unwrap_or(false)));
             crate::janela_cfg::valores_recurso(&saved, &mut v);
+            v.insert("tone".into(), json!(tom_da_preferencia(saved["tone_directness"].as_u64().unwrap_or(2))));
+            v.insert("tone_text".into(), json!(s(&saved, "tone_custom")));
         }
         crate::janela_cfg::valores(&self.api, &self.dados, &saved, &mut v).await;
         if let Ok(src) = self.api.get("/config/sources").await {
@@ -441,6 +449,17 @@ impl Janela {
                 }
             }
             Plano::Fonte(campo) => self.api.put("/config/sources", json!({(campo): on})).await.map(|_| ()),
+            // REGRAS.md: núcleo imutável; o estilo vai ao modelo como dado (`onboarding::style_context`)
+            Plano::Tom => {
+                let patch = match key {
+                    "tone" => json!({"tone_directness": preferencia_do_tom(pick)}),
+                    _ => json!({"tone_custom": texto_do_tom(value.as_str().unwrap_or(""))}),
+                };
+                match self.api.put("/config/runtime", patch).await {
+                    Ok(_) => self.api.reconfigure().await.map(|_| ()),
+                    Err(e) => Err(e),
+                }
+            }
             Plano::Recurso => {
                 let saved = self.api.get("/config/runtime").await.map(|r| r["saved"].clone()).unwrap_or(Value::Null);
                 match crate::janela_cfg::patch_recurso(key, on, &saved) {
@@ -541,6 +560,24 @@ const SOURCES: &[(&str, &str)] = &[
     ("mem.conversations", "conversations"),
 ];
 
+/// Conciso, Normal e Detalhado → `tone_directness` (0 a 4, 2 é o neutro).
+fn preferencia_do_tom(pick: usize) -> u8 {
+    [1, 2, 3].get(pick).copied().unwrap_or(2)
+}
+
+fn tom_da_preferencia(d: u64) -> usize {
+    match d {
+        0 | 1 => 0,
+        2 => 1,
+        _ => 2,
+    }
+}
+
+/// Instruções extras numa linha só, até 500 caracteres (o limite que o núcleo valida).
+fn texto_do_tom(t: &str) -> String {
+    t.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ").chars().take(500).collect()
+}
+
 /// O que fazer com cada chave de Configurações.
 #[derive(Debug, PartialEq, Eq)]
 enum Plano {
@@ -554,6 +591,8 @@ enum Plano {
     Fonte(&'static str),
     /// Briefing, pesquisa, Telegram e câmera: uma ou mais preferências de recursos (`janela_cfg::patch_recurso`).
     Recurso,
+    /// Tom e instruções extras das respostas (`tone_directness`, `tone_custom`).
+    Tom,
     Inicio,
     /// Sem efeito no núcleo (ainda): a escolha fica guardada em `janela-config.json`.
     Local,
@@ -574,6 +613,7 @@ fn plano_cfg(key: &str) -> Plano {
         "mem.sync" => Plano::Runtime("vault_sync"),
         "sys.boot" => Plano::Inicio,
         k if crate::janela_cfg::e_recurso(k) => Plano::Recurso,
+        "tone" | "tone_text" => Plano::Tom,
         k => SOURCES.iter().find(|(chave, _)| *chave == k).map_or(Plano::Local, |(_, campo)| Plano::Fonte(campo)),
     }
 }
@@ -805,7 +845,15 @@ mod tests {
         assert_eq!(plano_cfg("src.vault"), Plano::Fonte("vault"));
         assert_eq!(plano_cfg("cam.presence"), Plano::Recurso);
         assert_eq!(plano_cfg("auto.telegram"), Plano::Recurso);
-        assert_eq!(plano_cfg("tone"), Plano::Local);
+        assert_eq!(plano_cfg("tone"), Plano::Tom);
+        assert_eq!(plano_cfg("tone_text"), Plano::Tom);
+        // aparência fica guardada aqui e a janela aplica
+        assert_eq!(plano_cfg("font"), Plano::Local);
+        assert_eq!(preferencia_do_tom(0), 1);
+        assert_eq!(tom_da_preferencia(u64::from(preferencia_do_tom(2))), 2);
+        assert_eq!(tom_da_preferencia(2), 1);
+        assert_eq!(texto_do_tom("sem\npreâmbulo,\t código completo"), "sem preâmbulo, código completo");
+        assert_eq!(texto_do_tom(&"a".repeat(600)).len(), 500);
         // toda chave das Configurações cai num plano conhecido (nenhuma é descartada em silêncio)
         for k in orion_settings::model::keys() {
             let _ = plano_cfg(k);
