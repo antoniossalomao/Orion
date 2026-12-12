@@ -170,3 +170,9 @@
 .content .mem .top .count { margin-left: auto; padding-left: 8px; }
 /* janela estreita: os botões de adicionar nó do Maestro ficam só com o ícone (o nome fica na dica) */
 @media (max-width: 1180px) { .mz-bar .mz-add .mz-lbl { display: none; } .mz-bar .btn.mz-add .gi { margin: 0; } .mz-bar .mz-add { padding: 6px 9px; } }
+
+/* direção sóbria: páginas de lista e Maestro em preto, cartões em cinza escuro */
+.pg { background: #000; }
+.bg-card, .bg-list, .bg-empty { background: #0c0d0f; border-color: rgba(255,255,255,.08); }
+.mz-node { background: #0c0d0f; }
+.mz-node.sel { box-shadow: 0 0 0 1px rgba(74,140,153,.5), 0 12px 30px -18px #000; }

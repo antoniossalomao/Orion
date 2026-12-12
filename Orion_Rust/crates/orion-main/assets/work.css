@@ -75,3 +75,12 @@
 .wk-search { transition: border-color .2s, box-shadow .2s; } .wk-search:focus-within { box-shadow: 0 0 0 3px rgba(74,140,153,.08); }
 /* vazio: um quadro tracejado discreto, centrado, em vez de uma linha solta */
 .wk-none { margin: 4px 0; padding: 26px 16px; text-align: center; font-size: 13px; border: 1px dashed rgba(255,255,255,.08); border-radius: 14px; animation: o-fade .3s var(--ease-out, var(--ease)) both; }
+
+/* direção sóbria: botão principal claro sobre preto, sem gradiente nem brilho */
+.wk { background: #000; }
+.wk-btn.wk-primary { background: #eceef0; color: #000; box-shadow: none; }
+.wk-btn.wk-primary:hover:not(:disabled) { background: #fff; }
+.wk-card, .wk-form { background: #0c0d0f; border-color: rgba(255,255,255,.08); }
+.wk-card:hover { border-color: rgba(255,255,255,.14); box-shadow: none; }
+.wk-proj:hover { background: #0c0d0f; border-color: rgba(255,255,255,.14); box-shadow: none; transform: none; }
+.wk-dot { background: var(--ink2); box-shadow: none; }
