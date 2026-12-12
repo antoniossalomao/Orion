@@ -36,7 +36,7 @@ def executar(s, ctx):
         r = subprocess.run([setup, "--silent"], env=ctx["env"], timeout=600)  # noqa: S603
         assert r.returncode == 0, f"código {r.returncode}"
         time.sleep(2)
-        assert (INSTALACAO / "orion-app.exe").is_file(), "orion-app.exe ausente"
+        assert (INSTALACAO / "orion.exe").is_file(), "orion.exe ausente"
     with s.passo("registro em Aplicativos e Recursos"):
         assert _reg(), "chave Uninstall\\Orion ausente"
     with s.passo("atalho do Menu Iniciar"):
@@ -51,4 +51,4 @@ def executar(s, ctx):
         assert r.returncode == 0, f"código {r.returncode}"
         time.sleep(3)
         assert not _reg(), "chave Uninstall ficou"
-        assert not (INSTALACAO / "orion-app.exe").exists(), "binário ficou"
+        assert not (INSTALACAO / "orion.exe").exists(), "binário ficou"

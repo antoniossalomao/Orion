@@ -18,7 +18,7 @@ def main() -> int:
     ap.add_argument("--modo", choices=["relatorio", "corrigir"], default="relatorio")
     ap.add_argument("--docx", help="caminho do .docx com chaves de API (lido só em memória)")
     ap.add_argument("--setup", help="Orion Setup.exe (área instalador)")
-    ap.add_argument("--bin", help="pasta com orion.exe e orion-app.exe (padrão: target/release|debug ou cargo run)")
+    ap.add_argument("--bin", help="pasta com orion.exe (padrão: target/release|debug ou cargo run)")
     ap.add_argument("--saida", help="arquivo do JSON (padrão: qa-prints/<data>/resultado.json)")
     ap.add_argument("--limpar", action="store_true", help="apaga o perfil de teste ao final")
     a = ap.parse_args()
@@ -33,7 +33,7 @@ def main() -> int:
         return 2
 
     chaves = perfil.chaves_docx(a.docx)
-    ctx = {"chaves": chaves, "orion": perfil.exe("orion", a.bin), "app": perfil.exe("orion-app", a.bin), "setup": a.setup}
+    ctx = {"chaves": chaves, "orion": perfil.exe("orion", a.bin), "app": perfil.exe("orion", a.bin), "setup": a.setup}
     ctx["env"] = perfil.ambiente(chaves, "instalador")
     hoje = RAIZ / "qa-prints" / date.today().isoformat()
     resultados = []

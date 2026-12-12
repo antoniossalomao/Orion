@@ -27,7 +27,11 @@ fn ext_por_mime(mime: &str) -> Option<&'static str> {
 pub fn ordem(configurado: &str) -> Vec<String> {
     let mut itens = vec![];
     for p in configurado.split([';', ',']) {
-        let nome = p.trim().to_lowercase();
+        let mut nome = p.trim().to_lowercase();
+        // nomes antigos da CLI do Gemini (Antigravity)
+        if nome == "gemini_cli" || nome == "agy" {
+            nome = "gemini".into();
+        }
         if ORDEM_PADRAO.contains(&nome.as_str()) && !itens.contains(&nome) {
             itens.push(nome);
         }
@@ -157,6 +161,7 @@ mod tests {
     #[test]
     fn ordem_filtra_desconhecidos_e_mantem_padrao_quando_vazia() {
         assert_eq!(ordem("gemini; vision; invalido; gemini"), vec!["gemini", "vision"]);
+        assert_eq!(ordem("vision,gemini_cli,local"), vec!["vision", "gemini", "local"]);
         assert_eq!(ordem(""), ORDEM_PADRAO.iter().map(|s| (*s).to_string()).collect::<Vec<_>>());
     }
 

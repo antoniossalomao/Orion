@@ -10,7 +10,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
 
 pub const LIMIAR: f64 = 0.45;
@@ -138,20 +138,6 @@ pub fn decodificar_saida(linhas: &[Vec<f64>], nomes: &HashMap<usize, String>, li
         });
     }
     nms(achados, IOU_MAX)
-}
-
-/// Transpõe `(4 + C) x N` (formato padrão do YOLOv8 `(1, 84, N)`) para `N x (4 + C)` quando `linhas < colunas`.
-pub fn decodificar_matriz(matriz: &[Vec<f64>], nomes: &HashMap<usize, String>, limiar: f64) -> Vec<Deteccao> {
-    if matriz.is_empty() || matriz[0].is_empty() {
-        return vec![];
-    }
-    if matriz.len() < matriz[0].len() {
-        let cols = matriz[0].len();
-        let transposta: Vec<Vec<f64>> = (0..cols).map(|c| matriz.iter().map(|r| r[c]).collect()).collect();
-        decodificar_saida(&transposta, nomes, limiar)
-    } else {
-        decodificar_saida(matriz, nomes, limiar)
-    }
 }
 
 pub fn nomes_do_modelo(meta: &HashMap<String, String>) -> HashMap<usize, String> {
@@ -404,11 +390,6 @@ pub fn olhar_uma_vez(dispositivo: i32, detector: &Detector, avistamentos: &Avist
     nomes.sort();
     nomes.dedup();
     nomes
-}
-
-pub fn caminho_modelo(p: &str) -> Option<PathBuf> {
-    let t = p.trim();
-    (!t.is_empty()).then(|| Path::new(t).to_path_buf())
 }
 
 #[cfg(test)]

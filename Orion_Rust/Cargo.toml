@@ -58,7 +58,7 @@ zeroize = "1"
 chacha20poly1305 = "0.10"
 hmac = "0.12"
 subtle = "2"
-axum = { version = "0.7", features = ["ws", "multipart", "macros"] }
+axum = { version = "0.7", features = ["ws"] }
 tower = { version = "0.5", features = ["util"] }
 clap = { version = "4", features = ["derive"] }
 tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
@@ -75,7 +75,6 @@ base64 = "0.22"
 tracing = "0.1"
 iced = { version = "=0.14.0", features = ["canvas", "tokio", "advanced", "image", "svg"] }
 cpal = "0.18"
-orion-setup = { path = "crates/orion-setup" }
 orion-sky = { path = "crates/orion-sky" }
 orion-client = { path = "crates/orion-client" }
 orion-testkit = { path = "crates/orion-testkit" }

@@ -2,7 +2,7 @@
 
 use orion_core::config::{project_root, Settings};
 use orion_core::{desligar, downloads, mcp_servidor, rotinas};
-use orion_policy::{PathGuard, PolicyEngine};
+use orion_policy::PathGuard;
 use orion_store::Store;
 use std::io::BufRead;
 use std::sync::Arc;
@@ -181,9 +181,6 @@ pub fn rotina(s: &Settings, acao: &str, nome: Option<&str>, sim: bool) -> anyhow
     eprintln!("para executar: com o Orion no ar, /rotina no Telegram, a frase no chat ou POST /rotinas/<nome>/executar");
     Ok(1)
 }
-
-#[allow(dead_code)]
-fn _usa(_: Option<PolicyEngine>) {}
 
 /// Converte um arquivo no computador e guarda a cópia na biblioteca de resultados (E9.9).
 pub fn converter(s: &Settings, arquivo: &str, formato: &str, saida: Option<&str>) -> anyhow::Result<i32> {

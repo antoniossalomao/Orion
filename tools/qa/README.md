@@ -23,5 +23,6 @@ cd tools\qa
 - Validado só: sintaxe Python (`compileall`), `ruff`, e lógica de mascarar/docx/JSON em Linux. **Não rodou em Windows.**
 - UAC roda na área segura: sem Administrador, `instalador` pula esses passos (use desktop use) ou rode o runner elevado.
 - iced expõe pouca árvore de acessibilidade: seletores por texto (`clicar_texto`) e fluxos por teclado são palpites em PT-BR; ajuste os textos em `areas/*.py` na 1ª execução real.
-- Flags assumidas e não confirmadas: `ORION_PORT`, `orion serve`, `orion set-password --stdin` (existe no código), campos de login (usuário→Tab→senha→Enter).
+- O app de teste é o próprio `orion.exe` (sem subcomando abre a janela com o núcleo no mesmo processo); `orion serve` e `orion-app.exe` não existem mais no produto.
+- Flags assumidas e não confirmadas: `orion set-password --stdin` (existe no código), campos de login (usuário→Tab→senha→Enter).
 - Fora do escopo: Modelos, Agente, Vault, Voz/Câmera/Telegram/MCP, desempenho (a skill cobre com desktop use).

@@ -2,7 +2,7 @@
 
 use crate::extensions::host::{ConnectionConfig, MCPError, MCPHost};
 use crate::tools::registry::{Args, Tool, ToolRegistry};
-use chrono::{DateTime, FixedOffset, NaiveDateTime};
+use chrono::{DateTime, FixedOffset};
 use orion_policy::{PolicyEngine, Risk, ToolSpec};
 use orion_store::Store;
 use parking_lot::RwLock;
@@ -25,11 +25,6 @@ pub fn iso_com_fuso(s: &str) -> Option<DateTime<FixedOffset>> {
         .or_else(|_| DateTime::parse_from_str(s, "%Y-%m-%dT%H:%M%:z"))
         .or_else(|_| DateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S%.f%:z"))
         .ok()
-}
-
-/// A data/hora é válida mas SEM fuso (para distinguir de texto inválido).
-pub fn iso_sem_fuso(s: &str) -> bool {
-    ["%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%dT%H:%M:%S%.f"].iter().any(|f| NaiveDateTime::parse_from_str(s.trim(), f).is_ok())
 }
 
 pub struct Binding {

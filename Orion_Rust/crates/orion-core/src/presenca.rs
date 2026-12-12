@@ -11,7 +11,9 @@ use regex::Regex;
 use std::sync::LazyLock;
 use std::time::Duration;
 
-const PS_OCIOSO: &str = "Add-Type @\"\nusing System; using System.Runtime.InteropServices;\npublic class I {\n  [StructLayout(LayoutKind.Sequential)] public struct L { public uint cb; public uint dw; }\n  [DllImport(\"user32.dll\")] public static extern bool GetLastInputInfo(ref L l); }\n\"@;\n$l = New-Object I+L; $l.cb = [Runtime.InteropServices.Marshal]::SizeOf($l);[void][I]::GetLastInputInfo([ref]$l);[int](([Environment]::TickCount - $l.dw) / 1000)";
+// TickCount é int32 e vira negativo depois de ~24,9 dias ligado; dw é uint32 e volta a zero em ~49,7 dias:
+// as duas voltas são corrigidas, senão o ocioso sai negativo e a presença nunca vira "ausente"
+const PS_OCIOSO: &str = "Add-Type @\"\nusing System; using System.Runtime.InteropServices;\npublic class I {\n  [StructLayout(LayoutKind.Sequential)] public struct L { public uint cb; public uint dw; }\n  [DllImport(\"user32.dll\")] public static extern bool GetLastInputInfo(ref L l); }\n\"@;\n$l = New-Object I+L; $l.cb = [Runtime.InteropServices.Marshal]::SizeOf($l);[void][I]::GetLastInputInfo([ref]$l);$t = [int64][Environment]::TickCount; if ($t -lt 0) { $t += 4294967296 }; $d = $t - [int64]$l.dw; if ($d -lt 0) { $d += 4294967296 }; [int64]($d / 1000)";
 
 static IDLE_MAC: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""HIDIdleTime"\s*=\s*(\d+)"#).unwrap());
 
@@ -148,9 +150,10 @@ impl Presenca {
     }
 }
 
-pub fn sinais_do_sistema(bt_alvo: &str, rosto_presente: Option<bool>) -> Sinais {
+/// `ocioso_s` vem de quem chama: no Windows cada leitura sobe um PowerShell, então não se lê duas vezes.
+pub fn sinais_do_sistema(bt_alvo: &str, ocioso_s: Option<f64>, rosto_presente: Option<bool>) -> Sinais {
     Sinais {
-        ocioso_s: ocioso_segundos(),
+        ocioso_s,
         bloqueada: tela_bloqueada(),
         bt_perto: bt_perto(bt_alvo),
         rosto_presente,

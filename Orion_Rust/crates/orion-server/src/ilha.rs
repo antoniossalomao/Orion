@@ -32,7 +32,7 @@ fn guardar_oculta(dados: &Path, valor: bool) -> Result<(), String> {
 
 /// Manda um evento à ilha, se ela estiver aberta.
 fn avisar(v: Value) {
-    if let Some(saida) = ATIVA.lock().unwrap().as_ref() {
+    if let Some(saida) = ATIVA.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
         mandar(saida, v);
     }
 }
@@ -76,14 +76,14 @@ pub struct Ilha {
 
 impl Drop for Ilha {
     fn drop(&mut self) {
-        ATIVA.lock().unwrap().take();
+        ATIVA.lock().unwrap_or_else(|e| e.into_inner()).take();
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
 }
 
 fn mandar(saida: &Saida, v: Value) {
-    let mut w = saida.lock().unwrap();
+    let mut w = saida.lock().unwrap_or_else(|e| e.into_inner());
     let _ = writeln!(w, "{v}");
     let _ = w.flush();
 }
@@ -91,6 +91,14 @@ fn mandar(saida: &Saida, v: Value) {
 /// Estado mostrado pela ilha: texto da resposta e aviso; o estado do microfone vem de [`crate::janela_voz::estado_ilha`].
 pub fn estado(status: &str, streaming: bool, answer: Option<&str>, notice: Option<&str>) -> Value {
     json!({"ev":"state","status":status,"streaming":streaming,"answer":answer,"notice":notice,"active":false,"mic":false,"live":false,"attached":[]})
+}
+
+/// Atalho da mini barra como está valendo (o padrão ou o que você trocou), no formato da ilha.
+fn atalho_da_mini_barra(english: bool) -> String {
+    let combo = orion_client::keys::effective("g_mini");
+    let texto = combo.split('+').filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" ");
+    let texto = if combo.ends_with("++") { format!("{texto} +") } else { texto };
+    if english { texto } else { texto.replace("Space", "Espaço") }
 }
 
 /// Abre a ilha. Fora do Windows ela não faz sentido (sem leitura do foco da área de trabalho): devolve `None`.
@@ -102,11 +110,11 @@ pub fn abrir(rt: tokio::runtime::Handle, janela: Arc<Janela>, english: bool, des
     let mut child = Command::new(exe).env(orion_island::CHILD_ENV, "1").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let saida: Saida = Arc::new(Mutex::new(child.stdin.take()?));
     let stdout = child.stdout.take()?;
-    mandar(&saida, json!({"init":{"english":english,"shortcut":"Ctrl Alt Espaço"}}));
+    mandar(&saida, json!({"init":{"english":english,"shortcut":atalho_da_mini_barra(english)}}));
     if oculta(dados) {
         mandar(&saida, json!({"ev":"hidden","value":true}));
     }
-    *ATIVA.lock().unwrap() = Some(saida.clone());
+    *ATIVA.lock().unwrap_or_else(|e| e.into_inner()) = Some(saida.clone());
     // pedidos da ilha
     {
         let (saida, janela, rt, desp) = (saida.clone(), janela.clone(), rt.clone(), desp.clone());
@@ -219,4 +227,13 @@ pub fn abrir(rt: tokio::runtime::Handle, janela: Arc<Janela>, english: bool, des
         });
     }
     Some(Ilha { child })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn atalho_da_ilha_segue_o_atalho_em_vigor() {
+        assert_eq!(super::atalho_da_mini_barra(false), "Ctrl Alt Espaço");
+        assert_eq!(super::atalho_da_mini_barra(true), "Ctrl Alt Space");
+    }
 }

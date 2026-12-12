@@ -34,7 +34,6 @@ pub const FRAME_S: f64 = FRAME_SAMPLES as f64 / SAMPLE_RATE as f64;
 pub const MAX_UTTERANCE_S: f64 = 15.0;
 pub const MIN_SPEECH_S: f64 = 0.25;
 pub const PRE_ROLL_FRAMES: usize = 10; // ~320 ms antes do pico da palavra
-pub const COOLDOWN_S: f64 = 1.5;
 pub const PAUSA_CHAVE: &str = "voz:pausa";
 pub const PLAYERS: [&str; 5] = ["ffplay", "mpv", "afplay", "mpg123", "paplay"];
 

@@ -150,11 +150,10 @@ impl Historicos {
     }
 
     pub fn limpar_comandos(&self) -> R<usize> {
-        self.memory.tx(|c| {
-            let n = c.execute("DELETE FROM command_log", [])?;
-            c.execute("DELETE FROM meta WHERE key LIKE 'cmdhist:%'", [])?;
-            Ok(n)
-        })
+        // as posições de leitura (`valor:cmdhist:*`) ficam: zerá-las faria a próxima importação trazer de
+        // volta todo o histórico que acabou de ser apagado (o DELETE antigo usava a chave sem o prefixo
+        // `valor:` e nunca apagou nada)
+        self.memory.tx(|c| Ok(c.execute("DELETE FROM command_log", [])?))
     }
 }
 

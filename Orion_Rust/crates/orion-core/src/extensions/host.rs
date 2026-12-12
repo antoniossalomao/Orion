@@ -308,11 +308,15 @@ impl Connection {
     }
 
     pub async fn start(&self) {
-        if !self.host_enabled.load(std::sync::atomic::Ordering::SeqCst) || !self.config.enabled() || self.st.read().client.is_some() {
+        if !self.host_enabled.load(std::sync::atomic::Ordering::SeqCst) || !self.config.enabled() {
             return;
         }
         {
             let mut s = self.st.write();
+            // conferir e marcar sob a mesma trava: dois `start` juntos abririam dois processos e um vazaria
+            if s.client.is_some() || s.state == "connecting" {
+                return;
+            }
             s.error = None;
             s.generation = orion_store::uuid_hex();
             s.state = "connecting".into();

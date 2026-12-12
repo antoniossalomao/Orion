@@ -13,7 +13,7 @@
 //! - A descrição e o esquema que o servidor anuncia são texto não confiável: a descrição é
 //!   truncada e prefixada com o nome do servidor.
 
-use crate::tools::registry::{Args, Tool, ToolError};
+use crate::tools::registry::{Args, Tool};
 use orion_ai::secrets::get_secret;
 use orion_mcp::{McpClient, McpError, Transport, TESTED_PROTOCOLS};
 use orion_policy::{Risk, ToolSpec};
@@ -384,6 +384,10 @@ impl McpManager {
             }
             let spec = spec_for(servidor, cfg, &a.name);
             let mut g = self.st.write();
+            // reconexão: a ferramenta já exposta continua valendo (a `Tool` chama pelo nome), sem aviso
+            if g.remotas.get(&spec.name).is_some_and(|(srv, orig)| srv == servidor && *orig == a.name) {
+                continue;
+            }
             if g.remotas.contains_key(&spec.name) {
                 tracing::warn!("MCP '{servidor}': ferramenta '{}' repete o nome {}", a.name, spec.name);
                 continue;
@@ -706,5 +710,3 @@ pub fn describe(m: &McpManager) -> Vec<String> {
     linhas
 }
 
-#[allow(dead_code)]
-fn _usa(_: ToolError) {}

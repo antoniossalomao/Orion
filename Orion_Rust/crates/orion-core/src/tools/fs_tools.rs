@@ -152,7 +152,14 @@ pub fn fs_tools() -> Vec<Tool> {
                     if alvo.exists() {
                         let stem = arq.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
                         let ext = arq.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
-                        alvo = alvo.with_file_name(format!("{stem}_{}{ext}", crate::util::agora() as i64));
+                        let marca = crate::util::agora() as i64;
+                        alvo = alvo.with_file_name(format!("{stem}_{marca}{ext}"));
+                        // nunca sobrescreve: no Windows o `copy` de reserva apagaria o que já está lá
+                        let mut n = 1;
+                        while alvo.exists() {
+                            alvo = alvo.with_file_name(format!("{stem}_{marca}_{n}{ext}"));
+                            n += 1;
+                        }
                     }
                     if !simular {
                         std::fs::create_dir_all(pasta.join(&sub))?;

@@ -105,8 +105,12 @@ pub fn parse_linha_digitavel(texto: &str) -> Option<Value> {
     }
     let fator: i64 = d[33..37].parse().ok()?;
     let valor: i64 = d[37..47].parse().ok()?;
-    let base = NaiveDate::from_ymd_opt(1997, 10, 7)?;
-    let due = (fator > 0).then(|| (base + Dur::days(fator)).to_string());
+    // o fator recomeçou em 1000 em 22/02/2025 (FEBRABAN); vale a data mais perto de hoje
+    let antigo = NaiveDate::from_ymd_opt(1997, 10, 7)? + Dur::days(fator);
+    let novo = NaiveDate::from_ymd_opt(2025, 2, 22)? + Dur::days(fator - 1000);
+    let hoje = Local::now().date_naive();
+    let data = if fator >= 1000 && (novo - hoje).num_days().abs() < (antigo - hoje).num_days().abs() { novo } else { antigo };
+    let due = (fator > 0).then(|| data.to_string());
     Some(json!({"barcode": d, "cents": valor, "due": due}))
 }
 
@@ -208,7 +212,8 @@ impl Financas {
     }
 
     pub fn gastos_do_dia(&self, dia: NaiveDate) -> R<(i64, BTreeMap<String, i64>)> {
-        let rows = self.memory.query("SELECT category, SUM(cents) AS total FROM transactions WHERE ts >= ? AND ts <= ? GROUP BY category", &[&ts_inicio_do_dia(dia), &ts_fim_do_dia(dia)])?;
+        // fim exclusivo no começo do dia seguinte: gasto em 23:59:59.5 também conta
+        let rows = self.memory.query("SELECT category, SUM(cents) AS total FROM transactions WHERE ts >= ? AND ts < ? GROUP BY category", &[&ts_inicio_do_dia(dia), &ts_inicio_do_dia(dia + Dur::days(1))])?;
         let por: BTreeMap<String, i64> = rows.iter().map(|r| (s(r, "category").to_string(), i(r, "total"))).collect();
         Ok((por.values().sum(), por))
     }
@@ -217,8 +222,8 @@ impl Financas {
         let ini = NaiveDate::from_ymd_opt(ano, mes, 1).ok_or_else(|| VidaError("mês inválido".into()))?;
         let prox = if mes == 12 { NaiveDate::from_ymd_opt(ano + 1, 1, 1) } else { NaiveDate::from_ymd_opt(ano, mes + 1, 1) }.ok_or_else(|| VidaError("mês inválido".into()))?;
         let rows = self.memory.query(
-            "SELECT category, SUM(cents) AS total, COUNT(*) AS n FROM transactions WHERE ts >= ? AND ts <= ? GROUP BY category ORDER BY total DESC",
-            &[&ts_inicio_do_dia(ini), &ts_fim_do_dia(prox - Dur::days(1))],
+            "SELECT category, SUM(cents) AS total, COUNT(*) AS n FROM transactions WHERE ts >= ? AND ts < ? GROUP BY category ORDER BY total DESC",
+            &[&ts_inicio_do_dia(ini), &ts_inicio_do_dia(prox)],
         )?;
         let mut por = Map::new();
         let mut total = 0;
@@ -355,6 +360,9 @@ pub fn simular(saldo: i64, gastos_mensais: &[i64], extra_mensal: i64, meses: u32
     if !(1..=120).contains(&meses) {
         return erro("a simulação vai de 1 a 120 meses");
     }
+    if rodadas == 0 {
+        return erro("a simulação precisa de ao menos uma rodada");
+    }
     let mut rng = match seed {
         Some(x) => StdRng::seed_from_u64(x),
         None => StdRng::from_entropy(),
@@ -389,7 +397,14 @@ pub fn montar_diario(dia: NaiveDate, commits: &[String], gastos_cents: i64, por_
 pub fn commits_do_dia(repos: &[PathBuf], dia: NaiveDate) -> Vec<String> {
     let mut saida = vec![];
     for repo in repos {
-        let Ok(o) = Command::new("git").arg("-C").arg(repo).args(["log", &format!("--since={dia} 00:00"), &format!("--until={dia} 23:59:59"), "--format=%s"]).output() else { continue };
+        let mut cmd = Command::new("git");
+        cmd.arg("-C").arg(repo).args(["log", &format!("--since={dia} 00:00"), &format!("--until={dia} 23:59:59"), "--format=%s"]);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: sem janela de console piscando
+        }
+        let Ok(o) = cmd.output() else { continue };
         if o.status.success() {
             let nome = repo.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             saida.extend(String::from_utf8_lossy(&o.stdout).lines().filter(|l| !l.is_empty()).map(|l| format!("{nome}: {l}")));
@@ -766,8 +781,14 @@ impl Revisao {
         let t = texto.trim();
         let mut g = self.sessoes.lock();
         let Some(s) = g.get_mut(&chat) else { return ("nada aberto para encerrar.".into(), true) };
-        if t == "/fim" || (s.passo >= 4 && t.eq_ignore_ascii_case("fim")) {
-            let sessao = g.remove(&chat).unwrap();
+        let fim = t == "/fim" || (s.passo >= 3 && t.eq_ignore_ascii_case("fim"));
+        // no passo 4 (ideias), /fim fecha só a lista de ideias e segue para o passo 5
+        if fim && s.passo == 3 {
+            s.passo = 4;
+            return (PASSOS_REVISAO[4].into(), false);
+        }
+        if fim {
+            let Some(sessao) = g.remove(&chat) else { return ("nada aberto para encerrar.".into(), true) };
             drop(g);
             return (self.encerrar(chat, sessao), true);
         }
@@ -856,10 +877,6 @@ impl VidaCanal {
         self.tratar(chat, t)
     }
 
-    pub fn ativa_revisao(&self, chat: i64) -> bool {
-        self.revisao.ativa(chat)
-    }
-
     pub fn tratar(&self, chat: i64, texto: &str) -> Option<String> {
         let t = texto.trim();
         if self.revisao.ativa(chat) && !t.starts_with('/') {
@@ -941,5 +958,41 @@ impl VidaCanal {
             return Some(format!("cápsula guardada para {}.", r["quando"].as_str()?.chars().take(10).collect::<String>()));
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn revisao_chega_ao_passo_5_e_fim_encerra() {
+        let r = Revisao::new(None);
+        r.comecar(1, &[]);
+        assert_eq!(r.responder(1, "ok").0, PASSOS_REVISAO[1]);
+        assert_eq!(r.responder(1, "marco").0, PASSOS_REVISAO[2]);
+        assert_eq!(r.responder(1, "blocos").0, PASSOS_REVISAO[3]);
+        assert!(!r.responder(1, "uma ideia").1);
+        // /fim no passo 4 fecha só as ideias
+        assert_eq!(r.responder(1, "/fim"), (PASSOS_REVISAO[4].to_string(), false));
+        assert!(!r.responder(1, "projeto parado").1);
+        let (texto, fim) = r.responder(1, "/fim");
+        assert!(fim && texto.contains("sem vault"));
+        assert!(!r.ativa(1));
+    }
+
+    #[test]
+    fn simular_sem_rodada_nao_quebra() {
+        assert!(simular(1000, &[100], 0, 3, 0, Some(1)).is_err());
+        assert!(simular(1000, &[100], 0, 3, 10, Some(1)).is_ok());
+    }
+
+    #[test]
+    fn boleto_com_fator_do_ciclo_novo() {
+        // fator 1000 = 22/02/2025 depois do reinício do fator (o ciclo antigo daria 03/07/2000)
+        let linha = format!("{}1000{}", "0".repeat(33), "0000012345");
+        let b = parse_linha_digitavel(&linha).unwrap();
+        assert_eq!(b["due"], json!("2025-02-22"));
+        assert_eq!(b["cents"], json!(12345));
     }
 }

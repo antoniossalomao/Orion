@@ -87,6 +87,8 @@ impl GeminiEmbedder {
             if tentativa == self.retries {
                 anyhow::bail!("embeddings indisponíveis depois de {} tentativas ({erro})", tentativa + 1);
             }
+            // `Retry-After` vem de fora: infinito ou enorme travaria a thread (ou daria pânico)
+            let retry_after = if retry_after.is_finite() { retry_after.clamp(0.0, 60.0) } else { 0.0 };
             let espera = (self.backoff_s * 2f64.powi(tentativa as i32)).max(retry_after);
             tracing::warn!("embeddings: {erro}, nova tentativa em {espera:.1}s");
             std::thread::sleep(Duration::from_secs_f64(espera));

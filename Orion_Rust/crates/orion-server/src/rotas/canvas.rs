@@ -82,7 +82,8 @@ pub async fn config(_: Admin, State(st): State<Estado>) -> Json<Value> {
 
 #[derive(Deserialize)]
 pub struct ConfigBody {
-    #[serde(rename = "maestro")]
+    // a janela Dioxus manda `agent`
+    #[serde(rename = "maestro", alias = "agent")]
     agent: String,
 }
 
@@ -98,7 +99,8 @@ pub async fn list(_: Admin, State(st): State<Estado>) -> Json<Value> {
 
 #[derive(Deserialize)]
 pub struct NameBody {
-    #[serde(rename = "nome")]
+    // a janela Dioxus manda `name`
+    #[serde(rename = "nome", alias = "name")]
     name: String,
 }
 

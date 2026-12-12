@@ -150,6 +150,22 @@ fn ambiente_base() -> HashMap<String, String> {
     nomes.iter().filter_map(|n| std::env::var(n).ok().filter(|v| !v.starts_with("()")).map(|v| ((*n).to_string(), v))).collect()
 }
 
+/// SSE aceita `\r\n` como fim de linha (o SDK Python do MCP usa): tira o `\r` de cada par para os
+/// eventos se separarem por `\n\n`. Um `\r` no fim do buffer espera o próximo pedaço.
+fn normalizar_crlf(buf: &mut Vec<u8>) {
+    if !buf.contains(&b'\r') {
+        return;
+    }
+    let mut out = Vec::with_capacity(buf.len());
+    for (i, b) in buf.iter().enumerate() {
+        if *b == b'\r' && buf.get(i + 1) == Some(&b'\n') {
+            continue;
+        }
+        out.push(*b);
+    }
+    *buf = out;
+}
+
 fn id_de(v: &Value) -> Option<i64> {
     v.get("id").and_then(Value::as_i64)
 }
@@ -299,12 +315,15 @@ impl McpClient {
         let id = id.unwrap_or(0);
         if tipo.contains("text/event-stream") {
             let mut corpo = resp.bytes_stream();
-            let mut buf = String::new();
+            // bytes, não texto: um caractere acentuado partido entre dois pedaços viraria `�`
+            let mut buf: Vec<u8> = Vec::new();
             while let Some(parte) = corpo.next().await {
                 let parte = parte.map_err(|e| McpError::Perdida(e.to_string()))?;
-                buf.push_str(&String::from_utf8_lossy(&parte));
-                while let Some(fim) = buf.find("\n\n") {
-                    let evento: String = buf.drain(..fim + 2).collect();
+                buf.extend_from_slice(&parte);
+                normalizar_crlf(&mut buf);
+                while let Some(fim) = buf.windows(2).position(|w| w == b"\n\n") {
+                    let bruto: Vec<u8> = buf.drain(..fim + 2).collect();
+                    let evento = String::from_utf8_lossy(&bruto);
                     let dados: Vec<&str> = evento.lines().filter_map(|l| l.strip_prefix("data:")).map(str::trim_start).collect();
                     if dados.is_empty() {
                         continue;
@@ -473,5 +492,20 @@ impl McpClient {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn crlf_do_sse_vira_lf_e_cr_solto_no_fim_espera() {
+        let mut b = b"data: {}\r\n\r\ndata: x\r".to_vec();
+        normalizar_crlf(&mut b);
+        assert_eq!(b, b"data: {}\n\ndata: x\r");
+        b.extend_from_slice(b"\n\r\n");
+        normalizar_crlf(&mut b);
+        assert_eq!(b, b"data: {}\n\ndata: x\n\n");
     }
 }

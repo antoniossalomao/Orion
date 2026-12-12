@@ -23,13 +23,6 @@ pub const MAX_LINHAS: usize = 40;
 #[error("{0}")]
 pub struct LegendaError(pub String);
 
-pub fn extrair_texto_vosk(final_json: &str) -> String {
-    serde_json::from_str::<Value>(final_json)
-        .ok()
-        .and_then(|v| v.get("text").and_then(Value::as_str).map(|s| s.trim().to_string()))
-        .unwrap_or_default()
-}
-
 pub type TranscritorPcm = Arc<dyn Fn(&[u8]) -> String + Send + Sync>;
 
 pub fn criar_transcritor(modelo: &str) -> Result<TranscritorPcm, LegendaError> {

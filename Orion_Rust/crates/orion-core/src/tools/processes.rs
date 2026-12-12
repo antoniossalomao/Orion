@@ -155,7 +155,7 @@ impl ProcessManager {
         };
         let mut r = Self::resumo(p);
         r["ok"] = json!(true);
-        r["log"] = orion_policy::redact(&Value::String(cauda(&p.log, linhas_log.min(200) as usize)), MAX_LOG_LIDO as usize);
+        r["log"] = orion_policy::redact(&Value::String(cauda(&p.log, linhas_log.clamp(1, 200) as usize)), MAX_LOG_LIDO as usize);
         r["arquivo_log"] = json!(p.log.display().to_string());
         r
     }

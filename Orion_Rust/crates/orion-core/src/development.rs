@@ -22,13 +22,9 @@ pub struct Development {
     git: Option<PathBuf>,
 }
 
-fn no_path(nome: &str) -> Option<PathBuf> {
-    std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join(nome)).find(|c| c.is_file()))
-}
-
 impl Development {
     pub fn registrar(memory: Arc<Store>, registry: &parking_lot::RwLock<crate::tools::registry::ToolRegistry>, policy: Arc<PolicyEngine>) -> Arc<Self> {
-        let d = Arc::new(Development { memory, policy: policy.clone(), git: no_path("git") });
+        let d = Arc::new(Development { memory, policy: policy.clone(), git: crate::util::which("git") }); // no Windows o binário é `git.exe` (PATHEXT)
         let _ = policy.register_tool(ToolSpec { external: true, ..ToolSpec::new("consultar_git_projeto", Risk::Read) }, None);
         let d2 = d.clone();
         let t = Tool::sync(

@@ -46,6 +46,8 @@ pub struct SetupState {
     /// Busca e categoria da lista de modelos (Etapa 3).
     pub model_query: String,
     pub model_category: Option<ModelCategory>,
+    /// Pasta recusada no seletor da Etapa 2 (caminho longo demais).
+    pub folder_error: Option<String>,
     download_worker: Option<mpsc::Receiver<(InstallPlan, Result<String, String>)>>,
     download_cancel: Arc<AtomicBool>,
     download_progress: Arc<AtomicU64>,
@@ -81,6 +83,7 @@ impl SetupState {
             selected_disk_idx,
             model_query: String::new(),
             model_category: None,
+            folder_error: None,
             download_worker: None,
             download_cancel: Arc::new(AtomicBool::new(false)),
             download_progress: Arc::new(AtomicU64::new(0)),
@@ -267,10 +270,45 @@ impl SetupState {
         }
     }
 
+    /// Sem seletor de pasta (fora do Windows), alterna entre a pasta padrão e a curta.
     pub fn cycle_app_dir(&mut self) {
-        let default_dir = PathBuf::from(r"C:\Program Files\Orion");
-        let alt_dir = PathBuf::from(r"C:\Orion");
-        self.choices.app_dir = if self.choices.app_dir == default_dir { alt_dir } else { default_dir };
+        let default_dir = crate::system::default_app_dir();
+        self.choices.app_dir = if self.choices.app_dir == default_dir { crate::system::short_app_dir() } else { default_dir };
+    }
+
+    /// Aviso de pasta recusada, mostrado na Etapa 2.
+    fn too_long(&self, max: usize) -> String {
+        match self.choices.language {
+            Language::PtBr => format!("Caminho longo demais (máximo de {max} caracteres); escolha uma pasta mais curta."),
+            Language::En => format!("Path too long (at most {max} characters); choose a shorter folder."),
+        }
+    }
+
+    /// Pasta escolhida no seletor para o app (vira `...\Orion` se não for uma pasta do Orion).
+    pub fn set_app_dir(&mut self, picked: PathBuf) {
+        if !picked.is_absolute() {
+            return;
+        }
+        let dir = crate::system::app_dir_for(picked);
+        if crate::system::path_chars(&dir) > crate::system::MAX_APP_DIR_CHARS {
+            self.folder_error = Some(self.too_long(crate::system::MAX_APP_DIR_CHARS));
+            return;
+        }
+        self.folder_error = None;
+        self.choices.app_dir = dir;
+    }
+
+    /// Pasta escolhida no seletor para os modelos (aceita uma pasta que já tenha modelos).
+    pub fn set_models_dir(&mut self, picked: PathBuf) {
+        if !picked.is_absolute() {
+            return;
+        }
+        if crate::system::path_chars(&picked) > crate::system::MAX_MODELS_DIR_CHARS {
+            self.folder_error = Some(self.too_long(crate::system::MAX_MODELS_DIR_CHARS));
+            return;
+        }
+        self.folder_error = None;
+        self.choices.models_dir = picked;
     }
 
     pub fn cycle_models_disk(&mut self) {
@@ -478,6 +516,25 @@ mod tests {
         app.toggle_model(VISION_PACK);
         assert!(app.choices.enable_gestures);
         assert!(app.choices.models.iter().any(|m| m.id == VISION_PACK && m.selected));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn pasta_escolhida_ganha_subpasta_orion_e_caminho_longo_e_recusado() {
+        let mut app = SetupState::new_prototype_reference();
+        app.set_app_dir(PathBuf::from(r"D:\"));
+        assert_eq!(app.choices.app_dir, PathBuf::from(r"D:\Orion"));
+        app.set_app_dir(PathBuf::from(r"E:\Apps\Orion Beta"));
+        assert_eq!(app.choices.app_dir, PathBuf::from(r"E:\Apps\Orion Beta"));
+        app.set_app_dir(PathBuf::from(format!(r"D:\{}", "a".repeat(200))));
+        assert_eq!(app.choices.app_dir, PathBuf::from(r"E:\Apps\Orion Beta"));
+        assert!(app.folder_error.is_some());
+    }
+
+    #[test]
+    fn pasta_escolhida_sem_orion_no_nome_ganha_subpasta() {
+        assert_eq!(crate::system::app_dir_for(PathBuf::from("/apps")), PathBuf::from("/apps/Orion"));
+        assert_eq!(crate::system::app_dir_for(PathBuf::from("/apps/orion-dev")), PathBuf::from("/apps/orion-dev"));
     }
 
     #[test]

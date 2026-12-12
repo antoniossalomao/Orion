@@ -8,7 +8,8 @@ use serde_json::{json, Value};
 
 #[derive(Clone, PartialEq)]
 struct Fato {
-    id: i64,
+    /// Texto: o núcleo manda o id do fato como string (`map_fatos`) e o lê de volta como string.
+    id: String,
     g: String,
     t: String,
     src: String,
@@ -24,8 +25,18 @@ pub fn sample() -> Value {
     ])
 }
 
+/// Fato sem id fica de fora: editar ou esquecer sem id mexeria no fato errado.
 fn fatos_de(v: &Value) -> Vec<Fato> {
-    v.as_array().map(|a| a.iter().enumerate().map(|(i, f)| Fato { id: f["id"].as_i64().unwrap_or(i as i64), g: s(f, "g"), t: s(f, "t"), src: s(f, "src") }).collect()).unwrap_or_default()
+    v.as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|f| {
+                    let id = f["id"].as_str().map(str::to_string).or_else(|| f["id"].as_i64().map(|n| n.to_string())).filter(|id| !id.is_empty())?;
+                    Some(Fato { id, g: s(f, "g"), t: s(f, "t"), src: s(f, "src") })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Grupos na ordem em que aparecem.
@@ -52,7 +63,7 @@ fn grupo_label(en: bool, g: &str) -> String {
 pub fn Conhecimento(link: Signal<Link>, en: bool, on_grafo: EventHandler<()>) -> Element {
     let mut fatos = use_signal(Vec::<Fato>::new);
     // (id, texto em edição)
-    let mut edit = use_signal(|| None::<(i64, String)>);
+    let mut edit = use_signal(|| None::<(String, String)>);
     use_hook(|| {
         spawn(async move {
             let l = link.peek().clone();
@@ -83,15 +94,16 @@ pub fn Conhecimento(link: Signal<Link>, en: bool, on_grafo: EventHandler<()>) ->
                 div { class: "pg-rows",
                     for f in lista.iter().filter(|f| f.g == g) {
                         {
-                            let id = f.id;
+                            let id = f.id.clone();
                             let editando = edit.read().as_ref().filter(|e| e.0 == id).map(|e| e.1.clone());
                             let t0 = f.t.clone();
+                            let (id_in, id_edit, id_del) = (id.clone(), id.clone(), id.clone());
                             rsx! {
                                 div { class: "pg-li", key: "{f.id}",
                                     div { class: "pg-lx",
                                         if let Some(txt) = editando {
                                             input { class: "inp cn-ed", value: "{txt}", autofocus: true,
-                                                oninput: move |e| edit.set(Some((id, e.value()))),
+                                                oninput: move |e| edit.set(Some((id_in.clone(), e.value()))),
                                                 onkeydown: move |e| { if e.key() == Key::Enter { save(); } else if e.key() == Key::Escape { edit.set(None); } } }
                                         } else {
                                             div { class: "pg-lt", "{f.t}" }
@@ -102,10 +114,10 @@ pub fn Conhecimento(link: Signal<Link>, en: bool, on_grafo: EventHandler<()>) ->
                                         if edit.read().as_ref().is_some_and(|e| e.0 == id) {
                                             button { class: "btn primary sm", onclick: move |_| save(), {tr(en, "Salvar", "Save")} }
                                         } else {
-                                            button { class: "icon-btn", title: tr(en, "Editar", "Edit"), onclick: move |_| edit.set(Some((id, t0.clone()))), {ic("edit")} }
+                                            button { class: "icon-btn", title: tr(en, "Editar", "Edit"), onclick: move |_| edit.set(Some((id_edit.clone(), t0.clone()))), {ic("edit")} }
                                             button { class: "icon-btn", title: tr(en, "Esquecer", "Forget"), onclick: move |_| {
-                                                link.peek().notify("fato_esquecer", json!({"id": id}));
-                                                fatos.write().retain(|f| f.id != id);
+                                                link.peek().notify("fato_esquecer", json!({"id": id_del.clone()}));
+                                                fatos.write().retain(|f| f.id != id_del);
                                             }, {ic("trash")} }
                                         }
                                     }
@@ -133,5 +145,11 @@ mod tests {
     #[test]
     fn lista_invalida_vira_vazia() {
         assert!(fatos_de(&Value::Null).is_empty());
+    }
+
+    #[test]
+    fn id_do_nucleo_vem_como_texto() {
+        let f = fatos_de(&json!([{"id":"42","t":"a"},{"id":7,"t":"b"},{"t":"sem id"}]));
+        assert_eq!(f.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(), ["42", "7"]);
     }
 }

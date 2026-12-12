@@ -363,10 +363,6 @@ impl Settings {
         Self::from_env(&Env::carregar(None))
     }
 
-    pub fn load_from(dotenv: &Path) -> R<Self> {
-        Self::from_env(&Env::carregar(Some(dotenv)))
-    }
-
     fn from_env(e: &Env) -> R<Self> {
         let provedores = parse_provedores(&e.s("provedores", "")).map_err(ConfigError)?;
         let admin_token = e.s("admin_token", "");
@@ -486,7 +482,8 @@ impl Settings {
             camera: e.b("camera", false)?,
             camera_device: e.num("camera_device", 0u32, Some(0), Some(16))?,
             camera_watch: e.b("camera_watch", false)?,
-            vision_order: e.s("vision_order", "gemini,claude,codex,gemini_cli"),
+            // "vision" é a API gratuita do Gemini; "gemini" é a CLI (visao_cli::ordem)
+            vision_order: e.s("vision_order", "vision,claude,codex,gemini,local"),
             object_model: e.path_opt("object_model"),
             face_model: e.path_opt("face_model"),
             translator_langs: e.s("translator_langs", "por+eng+spa"),
@@ -685,5 +682,24 @@ impl Settings {
             gemini_dia: self.quota_gemini_dia,
             brave_mes: self.quota_brave_mes,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn padroes_respeitam_opt_in_com_a_excecao_da_escuta() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = Env(HashMap::from([("ORION_DATA_DIR".to_string(), dir.path().to_string_lossy().into_owned())]));
+        let s = Settings::from_env(&env).unwrap();
+        // REGRAS.md: opt-in não liga sozinho; palavra de ativação e palmas começam ligadas e locais
+        assert!(s.wake_enabled && s.clap_enabled);
+        assert_eq!(s.clap_action, "abrir");
+        assert!(!s.voice_enabled && !s.screen_memory && !s.camera && !s.camera_watch && !s.vision_tools);
+        assert!(!s.desktop_tools && !s.web_tools && !s.subtitles && !s.presence_enabled && !s.nuvem);
+        assert_eq!(s.host, "127.0.0.1");
+        assert!(crate::visao_cli::ordem(&s.vision_order).contains(&"vision".to_string()));
     }
 }

@@ -43,9 +43,9 @@ pub fn public_plugin(row: &Map<String, Value>) -> Value {
 }
 
 fn python() -> PathBuf {
-    std::env::var_os("PATH")
-        .and_then(|p| std::env::split_paths(&p).map(|d| d.join("python3")).find(|c| c.is_file()))
-        .unwrap_or_else(|| PathBuf::from("/usr/bin/python3"))
+    // no Windows o binário é `python.exe` (PATHEXT) e não existe `/usr/bin`; sem achar, o caminho relativo
+    // é recusado por `parse_config` (executável precisa ser absoluto) em vez de rodar outra coisa
+    ["python3", "python"].iter().find_map(|n| crate::util::which(n)).unwrap_or_else(|| PathBuf::from(if cfg!(windows) { "python.exe" } else { "/usr/bin/python3" }))
 }
 
 /// Revisão já concedida nesta sessão; só usada para substituir o núcleo em processo.

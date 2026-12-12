@@ -197,7 +197,8 @@ fn conferir_arquivos(rel: &mut MigrationReport, env_file: Option<&Path>, google_
                         continue;
                     }
                     let p = e.path();
-                    if p.is_dir() {
+                    // file_type não segue atalho: atalho em laço não recursa para sempre
+                    if e.file_type().is_ok_and(|t| t.is_dir()) {
                         contar_md(&p, n);
                     } else if p.extension().is_some_and(|x| x == "md") {
                         *n += 1;

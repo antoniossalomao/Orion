@@ -46,8 +46,8 @@ pub async fn listar(_: Admin, State(st): State<Estado>) -> Json<Value> {
     let andamento = ANDAMENTO.lock().map(|g| g.clone()).unwrap_or_default();
     let itens: Vec<Value> = orion_local::catalog::all()
         .into_iter()
-        // o motor de gestos não é modelo de conversa nem de voz: fica fora desta lista
-        .filter(|a| a.kind != "gestures")
+        // motor de gestos e de visão não são modelo de conversa nem de voz (e moram em outra pasta): ficam fora
+        .filter(|a| a.kind != "gestures" && a.kind != "vision")
         .map(|a| {
             let caminho = dir.join(&a.filename);
             let instalado = caminho.metadata().is_ok_and(|m| m.len() == a.bytes);
@@ -149,7 +149,10 @@ pub async fn remover(_: Admin, State(st): State<Estado>, Path(id): Path<String>)
         return erro(409, "esse modelo está em uso: troque o modelo antes de remover");
     }
     if let Ok(mut g) = ANDAMENTO.lock() {
-        g.remove(&id);
+        // download em andamento para antes de apagar, senão ele recria o arquivo depois
+        if let Some(b) = g.remove(&id) {
+            b.cancela.store(true, Ordering::SeqCst);
+        }
     }
     // um download pausado ou interrompido deixa só o `.part`: remover descarta ele também
     let _ = std::fs::remove_file(caminho.with_file_name(format!("{}.part", a.filename)));

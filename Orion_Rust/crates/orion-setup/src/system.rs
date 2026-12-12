@@ -375,6 +375,87 @@ pub fn default_models(pc: &PcInfo) -> Vec<LocalModel> {
     out
 }
 
+/// Pasta de um local conhecido do Windows (`%ProgramFiles%`, `%ProgramData%`), com o padrão de C: se a
+/// variável faltar: o Windows pode estar instalado em outra unidade.
+fn known_dir(var: &str, fallback: &str) -> PathBuf {
+    std::env::var_os(var).filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| PathBuf::from(fallback))
+}
+
+/// `%ProgramFiles%\Orion`.
+pub fn default_app_dir() -> PathBuf {
+    known_dir("ProgramFiles", r"C:\Program Files").join("Orion")
+}
+
+/// `%ProgramData%\Orion`.
+pub fn default_data_dir() -> PathBuf {
+    known_dir("ProgramData", r"C:\ProgramData").join("Orion")
+}
+
+/// `%SystemDrive%\Orion`, alternativa curta à pasta padrão.
+pub fn short_app_dir() -> PathBuf {
+    let drive = std::env::var("SystemDrive").ok().filter(|d| !d.is_empty()).unwrap_or_else(|| "C:".into());
+    PathBuf::from(format!("{drive}\\Orion"))
+}
+
+/// Pasta escolhida no seletor: se ela não for do Orion, o app vai numa subpasta `Orion`, para
+/// nunca espalhar arquivos na raiz de um disco ou numa pasta do usuário.
+pub fn app_dir_for(picked: PathBuf) -> PathBuf {
+    if picked.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase().contains("orion")) {
+        picked
+    } else {
+        picked.join("Orion")
+    }
+}
+
+/// A pasta fica dentro de `%ProgramFiles%` (ou `%ProgramW6432%`), cuja permissão padrão já impede
+/// que um usuário comum troque os arquivos do app.
+pub fn under_program_files(dir: &Path) -> bool {
+    let dir = dir.to_string_lossy().to_lowercase();
+    ["ProgramFiles", "ProgramW6432"].iter().filter_map(|v| std::env::var_os(v)).any(|base| {
+        let base = base.to_string_lossy().trim_end_matches('\\').to_lowercase();
+        !base.is_empty() && dir.strip_prefix(&base).is_some_and(|rest| rest.starts_with('\\'))
+    })
+}
+
+/// Teto de caracteres da pasta do app: o comando da tarefa agendada (`schtasks /TR`) aceita só 261.
+pub const MAX_APP_DIR_CHARS: usize = 150;
+/// Teto da pasta dos modelos: nome do arquivo e `.part` ainda cabem nos 260 caracteres clássicos.
+pub const MAX_MODELS_DIR_CHARS: usize = 180;
+
+pub fn path_chars(dir: &Path) -> usize {
+    dir.to_string_lossy().chars().count()
+}
+
+/// Seletor de pasta nativo do Windows. `Ok(None)` quando a pessoa cancela; `Err` quando não há
+/// seletor (fora do Windows ou PowerShell indisponível). Título e pasta inicial vão por variável de
+/// ambiente: nada entra no texto do script.
+pub fn pick_folder(title: &str, start: &Path) -> Result<Option<PathBuf>, String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let script = "Add-Type -AssemblyName System.Windows.Forms; [Console]::OutputEncoding=[Text.Encoding]::UTF8; $d=New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description=$env:ORION_TITLE; $d.ShowNewFolderButton=$true; if($env:ORION_START -and (Test-Path -LiteralPath $env:ORION_START)){$d.SelectedPath=$env:ORION_START}; $o=New-Object System.Windows.Forms.Form; $o.TopMost=$true; if($d.ShowDialog($o) -eq 'OK'){[Console]::Write($d.SelectedPath)}";
+        // o seletor abre na pasta atual ou na mais próxima que exista
+        let start = start.ancestors().find(|p| p.is_dir()).map(Path::to_path_buf).unwrap_or_default();
+        let output = std::process::Command::new("powershell.exe")
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW: some só o console, o seletor aparece
+            .args(["-NoProfile", "-NonInteractive", "-STA", "-Command", script])
+            .env("ORION_TITLE", title)
+            .env("ORION_START", start)
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !output.status.success() {
+            return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
+        }
+        let path = String::from_utf8_lossy(&output.stdout).trim().trim_start_matches('\u{feff}').to_string();
+        Ok((!path.is_empty()).then(|| PathBuf::from(path)))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (title, start);
+        Err("seletor de pasta só existe no Windows".into())
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct SetupChoices {
     pub language: Language,
@@ -395,9 +476,9 @@ impl SetupChoices {
     pub fn new(pc: &PcInfo) -> Self {
         Self {
             language: Language::PtBr,
-            app_dir: PathBuf::from(r"C:\Program Files\Orion"),
+            app_dir: default_app_dir(),
             models_dir: pc.suggested_models_dir(),
-            data_dir: PathBuf::from(r"C:\ProgramData\Orion"),
+            data_dir: default_data_dir(),
             models: default_models(pc),
             start_with_windows: false,
             enable_voice: false,
@@ -530,6 +611,42 @@ impl InstallPlan {
         Ok(existed)
     }
 
+    /// Copia `orion.exe`, `orion-llama.exe` e o próprio instalador (que vira o desinstalador) e
+    /// devolve o SHA-256 de cada um para o manifesto.
+    fn copy_bundle(&mut self, bundle: &Path, executable: &Path, app_dir: &Path, choices: &SetupChoices) -> Result<Vec<InstalledFile>, String> {
+        let mut copied = Vec::new();
+        for (name, source) in [
+            ("orion.exe", bundle.join("orion.exe")),
+            ("orion-llama.exe", bundle.join("orion-llama.exe")),
+            // o próprio instalador vira o desinstalador (Apps instalados chama `--uninstall`)
+            (register::UNINSTALLER, executable.to_path_buf()),
+        ] {
+            // Pacote só com APIs instala sem worker/sem download de pesos;
+            // selecionar um modelo local continua exigindo pacote completo
+            // (REGRAS.md: opt-in não liga sozinho).
+            if name == "orion-llama.exe" && !source.exists() && choices.selected_models_count() == 0 && !choices.enable_voice && choices.wake_bundle.trim().is_empty() {
+                continue;
+            }
+            let mut input = std::fs::File::open(&source).map_err(|_| format!("O pacote precisa incluir {name}"))?;
+            let destination = app_dir.join(name);
+            let mut output = std::fs::OpenOptions::new().write(true).create_new(true).open(&destination).map_err(|e| {
+                if e.kind() == std::io::ErrorKind::AlreadyExists {
+                    format!("já existe {name} em {}; escolha uma pasta vazia ou apague o arquivo antigo", app_dir.display())
+                } else {
+                    format!("falha ao copiar {name}: {e}")
+                }
+            })?;
+            self.created_paths.push(destination.clone());
+            std::io::copy(&mut input, &mut output).map_err(|e| format!("falha ao copiar {name}: {e}"))?;
+            output.sync_all().map_err(|e| format!("falha ao copiar {name}: {e}"))?;
+            copied.push(name);
+        }
+        copied
+            .into_iter()
+            .map(|n| register::sha256_file(&app_dir.join(n)).map(|sha256| InstalledFile { name: n.into(), sha256 }).map_err(|e| e.to_string()))
+            .collect()
+    }
+
     pub fn install_models(&mut self, choices: &SetupChoices, cancel: &std::sync::atomic::AtomicBool, progress: &dyn Fn(u64, u64)) -> Result<String, String> {
         let models_dir = self.map_path(&choices.models_dir);
         let data_dir = self.map_path(&choices.data_dir);
@@ -632,9 +749,17 @@ impl InstallPlan {
         match index {
             0 => {
                 std::fs::create_dir_all(&app_dir).map_err(|e| format!("falha ao criar {}: {e}", app_dir.display()))?;
-                if std::fs::read_dir(&app_dir).is_ok_and(|mut entries| entries.next().is_none()) { self.created_paths.push(app_dir.clone()); }
+                let empty = std::fs::read_dir(&app_dir).is_ok_and(|mut entries| entries.next().is_none());
+                if empty { self.created_paths.push(app_dir.clone()); }
                 let manifest = app_dir.join(register::MANIFEST);
                 if manifest.exists() { return Err("Orion já instalado nesta pasta; escolha uma pasta nova para preservar a instalação existente".into()); }
+                if self.real() && !under_program_files(&choices.app_dir) {
+                    // a tarefa de atualização roda como SYSTEM: a pasta do app não pode aceitar escrita de usuário comum
+                    if !empty {
+                        return Err(format!("Fora de Arquivos de Programas o Orion precisa de uma pasta nova ou vazia; {} já tem arquivos", app_dir.display()));
+                    }
+                    register::harden_app_dir(&app_dir).map_err(|e| format!("falha ao proteger a pasta do app: {e}"))?;
+                }
                 let info = InstallManifest {
                     version: env!("CARGO_PKG_VERSION").into(),
                     app_dir: choices.app_dir.clone(),
@@ -649,34 +774,12 @@ impl InstallPlan {
                 if self.real() {
                     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
                     let (bundle, temporaria) = obter_pacote(executable.parent().ok_or("pasta do instalador ausente")?, &orion_updater::HttpFetch)?;
-                    let mut copied = Vec::new();
-                    for (name, source) in [
-                        ("orion.exe", bundle.join("orion.exe")),
-                        ("orion-llama.exe", bundle.join("orion-llama.exe")),
-                        // o próprio instalador vira o desinstalador (Apps instalados chama `--uninstall`)
-                        (register::UNINSTALLER, executable.clone()),
-                    ] {
-                        // Pacote só com APIs instala sem worker/sem download de pesos;
-                        // selecionar um modelo local continua exigindo pacote completo
-                        // (REGRAS.md: opt-in não liga sozinho).
-                        if name == "orion-llama.exe" && !source.exists() && choices.selected_models_count() == 0 && !choices.enable_voice && choices.wake_bundle.trim().is_empty() {
-                            continue;
-                        }
-                        let mut input = std::fs::File::open(&source).map_err(|_| format!("O pacote precisa incluir {name}"))?;
-                        let destination = app_dir.join(name);
-                        let mut output = std::fs::OpenOptions::new().write(true).create_new(true).open(&destination).map_err(|e| e.to_string())?;
-                        self.created_paths.push(destination.clone());
-                        std::io::copy(&mut input, &mut output).map_err(|e| e.to_string())?;
-                        output.sync_all().map_err(|e| e.to_string())?;
-                        copied.push(name);
-                    }
-                    let files: Vec<InstalledFile> = copied
-                        .into_iter()
-                        .map(|n| register::sha256_file(&app_dir.join(n)).map(|sha256| InstalledFile { name: n.into(), sha256 }).map_err(|e| e.to_string()))
-                        .collect::<Result<_, _>>()?;
+                    let copia = self.copy_bundle(&bundle, &executable, &app_dir, choices);
+                    // a pasta baixada some mesmo se a cópia falhar no meio
                     if let Some(t) = temporaria {
                         let _ = std::fs::remove_dir_all(t);
                     }
+                    let files = copia?;
                     self.update_manifest(&app_dir, |m| m.files = files)?;
                 }
                 Ok(format!("App preparado em {}", app_dir.display()))

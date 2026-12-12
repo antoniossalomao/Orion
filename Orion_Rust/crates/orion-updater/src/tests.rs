@@ -170,3 +170,14 @@ fn baixar_release_confere_assinatura_e_hash_e_so_grava_no_destino() {
     assert!(matches!(baixar_release(FEED_URL, &chave, &Fake(web), d2.path(), &|_, _| {}), Err(UpdateError::BadHash(_))));
     assert!(!d2.path().join("orion.exe").exists());
 }
+
+#[test]
+fn feed_com_arquivo_repetido_nao_passa() {
+    let c = cenario("0.1.0", "0.2.0", b"v-novo");
+    let pk = c.config.public_key.clone().unwrap();
+    let mut f: Feed = serde_json::from_slice(&c.fetch.0[FEED_URL]).unwrap();
+    f.files.push(f.files[0].clone());
+    let bytes = serde_json::to_vec(&f).unwrap();
+    let sig = String::from_utf8(assinar(&c.sk, &c.pk, &bytes)).unwrap();
+    assert!(matches!(verify_feed(&bytes, &sig, &pk), Err(UpdateError::BadFeed(_))));
+}

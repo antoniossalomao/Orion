@@ -74,6 +74,10 @@ pub fn media(vetores: &[Vec<f64>]) -> Result<Vec<f64>, RostoError> {
         return Err(RostoError("vetor de rosto nulo".into()));
     }
     let dim = vetores[0].len();
+    // dimensões diferentes estourariam o índice abaixo
+    if vetores.iter().any(|v| v.len() != dim) {
+        return Err(RostoError("vetores de rosto com tamanhos diferentes".into()));
+    }
     let mut acc = vec![0.0; dim];
     for v in vetores {
         let u = normalizar(v)?;

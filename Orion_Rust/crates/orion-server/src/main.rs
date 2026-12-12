@@ -301,7 +301,8 @@ enum Cmd {
     Rosto {
         #[arg(value_parser = ["cadastrar", "apagar", "estado"])]
         acao: String,
-        #[arg(default_value = "")]
+        /// Rótulo do rosto; o padrão é o do dono, o mesmo que a presença e as Configurações usam.
+        #[arg(default_value = "antonio")]
         nome: String,
         #[arg(long, default_value_t = 5)]
         fotos: usize,
@@ -377,7 +378,9 @@ fn set_password(s: &Settings, stdin: bool) -> anyhow::Result<i32> {
         }
         a
     };
-    let auth = orion_core::auth::AuthService::open(&s.auth_db_path(), &s.auth_user, s.session_ttl_h as f64 * 3600.0)?;
+    // com perfil do primeiro uso, a conta é a do perfil (a mesma que a janela confere ao entrar)
+    let usuario = orion_core::onboarding::Profile::load(&s.data_dir)?.map(|p| p.user).unwrap_or_else(|| s.auth_user.clone());
+    let auth = orion_core::auth::AuthService::open(&s.auth_db_path(), &usuario, s.session_ttl_h as f64 * 3600.0)?;
     // A chave dos dados é embrulhada pela mesma senha do login: troca as duas juntas.
     let tem_chave = ["orion.key", "orion-recovery.key"].iter().any(|n| s.data_dir.join(n).is_file());
     if tem_chave {
@@ -391,7 +394,7 @@ fn set_password(s: &Settings, stdin: bool) -> anyhow::Result<i32> {
         eprintln!("{e}");
         return Ok(1);
     }
-    println!("senha de '{}' definida; as sessões abertas foram encerradas", s.auth_user);
+    println!("senha de '{usuario}' definida; as sessões abertas foram encerradas");
     Ok(0)
 }
 
@@ -577,8 +580,14 @@ fn rodar(cli: Cli) -> anyhow::Result<i32> {
         let pasta = std::env::current_exe()?.parent().map(PathBuf::from).unwrap_or_default();
         return Ok(orion_updater::executar(&args, &pasta));
     }
-    let s = Settings::load()?;
+    let mut s = Settings::load()?;
     let cmd = cli.cmd.unwrap_or(Cmd::App);
+    // a CLI vê o mesmo perfil do primeiro uso que o app (conta, vault, projetos); o app aplica o seu ao montar o núcleo
+    if !matches!(cmd, Cmd::App) {
+        if let Ok(Some(p)) = orion_core::onboarding::Profile::load(&s.data_dir) {
+            p.apply(&mut s);
+        }
+    }
     // comandos que cuidam da própria senha não passam pelo prompt automático
     let cuida_da_senha = matches!(cmd, Cmd::App | Cmd::ContaRecuperar | Cmd::BackupImportar { .. } | Cmd::BackupExportar { .. } | Cmd::DbCifrar { .. } | Cmd::DbSenha { .. } | Cmd::DbRecuperar { .. } | Cmd::DbNovaRecuperacao { .. } | Cmd::DbApagarClaro);
     if !cuida_da_senha {

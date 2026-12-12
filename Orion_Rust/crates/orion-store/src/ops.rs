@@ -84,9 +84,12 @@ pub fn next_run(kind: &str, base: f64, when: Option<f64>, time_of_day: &str, int
             let (h, m): (u32, u32) = (h.trim().parse().map_err(|_| erro())?, m.trim().parse().map_err(|_| erro())?);
             let dia = chrono::DateTime::from_timestamp(base as i64, 0).ok_or_else(erro)?.with_timezone(&Local).date_naive();
             let prox = dia.and_hms_opt(h, m, 0).ok_or_else(erro)?;
-            let mut ts = local_ts(prox)?;
+            // horário que não existe no dia (pulo do horário de verão) vira a hora seguinte; sem
+            // isso o disparo falharia e o agendamento ficaria vencido para sempre
+            let ts_local = |n: NaiveDateTime| local_ts(n).or_else(|_| local_ts(n + chrono::Duration::hours(1)));
+            let mut ts = ts_local(prox)?;
             if ts <= base {
-                ts = local_ts(prox + chrono::Duration::days(1))?;
+                ts = ts_local(prox + chrono::Duration::days(1))?;
             }
             Ok(ts)
         }
@@ -248,15 +251,6 @@ impl Operations {
         let id = self.insert(
             "INSERT INTO reminders(title, due_at, note, created_at, project_id, insist_min) VALUES (?,?,?,?,?,?)",
             vec![t(titulo), parse_when(due_at)?.into(), t(note), self.now().into(), Self::projeto(), insist_min.into()],
-        )?;
-        self.one("reminders", id)
-    }
-
-    /// Lembrete com tipo (E10: cápsula do tempo usa `kind='capsula'`).
-    pub fn add_reminder_kind(&self, title: &str, due_at: f64, note: &str, kind: &str) -> Result<Row> {
-        let id = self.insert(
-            "INSERT INTO reminders(title, due_at, note, created_at, project_id, kind) VALUES (?,?,?,?,?,?)",
-            vec![t(title.trim()), due_at.into(), t(note), self.now().into(), Self::projeto(), t(kind)],
         )?;
         self.one("reminders", id)
     }

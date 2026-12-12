@@ -5,7 +5,7 @@ use crate::http::*;
 use axum::extract::{Path, Query, State};
 use axum::Json;
 use chrono::{Datelike, NaiveDate};
-use orion_core::vida::{self, lancar_fatura, linha_do_tempo, parse_fatura, parse_gasto, parse_valor, simular};
+use orion_core::vida::{lancar_fatura, linha_do_tempo, parse_fatura, parse_gasto, parse_valor, simular};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -187,6 +187,5 @@ pub async fn foco_iniciar(_: Admin, State(st): State<Estado>, Json(c): Json<Pedi
         return erro(422, "minutos: de 5 a 240");
     }
     st.foco.iniciar(c.minutos).map_err(|e| ApiError::new(422, e.0))?;
-    let _ = vida::Foco::new(vec![]);
     Ok(Json(json!({"ativo": true, "minutos": c.minutos})))
 }

@@ -271,6 +271,18 @@ impl Registrar for RecordingRegistrar {
     }
 }
 
+/// Fora de `%ProgramFiles%` a pasta nova herda do disco a escrita de usuários comuns (`D:\`, `C:\Orion`).
+/// Como as tarefas de atualização rodam `orion.exe` como SYSTEM, a pasta passa a aceitar escrita só
+/// do sistema e de administradores; usuários só leem e executam.
+#[cfg(windows)]
+pub fn harden_app_dir(dir: &Path) -> Result<(), String> {
+    run(std::process::Command::new("icacls").arg(dir).args(["/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "*S-1-5-32-545:(OI)(CI)RX", "/Q"]))
+}
+#[cfg(not(windows))]
+pub fn harden_app_dir(_: &Path) -> Result<(), String> {
+    Ok(())
+}
+
 /// Atalho do Menu Iniciar do usuário (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Orion.lnk`).
 pub fn start_menu_shortcut() -> PathBuf {
     let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Users\Default\AppData\Roaming"));
@@ -362,7 +374,9 @@ fn remover_modelos(manifest: &InstallManifest) -> usize {
     let Ok(bytes) = std::fs::read(manifest.data_dir.join("orion-local.json")) else { return 0 };
     let Ok(cfg) = serde_json::from_slice::<serde_json::Value>(&bytes) else { return 0 };
     let mut removidos = 0;
-    let nomes = cfg["installed_models"].as_array().into_iter().flatten().filter_map(|m| m["filename"].as_str());
+    // O Whisper da palavra "Orion" é baixado em toda instalação real e não entra em `installed_models`.
+    let wake = orion_local::catalog::find("whisper-base-wake").map(|a| a.filename);
+    let nomes = cfg["installed_models"].as_array().into_iter().flatten().filter_map(|m| m["filename"].as_str()).chain(wake.as_deref());
     for nome in nomes {
         if Path::new(nome).components().count() == 1 && std::fs::remove_file(manifest.models_dir.join(nome)).is_ok() {
             removidos += 1;
@@ -415,6 +429,16 @@ pub fn uninstall(app_dir: &Path, registrar: &dyn Registrar, options: UninstallOp
         if std::fs::remove_file(&path).is_ok() {
             report.removed_files += 1;
         }
+    }
+    // Sobras do atualizador (cópias `.bak`/`.bad`, notas e pastas de troca): sem isso a pasta do app nunca some.
+    for name in orion_updater::ALLOWED_FILES {
+        for suffix in [".bak", ".bad"] {
+            let _ = std::fs::remove_file(app_dir.join(format!("{name}{suffix}")));
+        }
+    }
+    let _ = std::fs::remove_file(app_dir.join(orion_updater::WHATS_NEW));
+    for leftover in [orion_updater::STAGED_DIR, ".staged-tmp"] {
+        let _ = std::fs::remove_dir_all(app_dir.join(leftover));
     }
     let _ = std::fs::remove_file(app_dir.join(MANIFEST));
     let _ = std::fs::remove_file(app_dir.join("orion-files.sha256"));
@@ -595,6 +619,18 @@ mod tests {
         assert!(!r.removed_data);
         assert!(generica.join("minha-tese.docx").exists());
         assert!(!pasta_do_orion(Path::new("/")) && !pasta_do_orion(Path::new("/orion")));
+    }
+
+    #[test]
+    fn sobras_do_atualizador_saem_junto_com_o_app() {
+        let tmp = tempfile::tempdir().unwrap();
+        let m = instalado(tmp.path(), false);
+        std::fs::write(m.app_dir.join("orion.exe.bak"), b"versao anterior").unwrap();
+        std::fs::write(m.app_dir.join(orion_updater::WHATS_NEW), b"{}").unwrap();
+        std::fs::create_dir_all(m.app_dir.join(orion_updater::STAGED_DIR)).unwrap();
+        std::fs::write(m.app_dir.join(orion_updater::STAGED_DIR).join("orion.exe"), b"x").unwrap();
+        uninstall(&m.app_dir, &RecordingRegistrar::default(), UninstallOptions::default()).unwrap();
+        assert!(!m.app_dir.exists(), "pasta do app some sem sobras do atualizador");
     }
 
     #[cfg(not(windows))]

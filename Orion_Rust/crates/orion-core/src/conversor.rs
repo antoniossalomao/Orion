@@ -15,10 +15,11 @@ pub const MAX_ENTRADA: u64 = 200 * 1024 * 1024;
 pub const TIMEOUT_S: u64 = 600;
 const AUDIO: [&str; 8] = ["mp3", "wav", "m4a", "ogg", "flac", "aac", "opus", "wma"];
 const VIDEO: [&str; 7] = ["mp4", "mkv", "webm", "mov", "avi", "flv", "m4v"];
-const IMAGEM: [&str; 8] = ["png", "jpg", "jpeg", "webp", "bmp", "gif", "tif", "tiff"];
+// só o que a crate `image` lê e grava com as features do workspace (png, jpeg, webp)
+const IMAGEM: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
 const ESCRITORIO: [&str; 12] = ["doc", "docx", "odt", "rtf", "txt", "md", "xls", "xlsx", "ods", "ppt", "pptx", "odp"];
 const SAIDA_ESCRITORIO: [&str; 8] = ["pdf", "docx", "odt", "txt", "html", "xlsx", "csv", "pptx"];
-const SAIDA_IMAGEM: [&str; 7] = ["png", "jpg", "webp", "bmp", "gif", "tiff", "pdf"];
+const SAIDA_IMAGEM: [&str; 4] = ["png", "jpg", "webp", "pdf"];
 const SAIDA_AUDIO: [&str; 7] = ["mp3", "wav", "m4a", "ogg", "flac", "aac", "opus"];
 const SAIDA_VIDEO: [&str; 4] = ["mp4", "mkv", "webm", "mov"];
 
@@ -84,7 +85,14 @@ fn livre(pasta: &Path, nome: &str) -> PathBuf {
 }
 
 fn rodar(argv: &[String], programa: &str) -> R<()> {
-    let mut filho = Command::new(&argv[0]).args(&argv[1..]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|_| ConversaoError(format!("{programa} não está instalado")))?;
+    let mut cmd = Command::new(&argv[0]);
+    cmd.args(&argv[1..]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: ffmpeg/soffice sem janela de console
+    }
+    let mut filho = cmd.spawn().map_err(|_| ConversaoError(format!("{programa} não está instalado")))?;
     let limite = std::time::Instant::now() + Duration::from_secs(TIMEOUT_S);
     loop {
         match filho.try_wait() {
@@ -93,6 +101,7 @@ fn rodar(argv: &[String], programa: &str) -> R<()> {
             }
             Ok(None) if std::time::Instant::now() > limite => {
                 let _ = filho.kill();
+                let _ = filho.wait();
                 return erro(format!("{programa} demorou demais (mais de {} minutos)", TIMEOUT_S / 60));
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(100)),
@@ -182,7 +191,9 @@ fn escritorio(origem: &Path, entrada: &str, saida: &str, destino_dir: &Path, ste
         let perfil = tmp.join("perfil");
         let out = tmp.join("saida");
         std::fs::create_dir_all(&out).map_err(|e| ConversaoError(e.to_string()))?;
-        let mut argv: Vec<String> = vec![soffice.to_string_lossy().into(), format!("-env:UserInstallation=file:///{}", perfil.to_string_lossy().trim_start_matches('/')), "--headless".into()];
+        // URL de arquivo de verdade: no Windows, barras invertidas e espaços no caminho quebravam o perfil
+        let perfil_url = url::Url::from_file_path(&perfil).map(|u| u.to_string()).unwrap_or_else(|_| format!("file:///{}", perfil.to_string_lossy().trim_start_matches('/')));
+        let mut argv: Vec<String> = vec![soffice.to_string_lossy().into(), format!("-env:UserInstallation={perfil_url}"), "--headless".into()];
         if entrada == "pdf" {
             argv.push("--infilter=writer_pdf_import".into());
         }

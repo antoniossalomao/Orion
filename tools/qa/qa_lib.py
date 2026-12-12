@@ -149,7 +149,7 @@ def digitar(texto: str, pausa: float = 0.4) -> None:
     time.sleep(pausa)
 
 
-# Atalhos do Orion (crates/orion-app/src/keys.rs)
+# Atalhos do Orion (crates/orion-main/src/palette.rs e layers.rs)
 A = {
     "paleta": "^k",
     "nova_conversa": "^+o",

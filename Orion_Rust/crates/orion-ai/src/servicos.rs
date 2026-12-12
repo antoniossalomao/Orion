@@ -58,6 +58,8 @@ fn chamar(
         if tentativa == tentativas {
             return Err(format!("{provedor} indisponível depois de {} tentativas ({erro})", tentativa + 1));
         }
+        // `Retry-After` vem de fora: infinito ou enorme travaria a thread (ou daria pânico)
+        let ra = if ra.is_finite() { ra.clamp(0.0, 60.0) } else { 0.0 };
         std::thread::sleep(Duration::from_secs_f64((espera_s * 2f64.powi(tentativa as i32)).max(ra)));
     }
     Err("inalcançável".into())

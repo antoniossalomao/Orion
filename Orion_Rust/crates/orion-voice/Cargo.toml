@@ -14,8 +14,6 @@ vulkan = ["whisper-rs/vulkan"]
 anyhow.workspace = true
 orion-local.workspace = true
 hound = "3.5"
-tempfile.workspace = true
-wait-timeout.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 cpal.workspace = true

@@ -37,16 +37,24 @@ pub fn run(defaults: Value, rt: tokio::runtime::Handle, handler: Handler) -> Res
     };
     send(&stdin, json!({"init": defaults}));
     let configured = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    // `configurar` em andamento: a pessoa pode fechar a janela enquanto a conta é criada
+    let in_flight = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     for v in orion_ui::ipc::json_lines(std::io::BufReader::new(stdout)) {
         let id = v["id"].as_u64().unwrap_or(0);
         let op = v["op"].as_str().unwrap_or("").to_string();
         let arg = v["arg"].clone();
         let fut = handler(op.clone(), arg);
-        let (stdin, configured) = (stdin.clone(), configured.clone());
+        let (stdin, configured, in_flight) = (stdin.clone(), configured.clone(), in_flight.clone());
+        if op == "configurar" {
+            in_flight.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
         rt.spawn(async move {
             let r = fut.await;
-            if op == "configurar" && r.is_ok() {
-                configured.store(true, std::sync::atomic::Ordering::SeqCst);
+            if op == "configurar" {
+                if r.is_ok() {
+                    configured.store(true, std::sync::atomic::Ordering::SeqCst);
+                }
+                in_flight.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
             }
             if id != 0 {
                 let msg = match r {
@@ -60,7 +68,11 @@ pub fn run(defaults: Value, rt: tokio::runtime::Handle, handler: Handler) -> Res
         });
     }
     let _ = child.wait();
-    // as tarefas de `configurar` já enviadas terminam antes do canal fechar na prática; confere o sinal
-    std::thread::sleep(std::time::Duration::from_millis(50));
+    // espera a criação da conta que ainda corre (até 2 min): antes, 50 ms fixos podiam dar `Closed` com a
+    // conta já criada e o app encerrava
+    let started = std::time::Instant::now();
+    while in_flight.load(std::sync::atomic::Ordering::SeqCst) > 0 && started.elapsed() < std::time::Duration::from_secs(120) {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
     Ok(if configured.load(std::sync::atomic::Ordering::SeqCst) { Outcome::Configured } else { Outcome::Closed })
 }

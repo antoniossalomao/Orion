@@ -227,8 +227,10 @@ pub async fn conversation_context(
         Some(pid) => st.memory.project_preferences(pid)?,
         None => Default::default(),
     };
+    // a janela mostra o nome do projeto no painel de contexto
+    let project_name = session.project_id.as_deref().and_then(|pid| Projects::new(st.memory.clone()).get(pid).ok()).and_then(|p| p["name"].as_str().map(str::to_owned));
     Ok(Json(
-        json!({"session_id":sid,"project_id":session.project_id,"pinned_messages":pins,"annotations":st.memory.message_annotations(&sid)?,"summary":summary,"compacted":summary.is_some(),"references":references,"preferences":preferences,"pinned_limit_chars":8000,"reference_limit_chars":24000,"external_context":!pins.is_empty() || !references.is_empty()}),
+        json!({"session_id":sid,"project_id":session.project_id,"project_name":project_name,"pinned_messages":pins,"annotations":st.memory.message_annotations(&sid)?,"summary":summary,"compacted":summary.is_some(),"references":references,"preferences":preferences,"pinned_limit_chars":8000,"reference_limit_chars":24000,"external_context":!pins.is_empty() || !references.is_empty()}),
     ))
 }
 

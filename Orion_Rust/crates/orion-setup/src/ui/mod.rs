@@ -150,6 +150,7 @@ fn Footer(st: Signal<SetupState>) -> Element {
         3 => s.pc.step3_footer(s.choices.language),
         4 => t.s4_footer.to_string(),
         _ if s.is_install_completed() => t.s5_footer_done.to_string(),
+        _ if s.install_error.is_none() => t.s5_footer_installing.to_string(),
         _ => String::new(),
     };
     let show_back = s.step > 1 && s.step < 5;
@@ -169,9 +170,9 @@ fn Footer(st: Signal<SetupState>) -> Element {
                 "{caption}"
             }
             if show_back {
-                button { class: "btn quiet", onclick: move |_| st.write().prev(), "{t.back}" }
+                button { class: "btn quiet", onkeydown: move |e| keep_enter(e), onclick: move |_| st.write().prev(), "{t.back}" }
             }
-            button { class: "btn primary", disabled: !enabled, onclick: move |_| {
+            button { class: "btn primary", disabled: !enabled, onkeydown: move |e| keep_enter(e), onclick: move |_| {
                     let effect = if on_step5 { st.write().open_orion() } else { st.write().advance() };
                     apply(effect, &window);
                 },
@@ -200,7 +201,7 @@ fn Step1(st: Signal<SetupState>) -> Element {
         p { class: "lead", "{t.s1_lead}" }
         div { class: "lang",
             label { class: "label", "{t.s1_lang_label}" }
-            button { class: "select", onclick: move |_| st.write().toggle_language(),
+            button { class: "select", onkeydown: move |e| keep_enter(e), onclick: move |_| st.write().toggle_language(),
                 span { "{s.choices.language.label()}" }
                 svg { view_box: "0 0 10 10", path { d: "M1 3.5l4 4 4-4" } }
             }
@@ -249,11 +250,50 @@ fn Step2(st: Signal<SetupState>) -> Element {
         h1 { "{t.s2_title}" }
         div { style: "margin-top:24px",
             Folder { label: t.s2_app_label, value: s.choices.app_dir.display().to_string(), note: t.s2_app_hint.to_string(),
-                change: Some((t.change, EventHandler::new(move |_| st.write().cycle_app_dir()))) }
+                change: Some((t.change, EventHandler::new(move |_| choose_folder(st, FolderKind::App)))) }
             Folder { label: t.s2_models_label, value: s.choices.models_dir.display().to_string(), note: models_hint,
-                change: Some((t.change, EventHandler::new(move |_| st.write().cycle_models_disk()))) }
+                change: Some((t.change, EventHandler::new(move |_| choose_folder(st, FolderKind::Models)))) }
             Folder { label: t.s2_data_label, value: r"%ProgramData%\Orion".to_string(), note: t.s2_data_hint.to_string(), change: None }
         }
+        if let Some(err) = s.folder_error.clone() {
+            p { class: "hint bad", "{err}" }
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum FolderKind {
+    App,
+    Models,
+}
+
+/// Abre o seletor de pasta do Windows sem travar a janela. Sem seletor (prévia fora do Windows),
+/// alterna entre as pastas sugeridas, como antes.
+fn choose_folder(mut st: Signal<SetupState>, kind: FolderKind) {
+    let (title, start) = {
+        let s = st.read();
+        let en = s.choices.language == crate::i18n::Language::En;
+        match kind {
+            FolderKind::App => (if en { "Choose where to install Orion" } else { "Escolha onde instalar o Orion" }, s.choices.app_dir.clone()),
+            FolderKind::Models => (if en { "Choose the folder for local models" } else { "Escolha a pasta dos modelos locais" }, s.choices.models_dir.clone()),
+        }
+    };
+    spawn(async move {
+        let picked = tokio::task::spawn_blocking(move || crate::system::pick_folder(title, &start)).await;
+        match (picked, kind) {
+            (Ok(Ok(Some(dir))), FolderKind::App) => st.write().set_app_dir(dir),
+            (Ok(Ok(Some(dir))), FolderKind::Models) => st.write().set_models_dir(dir),
+            (Ok(Ok(None)), _) => {}
+            (_, FolderKind::App) => st.write().cycle_app_dir(),
+            (_, FolderKind::Models) => st.write().cycle_models_disk(),
+        }
+    });
+}
+
+/// Enter num botão já vira clique; sem isto o mesmo Enter também avança a etapa pela janela.
+fn keep_enter(e: KeyboardEvent) {
+    if e.key() == Key::Enter {
+        e.stop_propagation();
     }
 }
 
@@ -265,7 +305,7 @@ fn Folder(label: &'static str, value: String, note: String, change: Option<(&'st
             div { class: "row",
                 div { class: "path", title: "{value}", "{value}" }
                 if let Some((text, on)) = change {
-                    button { class: "btn ghost", onclick: move |_| on.call(()), "{text}" }
+                    button { class: "btn ghost", onkeydown: move |e| keep_enter(e), onclick: move |_| on.call(()), "{text}" }
                 }
             }
             p { class: "note", "{note}" }
@@ -299,12 +339,12 @@ fn Step3(st: Signal<SetupState>) -> Element {
                     input { r#type: "text", placeholder: if en { "Search…" } else { "Buscar…" },
                         value: "{query}", oninput: move |e| st.write().model_query = e.value(), onkeydown: move |e| e.stop_propagation() }
                     if !query.is_empty() {
-                        button { class: "clear", aria_label: "Limpar", onclick: move |_| st.write().model_query.clear(), "×" }
+                        button { class: "clear", aria_label: "Limpar", onkeydown: move |e| keep_enter(e), onclick: move |_| st.write().model_query.clear(), "×" }
                     }
                 }
                 div { class: "tabs",
                     for (cat, label) in tabs {
-                        button { key: "{label}", class: if s.model_category == cat { "tab on" } else { "tab" }, onclick: move |_| st.write().model_category = cat, "{label}" }
+                        button { key: "{label}", class: if s.model_category == cat { "tab on" } else { "tab" }, onkeydown: move |e| keep_enter(e), onclick: move |_| st.write().model_category = cat, "{label}" }
                     }
                 }
             }
@@ -318,7 +358,7 @@ fn Step3(st: Signal<SetupState>) -> Element {
                         let blocked = m.min_ram_gb > ram;
                         let ram_txt = if blocked { format!("RAM ≥{} GB", m.min_ram_gb) } else { format!("RAM ~{} GB", m.ram_gb) };
                         rsx! {
-                            button { key: "{m.id}", class: if m.selected { "row on" } else { "row" }, disabled: blocked,
+                            button { key: "{m.id}", class: if m.selected { "row on" } else { "row" }, disabled: blocked, onkeydown: move |e| keep_enter(e),
                                 onclick: move |_| st.write().toggle_model(&id),
                                 span { class: "tick", svg { view_box: "0 0 10 10", path { d: "M2 5.2l2 2L8 3" } } }
                                 span { class: "txt",
@@ -364,7 +404,7 @@ fn Step4(st: Signal<SetupState>) -> Element {
 #[component]
 fn Opt(text: (&'static str, &'static str), on: bool, toggle: EventHandler<()>) -> Element {
     rsx! {
-        button { class: "opt", role: "switch", aria_checked: "{on}", onclick: move |_| toggle.call(()),
+        button { class: "opt", role: "switch", aria_checked: "{on}", onkeydown: move |e| keep_enter(e), onclick: move |_| toggle.call(()),
             div { b { "{text.0}" } span { "{text.1}" } }
             i { class: if on { "sw on" } else { "sw" } }
         }
@@ -407,8 +447,8 @@ fn Step5(st: Signal<SetupState>) -> Element {
                     pre { "{err}" }
                 }
                 div { class: "acts",
-                    button { class: "btn ghost", onclick: move |_| st.write().retry(), "{t.retry}" }
-                    button { class: "btn quiet", onclick: move |_| { let v = st.read().show_error_details; st.write().show_error_details = !v; }, "{t.view_details}" }
+                    button { class: "btn ghost", onkeydown: move |e| keep_enter(e), onclick: move |_| st.write().retry(), "{t.retry}" }
+                    button { class: "btn quiet", onkeydown: move |e| keep_enter(e), onclick: move |_| { let v = st.read().show_error_details; st.write().show_error_details = !v; }, "{t.view_details}" }
                 }
             }
         }
@@ -424,8 +464,8 @@ fn Cancel(st: Signal<SetupState>) -> Element {
             div { class: "dlg", role: "dialog", aria_modal: "true",
                 h2 { "{t.cancel_title}" }
                 div { class: "acts",
-                    button { class: "btn ghost", onclick: move |_| { st.write().confirm_cancel(false); }, "{t.cancel_keep}" }
-                    button { class: "btn ghost danger", onclick: move |_| {
+                    button { class: "btn ghost", onkeydown: move |e| keep_enter(e), onclick: move |_| { st.write().confirm_cancel(false); }, "{t.cancel_keep}" }
+                    button { class: "btn ghost danger", onkeydown: move |e| keep_enter(e), onclick: move |_| {
                             let effect = st.write().confirm_cancel(true);
                             apply(effect, &window);
                         },

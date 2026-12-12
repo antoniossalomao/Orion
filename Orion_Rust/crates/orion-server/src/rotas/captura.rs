@@ -12,6 +12,9 @@ use orion_core::vida::{capsula, categoria_de, dias_da_capsula, gasto_por_modelo,
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+/// "me cobra/lembra/avisa": compilado uma vez, não a cada captura.
+static PEDE_COBRANCA: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"\bme (cobra|lembra|avisa)").expect("regex fixa"));
+
 fn capturer(st: &Estado) -> ApiResult<Capturer> {
     match &st.settings.vault_dir {
         Some(v) => Ok(Capturer::new(v.clone(), &st.settings.capture_folder)),
@@ -62,7 +65,7 @@ pub async fn capturar(_: Admin, State(st): State<Estado>, Json(c): Json<PedidoCa
     }
     let mut tipo = c.tipo.clone();
     let mut aviso = Value::Null;
-    let dias = if regex::Regex::new(r"\bme (cobra|lembra|avisa)").unwrap().is_match(&sem_acento(&texto)) { dias_da_capsula(&texto) } else { None };
+    let dias = if PEDE_COBRANCA.is_match(&sem_acento(&texto)) { dias_da_capsula(&texto) } else { None };
     if let Some(d) = dias {
         // E10.6: "daqui 6 meses me cobra isso"
         let cap = capsula(&st.memory, &texto.chars().take(200).collect::<String>(), d, &texto).map_err(|e| ApiError::new(422, e.0))?;

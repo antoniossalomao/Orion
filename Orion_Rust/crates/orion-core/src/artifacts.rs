@@ -168,6 +168,12 @@ impl Artifacts {
             None => None,
         };
         let versao: Result<i64, ArtifactError> = self.memory.tx(|db| {
+            // o teto de espaço vem antes de qualquer escrita: a recusa devolve Ok(Err) e a transação é
+            // confirmada, então conferir depois deixava artefato sem versão ou título trocado
+            let total: i64 = db.query_row("SELECT coalesce(sum(length(content)),0) FROM artifact_versions", [], |r| r.get(0))?;
+            if total + dados.len() as i64 > MAX_TOTAL {
+                return Ok(err("artifact_storage_limit"));
+            }
             let versao;
             if let Some(old) = &antigo {
                 if old["session_id"] != json!(sessao.id) || old["kind"] != json!(p.kind) {
@@ -192,10 +198,6 @@ impl Artifacts {
                     "INSERT INTO artifacts VALUES(?,?,?,?,?,?,?,?)",
                     orion_store::rusqlite::params![artefato_id, project_id, sessao.id, p.title, p.kind, p.language, agora, agora],
                 )?;
-            }
-            let total: i64 = db.query_row("SELECT coalesce(sum(length(content)),0) FROM artifact_versions", [], |r| r.get(0))?;
-            if total + dados.len() as i64 > MAX_TOTAL {
-                return Ok(err("artifact_storage_limit"));
             }
             db.execute(
                 "INSERT INTO artifact_versions VALUES(?,?,?,?,?,?,?)",

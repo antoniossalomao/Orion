@@ -156,7 +156,7 @@ fn build(memory: &Arc<Store>, vault: &Path, imagens: &Path, sid: &str) -> anyhow
         date_str: started.format("%Y-%m-%d").to_string(),
         time_str: started.format("%H:%M").to_string(),
         project_name: project,
-        title: title,
+        title,
         summary: if summary.is_empty() { "Conversa do Orion".into() } else { summary },
         tags: vec!["orion".into(), "diario".into(), "conversa".into()],
         dialogue_markdown: dialogue,

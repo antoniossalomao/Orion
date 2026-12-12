@@ -1,6 +1,6 @@
 """Bandeja do sistema: ícone presente, menu, fechar janela mantém o app na bandeja."""
 from app import sessao_logada
-from qa_lib import Pulo, atalho, desktop, foco, janela_existe
+from qa_lib import atalho, desktop, foco, janela_existe
 
 
 def _icone_bandeja():

@@ -60,9 +60,11 @@ pub fn conferir_downloads(pasta: &Path) -> Value {
 
 pub fn conferir_backup(pasta: Option<&Path>, agora: f64) -> Value {
     let Some(pasta) = pasta else { return json!({"id": "backup", "ok": true, "texto": "backup não configurado"}) };
-    let hoje = crate::util::local(agora).format("%Y%m%d").to_string();
-    let prefixo = format!("orion-{hoje}-");
-    let feito = std::fs::read_dir(pasta).map(|rd| rd.flatten().any(|e| { let n = e.file_name().to_string_lossy().into_owned(); n.starts_with(&prefixo) && n.ends_with(".db") })).unwrap_or(false);
+    let dia = crate::util::local(agora);
+    let prefixo = format!("orion-{}-", dia.format("%Y%m%d"));
+    // backup do primeiro uso (cifrado): `orion-AAAA-MM-DD.orion-backup`
+    let diario = format!("orion-{}.orion-backup", dia.format("%Y-%m-%d"));
+    let feito = std::fs::read_dir(pasta).map(|rd| rd.flatten().any(|e| { let n = e.file_name().to_string_lossy().into_owned(); (n.starts_with(&prefixo) && n.ends_with(".db")) || n == diario })).unwrap_or(false);
     if feito {
         json!({"id": "backup", "ok": true, "texto": "backup de hoje feito"})
     } else {

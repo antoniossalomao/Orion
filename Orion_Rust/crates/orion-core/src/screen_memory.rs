@@ -278,7 +278,12 @@ impl ScreenMemory {
             }
             *u = h;
         }
-        let _ = self.memory.add_screen(&texto, &titulo, &programa);
+        // falha ao gravar não conta como gravada nem dispara o escudo de foco
+        if let Err(e) = self.memory.add_screen(&texto, &titulo, &programa) {
+            tracing::warn!("memória da tela: não consegui gravar: {e}");
+            self.ultimo_hash.lock().clear();
+            return "gravacao_falhou".into();
+        }
         self.stats.lock().gravadas += 1;
         if let Some(cb) = self.on_capture.lock().clone() {
             cb(if programa.is_empty() { &titulo } else { &programa });

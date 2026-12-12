@@ -34,8 +34,7 @@ pub const PROVIDERS: &[(&str, &str, &str, &str)] = &[
     ("brave", "Brave Search", "ORION_BRAVE_API_KEY", "https://api.search.brave.com/app/keys"),
 ];
 
-/// F02.26: política de treino dos provedores. Conferida em 29/10/2026 em fontes de terceiros;
-
+/// Campo do formulário que a tela lê e escreve.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
     ResourceFile,
@@ -58,8 +57,6 @@ pub enum Field {
     ImportProject,
     Secret(&'static str),
 }
-
-/// Etapas do assistente: conta, segurança, notas, chaves, Telegram e backup, importações.
 
 /// Etapas do assistente: conta, segurança, notas, chaves, Telegram e backup, importações.
 pub const STEPS: usize = 6;

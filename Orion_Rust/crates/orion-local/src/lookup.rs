@@ -27,3 +27,28 @@ pub fn draft(history: &[i32], max: usize) -> Vec<i32> {
     }
     Vec::new()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn propoe_o_que_veio_depois_da_ultima_repeticao() {
+        // ...1 2 3 [7 8 9] ... 1 2 3 -> propõe 7 8 9
+        let h = [5, 1, 2, 3, 7, 8, 9, 4, 1, 2, 3];
+        assert_eq!(draft(&h, 3), vec![7, 8, 9]);
+        assert_eq!(draft(&h, 2), vec![7, 8]);
+        // usa a ocorrência mais recente
+        let h = [1, 2, 3, 6, 1, 2, 3, 7, 1, 2, 3];
+        assert_eq!(draft(&h, 1), vec![7]);
+    }
+
+    #[test]
+    fn sem_repeticao_ou_sem_espaco_nao_propoe() {
+        assert!(draft(&[1, 2, 3], 4).is_empty());
+        assert!(draft(&[1, 2, 3, 4, 5, 6], 4).is_empty());
+        assert!(draft(&[1, 2, 3, 1, 2, 3], 0).is_empty());
+        // a proposta nunca passa do fim do histórico
+        assert_eq!(draft(&[1, 2, 3, 1, 2, 3], 16), vec![1, 2, 3]);
+    }
+}

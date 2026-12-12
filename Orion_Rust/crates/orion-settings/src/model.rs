@@ -299,7 +299,8 @@ const VOZ: Page = Page {
     sections: &[
         sec("Voz", &[
             row("Palavra Orion", "Acorda o Orion por voz, reconhecida no computador", Switch("voice.wake", true)),
-            row("Palmas", "Duas palmas só abrem; nunca aprovam nem executam", Switch("voice.claps", false)),
+            // padrão ligado, como no núcleo (decisão de 11/12/2026: palavra de ativação e palmas começam ligadas, sempre locais)
+            row("Palmas", "Duas palmas só abrem; nunca aprovam nem executam", Switch("voice.claps", true)),
             Status("voz.estado", "Voz do Orion desligada."),
         ]),
         sec("Câmera", &[

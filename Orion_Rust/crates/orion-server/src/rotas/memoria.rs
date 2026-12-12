@@ -748,6 +748,9 @@ pub async fn vault_pull(_: Admin, State(st): State<Estado>) -> ApiResult<Json<Va
 }
 
 pub async fn vault_search(_: Admin, State(st): State<Estado>, Query(q): Query<VaultSearchQ>) -> ApiResult<Json<Value>> {
+    if q.q.chars().count() > 500 {
+        return erro(422, "q: até 500 caracteres");
+    }
     tokio::task::spawn_blocking(move || -> ApiResult<Json<Value>> {
         let mgr = orion_vault::VaultManager::new(st.settings.vault_dir.clone())
             .map_err(|e| ApiError::new(500, format!("Erro ao carregar Vault: {}", e)))?;

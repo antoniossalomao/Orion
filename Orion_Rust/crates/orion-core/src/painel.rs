@@ -243,7 +243,7 @@ pub fn texto_do_painel(p: &Value) -> String {
         l.push(format!("\n📈 Últimos 7 dias: {total} resposta(s), {erros} falha(s) sem resposta"));
         l.push(format!(
             "• por dia: {}",
-            semana.iter().map(|d| { let x = s(&d["dia"]); format!("{}/{} {}", &x[6..], &x[4..6], i(&d["total"])) }).collect::<Vec<_>>().join(" · ")
+            semana.iter().map(|d| { let x = s(&d["dia"]); format!("{}/{} {}", x.get(6..).unwrap_or(""), x.get(4..6).unwrap_or(""), i(&d["total"])) }).collect::<Vec<_>>().join(" · ")
         ));
     }
     let cota: Vec<Value> = p["cota"].as_array().cloned().unwrap_or_default().into_iter().filter(|c| verdade(&c["usado"]) || s(&c["estado"]) != "ok").collect();

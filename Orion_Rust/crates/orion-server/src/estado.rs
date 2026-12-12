@@ -583,10 +583,17 @@ fn alguma_cli() -> bool {
     ["claude", "codex", "agy"].iter().any(|c| orion_ai::delegate::which(c).is_some())
 }
 
+/// Primeiro nome do perfil do primeiro uso, para o briefing e os resumos; sem perfil, o padrão dos trabalhos.
+fn nome_do_usuario(perfil: Option<&orion_core::onboarding::Profile>) -> String {
+    perfil.and_then(|p| p.name.split_whitespace().next().map(str::to_string)).unwrap_or_else(|| orion_core::jobs::JobsConfig::default().nome)
+}
+
 /// Configuração dos trabalhos periódicos a partir das preferências.
 fn jobs_config(settings: &Settings) -> anyhow::Result<orion_core::jobs::JobsConfig> {
+    let perfil = orion_core::onboarding::Profile::load(&settings.data_dir)?;
     Ok(orion_core::jobs::JobsConfig {
-        backup_dir: if orion_core::onboarding::Profile::load(&settings.data_dir)?.is_some() { None } else { settings.backup_dir.clone() },
+        nome: nome_do_usuario(perfil.as_ref()),
+        backup_dir: if perfil.is_some() { None } else { settings.backup_dir.clone() },
         backup_keep: settings.backup_keep,
         vault_dir: settings.vault_dir.clone(),
         // `~/...` e `..` resolvidos como no guarda de caminhos, senão o índice não casaria com o bloqueio
@@ -779,8 +786,7 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
                 skills_cat = Some(arc);
             }
         }
-        if let Some(t) = &tela {
-            let _ = t;
+        if tela.is_some() {
             let _ =
                 policy.register_tool(orion_policy::ToolSpec { external: true, ..orion_policy::ToolSpec::new("buscar_tela", orion_policy::Risk::Read) }, None);
             extra.push(orion_core::screen_memory::screen_tool(memory.clone()));
@@ -952,9 +958,9 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         Some(a) => {
             let mut ex = orion_core::rotinas::Executor::new(rotinas.clone(), a.tools.clone(), policy.clone(), memory.clone(), ops.clone());
             ex.modos = Some(modos.clone());
-            let (o, b) = (ops.clone(), settings.briefing_calendar_email.clone());
-            let _ = b;
-            ex.briefing = Some(Arc::new(move || orion_core::briefing::build_briefing(&o, orion_core::util::agora(), "Antônio", None)));
+            let o = ops.clone();
+            let nome = nome_do_usuario(orion_core::onboarding::Profile::load(&settings.data_dir).ok().flatten().as_ref());
+            ex.briefing = Some(Arc::new(move || orion_core::briefing::build_briefing(&o, orion_core::util::agora(), &nome, None)));
             let tb = orion_core::tarefas_bg::TarefasBg::new(memory.clone(), ops.clone(), a.clone(), Some(custos.clone()), Some(modos.clone()));
             let tb = Arc::new(tb);
             tb.retomar_fila();
@@ -1449,4 +1455,18 @@ pub fn load_providers(settings: &mut Settings, memory: &Store) -> anyhow::Result
     memory.meta_set("providers:configuration", Some(&serde_json::to_string(&providers)?))?;
     settings.provedores = providers;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn briefing_usa_o_nome_do_perfil() {
+        let perfil: orion_core::onboarding::Profile = serde_json::from_value(serde_json::json!({
+            "version":1,"user":"maria","name":"  Maria Souza ","language":"pt-BR","vault":null,"projects":null,
+            "backup":null,"telegram_users":[],"telegram_2fa":false})).unwrap();
+        assert_eq!(nome_do_usuario(Some(&perfil)), "Maria");
+        assert_eq!(nome_do_usuario(None), orion_core::jobs::JobsConfig::default().nome);
+    }
 }

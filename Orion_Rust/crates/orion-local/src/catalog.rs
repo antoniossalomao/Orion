@@ -40,7 +40,9 @@ pub const GESTURE_RUNTIME: [&str; 4] = ["onnxruntime-directml-1.24.4", "directml
 /// Recursos de visão instalados juntos, por escolha explícita, com revisão e SHA-256 fixados.
 pub const VISION_RUNTIME: [&str; 7] = ["onnxruntime-directml-1.24.4", "directml-1.15.4", "mediapipe-palm-detection", "mediapipe-hand-landmarks", "yunet-face-detection", "sface-face-recognition", "yolox-object-detection"];
 pub fn all() -> Vec<Artifact> {
-    serde_json::from_str(include_str!("catalog.json")).expect("catálogo fixado válido")
+    // Lido uma vez: o servidor e o instalador consultam o catálogo a cada pedido.
+    static CATALOG: std::sync::OnceLock<Vec<Artifact>> = std::sync::OnceLock::new();
+    CATALOG.get_or_init(|| serde_json::from_str(include_str!("catalog.json")).expect("catálogo fixado válido")).clone()
 }
 pub fn find(id: &str) -> Option<Artifact> {
     all().into_iter().find(|m| m.id == id)

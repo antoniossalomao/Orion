@@ -381,8 +381,7 @@ pub async fn test_connection(body: Value) -> Result<Value, String> {
         }
         // provedores de chat do catálogo: lista de modelos no formato da OpenAI
         outro => {
-            let id = if outro == "google" { "gemini" } else { outro };
-            let Some(c) = orion_ai::provedores::catalogado(id) else { return Err("integração desconhecida".into()) };
+            let Some(c) = orion_ai::provedores::catalogado(outro) else { return Err("integração desconhecida".into()) };
             let base = orion_ai::provedores::resolver(c.base_url);
             if base.contains('{') || !base.starts_with("https://") {
                 return Err("falta o endereço deste provedor (conta, região ou broker) no .env".into());

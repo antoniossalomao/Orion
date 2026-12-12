@@ -4,7 +4,7 @@ use crate::estado::Estado;
 use crate::http::*;
 use axum::extract::{Path, Query, State};
 use axum::Json;
-use orion_core::{desligar, downloads};
+use orion_core::desligar;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -135,7 +135,6 @@ fn ultimo() -> String {
 
 pub async fn desfazer_downloads(_: Admin, State(st): State<Estado>, Json(c): Json<DesfazerDownloads>) -> ApiResult<Json<Value>> {
     conferir(&c.escopo, "^(ultimo|hoje)$", "escopo")?;
-    let _ = downloads::NOME;
     Ok(Json(st.downloads.desfazer(&c.escopo).map_err(|e| ApiError::new(422, e))?))
 }
 

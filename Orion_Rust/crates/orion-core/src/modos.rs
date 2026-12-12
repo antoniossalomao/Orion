@@ -163,7 +163,9 @@ impl Modos {
     pub fn set_autonomo(&self, ativo: bool) -> Result<(), ModoError> {
         self.memory.meta_set(CHAVE_AUTONOMO, ativo.then_some("1")).map_err(|e| ModoError(e.to_string()))?;
         if let Some(a) = &self.audit {
-            let _ = a(&format!("modo_autonomo ativo={ativo}").into());
+            // objeto com os campos do audit (uma string solta virava linha de audit vazia)
+            let acao = if ativo { "ligar" } else { "desligar" };
+            let _ = a(&json!({"tool": "modo_autonomo", "action": acao, "risk": null, "reason": format!("ativo={ativo}")}));
         }
         Ok(())
     }

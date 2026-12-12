@@ -15,9 +15,51 @@ const CHAVES: &[(&str, &str, &str)] = &[("key.gemini", "ORION_KEY_GEMINI", "Gemi
 const AVATARES: &[(&str, &str)] = &[("avatar.png", "image/png"), ("avatar.jpg", "image/jpeg"), ("avatar.webp", "image/webp")];
 const AVATAR_MAX: usize = 10 * 1024 * 1024;
 
+/// Coluna Telegram da matriz de Geral › Avisos → tipos de aviso do núcleo (`telegram_events`), como na
+/// interface anterior. Tipo fora da grade (conta, foco, presença…) continua indo.
+const GRUPOS_TELEGRAM: &[(&str, &[&str])] = &[
+    ("tg.0", &["lembrete", "agendamento"]),
+    ("tg.2", &["rotina"]),
+    ("tg.3", &["tarefa_bg", "maestro"]),
+    ("tg.4", &["cota", "briefing", "resumo_diario", "semanal"]),
+];
+
+/// Filtro do Telegram: (só estes, todos menos estes). Vazio nos dois = todos.
+fn filtro_telegram(saved: &Value) -> (Vec<String>, Vec<String>) {
+    let tipos = s(saved, "telegram_events").split(',').map(|e| e.trim().to_lowercase()).filter(|e| !e.is_empty());
+    let (fora, so): (Vec<String>, Vec<String>) = tipos.partition(|t| t.starts_with('-'));
+    (so, fora.into_iter().map(|t| t[1..].to_string()).collect())
+}
+
+fn grupo_no_telegram(saved: &Value, grupo: &[&str]) -> bool {
+    let (so, fora) = filtro_telegram(saved);
+    grupo.iter().all(|t| (so.is_empty() || so.iter().any(|x| x == t)) && !fora.iter().any(|x| x == t))
+}
+
+/// Novo `telegram_events` com o grupo ligado ou desligado, mantendo o formato que já estava.
+fn eventos_telegram(saved: &Value, grupo: &[&str], on: bool) -> String {
+    let (mut so, mut fora) = filtro_telegram(saved);
+    if so.is_empty() {
+        fora.retain(|t| !grupo.contains(&t.as_str()));
+        if !on {
+            fora.extend(grupo.iter().map(|t| t.to_string()));
+        }
+        return fora.iter().map(|t| format!("-{t}")).collect::<Vec<_>>().join(",");
+    }
+    // lista "só estes" escrita à mão: continua nesse formato; vazia viraria "todos", então fica um tipo que não existe
+    so.retain(|t| !grupo.contains(&t.as_str()) && t != "nenhum");
+    if on {
+        so.extend(grupo.iter().map(|t| t.to_string()));
+    }
+    if so.is_empty() {
+        so.push("nenhum".into());
+    }
+    so.join(",")
+}
+
 /// Interruptores que viram uma mudança nas preferências de recursos (`/config/runtime`).
 pub fn e_recurso(key: &str) -> bool {
-    matches!(key, "auto.briefing" | "auto.research" | "auto.telegram" | "cam.presence" | "cam.objects")
+    matches!(key, "auto.briefing" | "auto.research" | "auto.telegram" | "cam.presence" | "cam.objects") || GRUPOS_TELEGRAM.iter().any(|g| g.0 == key)
 }
 
 /// Mudança nas preferências salvas para o interruptor `key`. A câmera só fica ligada enquanto algo a usa
@@ -48,7 +90,10 @@ pub fn patch_recurso(key: &str, on: bool, saved: &Value) -> Option<Map<String, V
             p.insert("camera_watch".into(), json!(objetos));
             p.insert("camera".into(), json!(presenca || objetos));
         }
-        _ => return None,
+        k => {
+            let (_, grupo) = GRUPOS_TELEGRAM.iter().find(|g| g.0 == k)?;
+            p.insert("telegram_events".into(), json!(eventos_telegram(saved, grupo, on)));
+        }
     }
     Some(p)
 }
@@ -60,6 +105,9 @@ pub fn valores_recurso(saved: &Value, v: &mut Map<String, Value>) {
     v.insert("auto.telegram".into(), json!(saved["telegram_enabled"].as_bool().unwrap_or(true)));
     v.insert("cam.presence".into(), json!(saved["presence_enabled"].as_bool().unwrap_or(false)));
     v.insert("cam.objects".into(), json!(saved["camera"].as_bool().unwrap_or(false) && saved["camera_watch"].as_bool().unwrap_or(false)));
+    for (k, grupo) in GRUPOS_TELEGRAM {
+        v.insert((*k).into(), json!(grupo_no_telegram(saved, grupo)));
+    }
 }
 
 /// Listas lidas do núcleo para as Configurações.
@@ -458,6 +506,26 @@ mod tests {
         for k in v.keys() {
             assert!(e_recurso(k), "{k} sem plano");
         }
+    }
+
+    #[test]
+    fn avisos_do_telegram_viram_filtro_do_nucleo() {
+        let todos = json!({"telegram_events": ""});
+        let mut v = Map::new();
+        valores_recurso(&todos, &mut v);
+        assert_eq!(v["tg.0"], true, "vazio = todos os avisos");
+        let p = patch_recurso("tg.2", false, &todos).unwrap();
+        assert_eq!(p["telegram_events"], "-rotina");
+        let sem_rotina = json!({"telegram_events": "-rotina,-foco"});
+        assert_eq!(patch_recurso("tg.0", false, &sem_rotina).unwrap()["telegram_events"], "-rotina,-foco,-lembrete,-agendamento");
+        assert_eq!(patch_recurso("tg.2", true, &sem_rotina).unwrap()["telegram_events"], "-foco", "tipo fora da grade continua de fora");
+        valores_recurso(&sem_rotina, &mut v);
+        assert_eq!((v["tg.2"].as_bool(), v["tg.3"].as_bool()), (Some(false), Some(true)));
+        // lista "só estes" continua nesse formato e nunca fica vazia (vazia seria "todos")
+        let so = json!({"telegram_events": "rotina"});
+        assert_eq!(patch_recurso("tg.2", false, &so).unwrap()["telegram_events"], "nenhum");
+        assert_eq!(patch_recurso("tg.2", true, &json!({"telegram_events": "nenhum"})).unwrap()["telegram_events"], "rotina");
+        assert!(patch_recurso("tg.9", true, &todos).is_none());
     }
 
     #[test]

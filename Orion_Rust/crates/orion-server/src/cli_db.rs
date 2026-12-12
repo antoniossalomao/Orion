@@ -99,10 +99,23 @@ pub fn cifrar(_: &Settings, _: bool) -> anyhow::Result<i32> {
     Ok(1)
 }
 
+/// Perfil do primeiro uso: a mesma senha entra no app e abre o banco. Trocar só a do banco desencontraria
+/// as duas e a janela não abriria mais o núcleo; a troca vai pelo comando que muda as duas juntas.
+fn senha_unica(s: &Settings, comando: &str) -> bool {
+    if orion_core::onboarding::Profile::load(&s.data_dir).ok().flatten().is_none() {
+        return false;
+    }
+    eprintln!("este perfil usa a mesma senha para entrar e para o banco: use `orion {comando}`");
+    true
+}
+
 pub fn trocar_senha(s: &Settings, stdin: bool) -> anyhow::Result<i32> {
     let db = s.db_path();
     if !dbopen::is_encrypted(&db) {
         eprintln!("o banco não está cifrado");
+        return Ok(1);
+    }
+    if senha_unica(s, "set-password") {
         return Ok(1);
     }
     let atual = pedir("Senha atual do banco: ", stdin)?;
@@ -114,6 +127,9 @@ pub fn recuperar(s: &Settings, stdin: bool) -> anyhow::Result<i32> {
     let db = s.db_path();
     if !dbopen::is_encrypted(&db) {
         eprintln!("o banco não está cifrado");
+        return Ok(1);
+    }
+    if senha_unica(s, "conta-recuperar") {
         return Ok(1);
     }
     let codigo = pedir("Chave de recuperação: ", stdin)?;

@@ -135,8 +135,9 @@ impl Consolidator {
         }
         let (mut falas, mut usado) = (vec![], 0usize);
         for (_, texto) in &novas {
-            let linha = format!("- {}", texto.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(1500).collect::<String>());
-            if usado + linha.chars().count() > self.max_chars {
+            let linha: String = format!("- {}", texto.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(1500).collect::<String>()).chars().take(self.max_chars.max(1)).collect();
+            // a primeira fala sempre entra (cortada se preciso): sem isso um teto baixo travava a marca para sempre
+            if usado + linha.chars().count() > self.max_chars && !falas.is_empty() {
                 break;
             }
             usado += linha.chars().count();

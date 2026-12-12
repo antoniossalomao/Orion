@@ -130,7 +130,8 @@ pub fn sanitize_filename(name: &str) -> String {
     let forbidden = [':', '<', '>', '"', '|', '?', '*', '/', '\\'];
     let mut clean = String::with_capacity(name.len());
     for c in name.chars() {
-        if forbidden.contains(&c) {
+        // controle fora de espaço em branco (\x01...) também é inválido em nome de arquivo no Windows
+        if forbidden.contains(&c) || (c.is_control() && !c.is_whitespace()) {
             clean.push('-');
         } else {
             clean.push(c);
