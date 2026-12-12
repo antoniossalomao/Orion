@@ -53,3 +53,28 @@ pub fn measure(samples: &[f32], end: usize, rate: u32) -> [f32; BANDS] {
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn seno(freq: f32, rate: u32, n: usize) -> Vec<f32> {
+        (0..n).map(|i| (2.0 * std::f32::consts::PI * freq * i as f32 / rate as f32).sin()).collect()
+    }
+
+    #[test]
+    fn tom_puro_acende_a_faixa_dele() {
+        let rate = 16_000;
+        let v = measure(&seno(1200.0, rate, 2048), 2048, rate);
+        let maior = v.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).unwrap().0;
+        assert_eq!(maior, 4, "1200 Hz é a quinta faixa: {v:?}");
+        assert!(v.iter().all(|x| (0.0..=4.0).contains(x)));
+    }
+
+    #[test]
+    fn silencio_e_janela_curta_dao_zero() {
+        assert_eq!(measure(&[0.0; 1024], 1024, 16_000), [0.0; BANDS]);
+        assert_eq!(measure(&seno(440.0, 16_000, 32), 32, 16_000), [0.0; BANDS], "menos de 64 amostras");
+        assert_eq!(measure(&[], 10, 16_000), [0.0; BANDS], "fim além do áudio não quebra");
+    }
+}

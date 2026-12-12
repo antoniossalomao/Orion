@@ -47,3 +47,34 @@ pub fn all() -> Vec<Artifact> {
 pub fn find(id: &str) -> Option<Artifact> {
     all().into_iter().find(|m| m.id == id)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn catalogo_fixado_e_coerente() {
+        let todos = all();
+        assert!(!todos.is_empty());
+        let mut ids = HashSet::new();
+        for a in &todos {
+            assert!(ids.insert(a.id.as_str()), "id repetido: {}", a.id);
+            assert!(a.sha256.len() == 64 && a.sha256.chars().all(|c| c.is_ascii_hexdigit()), "{}: sha256", a.id);
+            assert!(a.bytes > 0, "{}: tamanho", a.id);
+            assert!(a.url().starts_with("https://"), "{}: só HTTPS", a.id);
+            assert!(!a.filename.contains("..") && !a.filename.contains('\\'), "{}: nome de arquivo", a.id);
+            if a.url.is_none() {
+                assert!(!a.revision.is_empty() && a.revision != "main", "{}: revisão fixada", a.id);
+            }
+            if a.extract.is_some() {
+                let (sha, bytes) = a.final_digest();
+                assert!(sha.len() == 64 && bytes > 0, "{}: hash do extraído", a.id);
+            }
+        }
+        for id in GESTURE_RUNTIME.iter().chain(VISION_RUNTIME.iter()) {
+            assert!(find(id).is_some(), "{id} fora do catálogo");
+        }
+        assert!(find("nao-existe").is_none());
+    }
+}
