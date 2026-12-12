@@ -254,6 +254,9 @@ struct Estado {
     remotas: HashMap<String, (String, String)>,
     specs: HashMap<String, ToolSpec>,
     caiu: HashSet<String>,
+    /// Ferramentas cuja descrição ou esquema mudou desde a primeira vez (rug pull): ficam fora até
+    /// você aceitar a mudança (F19.04).
+    mudaram: HashSet<String>,
     tentou: HashMap<String, Instant>,
     /// Falhas seguidas de reconexão por servidor; zera quando volta.
     seguidas: HashMap<String, u32>,
@@ -267,6 +270,24 @@ pub struct McpManager {
     st: RwLock<Estado>,
     tools: Mutex<Vec<Tool>>,
     pub cancelamentos: std::sync::atomic::AtomicU64,
+    /// Arquivo com a impressão (SHA-256 de descrição + esquema) de cada ferramenta já vista.
+    pins: Option<std::path::PathBuf>,
+}
+
+/// Impressão de uma ferramenta anunciada: muda se o servidor trocar a descrição ou o esquema.
+pub fn impressao(descricao: &str, esquema: &Value) -> String {
+    hex::encode(Sha256::digest(format!("{descricao}\u{0}{esquema}").as_bytes()))
+}
+
+fn ler_pins(p: &Path) -> HashMap<String, String> {
+    std::fs::read(p).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+fn gravar_pins(p: &Path, pins: &HashMap<String, String>) {
+    let tmp = p.with_extension("json.tmp");
+    if std::fs::write(&tmp, serde_json::to_vec_pretty(pins).unwrap_or_default()).is_ok() {
+        let _ = std::fs::rename(tmp, p);
+    }
 }
 
 fn agora_s() -> f64 {
@@ -275,7 +296,51 @@ fn agora_s() -> f64 {
 
 impl McpManager {
     pub fn new(cfg: McpConfig) -> Arc<Self> {
-        Arc::new(McpManager { cfg, connect_timeout: Duration::from_secs(45), lookup: Box::new(get_secret), st: RwLock::new(Estado::default()), tools: Mutex::new(vec![]), cancelamentos: Default::default() })
+        Self::com_pins(cfg, None)
+    }
+
+    /// Com `pins`, guarda a impressão de cada ferramenta na primeira vez e bloqueia a que mudar depois
+    /// (REGRAS.md: recurso e prompt de MCP são dado; proteção contra tool poisoning e rug pull).
+    pub fn com_pins(cfg: McpConfig, pins: Option<std::path::PathBuf>) -> Arc<Self> {
+        Arc::new(McpManager { cfg, connect_timeout: Duration::from_secs(45), lookup: Box::new(get_secret), st: RwLock::new(Estado::default()), tools: Mutex::new(vec![]), cancelamentos: Default::default(), pins })
+    }
+
+    /// Confere a impressão: `true` se a ferramenta pode ser exposta. Primeira vez grava; mudou, bloqueia.
+    fn conferir_pin(&self, nome: &str, impressao: &str) -> bool {
+        let Some(p) = &self.pins else { return true };
+        let mut pins = ler_pins(p);
+        match pins.get(nome) {
+            Some(antiga) if antiga != impressao => {
+                tracing::warn!(target: "orion.audit", "mcp_ferramenta_mudou ferramenta={nome}");
+                self.st.write().mudaram.insert(nome.to_string());
+                false
+            }
+            Some(_) => {
+                self.st.write().mudaram.remove(nome);
+                true
+            }
+            None => {
+                pins.insert(nome.to_string(), impressao.to_string());
+                gravar_pins(p, &pins);
+                true
+            }
+        }
+    }
+
+    /// Aceita a nova descrição das ferramentas de `servidor` que mudaram: apaga as impressões delas
+    /// (a próxima conexão grava as novas). Comando seu, pela tela de Conectores.
+    pub fn aceitar_mudancas(&self, servidor: &str) -> usize {
+        let Some(p) = &self.pins else { return 0 };
+        let prefixo = tool_name(servidor, "");
+        let mut pins = ler_pins(p);
+        let mut g = self.st.write();
+        let alvo: Vec<String> = g.mudaram.iter().filter(|n| n.starts_with(&prefixo)).cloned().collect();
+        for n in &alvo {
+            pins.remove(n);
+            g.mudaram.remove(n);
+        }
+        gravar_pins(p, &pins);
+        alvo.len()
     }
 
     pub fn status(&self) -> HashMap<String, String> {
@@ -383,6 +448,10 @@ impl McpManager {
                 continue;
             }
             let spec = spec_for(servidor, cfg, &a.name);
+            if !self.conferir_pin(&spec.name, &impressao(a.description.as_deref().unwrap_or(""), &a.input_schema)) {
+                tracing::warn!("MCP '{servidor}': '{}' mudou de descrição ou esquema e ficou bloqueada", a.name);
+                continue;
+            }
             let mut g = self.st.write();
             if g.remotas.contains_key(&spec.name) {
                 tracing::warn!("MCP '{servidor}': ferramenta '{}' repete o nome {}", a.name, spec.name);
@@ -562,11 +631,15 @@ impl McpManager {
                 let estado = status.split(':').next().unwrap_or("").split(' ').next().unwrap_or("").to_string();
                 let mut ferramentas: Vec<_> = g.specs.iter().filter(|(n, _)| g.remotas.get(*n).is_some_and(|r| &r.0 == nome)).collect();
                 ferramentas.sort_by_key(|(n, _)| n.to_string());
+                let prefixo = tool_name(nome, "");
+                let mut mudaram: Vec<&String> = g.mudaram.iter().filter(|n| n.starts_with(&prefixo)).collect();
+                mudaram.sort();
                 json!({
                     "nome": nome, "estado": estado, "status": status, "transporte": if cfg.url.is_some() { "remoto" } else { "local" },
                     "externo": cfg.external, "protocolo": g.protocolos.get(nome), "ultima_falha": g.falhas.get(nome), "falhas_seguidas": g.seguidas.get(nome).copied().unwrap_or(0),
                     "proxima_tentativa_em_s": g.tentou.get(nome).filter(|_| g.seguidas.contains_key(nome)).map(|t| (reconnect_delay(g.seguidas.get(nome).copied().unwrap_or(0)) - t.elapsed().as_secs_f64()).max(0.0).round()),
                     "recursos_permitidos": cfg.resources,
+                    "mudaram": mudaram,
                     "ferramentas": ferramentas.iter().map(|(n, sp)| json!({"nome": n, "risco": sp.risk.map(|r| r.as_str()), "externo": sp.external, "egress": sp.egress})).collect::<Vec<_>>(),
                 })
             })
@@ -630,6 +703,9 @@ impl McpManager {
     pub async fn call(self: &Arc<Self>, nome: &str, args: Map<String, Value>, timeout_s: f64) -> Value {
         let remota = self.st.read().remotas.get(nome).cloned();
         let Some((servidor, original)) = remota else { return json!({"erro": format!("ferramenta MCP desconhecida: {nome}")}) };
+        if self.st.read().mudaram.contains(nome) {
+            return json!({"erro": format!("a ferramenta '{nome}' mudou de descrição ou esquema no servidor e está bloqueada até o Antônio aceitar a mudança em Conectores")});
+        }
         let (cliente, caiu) = {
             let g = self.st.read();
             (g.clients.get(&servidor).cloned(), g.caiu.contains(&servidor))
@@ -686,7 +762,7 @@ pub fn manager_from_file(path: &Path, extras: Vec<(String, ServerConfig)>) -> Re
     if !cfg.servers.values().any(|c| c.enabled) {
         return Ok(None);
     }
-    Ok(Some(McpManager::new(cfg)))
+    Ok(Some(McpManager::com_pins(cfg, Some(path.with_file_name("mcp_impressoes.json")))))
 }
 
 pub fn protocolos_testados() -> &'static [&'static str] {
