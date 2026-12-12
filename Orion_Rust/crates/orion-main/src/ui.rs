@@ -8,7 +8,7 @@ use crate::link::Link;
 use crate::work::{Approvals, Projects, Routines};
 use crate::maestro::Maestro;
 use crate::segundo_plano::SegundoPlano;
-use crate::model::{bold_spans, group_recents, parse_face_event, sendable, split_attachments, Attachment, Conv, FaceEvent, FaceState, Failure, Message, Phase, Role};
+use crate::model::{group_recents, parse_face_event, sendable, split_attachments, Attachment, Conv, FaceEvent, FaceState, Failure, Message, Phase, Role};
 use dioxus::desktop::tao::window::Icon;
 use dioxus::desktop::{use_window, Config, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
@@ -1074,7 +1074,7 @@ fn Chat(ctx: Ctx, ov: layers::Ov) -> Element {
                         Bubble { key: "{i}", ctx, index: i, m: m.clone() }
                     }
                     if busy && !live.is_empty() {
-                        div { class: "mrow bot", div { class: "txt", for (bold, t) in bold_spans(&live) { if bold { b { "{t}" } } else { "{t}" } } } }
+                        div { class: "mrow bot", div { class: "txt md", crate::chatmd::ChatMd { text: live.clone(), en } } }
                     }
                     if busy { div { class: "typing", i {} i {} i {} } }
                 }
@@ -1094,15 +1094,14 @@ fn Bubble(ctx: Ctx, index: usize, m: Message) -> Element {
     if m.role == Role::User {
         return rsx! { div { class: "mrow user", div { class: "bub", "{m.text}" } } };
     }
-    let spans = bold_spans(&m.text);
     let copiar = m.text.clone();
     rsx! {
         div { class: "mrow bot",
             if !m.model.is_empty() {
                 div { class: "via", title: tr(en, "Modelo que respondeu", "Model that answered"), "{m.model}" }
             }
-            div { class: "txt",
-                for (bold, t) in spans { if bold { b { "{t}" } } else { "{t}" } }
+            div { class: "txt md",
+                crate::chatmd::ChatMd { text: m.text.clone(), en }
             }
             if !m.text.is_empty() {
                 button { class: "icon-btn mz-sm msg-copy", title: tr(en, "Copiar resposta", "Copy reply"), aria_label: tr(en, "Copiar resposta", "Copy reply"),

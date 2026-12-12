@@ -11,6 +11,7 @@
 
 pub mod host;
 pub mod arquivadas;
+pub mod chatmd;
 pub mod ilha;
 pub mod conhecimento;
 pub mod extras;
