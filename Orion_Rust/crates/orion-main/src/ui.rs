@@ -835,7 +835,7 @@ fn MainView(ctx: Ctx, ov: layers::Ov) -> Element {
                 match page {
                     Page::Home => rsx! { Fundo { Home { ctx, ov } } },
                     Page::Memory => rsx! { Fundo { MemoryPage { ctx } } },
-                    Page::Chat => rsx! { div { class: "chatrow", Chat { ctx, ov } Panel { ex: ctx.ex, link: ctx.link(), en: ctx.en } } },
+                    Page::Chat => rsx! { Fundo { div { class: "chatrow", Chat { ctx, ov } Panel { ex: ctx.ex, link: ctx.link(), en: ctx.en } } } },
                     Page::Approvals => rsx! { Approvals { link: ctx.link(), en: ctx.en, on_open_conv: move |(id, name): (String, String)| open_conv(ctx, id, name) } },
                     Page::Projects => rsx! { Projects { link: ctx.link(), en: ctx.en, on_open: move |name: String| open_project(ctx, name) } },
                     Page::Routines => rsx! { Routines { link: ctx.link(), en: ctx.en } },
