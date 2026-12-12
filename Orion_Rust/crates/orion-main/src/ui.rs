@@ -400,6 +400,7 @@ fn send_text(ctx: Ctx, text: String) {
     if let Some(a) = crate::model::assinatura(&ctx.ex.model.peek(), *ctx.ex.effort.peek()) {
         arg["assinatura"] = a;
     }
+    let picked = ctx.ex.model.peek().clone();
     dioxus::core::spawn_forever(async move {
         let reply = match link.call("enviar", arg).await {
             Ok(v) => {
@@ -407,7 +408,11 @@ fn send_text(ctx: Ctx, text: String) {
                 if let Some(real) = v["conv"].as_str().filter(|r| !r.is_empty() && Some(*r) != active.peek().as_deref()) {
                     active.set(Some(real.to_string()));
                 }
-                Message::from_reply(&v, &text)
+                let mut m = Message::from_reply(&v, &text);
+                if m.model.is_empty() && picked != "Auto" {
+                    m.model = picked.clone();
+                }
+                m
             }
             Err(e) => Message::error(format!("{} {e}", tr(en, "Não consegui responder:", "I couldn't answer:"))),
         };
@@ -659,6 +664,7 @@ fn sample_chat() -> Vec<Message> {
             ],
             approval: Some(crate::model::Approval { id: "ap-1".into(), title: "Criar o crate orion-main".into(), detail: "Orion_Rust/crates/orion-main/".into(), decision: None }),
             private: None,
+            model: "Claude Opus 5.5".into(),
         },
     ]
 }
@@ -839,6 +845,9 @@ fn Sidebar(ctx: Ctx, ov: layers::Ov) -> Element {
     let initial = user.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "O".into());
     let name = if user.is_empty() { tr(en, "Conta", "Account").to_string() } else { user };
     let mut page = ctx.page;
+    let mut more = use_signal(|| false);
+    let in_more = matches!(page_now, Page::Approvals | Page::Projects | Page::Routines | Page::Nuvem | Page::Conhecimento | Page::Arquivadas);
+    let more_open = *more.read() || in_more;
     rsx! {
         aside { class: "side",
             div { class: "side-top",
@@ -846,16 +855,23 @@ fn Sidebar(ctx: Ctx, ov: layers::Ov) -> Element {
                     onclick: move |_| { let c = *collapsed.peek(); collapsed.set(!c); }, {icon("panel")} }
             }
             nav { class: "nav",
-                button { class: "item", onclick: move |_| layers::toggle_palette(ov), {icon("search")} span { {tr(en, "Buscar", "Search")} } kbd { class: "ov-kbd", "Ctrl K" } }
                 button { class: if page_now == Page::Home && active.is_none() { "item on" } else { "item" }, onclick: move |_| new_chat(ctx), {icon("plus")} span { {tr(en, "Nova conversa", "New chat")} } }
                 button { class: if page_now == Page::Memory { "item on" } else { "item" }, onclick: move |_| page.set(Page::Memory), {icon("graph")} span { {tr(en, "Memória", "Memory")} } }
-                button { class: if page_now == Page::Approvals { "item on" } else { "item" }, onclick: move |_| page.set(Page::Approvals), {icon("shield")} span { {tr(en, "Aprovações", "Approvals")} } }
-                button { class: if page_now == Page::Projects { "item on" } else { "item" }, onclick: move |_| page.set(Page::Projects), {icon("folder")} span { {tr(en, "Projetos", "Projects")} } }
-                button { class: if page_now == Page::Routines { "item on" } else { "item" }, onclick: move |_| page.set(Page::Routines), {icon("clock")} span { {tr(en, "Rotinas", "Routines")} } }
                 button { class: if page_now == Page::Maestro { "item on" } else { "item" }, onclick: move |_| page.set(Page::Maestro), {icon("bolt")} span { "Maestro" } }
-                button { class: if page_now == Page::Nuvem { "item on" } else { "item" }, onclick: move |_| page.set(Page::Nuvem), {icon("cloud")} span { {tr(en, "Segundo plano", "Background")} } }
-                button { class: if page_now == Page::Conhecimento { "item on" } else { "item" }, onclick: move |_| page.set(Page::Conhecimento), {icon("book")} span { {tr(en, "Conhecimento", "Knowledge")} } }
-                button { class: if page_now == Page::Arquivadas { "item on" } else { "item" }, onclick: move |_| page.set(Page::Arquivadas), {icon("archive")} span { {tr(en, "Arquivadas", "Archived")} } }
+                // o resto fica em "Mais", que abre sozinho quando a página atual está lá dentro
+                button { class: if more_open { "item more open" } else { "item more" }, aria_expanded: if more_open { "true" } else { "false" },
+                    onclick: move |_| { let m = *more.peek(); more.set(!m); }, {icon("chevR")} span { {tr(en, "Mais", "More")} } }
+                if more_open {
+                    div { class: "more-list",
+                        button { class: "item", onclick: move |_| layers::toggle_palette(ov), {icon("search")} span { {tr(en, "Buscar", "Search")} } kbd { class: "ov-kbd", "Ctrl K" } }
+                        button { class: if page_now == Page::Approvals { "item on" } else { "item" }, onclick: move |_| page.set(Page::Approvals), {icon("shield")} span { {tr(en, "Aprovações", "Approvals")} } }
+                        button { class: if page_now == Page::Projects { "item on" } else { "item" }, onclick: move |_| page.set(Page::Projects), {icon("folder")} span { {tr(en, "Projetos", "Projects")} } }
+                        button { class: if page_now == Page::Routines { "item on" } else { "item" }, onclick: move |_| page.set(Page::Routines), {icon("clock")} span { {tr(en, "Rotinas", "Routines")} } }
+                        button { class: if page_now == Page::Nuvem { "item on" } else { "item" }, onclick: move |_| page.set(Page::Nuvem), {icon("cloud")} span { {tr(en, "Segundo plano", "Background")} } }
+                        button { class: if page_now == Page::Conhecimento { "item on" } else { "item" }, onclick: move |_| page.set(Page::Conhecimento), {icon("book")} span { {tr(en, "Conhecimento", "Knowledge")} } }
+                        button { class: if page_now == Page::Arquivadas { "item on" } else { "item" }, onclick: move |_| page.set(Page::Arquivadas), {icon("archive")} span { {tr(en, "Arquivadas", "Archived")} } }
+                    }
+                }
             }
             div { class: "lists",
                 if !projects.is_empty() {
@@ -1040,6 +1056,9 @@ fn Bubble(ctx: Ctx, index: usize, m: Message) -> Element {
     let spans = bold_spans(&m.text);
     rsx! {
         div { class: "mrow bot",
+            if !m.model.is_empty() {
+                div { class: "via", title: tr(en, "Modelo que respondeu", "Model that answered"), "{m.model}" }
+            }
             div { class: "txt",
                 for (bold, t) in spans { if bold { b { "{t}" } } else { "{t}" } }
             }

@@ -339,7 +339,11 @@ impl Janela {
             body["assinatura"] = a.clone();
         }
         let ui = conv.to_string();
-        let r = consumir(&self.api, "/chat", body, &|t| self.avisar(json!({"ev":"chat_delta","conv":ui,"text":t}))).await?;
+        let mut r = consumir(&self.api, "/chat", body, &|t| self.avisar(json!({"ev":"chat_delta","conv":ui,"text":t}))).await?;
+        // pela CLI da assinatura o fluxo não diz o modelo: vale o que foi pedido
+        if let (true, Some(a)) = (r.model.is_empty(), &pedido.assinatura) {
+            r.model = format!("assinatura:{}:{}", s(a, "agente"), s(a, "modelo"));
+        }
         Ok(r.json(&id))
     }
 
@@ -730,7 +734,11 @@ fn map_historico(v: &Value) -> Value {
         .unwrap_or(&[])
         .iter()
         .filter(|m| matches!(s(m, "role"), "user" | "assistant"))
-        .map(|m| (m["id"].as_i64().unwrap_or(0), json!({"role":s(m,"role"),"text":s(m,"content")})))
+        .map(|m| {
+            let prov = &m["provenance"];
+            let model = ["model", "modelo", "endpoint", "tier"].iter().find_map(|k| prov.get(*k).and_then(Value::as_str)).unwrap_or("");
+            (m["id"].as_i64().unwrap_or(0), json!({"role":s(m,"role"),"text":s(m,"content"),"model":model}))
+        })
         .collect();
     msgs.sort_by_key(|m| m.0);
     Value::Array(msgs.into_iter().map(|m| m.1).collect())
@@ -744,11 +752,13 @@ struct Reunido {
     approval: Option<Value>,
     /// O núcleo parou o turno: só há provedores que treinam e o conteúdo é privado.
     private_confirm: bool,
+    /// Modelo que respondeu (`tier` do fluxo), mostrado sob a resposta.
+    model: String,
 }
 
 impl Reunido {
     fn json(&self, conv: &str) -> Value {
-        json!({"conv":conv,"text":self.text,"tools":self.tools.iter().map(|t| t.1.clone()).collect::<Vec<_>>(),"approval":self.approval,"private_confirm":self.private_confirm})
+        json!({"conv":conv,"text":self.text,"tools":self.tools.iter().map(|t| t.1.clone()).collect::<Vec<_>>(),"approval":self.approval,"private_confirm":self.private_confirm,"model":self.model})
     }
 
     fn tool(&mut self, v: &Value) {
@@ -798,7 +808,7 @@ async fn consumir(api: &Api, path: &str, body: Value, delta: &(dyn Fn(&str) + Se
                 delta(&t);
                 r.text.push_str(&t);
             }
-            Chat::Model(_) => {}
+            Chat::Model(m) => r.model = m,
             Chat::Tool(v) => r.tool(&v),
             Chat::Approval { id, tool, reason, args, .. } => {
                 r.aprovacao(&tool, &reason, &args);
@@ -855,6 +865,8 @@ mod tests {
         assert_eq!(h.as_array().unwrap().len(), 2);
         assert_eq!(h[0]["role"], "user");
         assert_eq!(h[1]["text"], "resposta");
+        let v = json!({"mensagens":[{"id":1,"role":"assistant","content":"a","provenance":{"modelo":"assinatura:claude"}}]});
+        assert_eq!(map_historico(&v)[0]["model"], "assinatura:claude");
     }
 
     #[test]

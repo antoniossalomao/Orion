@@ -146,3 +146,7 @@ html, body, #main { height: 100%; }
 .att.on { color: var(--danger); background: rgba(240,124,136,.12); }
 .mem-wait { flex: 1; display: grid; place-content: center; text-align: center; gap: 6px; color: var(--mute); font-size: 13px; } .mem-wait small { font-size: 11.5px; opacity: .8; }
 .main.collapsed .chat-head, .main.collapsed .content .mem .top { padding-left: 56px; }
+/* "Mais" da barra lateral: seta gira ao abrir; os itens de dentro ficam um pouco recuados */
+.item.more .gi { transition: transform .2s var(--ease); } .item.more.open .gi { transform: rotate(90deg); }
+.more-list { display: flex; flex-direction: column; gap: 1px; padding-left: 10px; animation: fadein .2s var(--ease) both; }
+.mrow.bot .via { margin-bottom: 4px; font: 500 10.5px var(--mono); letter-spacing: .02em; color: var(--mute); }

@@ -288,11 +288,13 @@ pub struct Message {
     pub tools: Vec<Tool>,
     pub approval: Option<Approval>,
     pub private: Option<PrivateAsk>,
+    /// Modelo que respondeu, como o núcleo informou (vazio se não informou).
+    pub model: String,
 }
 
 impl Message {
     pub fn user(text: &str) -> Self {
-        Self { role: Role::User, text: text.to_string(), tools: vec![], approval: None, private: None }
+        Self { role: Role::User, text: text.to_string(), tools: vec![], approval: None, private: None, model: String::new() }
     }
 
     /// Resposta do núcleo a `enviar`: `{"text":"…","tools":[{"name","detail"}],"approval":{"id","title","detail"},"private_confirm":bool}`.
@@ -304,7 +306,7 @@ impl Message {
 
     /// Mensagem de erro do lado da janela (sem ferramentas nem aprovação).
     pub fn error(text: String) -> Self {
-        Self { role: Role::Assistant, text, tools: vec![], approval: None, private: None }
+        Self { role: Role::Assistant, text, tools: vec![], approval: None, private: None, model: String::new() }
     }
 
     /// Mensagem do histórico: como a resposta, com `"role":"user"` para as do usuário.
@@ -320,7 +322,7 @@ impl Message {
             decision: None,
         });
         let role = if v["role"].as_str() == Some("user") { Role::User } else { Role::Assistant };
-        Self { role, text: v["text"].as_str().unwrap_or("").into(), tools, approval, private: None }
+        Self { role, text: v["text"].as_str().unwrap_or("").into(), tools, approval, private: None, model: model_label(v["model"].as_str().unwrap_or("")) }
     }
 }
 
@@ -351,6 +353,24 @@ pub fn bold_spans(text: &str) -> Vec<(bool, String)> {
     out
 }
 
+/// Nome do modelo para mostrar sob a resposta: `assinatura:claude` vira "Claude (assinatura)", `assinatura:claude:opus-5-5`
+/// vira "Claude opus-5-5 (assinatura)"; o resto (o que o núcleo chama de tier ou modelo) fica como veio.
+pub fn model_label(raw: &str) -> String {
+    let raw = raw.trim();
+    match raw.strip_prefix("assinatura:") {
+        Some(rest) => {
+            let mut p = rest.splitn(2, ':');
+            let agente = p.next().unwrap_or("");
+            let mut nome: String = agente.chars().take(1).flat_map(char::to_uppercase).chain(agente.chars().skip(1)).collect();
+            if let Some(m) = p.next().filter(|m| !m.is_empty()) {
+                nome = format!("{nome} {m}");
+            }
+            format!("{nome} (assinatura)")
+        }
+        None => raw.to_string(),
+    }
+}
+
 /// Escolha do seletor de modelo que vai ao núcleo: só Claude e Codex rodam pela CLI oficial da assinatura
 /// (REGRAS.md: nada de API paga). Auto, Orion e Antigravity seguem a ordem das Configurações.
 pub fn assinatura(label: &str, effort: usize) -> Option<Value> {
@@ -370,6 +390,16 @@ pub fn assinatura(label: &str, effort: usize) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nome_do_modelo_sob_a_resposta() {
+        assert_eq!(model_label("assinatura:claude"), "Claude (assinatura)");
+        assert_eq!(model_label("assinatura:codex:gpt-6.2-sol"), "Codex gpt-6.2-sol (assinatura)");
+        assert_eq!(model_label("groq/llama-4"), "groq/llama-4");
+        assert_eq!(model_label(""), "");
+        let m = Message::from_reply(&serde_json::json!({"text":"oi","model":"assinatura:claude"}), "x");
+        assert_eq!(m.model, "Claude (assinatura)");
+    }
 
     #[test]
     fn seletor_de_modelo_vira_assinatura_so_para_claude_e_codex() {
