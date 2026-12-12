@@ -284,7 +284,8 @@ impl ChatGateway {
     }
 
     /// Quem tentar, em ordem: os da camada pedida, depois os padrão (reserva). Sem camada, só os
-    /// padrão; se não houver padrão, todos. O local sempre por último.
+    /// padrão; se não houver padrão, todos. Na camada rápida, se todos falharem, sobe para a pesada
+    /// antes do local (F03.19: escala de nível quando a resposta falha). O local sempre por último.
     fn ordem(&self, tier: Option<&str>) -> Vec<Endpoint> {
         let endpoints = self.endpoints.read();
         let locais: Vec<&Endpoint> = endpoints.iter().filter(|e| e.tier == CAMADA_LOCAL).collect();
@@ -293,7 +294,12 @@ impl ChatGateway {
         let proprios: Vec<&Endpoint> = remotos.iter().copied().filter(|e| tier.is_some_and(|t| !t.is_empty() && e.tier == t)).collect();
         let mut base: Vec<&Endpoint> = proprios.into_iter().chain(padrao).collect();
         if base.is_empty() {
-            base = remotos;
+            base = remotos.clone();
+        }
+        if tier == Some(crate::router::RAPIDO) {
+            let pesados = remotos.iter().copied().filter(|e| e.tier == crate::router::PESADO);
+            let escala: Vec<&Endpoint> = pesados.filter(|e| !base.iter().any(|b| b.name == e.name && b.tier == e.tier)).collect();
+            base.extend(escala);
         }
         base.into_iter().chain(locais).cloned().collect()
     }
@@ -714,6 +720,20 @@ fn retry_after(valor: Option<&str>, padrao: f64) -> f64 {
 #[cfg(test)]
 mod embedded_tests {
     use super::*;
+
+    #[test]
+    fn rapida_que_falha_sobe_para_a_pesada_antes_do_local() {
+        let ep = |nome: &str, tier: &str| {
+            let mut e = Endpoint::new(nome, "https://exemplo.invalid/v1", "m");
+            e.tier = tier.into();
+            e
+        };
+        let g = ChatGateway::new(vec![ep("loc", CAMADA_LOCAL), ep("p", "pesado"), ep("r", "rapido"), ep("d", "")]).unwrap();
+        let nomes = |t: Option<&str>| g.ordem(t).into_iter().map(|e| e.name).collect::<Vec<_>>();
+        assert_eq!(nomes(Some("rapido")), ["r", "d", "p", "loc"]);
+        assert_eq!(nomes(Some("pesado")), ["p", "d", "loc"]);
+        assert_eq!(nomes(Some("visao")), ["d", "loc"]);
+    }
 
     #[tokio::test]
     async fn reserva_embarcada_nao_recebe_ferramentas_nem_abre_http() {
