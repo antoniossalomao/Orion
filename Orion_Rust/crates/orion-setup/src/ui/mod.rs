@@ -249,12 +249,47 @@ fn Step2(st: Signal<SetupState>) -> Element {
         h1 { "{t.s2_title}" }
         div { style: "margin-top:24px",
             Folder { label: t.s2_app_label, value: s.choices.app_dir.display().to_string(), note: t.s2_app_hint.to_string(),
-                change: Some((t.change, EventHandler::new(move |_| st.write().cycle_app_dir()))) }
+                change: Some((t.change, EventHandler::new(move |_| pick_folder(st, Target::App)))) }
             Folder { label: t.s2_models_label, value: s.choices.models_dir.display().to_string(), note: models_hint,
-                change: Some((t.change, EventHandler::new(move |_| st.write().cycle_models_disk()))) }
+                change: Some((t.change, EventHandler::new(move |_| pick_folder(st, Target::Models)))) }
+            if let Some(err) = s.folder_error.clone() {
+                p { class: "hint bad", "{err}" }
+            }
             Folder { label: t.s2_data_label, value: r"%ProgramData%\Orion".to_string(), note: t.s2_data_hint.to_string(), change: None }
         }
     }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Target {
+    App,
+    Models,
+}
+
+/// Abre o seletor de pasta do sistema, preso à janela do instalador. Cancelar deixa o caminho como está.
+fn pick_folder(mut st: Signal<SetupState>, target: Target) {
+    let window = dioxus::desktop::window();
+    spawn(async move {
+        let (title, current) = {
+            let s = st.read();
+            let en = s.choices.language == crate::i18n::Language::En;
+            match target {
+                Target::App => (if en { "Where to install Orion" } else { "Onde instalar o Orion" }, s.choices.app_dir.clone()),
+                Target::Models => (if en { "Folder for local models" } else { "Pasta dos modelos locais" }, s.choices.models_dir.clone()),
+            }
+        };
+        let mut dialog = rfd::AsyncFileDialog::new().set_title(title).set_parent(&*window.window);
+        if let Some(dir) = current.ancestors().find(|p| p.is_dir()) {
+            dialog = dialog.set_directory(dir);
+        }
+        let Some(handle) = dialog.pick_folder().await else { return };
+        let mut s = st.write();
+        let r = match target {
+            Target::App => s.choose_app_dir(handle.path()),
+            Target::Models => s.choose_models_dir(handle.path()),
+        };
+        s.folder_error = r.err();
+    });
 }
 
 #[component]
