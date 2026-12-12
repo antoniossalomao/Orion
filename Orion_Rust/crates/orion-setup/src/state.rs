@@ -377,7 +377,15 @@ impl SetupState {
     }
 
     /// Abre o Orion instalado e fecha o instalador.
+    ///
+    /// O instalador roda como administrador; o Orion aberto direto daqui herdava isso e o primeiro uso
+    /// elevado terminava em "O Orion principal não respondeu" (teste de 12/12). Pelo `explorer.exe`, que
+    /// roda sem elevação, o Orion abre como o usuário comum, igual ao atalho do Menu Iniciar.
     pub fn open_orion(&mut self) -> Effect {
+        if !self.dry_run && open_unelevated(&self.choices.app_dir.join("orion.exe")) {
+            self.sound.fade_out();
+            return Effect::CloseWindow;
+        }
         if !self.dry_run {
             let executable = self.choices.app_dir.join("orion.exe");
             let mut command = std::process::Command::new(executable);
@@ -407,6 +415,27 @@ impl SetupState {
         self.sound.fade_out();
         Effect::CloseWindow
     }
+}
+
+/// Abre `exe` pelo `explorer.exe` quando este processo está elevado. Devolve `false` se não estiver
+/// elevado ou se o explorer não abriu (aí o chamador abre direto, como antes).
+#[cfg(windows)]
+fn open_unelevated(exe: &std::path::Path) -> bool {
+    #[link(name = "shell32")]
+    extern "system" {
+        fn IsUserAnAdmin() -> i32;
+    }
+    // SAFETY: IsUserAnAdmin não recebe argumentos e só lê o token do processo.
+    if unsafe { IsUserAnAdmin() } == 0 || !exe.is_file() {
+        return false;
+    }
+    let Some(windir) = std::env::var_os("WINDIR").or_else(|| std::env::var_os("SystemRoot")) else { return false };
+    std::process::Command::new(std::path::Path::new(&windir).join("explorer.exe")).arg(exe).spawn().is_ok()
+}
+
+#[cfg(not(windows))]
+fn open_unelevated(_exe: &std::path::Path) -> bool {
+    false
 }
 
 fn last_is(path: &std::path::Path, names: &[&str]) -> bool {
