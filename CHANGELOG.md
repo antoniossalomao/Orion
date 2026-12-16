@@ -4,7 +4,9 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 
 ## [Não lançado]
 
-Nada ainda. A v0.1.0 não foi publicada; o que entrar antes da tag vai na seção dela.
+### Adicionado
+
+- **Árvore de arquivos com `.gitignore` (F11.04):** a aba Arquivos do painel do chat segue o `.gitignore` do projeto, relido a cada abertura de pasta; abre qualquer nível, filtra pelo nome em todo o projeto e, com "Ignorados", mostra esmaecido o que o `.gitignore` esconde.
 
 ## [0.1.0] — 2026-12-12 · V1
 
