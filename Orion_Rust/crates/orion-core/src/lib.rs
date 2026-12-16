@@ -8,6 +8,7 @@ pub mod artifacts;
 pub mod auth;
 pub mod automacao;
 pub mod autostart;
+pub mod blocos;
 pub mod briefing;
 pub mod calendar;
 pub mod calendar_events;

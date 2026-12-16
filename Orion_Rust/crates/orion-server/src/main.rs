@@ -5,6 +5,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod appmode;
+mod file_tree;
 mod janela;
 mod janela_avisos;
 mod janela_anexos;
