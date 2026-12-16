@@ -51,6 +51,7 @@ Toda chamada a um destino de fora grava uma linha em `external_calls` (sem o con
 | Stability, Pollinations | Imagem (`ORION_IMAGE_PROVIDER`) | Chave `ORION_KEY_<ID>`; só no pedido de imagem |
 | Brave Search | `pesquisar_internet` | Opt-in (`ORION_WEB_TOOLS`) |
 | github.com | Clone raso de repositório público ao criar projeto com `git_url` (sem credencial, sem hooks) | Pedido seu na criação do projeto; bloqueado no pânico |
+| api.github.com (F11.05) | Aba GitHub do painel do chat: PRs abertos, CI, arquivos alterados e comentários por linha do repositório `origin` do projeto; publica comentário e resposta que você escreveu (`orion-core/src/github.rs`, rotas `/github/prs…`) | Só ao abrir a aba ou clicar em Publicar; token `ORION_GITHUB_TOKEN` do cofre (D06), sem token só lê repositório público e não comenta; bloqueado no pânico; o que volta só aparece na tela, nunca entra no prompt |
 | Microsoft (edge-tts) | Fala das respostas | Corte com `ORION_VOICE_SPEAK=false`; só o texto da resposta sai |
 | Telegram | Canal do celular | Token e IDs permitidos; default-deny |
 | Servidores MCP (Google Workspace, navegador, outros) | Ferramentas externas | Conforme `mcp.json`; classe de risco do arquivo |

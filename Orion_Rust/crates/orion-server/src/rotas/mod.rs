@@ -11,6 +11,7 @@ pub mod documentos;
 pub mod export;
 pub mod extensoes;
 pub mod geral;
+pub mod github;
 pub mod imagens;
 pub mod integracoes;
 pub mod memoria;
@@ -211,6 +212,9 @@ pub fn router(st: Estado) -> Router {
         .route("/canvas-config", get(canvas::config).put(canvas::set_config))
         .route("/desfazer", get(trabalho::desfazer_listar))
         .route("/desfazer/:id", post(trabalho::desfazer))
+        .route("/github/prs", get(github::listar))
+        .route("/github/prs/:n", get(github::detalhe))
+        .route("/github/prs/:n/comentarios", post(github::comentar))
         .route("/canvas/:id", get(canvas::get_workspace).patch(canvas::rename_workspace).delete(canvas::delete_workspace))
         .route("/canvas/:id/nos", post(canvas::add_node))
         .route("/canvas/:id/nos/:nid", axum::routing::put(canvas::update_node).delete(canvas::remove_node))

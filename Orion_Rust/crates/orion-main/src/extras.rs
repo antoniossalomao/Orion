@@ -15,7 +15,7 @@ use dioxus::prelude::*;
 use serde_json::{json, Value};
 use std::collections::HashSet;
 
-pub const CSS: &str = include_str!("../assets/extras.css");
+pub const CSS: &str = concat!(include_str!("../assets/extras.css"), include_str!("../assets/github.css"));
 
 fn tr<'a>(en: bool, pt: &'a str, english: &'a str) -> &'a str {
     if en {
@@ -410,7 +410,7 @@ fn Row(icon: &'static str, text: String, mono: bool) -> Element {
 
 /// Painel à direita do chat: Contexto, Arquivos, Diff, Terminal e Artefatos.
 #[component]
-pub fn Panel(ex: Extras, link: Link, en: bool) -> Element {
+pub fn Panel(ex: Extras, link: Link, en: bool, active: Signal<Option<String>>) -> Element {
     let Some(tab) = *ex.tab.read() else { return rsx! {} };
     let d = ex.data.read().clone();
     let mut tab_sig = ex.tab;
@@ -439,7 +439,7 @@ pub fn Panel(ex: Extras, link: Link, en: bool) -> Element {
     let mut cmd = use_signal(String::new);
     // comando que o núcleo pediu para confirmar: Enter de novo com o mesmo texto roda
     let mut pending_cmd = use_signal(String::new);
-    let (l_note, l_diff, l_term, l_part, l_vivo) = (link.clone(), link.clone(), link.clone(), link.clone(), link.clone());
+    let (l_note, l_diff, l_term, l_part, l_vivo, l_gh) = (link.clone(), link.clone(), link.clone(), link.clone(), link.clone(), link.clone());
     let vivo_aberto = ex.vivo.read().aberto();
     let open_now = open.read().clone();
     let q_now = tree_q.read().clone();
@@ -721,6 +721,7 @@ pub fn Panel(ex: Extras, link: Link, en: bool) -> Element {
                             }
                         }
                     },
+                    Tab::Github => rsx! { crate::github::GithubTab { link: l_gh.clone(), en, active } },
                     Tab::Artifacts => rsx! {
                         if d.artifacts.is_empty() {
                             p { class: "xs pad", {tr(en, "Nenhum artefato nesta conversa.", "No artifacts in this chat.")} }

@@ -1,0 +1,36 @@
+/* Aba GitHub do painel do chat (F11.05) · prefixo .gh* · grafite, acento azul petróleo, sem amarelo */
+.gh-top { display: flex; align-items: center; gap: 6px; }
+.gh-top .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.gh-err { margin: 0; padding: 9px 11px; border-radius: 9px; font-size: 12px; color: var(--danger); background: rgba(240,124,136,.07); white-space: pre-wrap; }
+.ghp { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 99px; font-size: 11px; color: var(--ink2); background: rgba(255,255,255,.04); }
+.ghp i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.ghp.ok { color: var(--ok); background: rgba(116,207,174,.1); } .ghp.bad { color: var(--danger); background: rgba(240,124,136,.1); }
+.ghp.run { color: var(--acc); background: rgba(91,159,170,.12); } .ghp.run i { animation: ghpulse 1.4s ease-in-out infinite; }
+.ghp.none { color: var(--mute); } .ghp.cur { color: var(--acc); background: transparent; border: 1px solid var(--acc-line); }
+@keyframes ghpulse { 50% { opacity: .3; } }
+.ghpr { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 11px; border: 1px solid rgba(255,255,255,.06); background: rgba(255,255,255,.02); cursor: pointer; transition: border-color .15s, background .15s; }
+.ghpr:hover { background: rgba(255,255,255,.04); border-color: rgba(255,255,255,.11); } .ghpr.cur { border-color: var(--acc-line); }
+.ghprt { display: flex; gap: 7px; font-size: 12.5px; color: var(--ink); line-height: 1.35; } .ghprt .num { color: var(--mute); font: 400 11.5px var(--mono); padding-top: 1px; }
+.ghbody { max-height: 140px; overflow-y: auto; font-size: 12px; line-height: 1.5; color: var(--ink2); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.ghc { display: flex; align-items: center; gap: 9px; font-size: 12px; color: var(--ink2); padding: 2px 0; } .ghc.link { cursor: pointer; } .ghc.link:hover .nm { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.ghc .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ghdot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--mute); } .ghdot.ok { background: var(--ok); } .ghdot.falha { background: var(--danger); } .ghdot.pendente { background: var(--acc); }
+.ghf { border-radius: 10px; border: 1px solid rgba(255,255,255,.05); overflow: hidden; }
+.ghfh { display: flex; justify-content: space-between; gap: 8px; padding: 5px 10px; background: rgba(255,255,255,.03); font-size: 11.5px; color: var(--ink2); }
+.ghfh .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; } .ghfh .delta { flex: none; color: var(--mute); font: 400 11px var(--mono); }
+.ghd { overflow-x: auto; font: 400 11px/1.65 var(--mono); } .ghd::-webkit-scrollbar { height: 5px; } .ghd::-webkit-scrollbar-thumb { background: rgba(255,255,255,.09); border-radius: 5px; }
+.ghl { display: flex; min-width: max-content; color: var(--ink2); cursor: pointer; } .ghl:hover { background: rgba(255,255,255,.035); }
+.ghl.add { color: #86d9b9; background: rgba(116,207,174,.07); } .ghl.del { color: #f2909b; background: rgba(240,124,136,.08); }
+.ghl.hunk { color: var(--mute); background: rgba(91,159,170,.06); cursor: default; } .ghl.on { box-shadow: inset 2px 0 0 var(--acc); }
+.ghl .gn { flex: none; width: 34px; padding-right: 6px; text-align: right; color: #4a4f57; user-select: none; } .ghl .gt { padding: 0 10px 0 4px; white-space: pre; }
+.ghconv { margin: 4px 8px 6px; padding: 8px 10px; border-radius: 9px; border: 1px solid rgba(255,255,255,.07); background: var(--raise, #15171b); font-family: var(--font); display: flex; flex-direction: column; gap: 8px; }
+.ghm { display: flex; flex-direction: column; gap: 3px; } .ghmh { display: flex; gap: 8px; align-items: baseline; font-size: 11.5px; } .ghmh b { font-weight: 500; color: var(--ink); } .ghmh span { color: var(--mute); font-size: 11px; }
+.ghmb { font-size: 12px; line-height: 1.5; color: var(--ink2); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.ghrep { display: flex; gap: 6px; } .ghrep input { flex: 1; min-width: 0; padding: 5px 9px; border-radius: 8px; border: 1px solid rgba(255,255,255,.08); background: rgba(255,255,255,.03); font: 400 12px var(--font); color: var(--ink); outline: none; }
+.ghrep input:focus, .ghnew textarea:focus { border-color: var(--acc-line); }
+.ghnew { margin: 4px 8px 8px; display: flex; flex-direction: column; gap: 7px; font-family: var(--font); }
+.ghnew textarea { resize: vertical; min-height: 64px; padding: 8px 10px; border-radius: 9px; border: 1px solid rgba(255,255,255,.09); background: rgba(255,255,255,.03); font: 400 12px/1.5 var(--font); color: var(--ink); outline: none; user-select: text; }
+.xbtn:disabled { opacity: .45; cursor: default; }
+/* seis abas cabem nos 320 px do painel; se a fonte do sistema for mais larga, a faixa rola */
+.xtabs { gap: 0; padding: 0 6px; overflow-x: auto; scrollbar-width: none; } .xtabs::-webkit-scrollbar { display: none; }
+.xtab { flex: none; padding: 0 5px 12px; font-size: 11.5px; }

@@ -154,6 +154,10 @@ impl Link {
                 let n = crate::notes::Note::sample(arg["path"].as_str().unwrap_or(""));
                 json!({"path": n.path, "text": n.text})
             }
+            "github_prs" | "github_pr" => {
+                sleep(Duration::from_millis(250)).await;
+                crate::github::sample(op, &arg)
+            }
             "captura" => {
                 sleep(Duration::from_millis(150)).await;
                 Value::Null

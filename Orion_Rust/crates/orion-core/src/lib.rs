@@ -33,6 +33,7 @@ pub mod estilo;
 pub mod export_credentials;
 pub mod extensions;
 pub mod file_plans;
+pub mod github;
 pub mod grafo;
 pub mod historicos;
 pub mod importer;
