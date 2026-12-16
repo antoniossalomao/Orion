@@ -1,7 +1,8 @@
 //! Pedidos da janela que faltavam atendente: desfazer, decidir o diff e terminal.
 //!
 //! - `desfazer {id}`: ids `u-…` são escritas do Orion com recibo (F04.13, `orion_core::desfazer`).
-//! - `diff_decidir {id,allow}`: decide a aprovação pendente mostrada na aba Diff (a mesma de `aprovar`).
+//! - `diff_decidir {id,allow,blocks?,base?}`: decide a aprovação pendente mostrada na aba Diff (a mesma de
+//!   `aprovar`). Com `blocks` (F11.03), aceita só esses blocos da prévia de `base`; o núcleo recompõe o arquivo.
 //! - Painel de contexto: árvore da pasta do projeto, alterados pelo `git status` e o branch.
 //! - `arvore {conv,open,q,ignored}` → `{nodes, truncated, gitignore}`: aba Arquivos, filtrada pelo `.gitignore`
 //!   do projeto a cada pedido (F11.04, `file_tree`); só nomes, nunca conteúdo.
@@ -14,9 +15,6 @@ fn s<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or("")
 }
 
-/// Linhas do diff mostradas por arquivo pendente.
-const MAX_DIFF: usize = 400;
-
 impl Janela {
     pub(crate) async fn trabalho(&self, op: &str, arg: &Value) -> Option<Result<Value, String>> {
         Some(match op {
@@ -26,7 +24,14 @@ impl Janela {
                 if id.is_empty() {
                     Err("Nenhuma alteração pendente nesta conversa.".into())
                 } else {
-                    self.aprovar(id, arg["allow"].as_bool().unwrap_or(false)).await.map(|_| Value::Null)
+                    let allow = arg["allow"].as_bool().unwrap_or(false);
+                    match arg["blocks"].as_array() {
+                        Some(b) if allow => {
+                            let blocos: Vec<usize> = b.iter().filter_map(Value::as_u64).map(|i| i as usize).collect();
+                            self.aprovar_por_bloco(id, &blocos, s(arg, "base")).await.map(|_| Value::Null)
+                        }
+                        _ => self.aprovar(id, allow).await.map(|_| Value::Null),
+                    }
                 }
             }
             "terminal" => self.terminal(s(arg, "cmd"), arg["confirmed"].as_bool().unwrap_or(false)).await,
@@ -163,13 +168,21 @@ pub(crate) fn map_desfazer(v: &Value) -> Vec<Value> {
         .collect()
 }
 
-/// `(diff, arquivos, id da aprovação)` da primeira escrita pendente da sessão.
+/// `(diff, arquivos, id da aprovação)` da primeira escrita pendente da sessão. O diff vem em blocos (F11.03):
+/// `blocks` com as linhas de cada trecho, `base` (o arquivo que a prévia leu) e `partial` quando dá para aceitar por bloco.
 pub(crate) fn map_diff(v: &Value, sessao: &str) -> (Value, Vec<String>, String) {
     let pend: Vec<&Value> = v.as_array().map(|a| a.as_slice()).unwrap_or(&[]).iter().filter(|a| !sessao.is_empty() && s(a, "session_id") == sessao && s(a, "tool") == "escrever_arquivo").collect();
     let Some(a) = pend.first() else { return (json!([]), vec![], String::new()) };
     let path = s(&a["args"], "path");
-    let lines = orion_core::desfazer::previa(path, s(&a["args"], "conteudo"), s(&a["args"], "modo") == "a", MAX_DIFF);
-    (json!([{"file":path,"lines":lines}]), vec![path.to_string()], s(a, "id").to_string())
+    let arquivo = match orion_core::blocos::previa(path, s(&a["args"], "conteudo"), s(&a["args"], "modo") == "a", orion_core::blocos::MAX_LINHAS) {
+        Ok(p) => {
+            let blocks: Vec<Value> = p.blocos.iter().map(|b| json!({"lines":b.linhas,"plus":b.mais,"minus":b.menos,"cut":b.cortado})).collect();
+            let lines: Vec<&str> = p.blocos.iter().enumerate().flat_map(|(i, b)| (i > 0).then_some(" …").into_iter().chain(b.linhas.iter().map(String::as_str))).collect();
+            json!({"file":path,"lines":lines,"blocks":blocks,"base":p.base,"partial":p.parcial_possivel()})
+        }
+        Err(e) => json!({"file":path,"lines":[format!(" ({e})")],"blocks":[],"base":"","partial":false}),
+    };
+    (json!([arquivo]), vec![path.to_string()], s(a, "id").to_string())
 }
 
 #[cfg(test)]
@@ -219,6 +232,8 @@ mod tests {
         assert_eq!(id, "y");
         assert_eq!(arqs, [p]);
         assert_eq!(diff[0]["lines"], json!(["-um", "+dois"]));
+        assert_eq!(diff[0]["blocks"][0]["lines"], json!(["-um", "+dois"]));
+        assert_eq!(diff[0]["partial"], false);
         assert_eq!(map_diff(&v, "").2, "");
     }
 }

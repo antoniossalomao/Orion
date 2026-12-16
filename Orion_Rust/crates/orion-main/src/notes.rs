@@ -311,10 +311,52 @@ pub enum DiffKind {
     Same,
 }
 
+/// Um trecho alterado da escrita pendente (F11.03): aceito ou recusado por inteiro.
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiffBlock {
+    pub lines: Vec<(DiffKind, String)>,
+    pub plus: usize,
+    pub minus: usize,
+    /// Não coube inteiro na prévia: a escrita só pode ser aprovada inteira ou negada.
+    pub cut: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct DiffFile {
     pub path: String,
     pub lines: Vec<(DiffKind, String)>,
+    /// Blocos da prévia; vazio quando o núcleo não dividiu (arquivo grande, não texto).
+    pub blocks: Vec<DiffBlock>,
+    /// SHA do arquivo que a prévia leu: vai junto do aceite por bloco.
+    pub base: String,
+    /// O núcleo aceita decidir este arquivo bloco a bloco.
+    pub partial: bool,
+}
+
+impl DiffFile {
+    /// Blocos de exemplo, um por trecho separado por ` …` (só as cenas de prévia usam).
+    fn sample(path: &str, lines: &[&str]) -> Self {
+        let blocks: Vec<DiffBlock> = lines.split(|l| *l == " …").map(|b| block(diff_lines(b))).collect();
+        Self { path: path.into(), lines: diff_lines(lines), partial: blocks.len() > 1, blocks, base: "previa".into() }
+    }
+}
+
+fn strs(v: &Value) -> Vec<&str> {
+    v.as_array().map(|l| l.iter().filter_map(Value::as_str).collect()).unwrap_or_default()
+}
+
+fn block(lines: Vec<(DiffKind, String)>) -> DiffBlock {
+    let plus = lines.iter().filter(|l| l.0 == DiffKind::Add).count();
+    let minus = lines.iter().filter(|l| l.0 == DiffKind::Del).count();
+    DiffBlock { lines, plus, minus, cut: false }
+}
+
+/// Bloco seguinte (`step` = 1) ou anterior (`step` = -1), parando nas pontas.
+pub fn step_block(cur: usize, total: usize, step: isize) -> usize {
+    if total == 0 {
+        return 0;
+    }
+    cur.min(total - 1).saturating_add_signed(step).min(total - 1)
 }
 
 /// Linhas do diff: `+ …` entra, `- …` sai, o resto é contexto.
@@ -374,8 +416,24 @@ impl CtxData {
     pub fn sample() -> Self {
         let node = |p: &str, depth, dir, modified| TreeNode { path: p.into(), depth, dir, modified, ignored: false, hit: false };
         let diff = vec![
-            DiffFile { path: "src/memory/index.rs".into(), lines: diff_lines(&["- let bytes = std::fs::read(&path)?;", "- let index = VectorIndex::from_bytes(&bytes, 1024)?;", "+ let file = File::open(&path)?;", "+ let map = unsafe { Mmap::map(&file)? };", "+ let index = VectorIndex::from_bytes(&map, 1024)?;"]) },
-            DiffFile { path: "src/embed/cache.rs".into(), lines: diff_lines(&["- cache: HashMap<u64, Vec<f32>>,", "+ cache: LruCache<u64, Vec<f32>>, // 64 MB"]) },
+            DiffFile::sample(
+                "src/memory/index.rs",
+                &[
+                    "  pub fn open(path: &Path) -> Result<Self> {",
+                    "- let bytes = std::fs::read(&path)?;",
+                    "- let index = VectorIndex::from_bytes(&bytes, 1024)?;",
+                    "+ let file = File::open(&path)?;",
+                    "+ let map = unsafe { Mmap::map(&file)? };",
+                    "+ let index = VectorIndex::from_bytes(&map, 1024)?;",
+                    "      Ok(Self { index })",
+                    " …",
+                    "  fn dims(&self) -> usize {",
+                    "-     768",
+                    "+     1024",
+                    "  }",
+                ],
+            ),
+            DiffFile::sample("src/embed/cache.rs", &["- cache: HashMap<u64, Vec<f32>>,", "+ cache: LruCache<u64, Vec<f32>>, // 64 MB"]),
         ];
         Self {
             project: "Orion".into(),
@@ -453,7 +511,19 @@ impl CtxData {
         if let Some(a) = v["diff"].as_array() {
             d.diff = a
                 .iter()
-                .map(|f| DiffFile { path: f["file"].as_str().unwrap_or("").into(), lines: diff_lines(&f["lines"].as_array().map(|l| l.iter().filter_map(Value::as_str).collect::<Vec<_>>()).unwrap_or_default()) })
+                .map(|f| {
+                    let blocks: Vec<DiffBlock> = f["blocks"]
+                        .as_array()
+                        .map(|b| b.iter().map(|x| DiffBlock { cut: x["cut"].as_bool().unwrap_or(false), ..block(diff_lines(&strs(&x["lines"]))) }).collect())
+                        .unwrap_or_default();
+                    DiffFile {
+                        path: f["file"].as_str().unwrap_or("").into(),
+                        lines: diff_lines(&strs(&f["lines"])),
+                        partial: f["partial"].as_bool().unwrap_or(false) && blocks.len() > 1 && blocks.iter().all(|b| !b.cut),
+                        blocks,
+                        base: f["base"].as_str().unwrap_or("").into(),
+                    }
+                })
                 .collect();
             let (p, m) = diff_totals(&d.diff);
             d.plus = p;
@@ -578,9 +648,11 @@ mod tests {
     #[test]
     fn diff_conta_e_classifica() {
         let d = CtxData::sample();
-        assert_eq!(d.diff[0].lines[0].0, DiffKind::Del);
-        assert_eq!(d.diff[0].lines[2].0, DiffKind::Add);
-        assert_eq!(diff_totals(&d.diff), (4, 3));
+        assert_eq!(d.diff[0].lines[1].0, DiffKind::Del);
+        assert_eq!(d.diff[0].lines[3].0, DiffKind::Add);
+        assert_eq!(diff_totals(&d.diff), (5, 4));
+        assert_eq!(d.diff[0].blocks.len(), 2);
+        assert!(d.diff[0].partial && !d.diff[1].partial);
     }
 
     #[test]

@@ -713,6 +713,77 @@ pub async fn decidir(_: Admin, State(st): State<Estado>, Path(id): Path<String>,
     }
 }
 
+#[derive(Deserialize)]
+pub struct DecisaoPorBloco {
+    /// Índices (a partir de 0) dos blocos aceitos, na ordem da prévia.
+    blocks: Vec<usize>,
+    /// SHA-256 do arquivo que a prévia mostrou (ou `novo`).
+    base: String,
+    #[serde(default = "ator")]
+    actor: String,
+    #[serde(default = "canal_padrao")]
+    channel: String,
+}
+
+/// F11.03: decide uma escrita pendente de `escrever_arquivo` por blocos, por canal autenticado.
+///
+/// Todos os blocos aprovam a chamada como está; nenhum nega. Parte dos blocos nega a original e registra uma
+/// aprovação nova, já decidida por você no mesmo clique, para os argumentos exatos com o conteúdo recomposto
+/// a partir do arquivo atual e só dos blocos aceitos: a janela nunca manda o conteúdo
+/// (REGRAS.md: confirmação fora de banda (canal autenticado); só se aprova o que se vê inteiro).
+pub async fn decidir_por_bloco(_: Admin, State(st): State<Estado>, Path(id): Path<String>, Json(c): Json<DecisaoPorBloco>) -> ApiResult<Json<Value>> {
+    use orion_core::blocos::{self, Decisao};
+    let a = st.policy.approvals.get(&id).ok_or_else(|| ApiError::new(404, "aprovação inexistente"))?;
+    if a.status != orion_policy::approvals::Status::Pending {
+        return erro(409, format!("aprovação {id} não está pendente ({})", a.status.as_str()));
+    }
+    if a.tool != "escrever_arquivo" {
+        return erro(409, "aceite por bloco só vale para escrita de arquivo");
+    }
+    if orion_core::agent::truncado(&a.args) {
+        return erro(409, "approval_arguments_truncated");
+    }
+    let texto = |k: &str| a.args.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    let (path, conteudo, acrescentar) = (texto("path"), texto("conteudo"), texto("modo") == "a");
+    let (base, aceitos) = (c.base.clone(), c.blocks.clone());
+    let decisao = tokio::task::spawn_blocking(move || blocos::decidir(&path, &conteudo, acrescentar, &base, &aceitos, blocos::MAX_LINHAS))
+        .await
+        .map_err(anyhow::Error::from)?
+        .map_err(|e| ApiError::new(409, e))?;
+    let decidir = |id: &str, ok: bool| match st.policy.approvals.decide(id, ok, &c.channel, &c.actor) {
+        Ok(a) => Ok(a),
+        Err(orion_policy::approvals::DecideError::NotFound(_)) => Err(ApiError::new(404, "aprovação inexistente")),
+        Err(e) => Err(ApiError::new(409, e.to_string())),
+    };
+    match decisao {
+        Decisao::Tudo => {
+            let a = decidir(&id, true)?;
+            Ok(Json(json!({"id": a.id, "status": a.status.as_str()})))
+        }
+        Decisao::Nada => {
+            let a = decidir(&id, false)?;
+            Ok(Json(json!({"id": a.id, "status": a.status.as_str()})))
+        }
+        Decisao::Parcial { conteudo, aceitos, total } => {
+            let mut args = a.args.clone();
+            args.insert("conteudo".into(), Value::String(conteudo));
+            if orion_core::agent::truncado(&args) {
+                return erro(409, "approval_arguments_truncated");
+            }
+            let lista: Vec<String> = aceitos.iter().map(|i| (i + 1).to_string()).collect();
+            let motivo = format!("{} (aceite parcial: blocos {} de {total})", a.reason, lista.join(", "));
+            decidir(&id, false)?;
+            let nova = st.policy.approvals.request(&a.session_id, &a.tool, &args, &motivo, &a.binding);
+            let nova = decidir(&nova.id, true)?;
+            // o orçamento da tarefa segue para a aprovação nova
+            if let Some(b) = st.memory.meta_get(&format!("budget:approval:{id}")) {
+                let _ = st.memory.meta_set(&format!("budget:approval:{}", nova.id), Some(&b));
+            }
+            Ok(Json(json!({"id": nova.id, "status": nova.status.as_str(), "accepted": aceitos.len(), "total": total})))
+        }
+    }
+}
+
 fn turno_de_rotina(st: Estado, ex: std::sync::Arc<orion_core::rotinas::Executor>, nome: String) -> impl futures::Stream<Item = orion_core::agent::AgentEvent> {
     use orion_core::agent::AgentEvent;
     async_stream::stream! {
