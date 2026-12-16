@@ -4,6 +4,8 @@
 //! - `diff_decidir {id,allow,blocks?,base?}`: decide a aprovação pendente mostrada na aba Diff (a mesma de
 //!   `aprovar`). Com `blocks` (F11.03), aceita só esses blocos da prévia de `base`; o núcleo recompõe o arquivo.
 //! - Painel de contexto: árvore da pasta do projeto, alterados pelo `git status` e o branch.
+//! - `arvore {conv,open,q,ignored}` → `{nodes, truncated, gitignore}`: aba Arquivos, filtrada pelo `.gitignore`
+//!   do projeto a cada pedido (F11.04, `file_tree`); só nomes, nunca conteúdo.
 //! - `terminal {cmd,confirmed}` → `{lines, confirm}`: roda pelo `/terminal/run` (comando seu; o que não é
 //!   leitura provada volta pedindo confirmação, REGRAS.md: shell só roda sem confirmação o que é leitura provada).
 use crate::janela::Janela;
@@ -33,6 +35,7 @@ impl Janela {
                 }
             }
             "terminal" => self.terminal(s(arg, "cmd"), arg["confirmed"].as_bool().unwrap_or(false)).await,
+            "arvore" => self.arvore(arg).await,
             _ => return self.isso(op, arg).await,
         })
     }
@@ -63,18 +66,37 @@ impl Janela {
         v.as_array().and_then(|a| a.iter().find(|p| s(p, "id") == project_id)).map(|p| (s(p, "name").to_string(), s(p, "root").to_string())).unwrap_or_default()
     }
 
+    /// Aba Arquivos: navegação e busca na pasta do projeto da conversa, com o filtro do `.gitignore`.
+    async fn arvore(&self, arg: &Value) -> Result<Value, String> {
+        let conv = s(arg, "conv");
+        let id = self.alias.lock().get(conv).cloned().unwrap_or_else(|| conv.to_string());
+        if id.is_empty() || id.starts_with("novo-") {
+            return Ok(json!({"nodes":[],"truncated":false,"gitignore":false,"no_project":true}));
+        }
+        let c = self.api.get(&format!("/sessoes/{}/contexto", crate::janela_extras::enc(&id))).await.unwrap_or(Value::Null);
+        let (_, raiz) = self.projeto(s(&c, "project_id")).await;
+        if raiz.is_empty() {
+            return Ok(json!({"nodes":[],"truncated":false,"gitignore":false,"no_project":true}));
+        }
+        let req = crate::file_tree::TreeRequest::from_json(arg);
+        let root = std::path::PathBuf::from(raiz);
+        tokio::task::spawn_blocking(move || {
+            if !root.is_dir() {
+                return Err("A pasta do projeto não foi encontrada.".to_string());
+            }
+            let changed = git(&root, &["status", "--porcelain", "--untracked-files=normal"]).map(|s| alterados(&s)).unwrap_or_default();
+            Ok(crate::file_tree::to_json(&crate::file_tree::listing(&root, &req), &changed))
+        })
+        .await
+        .map_err(|_| "Não deu para ler a pasta do projeto.".to_string())?
+    }
+
     /// Aba Diff: escritas de arquivo aguardando aprovação nesta conversa.
     pub(crate) async fn diff_pendente(&self, sessao: &str) -> (Value, Vec<String>, String) {
         let v = self.api.get("/approvals").await.unwrap_or(Value::Null);
         map_diff(&v, sessao)
     }
 }
-
-/// Pastas que a árvore do painel não abre (geradas ou internas).
-const PULAR: [&str; 6] = [".git", "target", "node_modules", ".venv", "__pycache__", "dist"];
-/// Teto de itens da árvore e profundidade.
-const MAX_ARVORE: usize = 400;
-const MAX_PROFUNDIDADE: usize = 3;
 
 /// Git do painel: só leitura, sem `fsmonitor` nem trava opcional (REGRAS.md: Git roda sem `fsmonitor`).
 fn git(root: &std::path::Path, args: &[&str]) -> Option<String> {
@@ -101,39 +123,14 @@ pub(crate) fn alterados(porcelana: &str) -> Vec<String> {
         .collect()
 }
 
-/// Aba Arquivos: árvore da pasta do projeto (até 3 níveis), com `M` nos alterados; e o branch.
+/// Contexto da conversa: primeiro nível da pasta do projeto (filtrado pelo `.gitignore`), alterados e branch.
+/// A aba Arquivos pede o resto por `arvore` conforme as pastas são abertas.
 pub(crate) fn arvore(root: &std::path::Path) -> (Vec<Value>, Vec<String>, String) {
     let mudados = git(root, &["status", "--porcelain", "--untracked-files=normal"]).map(|s| alterados(&s)).unwrap_or_default();
     let branch = git(root, &["rev-parse", "--abbrev-ref", "HEAD"]).map(|s| s.trim().to_string()).unwrap_or_default();
-    let mut nos = vec![];
-    visitar(root, "", 0, &mudados, &mut nos);
+    let l = crate::file_tree::browse(root, &Default::default(), false);
+    let nos = crate::file_tree::to_json(&l, &mudados)["nodes"].as_array().cloned().unwrap_or_default();
     (nos, mudados, branch)
-}
-
-/// Percorre em profundidade: cada pasta é seguida do que tem dentro; pastas antes dos arquivos.
-fn visitar(dir: &std::path::Path, rel: &str, nivel: usize, mudados: &[String], nos: &mut Vec<Value>) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
-    let mut itens: Vec<(bool, String, std::path::PathBuf)> = rd
-        .flatten()
-        .filter_map(|e| {
-            let nome = e.file_name().to_string_lossy().into_owned();
-            let tipo = e.file_type().ok()?;
-            (!tipo.is_symlink()).then(|| (tipo.is_dir(), nome, e.path()))
-        })
-        .filter(|(d, n, _)| !(*d && (PULAR.contains(&n.as_str()) || n.starts_with('.'))))
-        .collect();
-    itens.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase())));
-    for (eh_dir, nome, caminho) in itens {
-        if nos.len() >= MAX_ARVORE {
-            return;
-        }
-        let p = if rel.is_empty() { nome } else { format!("{rel}/{nome}") };
-        let modificado = if eh_dir { mudados.iter().any(|m| m.starts_with(&format!("{p}/"))) } else { mudados.contains(&p) };
-        nos.push(json!({"path":p,"dir":eh_dir,"modified":modificado}));
-        if eh_dir && nivel + 1 < MAX_PROFUNDIDADE {
-            visitar(&caminho, &p, nivel + 1, mudados, nos);
-        }
-    }
 }
 
 pub(crate) fn map_terminal(v: &Value) -> Value {
@@ -209,16 +206,17 @@ mod tests {
     }
 
     #[test]
-    fn arvore_marca_alterados_e_pula_pastas_geradas() {
+    fn arvore_mostra_o_primeiro_nivel_sem_o_ignorado() {
         let d = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(d.path().join("src/sub")).unwrap();
         std::fs::create_dir_all(d.path().join("target/debug")).unwrap();
         std::fs::write(d.path().join("src/a.rs"), "").unwrap();
         std::fs::write(d.path().join("src/sub/b.rs"), "").unwrap();
         std::fs::write(d.path().join("README.md"), "").unwrap();
+        std::fs::write(d.path().join(".gitignore"), "target/\n").unwrap();
         let (nos, _, _) = arvore(d.path());
         let caminhos: Vec<&str> = nos.iter().map(|n| n["path"].as_str().unwrap()).collect();
-        assert_eq!(caminhos, ["src", "src/sub", "src/sub/b.rs", "src/a.rs", "README.md"]);
+        assert_eq!(caminhos, ["src", ".gitignore", "README.md"]);
         assert_eq!(alterados(" M src/a.rs\n?? novo.txt\nR  x -> src/y.rs\n"), ["src/a.rs", "novo.txt", "src/y.rs"]);
     }
 

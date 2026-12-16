@@ -5,9 +5,11 @@
 //! Pedidos ao núcleo (ver `link.rs`): `nota {path}`, `salvar_nota {path,text}`, `contexto {conv}`,
 //! `conflito`, `conflito_salvar {path,text}`, `conflito_descartar {path}` e os avisos `fixar`, `renomear`,
 //! `arquivar`, `apagar` e `sair`; `diff_decidir {id,allow,blocks?,base?}` (F11.03: aceite por bloco) e `terminal {cmd}` → `{lines}` esperam a resposta.
+//! A aba Arquivos pede `arvore {conv,open,q,ignored}` → `{nodes,truncated,gitignore}` (F11.04): o núcleo
+//! filtra pelo `.gitignore` do projeto a cada pedido e só desce nas pastas abertas.
 use crate::link::Link;
 use crate::model::Conv;
-use crate::notes::{parse_md, step_block, visible_nodes, Block, Conflict, CtxData, DiffKind, Inline, Note, Tab, EFFORTS, MODEL_GROUPS, TABS};
+use crate::notes::{parse_md, step_block, toggle_dir, visible_nodes, Block, Conflict, CtxData, DiffKind, FileTree, Inline, Note, Tab, EFFORTS, MODEL_GROUPS, TABS};
 use dioxus::prelude::*;
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -48,7 +50,16 @@ pub struct Extras {
     /// Primeiro clique em "Apagar conversa" só arma a confirmação.
     pub armed: Signal<bool>,
     pub renaming: Signal<Option<String>>,
-    pub closed: Signal<HashSet<String>>,
+    /// Pastas abertas na aba Arquivos (caminho relativo à raiz do projeto).
+    pub open: Signal<HashSet<String>>,
+    /// Árvore da aba Arquivos vinda do núcleo; `None` usa a do contexto (ou o exemplo na prévia).
+    pub files: Signal<Option<FileTree>>,
+    /// Texto do filtro da aba Arquivos (busca em todo o projeto).
+    pub tree_q: Signal<String>,
+    /// Mostra também o que o `.gitignore` esconde, esmaecido.
+    pub show_ignored: Signal<bool>,
+    /// Muda para pedir a árvore de novo (botão Recarregar).
+    pub tree_rev: Signal<u32>,
     pub term: Signal<Vec<String>>,
     pub data: Signal<CtxData>,
     /// Nota que não abriu (o motivo do núcleo), mostrado por alguns segundos.
@@ -82,7 +93,11 @@ impl Extras {
             conflict: use_signal(move || (scene == "conflito").then(Conflict::sample)),
             armed: use_signal(|| false),
             renaming: use_signal(|| None),
-            closed: use_signal(|| ["orion/crates/orion-ai", "orion/crates/orion-ui"].iter().map(|s| s.to_string()).collect()),
+            open: use_signal(|| ["orion", "orion/crates", "orion/crates/orion-memory", "orion/crates/orion-voice", "orion/crates/orion-embed"].iter().map(|s| s.to_string()).collect()),
+            files: use_signal(|| None),
+            tree_q: use_signal(String::new),
+            show_ignored: use_signal(|| false),
+            tree_rev: use_signal(|| 0),
             term: use_signal(Vec::new),
             data: use_signal(move || if preview { CtxData::sample() } else { CtxData::default() }),
             note_err: use_signal(|| None),
@@ -394,7 +409,8 @@ pub fn Panel(ex: Extras, link: Link, en: bool) -> Element {
     let Some(tab) = *ex.tab.read() else { return rsx! {} };
     let d = ex.data.read().clone();
     let mut tab_sig = ex.tab;
-    let mut closed = ex.closed;
+    let mut open = ex.open;
+    let (mut tree_q, mut show_ignored, mut tree_rev) = (ex.tree_q, ex.show_ignored, ex.tree_rev);
     let mut decided = use_signal(|| None::<bool>);
     // F11.03: blocos recusados da escrita pendente, bloco em foco e resultado do aceite parcial
     let mut rejected = use_signal(HashSet::<usize>::new);
@@ -419,7 +435,13 @@ pub fn Panel(ex: Extras, link: Link, en: bool) -> Element {
     // comando que o núcleo pediu para confirmar: Enter de novo com o mesmo texto roda
     let mut pending_cmd = use_signal(String::new);
     let (l_note, l_diff, l_term, l_part) = (link.clone(), link.clone(), link.clone(), link.clone());
-    let closed_now = closed.read().clone();
+    let open_now = open.read().clone();
+    let q_now = tree_q.read().clone();
+    let searching = !q_now.trim().is_empty();
+    let ign_now = *show_ignored.read();
+    // árvore do núcleo quando já veio; senão a do contexto (primeiro nível) ou o exemplo da prévia
+    let ft = ex.files.read().clone().unwrap_or_else(|| FileTree { nodes: d.tree.clone(), no_project: d.tree.is_empty() && d.project.is_empty(), ..Default::default() });
+    let shown_nodes: Vec<crate::notes::TreeNode> = if searching { ft.nodes.clone() } else { visible_nodes(&ft.nodes, &open_now).into_iter().cloned().collect() };
     let note_name = d.note_path.rsplit('/').next().unwrap_or("").to_string();
     let used = d.used_pct.min(100);
     // o núcleo não informa uso da janela de contexto nem alterações: sem dado, o cartão não aparece
@@ -465,19 +487,47 @@ pub fn Panel(ex: Extras, link: Link, en: bool) -> Element {
                         }
                     },
                     Tab::Files => rsx! {
-                        div { class: "tree",
-                            for n in visible_nodes(&d.tree, &closed_now) {
+                        div { class: "ftools",
+                            input { class: "fq", r#type: "search", value: "{q_now}", spellcheck: "false",
+                                placeholder: tr(en, "Filtrar arquivos do projeto", "Filter project files"),
+                                aria_label: tr(en, "Filtrar arquivos do projeto", "Filter project files"),
+                                oninput: move |e| tree_q.set(e.value()),
+                                onkeydown: move |e| if e.key() == Key::Escape && !tree_q.peek().is_empty() { e.stop_propagation(); tree_q.set(String::new()); } }
+                            button { class: if ign_now { "ftog on" } else { "ftog" }, aria_pressed: if ign_now { "true" } else { "false" },
+                                title: tr(en, "Mostrar o que o .gitignore esconde", "Show what .gitignore hides"),
+                                onclick: move |_| { let v = !*show_ignored.peek(); show_ignored.set(v); }, {tr(en, "Ignorados", "Ignored")} }
+                            button { class: "ftog", title: tr(en, "Ler a pasta de novo", "Read the folder again"), aria_label: tr(en, "Recarregar", "Reload"),
+                                onclick: move |_| { let n = *tree_rev.peek(); tree_rev.set(n.wrapping_add(1)); }, "↻" }
+                        }
+                        if ft.no_project {
+                            div { class: "xs pad", {tr(en, "Esta conversa não está num projeto com pasta.", "This chat isn't in a project with a folder.")} }
+                        } else if shown_nodes.is_empty() && searching {
+                            div { class: "xs pad", {tr(en, "Nenhum arquivo com esse nome.", "No file with that name.")} }
+                        } else if shown_nodes.is_empty() {
+                            div { class: "xs pad", {tr(en, "Pasta vazia.", "Empty folder.")} }
+                        }
+                        div { class: "tree", role: "tree",
+                            for n in shown_nodes.iter() {
                                 {
-                                    let (path, dir, shut) = (n.path.clone(), n.dir, closed_now.contains(&n.path));
+                                    let (path, dir, shut) = (n.path.clone(), n.dir, !searching && !open_now.contains(&n.path));
+                                    let row = match (dir, n.ignored) { (true, true) => "xt dir ign", (true, false) => "xt dir", (false, true) => "xt ign", (false, false) => "xt" };
+                                    let name = match (n.modified, n.hit) { (true, _) => "xnm mod", (false, true) => "nm hit", _ => "nm" };
                                     rsx! {
-                                        div { key: "{n.path}", class: if dir { "xt dir" } else { "xt" }, style: "padding-left:{n.depth * 14}px",
-                                            onclick: move |_| if dir { let mut c = closed.write(); if !c.remove(&path) { c.insert(path.clone()); } },
-                                            span { class: "ar", if dir { if shut { "▸" } else { "▾" } } }
-                                            span { class: if n.modified { "xnm mod" } else { "nm" }, "{n.name()}" }
+                                        div { key: "{n.path}", class: row, role: "treeitem", title: "{n.path}", style: "padding-left:{n.depth * 14}px",
+                                            onclick: move |_| if dir && !searching { toggle_dir(&mut open.write(), &path); },
+                                            span { class: "ar", if dir && !searching { if shut { "▸" } else { "▾" } } }
+                                            span { class: name, "{n.name()}" }
                                             if n.modified { span { class: "mk", "M" } }
                                         }
                                     }
                                 }
+                            }
+                        }
+                        if !ft.no_project {
+                            div { class: "xs fnote",
+                                if ft.truncated { span { class: "cut", {tr(en, "Lista cortada no limite do painel. Use o filtro.", "List cut at the panel limit. Use the filter.")} } }
+                                if ft.gitignore { span { {tr(en, "Seguindo o .gitignore do projeto", "Following the project's .gitignore")} } }
+                                else if ex.files.read().is_some() { span { {tr(en, "Sem .gitignore: só pastas geradas ficam escondidas", "No .gitignore: only generated folders are hidden")} } }
                             }
                         }
                         if let Some(g) = d.github.clone() {
@@ -853,6 +903,46 @@ pub fn Host(ex: Extras, link: Link, active: Signal<Option<String>>) -> Element {
             let mut data = ex.data;
             data.set(CtxData::from_json(&v));
         }
+    });
+    // aba Arquivos: pede a árvore de novo quando muda a conversa, as pastas abertas, o filtro ou "Ignorados"
+    let l_tree = link.clone();
+    let tree = use_resource(move || {
+        let l = l_tree.clone();
+        let on_files = *ex.tab.read() == Some(Tab::Files);
+        let id = active.read().clone().unwrap_or_default();
+        let open: Vec<String> = ex.open.read().iter().cloned().collect();
+        let q = ex.tree_q.read().trim().to_string();
+        let ignored = *ex.show_ignored.read();
+        let _rev = *ex.tree_rev.read();
+        async move {
+            if !on_files || id.is_empty() {
+                return None;
+            }
+            if !q.is_empty() {
+                // espera a digitação parar antes de varrer o projeto
+                tokio::time::sleep(std::time::Duration::from_millis(220)).await;
+            }
+            l.call("arvore", json!({"conv":id,"open":open,"q":q,"ignored":ignored})).await.ok()
+        }
+    });
+    use_effect(move || {
+        if let Some(Some(v)) = tree.read().clone() {
+            let mut files = ex.files;
+            files.set(Some(FileTree::from_json(&v)));
+        }
+    });
+    // outra conversa pode ser outro projeto: pastas abertas, filtro e árvore recomeçam
+    let mut last_conv = use_signal(|| None::<Option<String>>);
+    use_effect(move || {
+        let now = active.read().clone();
+        let before = last_conv.peek().clone();
+        if before.as_ref().is_some_and(|b| *b != now) {
+            let (mut open, mut files, mut q) = (ex.open, ex.files, ex.tree_q);
+            open.set(HashSet::new());
+            files.set(None);
+            q.set(String::new());
+        }
+        last_conv.set(Some(now));
     });
     use_future(move || {
         let l = link.clone();

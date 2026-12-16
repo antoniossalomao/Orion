@@ -228,6 +228,10 @@ pub struct TreeNode {
     pub dir: bool,
     /// `M` quando o arquivo foi alterado.
     pub modified: bool,
+    /// O `.gitignore` do projeto esconde (só aparece com "Mostrar ignorados").
+    pub ignored: bool,
+    /// Bate com a busca da aba Arquivos.
+    pub hit: bool,
 }
 
 impl TreeNode {
@@ -241,9 +245,63 @@ impl TreeNode {
     }
 }
 
-/// Nós visíveis: os que não estão dentro de uma pasta fechada.
-pub fn visible_nodes<'a>(nodes: &'a [TreeNode], closed: &HashSet<String>) -> Vec<&'a TreeNode> {
-    nodes.iter().filter(|n| !closed.iter().any(|c| n.path.len() > c.len() && n.path.starts_with(c.as_str()) && n.path.as_bytes()[c.len()] == b'/')).collect()
+impl TreeNode {
+    /// Nó como o núcleo manda: `{path, dir, modified, ignored, hit}` (caminho relativo, com `/`).
+    pub fn from_json(n: &Value) -> Option<Self> {
+        let p = n["path"].as_str().filter(|p| !p.is_empty())?;
+        let b = |k: &str| n[k].as_bool().unwrap_or(false);
+        Some(TreeNode { path: p.into(), depth: p.matches('/').count(), dir: b("dir"), modified: b("modified"), ignored: b("ignored"), hit: b("hit") })
+    }
+}
+
+/// Nós visíveis: os que estão na raiz ou cujas pastas acima estão todas abertas.
+pub fn visible_nodes<'a>(nodes: &'a [TreeNode], open: &HashSet<String>) -> Vec<&'a TreeNode> {
+    nodes
+        .iter()
+        .filter(|n| {
+            let mut cur = n.path.as_str();
+            while let Some((pai, _)) = cur.rsplit_once('/') {
+                if !open.contains(pai) {
+                    return false;
+                }
+                cur = pai;
+            }
+            true
+        })
+        .collect()
+}
+
+/// Resposta do núcleo a `arvore` (aba Arquivos): nós já filtrados pelo `.gitignore` do projeto.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FileTree {
+    pub nodes: Vec<TreeNode>,
+    /// Passou do teto de itens: a lista mostrada está incompleta.
+    pub truncated: bool,
+    /// O filtro em uso é o do `.gitignore`/Git (sem ele, só pastas geradas conhecidas saem).
+    pub gitignore: bool,
+    /// A conversa não está ligada a um projeto com pasta.
+    pub no_project: bool,
+}
+
+impl FileTree {
+    pub fn from_json(v: &Value) -> Self {
+        Self {
+            nodes: v["nodes"].as_array().map(|a| a.iter().filter_map(TreeNode::from_json).collect()).unwrap_or_default(),
+            truncated: v["truncated"].as_bool().unwrap_or(false),
+            gitignore: v["gitignore"].as_bool().unwrap_or(false),
+            no_project: v["no_project"].as_bool().unwrap_or(false),
+        }
+    }
+}
+
+/// Abre ou fecha uma pasta da árvore. Fechar também fecha as pastas de dentro, para que reabrir mostre só um nível.
+pub fn toggle_dir(open: &mut HashSet<String>, path: &str) {
+    if open.remove(path) {
+        let prefixo = format!("{path}/");
+        open.retain(|p| !p.starts_with(&prefixo));
+    } else {
+        open.insert(path.to_string());
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -356,7 +414,7 @@ pub struct CtxData {
 impl CtxData {
     /// Dados de exemplo (a conversa de RAM das capturas).
     pub fn sample() -> Self {
-        let node = |p: &str, depth, dir, modified| TreeNode { path: p.into(), depth, dir, modified };
+        let node = |p: &str, depth, dir, modified| TreeNode { path: p.into(), depth, dir, modified, ignored: false, hit: false };
         let diff = vec![
             DiffFile::sample(
                 "src/memory/index.rs",
@@ -472,13 +530,7 @@ impl CtxData {
             d.minus = m;
         }
         if let Some(a) = v["tree"].as_array() {
-            d.tree = a
-                .iter()
-                .filter_map(|n| {
-                    let p = n["path"].as_str()?;
-                    Some(TreeNode { path: p.into(), depth: p.matches('/').count(), dir: n["dir"].as_bool().unwrap_or(false), modified: n["modified"].as_bool().unwrap_or(false) })
-                })
-                .collect();
+            d.tree = a.iter().filter_map(TreeNode::from_json).collect();
         }
         match v.get("github") {
             Some(g) if g.is_object() => {
@@ -562,18 +614,35 @@ mod tests {
     }
 
     #[test]
-    fn arvore_esconde_o_que_esta_em_pasta_fechada() {
+    fn arvore_so_mostra_o_que_esta_em_pasta_aberta() {
         let d = CtxData::sample();
-        let mut closed = HashSet::new();
-        assert_eq!(visible_nodes(&d.tree, &closed).len(), d.tree.len());
-        closed.insert("orion/crates/orion-memory".to_string());
-        let v: Vec<_> = visible_nodes(&d.tree, &closed).iter().map(|n| n.path.as_str()).collect();
+        let mut open: HashSet<String> = d.tree.iter().filter(|n| n.dir).map(|n| n.path.clone()).collect();
+        assert_eq!(visible_nodes(&d.tree, &open).len(), d.tree.len());
+        toggle_dir(&mut open, "orion/crates/orion-memory");
+        let v: Vec<_> = visible_nodes(&d.tree, &open).iter().map(|n| n.path.as_str()).collect();
         assert!(v.contains(&"orion/crates/orion-memory"), "a própria pasta continua à vista");
         assert!(!v.contains(&"orion/crates/orion-memory/index.rs"));
         assert!(v.contains(&"orion/crates/orion-voice/wake.rs"));
-        // pasta de nome parecido não é filha
-        closed.insert("orion/crates/orion-v".to_string());
-        assert!(visible_nodes(&d.tree, &closed).iter().any(|n| n.path.ends_with("wake.rs")));
+        // fechar a pasta de cima fecha as de dentro: reabrir mostra só um nível
+        toggle_dir(&mut open, "orion/crates");
+        assert!(!open.contains("orion/crates/orion-voice"));
+        toggle_dir(&mut open, "orion/crates");
+        let v: Vec<_> = visible_nodes(&d.tree, &open).iter().map(|n| n.path.as_str()).collect();
+        assert!(v.contains(&"orion/crates/orion-voice") && !v.contains(&"orion/crates/orion-voice/wake.rs"));
+        // pasta de nome parecido não abre a outra
+        let so_v: HashSet<String> = ["orion".into(), "orion/crates".into(), "orion/crates/orion-v".into()].into();
+        assert!(!visible_nodes(&d.tree, &so_v).iter().any(|n| n.path.ends_with("wake.rs")));
+    }
+
+    #[test]
+    fn arvore_do_nucleo() {
+        let t = FileTree::from_json(&json!({"nodes":[{"path":"src","dir":true},{"path":"src/a.rs","modified":true,"hit":true},{"path":""},{"path":"target","dir":true,"ignored":true}],"truncated":true,"gitignore":true}));
+        assert_eq!(t.nodes.len(), 3, "nó sem caminho é descartado");
+        assert_eq!(t.nodes[1].depth, 1);
+        assert!(t.nodes[1].modified && t.nodes[1].hit && !t.nodes[1].dir);
+        assert!(t.nodes[2].ignored);
+        assert!(t.truncated && t.gitignore && !t.no_project);
+        assert_eq!(FileTree::from_json(&Value::Null), FileTree::default());
     }
 
     #[test]
