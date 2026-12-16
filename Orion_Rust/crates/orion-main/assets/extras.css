@@ -90,3 +90,17 @@
 .home .pills .mchip { width: auto; margin-top: 0; }
 .home .pills .pop.up { max-height: min(460px, 55vh); }
 .home .composer { position: relative; z-index: 5; }
+
+/* terminal ao vivo (PowerShell no ConPTY, F11.02) */
+.xp.wide { width: 600px; }
+.vbar { display: flex; align-items: center; gap: 8px; flex: none; min-width: 0; } .vbar .sp { flex: 1; } .vbar .xs { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.vdot { width: 7px; height: 7px; border-radius: 99px; background: var(--acc); box-shadow: 0 0 0 3px rgba(91,159,170,.16); flex: none; }
+.vconf { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,.08); background: rgba(255,255,255,.02); }
+.vconf p { line-height: 1.5; }
+.verr { font-size: 11.5px; color: var(--danger); line-height: 1.5; } .vfim { line-height: 1.5; }
+.vt { flex: 1; min-height: 220px; overflow: hidden; padding: 8px 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,.06); background: #0b0d10; outline: 0;
+  font: 400 12px/17px var(--mono); font-variant-ligatures: none; color: #c9d1d9; white-space: pre; user-select: text; cursor: text; }
+.vt:focus { border-color: rgba(91,159,170,.5); }
+.vl { height: 17px; overflow: hidden; }
+.vc { background: #c9d1d9; color: #0b0d10; }
+.vt:not(:focus) .vc { background: none; color: inherit; outline: 1px solid rgba(201,209,217,.55); outline-offset: -1px; }

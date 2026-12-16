@@ -102,6 +102,7 @@ O alvo está atingido na estrutura: núcleo, API e UI em Rust, um executável, s
 | `orion-server` | CLI/API Axum, montagem dos serviços e `appmode` (núcleo no processo do app) | HTTP só com `--features http`; rotas sem testes próprios (há `appmode::tests`) |
 | `orion-mcp` | JSON-RPC stdio/HTTP próprio, cliente/servidor | Sem rmcp; 23 declarações de testes de integração |
 | `orion-platform` | Bandeja e hotkeys Windows; estilo da janela e Mica pelo DWM (`janela.rs`); leitura do bloqueio de tela pelo WTS | Sem trait de plataforma completo, nem backend macOS; outras chamadas de SO ainda no core/setup |
+| `orion-term` | Terminal ao vivo do painel do chat (F11.02): sessões do PowerShell num pseudo-console (ConPTY via `portable-pty`), com leitura, escrita, tamanho e fechamento; a tela (ANSI pelo `vt100`) é desenhada em `orion-main/src/term.rs` | Só a janela fala com ele, pelas rotas `/terminal/vivo` (REGRAS.md: terminal ao vivo é você digitando); sem rede; aceite no Windows pendente |
 | `orion-voice` | cpal, energia, palmas, oww-rs, Whisper, AEC3/playback | Sem Silero; wake word final/hardware pendentes |
 | `orion-local` | Catálogo, downloads, protocolo, bundle wake e Job Object | Modelos de visão e gerenciador completo ainda pendentes |
 | `orion-llama` | Worker llama-cpp-2 (Vulkan) separado | Vulkan ainda sem build final validado; CPU real comprovada no CI |

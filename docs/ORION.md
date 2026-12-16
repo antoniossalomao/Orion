@@ -1695,7 +1695,7 @@ M1 (v1 Base) ──► M2 (Trabalho & Código: F11-F13)
 
 ### F11: Ferramentas Avançadas de Código e Terminal (Marco M2)
 - [~] **F11.01** Ferramentas de shell, Git e processos já portadas em `orion-core/src/tools/`.
-- [ ] **F11.02** Painel de Terminal emulado nativo no app iced via pseudo-console do Windows (ConPTY / `iced_term`).
+- [~] **F11.02** Terminal ao vivo no painel do chat (aba Terminal › Abrir PowerShell ao vivo): PowerShell num pseudo-console ConPTY (`orion-term`, `portable-pty`), tela ANSI com cores, cursor, rolagem e tamanho que acompanha o painel (`vt100`, `orion-main/src/term.rs`), teclas e colar (Ctrl+V) indo direto ao shell. Abrir pede confirmação na janela (dispensada sob a autorização persistente); recusado com pasta bloqueada; pânico e Ferramentas do computador desligadas fecham na hora; fechar a janela fecha o shell. Regra nova no REGRAS.md em PR separado. Testes de pty no Linux; **falta o aceite no Windows** (`dir`, `cargo --version`, `npm init` respondendo no meio, cores, redimensionar).
 - [ ] **F11.03** Visualizador de diferenças de código (*diff viewer*) com navegação por blocos modificados e botões de aceite parcial.
 - [ ] **F11.04** Painel de navegação na árvore de arquivos do projeto com filtro dinâmico de `.gitignore`.
 - [ ] **F11.05** Integração bidirecional com GitHub: listagem de pull requests, visualização de status de CI e comentários em linhas de código.

@@ -4,7 +4,9 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 
 ## [Não lançado]
 
-Nada ainda. A v0.1.0 não foi publicada; o que entrar antes da tag vai na seção dela.
+### Adicionado
+
+- **Terminal ao vivo no painel do chat:** na aba Terminal, "Abrir PowerShell ao vivo" abre um PowerShell de verdade dentro do Orion, com cores, comandos que pedem resposta no meio (`npm init`) e progresso na hora (`cargo build`). Ctrl+V cola, Ctrl+Shift+C copia, a roda do mouse rola. Abrir pede sua confirmação; com pasta bloqueada fica só o terminal de um comando; pânico fecha. (F11.02)
 
 ## [0.1.0] — 2026-12-12 · V1
 

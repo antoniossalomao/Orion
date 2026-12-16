@@ -284,6 +284,7 @@ impl Janela {
         let pct = c["uso_pct"].as_u64().or(c["used_pct"].as_u64()).unwrap_or(0);
         let (diff, pendentes, diff_id) = self.diff_pendente(&id).await;
         let (nome, raiz) = self.projeto(s(&c, "project_id")).await;
+        let raiz_txt = raiz.clone();
         let (tree, alterados, branch) = if raiz.is_empty() {
             (vec![], vec![], String::new())
         } else {
@@ -292,7 +293,7 @@ impl Janela {
         };
         let changes = if pendentes.is_empty() { alterados } else { pendentes };
         let project = if nome.is_empty() { s(&c, "project_name").to_string() } else { nome };
-        Ok(json!({"project":project,"branch":branch,"model":s(&c,"modelo"),"note_path":"","note_commit":"",
+        Ok(json!({"project":project,"root":raiz_txt,"branch":branch,"model":s(&c,"modelo"),"note_path":"","note_commit":"",
             "used_pct":pct,"used_text":"","changes":changes,"tree":tree,"diff":diff,"diff_id":diff_id,"terminal":[],"artifacts":[]}))
     }
 }

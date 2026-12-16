@@ -214,7 +214,7 @@ impl Tab {
             "ctx" => Tab::Context,
             "ctx-arquivos" => Tab::Files,
             "ctx-diff" => Tab::Diff,
-            "ctx-terminal" => Tab::Terminal,
+            "ctx-terminal" | "ctx-terminal-vivo" => Tab::Terminal,
             "ctx-artefatos" => Tab::Artifacts,
             _ => return None,
         })
@@ -293,6 +293,8 @@ pub struct CtxData {
     pub project: String,
     pub branch: String,
     pub model: String,
+    /// Pasta do projeto da conversa (onde o terminal ao vivo abre); vazia sem projeto.
+    pub root: String,
     pub note_path: String,
     pub note_commit: String,
     /// Uso da janela de contexto, de 0 a 100.
@@ -323,6 +325,7 @@ impl CtxData {
             project: "Orion".into(),
             branch: "claude/funny-hamilton-jb1svh".into(),
             model: "Auto".into(),
+            root: "C:\\Projetos\\Orion".into(),
             note_path: "Recursos/Orion/Memória/2026-10-15 - Orion RAM otimização.md".into(),
             note_commit: "main · a3f9c12 · 09:13".into(),
             used_pct: 30,
@@ -375,6 +378,7 @@ impl CtxData {
         };
         s("project", &mut d.project);
         s("branch", &mut d.branch);
+        s("root", &mut d.root);
         s("model", &mut d.model);
         s("note_path", &mut d.note_path);
         s("note_commit", &mut d.note_commit);

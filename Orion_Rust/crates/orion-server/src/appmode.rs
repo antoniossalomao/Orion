@@ -997,6 +997,8 @@ fn abrir_janela(api: orion_client::net::Api, runtime: &tokio::runtime::Runtime, 
         desp.definir_ativa(None);
         crate::ilha::janela_fechada();
         janela.ligar_eventos(None);
+        // terminal ao vivo é da janela: fechou a janela, fecha o PowerShell (REGRAS.md: terminal ao vivo é você digitando)
+        crate::rotas::trabalho::fechar_terminais();
         let motivo = match r {
             Ok(orion_main::host::Outcome::Closed) => {
                 if bandeja && !desp.saindo() {
