@@ -159,6 +159,8 @@ pub struct Agent {
     ctx: Mutex<HashMap<String, Arc<Mutex<Context>>>>,
     locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     camada: Mutex<HashMap<String, String>>,
+    /// F11.06: revisão do commit mostrada em cada cartão de aprovação, pelo id da aprovação.
+    revisoes: Mutex<HashMap<String, Value>>,
     /// Desde que subiu, para o painel.
     pub rotas: Mutex<HashMap<String, u64>>,
 }
@@ -188,6 +190,7 @@ impl Agent {
             ctx: Mutex::new(HashMap::new()),
             locks: Mutex::new(HashMap::new()),
             camada: Mutex::new(HashMap::new()),
+            revisoes: Mutex::new(HashMap::new()),
             rotas: Mutex::new(HashMap::new()),
         }
     }
@@ -512,6 +515,13 @@ impl Agent {
                 yield AgentEvent::erro(format!("não executou: {}", decisao.reason));
                 return;
             }
+            // F11.06: a aprovação que a revisão do commit pediu por cima da autorização persistente
+            // não foi consumida pela política; vale uma vez só, como as outras
+            if me.policy.approvals.get(&approval_id).is_some_and(|x| x.status == Status::Approved) {
+                let binding = me.policy.binding(&a.tool, &ctx_arc.lock());
+                me.policy.approvals.consume(&a.session_id, &a.tool, &a.args, &binding);
+            }
+            me.revisoes.lock().remove(&approval_id);
             let resultado = me.executar(&chamada, &ctx_arc).await;
             let mut atividade = me.tool_identity(&a.tool, &a.id);
             atividade.insert("decision".into(), json!("allow"));
@@ -932,11 +942,20 @@ impl Agent {
         if read_only && !self.so_leitura(&c.name) {
             return Self::negar(&c.name, "modo só leitura: esta ferramenta não é de leitura");
         }
-        let d = {
+        let mut d = {
             let mut ctx = ctx_arc.lock().clone();
             ctx.read_only = read_only;
             self.policy.evaluate(&chamada, &ctx)
         };
+        // F11.06: commit pelo terminal do Orion passa antes pela revisão local
+        let revisao = if d.action != Action::Deny && !read_only { self.revisar_commit(&chamada).await } else { None };
+        if let Some(r) = revisao.as_ref().filter(|r| d.action == Action::Allow && !d.reason.starts_with("aprovado fora de banda") && r.contar(crate::commit_review::Severidade::Critico) > 0) {
+            // achado crítico (segredo, .env, chave): nem a autorização persistente commita sem você ver o cartão
+            let motivo = format!("Revisão antes do commit: {}", r.resumo());
+            let binding = self.policy.binding(&chamada.name, &ctx_arc.lock());
+            let pedido = self.policy.approvals.request(&ctx_arc.lock().session_id, &chamada.name, &chamada.args, &motivo, &binding);
+            d = orion_policy::Decision { action: Action::Confirm, risk: d.risk, reason: motivo, approval_id: Some(pedido.id) };
+        }
         if read_only && d.action == Action::Confirm {
             // ninguém para aprovar: nega e não deixa pedido pendente (nem sem id vira cartão de aprovação)
             if let Some(id) = &d.approval_id {
@@ -954,17 +973,24 @@ impl Agent {
                 return (error_with_guidance(format!("bloqueada pela política: {}", d.reason)), eventos);
             }
             Action::Confirm => {
-                eventos.push(AgentEvent::new(
-                    "approval",
-                    json!({
-                        "id": d.approval_id,
-                        "tool": c.name,
-                        "risk": d.risk.map(|r| r.as_str()),
-                        "reason": d.reason,
-                        "args": redact(&Value::Object(c.arguments.clone()), 2000),
-                        "args_truncated": truncado(&c.arguments),
-                    }),
-                ));
+                let mut cartao = json!({
+                    "id": d.approval_id,
+                    "tool": c.name,
+                    "risk": d.risk.map(|r| r.as_str()),
+                    "reason": d.reason,
+                    "args": redact(&Value::Object(c.arguments.clone()), 2000),
+                    "args_truncated": truncado(&c.arguments),
+                });
+                if let (Some(r), Some(id)) = (revisao.as_ref().filter(|r| r.veredito() != "vazio"), d.approval_id.as_ref()) {
+                    let v = r.json(false);
+                    let mut mapa = self.revisoes.lock();
+                    if mapa.len() >= 50 {
+                        mapa.clear();
+                    }
+                    mapa.insert(id.clone(), v.clone());
+                    cartao["review"] = v;
+                }
+                eventos.push(AgentEvent::new("approval", cartao));
                 let corpo = json!({
                     "status": "aguardando_aprovacao",
                     "approval_id": d.approval_id,
@@ -975,7 +1001,10 @@ impl Agent {
             }
             Action::Allow => {}
         }
-        let resultado = self.executar(&chamada, ctx_arc).await;
+        let mut resultado = self.executar(&chamada, ctx_arc).await;
+        if let Some(r) = revisao.as_ref().filter(|r| !r.achados.is_empty()) {
+            resultado = anexar_revisao(&resultado, r);
+        }
         let estado = result_state(&resultado);
         // F04.20: o passo fica registrado assim que termina
         let sessao_atual = ctx_arc.lock().session_id.clone();
@@ -987,6 +1016,35 @@ impl Agent {
         );
         eventos[0] = AgentEvent::new("tool", Value::Object(info));
         (resultado, eventos)
+    }
+
+    /// F11.06: revisão do que um `git commit` em `executar_comando` vai levar. `None` quando o comando
+    /// não faz commit ou a revisão não pôde rodar (sem git, pasta protegida): o commit segue a política.
+    async fn revisar_commit(&self, chamada: &ToolCall) -> Option<crate::commit_review::Relatorio> {
+        if chamada.name != "executar_comando" {
+            return None;
+        }
+        let cmd = chamada.args.get("cmd")?.as_str()?.to_string();
+        let pasta = chamada.args.get("pasta").and_then(Value::as_str).map(str::trim).filter(|p| !p.is_empty());
+        let pasta = pasta.map(crate::util::expanduser).unwrap_or_else(crate::util::home);
+        let (dir, escopo) = crate::commit_review::commit_no_comando(&cmd, &pasta)?;
+        let policy = self.policy.clone();
+        tokio::task::spawn_blocking(move || {
+            let guarda = &policy.path_guard;
+            let pode_ler = |p: &std::path::Path| {
+                let s = p.to_string_lossy();
+                guarda.check_read(&s).is_none() && guarda.check_blocked(&s).is_none() && guarda.blocked_inside(&s).is_none()
+            };
+            crate::commit_review::revisar(&dir, escopo, &pode_ler).ok()
+        })
+        .await
+        .ok()
+        .flatten()
+    }
+
+    /// Revisão do commit mostrada no cartão desta aprovação (página Aprovações).
+    pub fn revisao_da_aprovacao(&self, approval_id: &str) -> Option<Value> {
+        self.revisoes.lock().get(approval_id).cloned()
     }
 
     fn tool_identity(&self, name: &str, call_id: &str) -> Map<String, Value> {
@@ -1258,6 +1316,19 @@ pub fn error_with_guidance(erro: String) -> String {
     match suggestion_for_error(&erro) {
         Some(s) => orion_policy::pyjson::dumps(&json!({"erro": erro, "sugestao": s}), false),
         None => orion_policy::pyjson::dumps(&json!({"erro": erro}), false),
+    }
+}
+
+/// Junta a revisão ao resultado do commit para o modelo contar ao Antônio (sem trechos de código).
+fn anexar_revisao(resultado: &str, r: &crate::commit_review::Relatorio) -> String {
+    let dica = "Antes deste commit, a revisão local achou os pontos em revisao_antes_do_commit. Conte ao Antônio em poucas linhas, do mais grave ao mais leve, e ofereça corrigir.";
+    match serde_json::from_str::<Value>(resultado) {
+        Ok(Value::Object(mut o)) => {
+            o.insert("revisao_antes_do_commit".into(), r.json(false));
+            o.insert("dica_revisao".into(), json!(dica));
+            orion_policy::pyjson::dumps(&Value::Object(o), false)
+        }
+        _ => format!("{resultado}\n\n{}\n{dica}", r.markdown()),
     }
 }
 

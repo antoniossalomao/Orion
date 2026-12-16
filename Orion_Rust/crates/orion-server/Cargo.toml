@@ -24,11 +24,14 @@ orion-onboarding = { path = "../orion-onboarding" }
 orion-main = { path = "../orion-main" }
 orion-island = { path = "../orion-island" }
 orion-updater.workspace = true
+orion-term = { path = "../orion-term" }
+arboard.workspace = true
 sysinfo.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 regex.workspace = true
+ignore.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 tokio.workspace = true

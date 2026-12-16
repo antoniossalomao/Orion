@@ -454,6 +454,21 @@ impl Janela {
         if !allow {
             return Ok(Value::Null);
         }
+        self.retomar_aprovada(id).await
+    }
+
+    /// F11.03: aceita só os blocos escolhidos na aba Diff. O núcleo recompõe o arquivo e devolve a aprovação
+    /// que vale (a mesma, com todos os blocos; uma nova, com parte deles); nenhum bloco nega.
+    pub(crate) async fn aprovar_por_bloco(&self, id: &str, blocos: &[usize], base: &str) -> Result<Value, String> {
+        let v = self.api.post(&format!("/approvals/{id}/decide-blocks"), json!({"blocks": blocos, "base": base})).await?;
+        let valida = s(&v, "id").to_string();
+        if s(&v, "status") != "approved" || valida.is_empty() {
+            return Ok(Value::Null);
+        }
+        self.retomar_aprovada(&valida).await
+    }
+
+    async fn retomar_aprovada(&self, id: &str) -> Result<Value, String> {
         let r = consumir(&self.api, &format!("/approvals/{id}/resume"), json!({"canal": "web"}), &|t| self.avisar(json!({"ev":"chat_delta","conv":"","text":t}))).await?;
         Ok(r.json(""))
     }
@@ -942,9 +957,30 @@ fn map_sessoes(v: &Value, now: f64) -> Value {
 }
 
 /// `/projects` → nomes dos projetos ativos.
+/// Revisão antes do commit (F11.06) no formato do cartão: veredito, resumo e até 8 achados.
+fn cartao_revisao(r: &Value) -> Value {
+    let itens: Vec<Value> = arr(r, "achados")
+        .iter()
+        .take(8)
+        .map(|a| {
+            let lugar = match a["linha"].as_u64() {
+                Some(l) => format!("{}:{l}", s(a, "arquivo")),
+                None => s(a, "arquivo").to_string(),
+            };
+            let vezes = a["ocorrencias"].as_u64().filter(|n| *n > 1).map(|n| format!(" (×{n})")).unwrap_or_default();
+            json!({"severity":s(a,"severidade"),"place":lugar,"text":format!("{}{vezes}", s(a, "mensagem"))})
+        })
+        .collect();
+    let resto = arr(r, "achados").len().saturating_sub(itens.len());
+    json!({"verdict":s(r,"veredito"),"summary":s(r,"resumo"),"items":itens,"more":resto})
+}
+
 /// `/approvals` → cartão da página Aprovações (args já vêm redigidos pelo núcleo).
 fn map_aprovacao(a: &Value) -> Value {
-    let fields: Vec<Value> = a["args"].as_object().map(|o| o.iter().map(|(k, v)| json!({"k":k,"v":v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())})).collect()).unwrap_or_default();
+    let mut fields: Vec<Value> = a["args"].as_object().map(|o| o.iter().map(|(k, v)| json!({"k":k,"v":v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())})).collect()).unwrap_or_default();
+    if a["review"].is_object() {
+        fields.push(json!({"k":"revisão","v":s(&a["review"],"resumo")}));
+    }
     json!({"id":s(a,"id"),"head":s(a,"tool"),"time":"","text":s(a,"reason"),"scope":s(a,"risk"),
         "tool":s(a,"tool"),"fields":fields,"conv":s(a,"session_id"),"conv_title":""})
 }
@@ -1060,10 +1096,13 @@ async fn consumir(api: &Api, path: &str, body: Value, delta: &(dyn Fn(&str) + Se
             }
             Chat::Model(m) => r.model = m,
             Chat::Tool(v) => r.tool(&v),
-            Chat::Approval { id, tool, reason, args, .. } => {
+            Chat::Approval { id, tool, reason, args, review, .. } => {
                 r.aprovacao(&tool, &reason, &args);
                 if let Some(a) = r.approval.as_mut() {
                     a["id"] = json!(id);
+                    if review.is_object() {
+                        a["review"] = cartao_revisao(&review);
+                    }
                 }
             }
             Chat::Error(e) if e == "confirmar_envio_privado" => r.private_confirm = true,

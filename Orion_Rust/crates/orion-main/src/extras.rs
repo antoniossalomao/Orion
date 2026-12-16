@@ -4,10 +4,13 @@
 //! Estado em [`Extras`] (um só valor `Copy` na janela); regras sem interface em [`crate::notes`].
 //! Pedidos ao núcleo (ver `link.rs`): `nota {path}`, `salvar_nota {path,text}`, `contexto {conv}`,
 //! `conflito`, `conflito_salvar {path,text}`, `conflito_descartar {path}` e os avisos `fixar`, `renomear`,
-//! `arquivar`, `apagar` e `sair`; `diff_decidir {id,allow}` e `terminal {cmd}` → `{lines}` esperam a resposta.
+//! `arquivar`, `apagar` e `sair`; `diff_decidir {id,allow,blocks?,base?}` (F11.03: aceite por bloco) e `terminal {cmd}` → `{lines}` esperam a resposta.
+//! A aba Arquivos pede `arvore {conv,open,q,ignored}` → `{nodes,truncated,gitignore}` (F11.04): o núcleo
+//! filtra pelo `.gitignore` do projeto a cada pedido e só desce nas pastas abertas.
+//! O PowerShell ao vivo da aba Terminal fica em [`crate::terminal`].
 use crate::link::Link;
 use crate::model::Conv;
-use crate::notes::{parse_md, visible_nodes, Block, Conflict, CtxData, DiffKind, Inline, Note, Tab, EFFORTS, MODEL_GROUPS, TABS};
+use crate::notes::{parse_md, step_block, toggle_dir, visible_nodes, Block, Conflict, CtxData, DiffKind, FileTree, Inline, Note, Tab, EFFORTS, MODEL_GROUPS, TABS};
 use dioxus::prelude::*;
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -48,8 +51,19 @@ pub struct Extras {
     /// Primeiro clique em "Apagar conversa" só arma a confirmação.
     pub armed: Signal<bool>,
     pub renaming: Signal<Option<String>>,
-    pub closed: Signal<HashSet<String>>,
+    /// Pastas abertas na aba Arquivos (caminho relativo à raiz do projeto).
+    pub open: Signal<HashSet<String>>,
+    /// Árvore da aba Arquivos vinda do núcleo; `None` usa a do contexto (ou o exemplo na prévia).
+    pub files: Signal<Option<FileTree>>,
+    /// Texto do filtro da aba Arquivos (busca em todo o projeto).
+    pub tree_q: Signal<String>,
+    /// Mostra também o que o `.gitignore` esconde, esmaecido.
+    pub show_ignored: Signal<bool>,
+    /// Muda para pedir a árvore de novo (botão Recarregar).
+    pub tree_rev: Signal<u32>,
     pub term: Signal<Vec<String>>,
+    /// PowerShell ao vivo da aba Terminal (fica aberto ao trocar de aba).
+    pub vivo: Signal<crate::terminal::Vivo>,
     pub data: Signal<CtxData>,
     /// Nota que não abriu (o motivo do núcleo), mostrado por alguns segundos.
     pub note_err: Signal<Option<String>>,
@@ -59,6 +73,7 @@ impl Extras {
     pub fn new(scene: &str) -> Self {
         let scene = scene.to_string();
         let preview = !scene.is_empty();
+        let vivo_previa = scene == "ctx-terminal-vivo";
         Self {
             menu: use_signal({
                 let s = scene.clone();
@@ -82,8 +97,13 @@ impl Extras {
             conflict: use_signal(move || (scene == "conflito").then(Conflict::sample)),
             armed: use_signal(|| false),
             renaming: use_signal(|| None),
-            closed: use_signal(|| ["orion/crates/orion-ai", "orion/crates/orion-ui"].iter().map(|s| s.to_string()).collect()),
+            open: use_signal(|| ["orion", "orion/crates", "orion/crates/orion-memory", "orion/crates/orion-voice", "orion/crates/orion-embed"].iter().map(|s| s.to_string()).collect()),
+            files: use_signal(|| None),
+            tree_q: use_signal(String::new),
+            show_ignored: use_signal(|| false),
+            tree_rev: use_signal(|| 0),
             term: use_signal(Vec::new),
+            vivo: use_signal(move || if vivo_previa { crate::terminal::Vivo::previa() } else { crate::terminal::Vivo::default() }),
             data: use_signal(move || if preview { CtxData::sample() } else { CtxData::default() }),
             note_err: use_signal(|| None),
         }
@@ -164,6 +184,14 @@ fn open_conv_note(ex: Extras, link: Link, active: Signal<Option<String>>, on_avi
 }
 
 // ---------- ícones ----------
+
+fn line_class(k: DiffKind) -> &'static str {
+    match k {
+        DiffKind::Add => "dl add",
+        DiffKind::Del => "dl del",
+        DiffKind::Same => "dl",
+    }
+}
 
 fn xi(name: &str) -> Element {
     let inner = match name {
@@ -386,20 +414,47 @@ pub fn Panel(ex: Extras, link: Link, en: bool, active: Signal<Option<String>>) -
     let Some(tab) = *ex.tab.read() else { return rsx! {} };
     let d = ex.data.read().clone();
     let mut tab_sig = ex.tab;
-    let mut closed = ex.closed;
+    let mut open = ex.open;
+    let (mut tree_q, mut show_ignored, mut tree_rev) = (ex.tree_q, ex.show_ignored, ex.tree_rev);
     let mut decided = use_signal(|| None::<bool>);
+    // F11.03: blocos recusados da escrita pendente, bloco em foco e resultado do aceite parcial
+    let mut rejected = use_signal(HashSet::<usize>::new);
+    let focus = use_signal(|| 0usize);
+    let mut partial_done = use_signal(|| None::<(usize, usize)>);
+    let mut diff_err = use_signal(|| None::<String>);
+    let mut seen = use_signal(String::new);
+    // outra escrita pendente: as escolhas da anterior não valem para ela
+    use_effect(move || {
+        let id = ex.data.read().diff_id.clone();
+        if *seen.peek() != id {
+            seen.set(id);
+            rejected.write().clear();
+            let mut f = focus;
+            f.set(0);
+            decided.set(None);
+            partial_done.set(None);
+            diff_err.set(None);
+        }
+    });
     let mut cmd = use_signal(String::new);
     // comando que o núcleo pediu para confirmar: Enter de novo com o mesmo texto roda
     let mut pending_cmd = use_signal(String::new);
-    let (l_note, l_diff, l_term, l_gh) = (link.clone(), link.clone(), link.clone(), link.clone());
-    let closed_now = closed.read().clone();
+    let (l_note, l_diff, l_term, l_part, l_vivo, l_gh) = (link.clone(), link.clone(), link.clone(), link.clone(), link.clone(), link.clone());
+    let vivo_aberto = ex.vivo.read().aberto();
+    let open_now = open.read().clone();
+    let q_now = tree_q.read().clone();
+    let searching = !q_now.trim().is_empty();
+    let ign_now = *show_ignored.read();
+    // árvore do núcleo quando já veio; senão a do contexto (primeiro nível) ou o exemplo da prévia
+    let ft = ex.files.read().clone().unwrap_or_else(|| FileTree { nodes: d.tree.clone(), no_project: d.tree.is_empty() && d.project.is_empty(), ..Default::default() });
+    let shown_nodes: Vec<crate::notes::TreeNode> = if searching { ft.nodes.clone() } else { visible_nodes(&ft.nodes, &open_now).into_iter().cloned().collect() };
     let note_name = d.note_path.rsplit('/').next().unwrap_or("").to_string();
     let used = d.used_pct.min(100);
     // o núcleo não informa uso da janela de contexto nem alterações: sem dado, o cartão não aparece
     let has_usage = used > 0 || !d.used_text.is_empty();
     let has_changes = !d.changes.is_empty() || d.plus > 0 || d.minus > 0;
     rsx! {
-        aside { class: "xp",
+        aside { class: if tab == Tab::Terminal && vivo_aberto { "xp wide" } else { "xp" },
             div { class: "xtabs", role: "tablist",
                 for t in TABS {
                     button { key: "{t.label(false)}", class: if t == tab { "xtab on" } else { "xtab" }, role: "tab", onclick: move |_| tab_sig.set(Some(t)), {t.label(en)} }
@@ -438,19 +493,47 @@ pub fn Panel(ex: Extras, link: Link, en: bool, active: Signal<Option<String>>) -
                         }
                     },
                     Tab::Files => rsx! {
-                        div { class: "tree",
-                            for n in visible_nodes(&d.tree, &closed_now) {
+                        div { class: "ftools",
+                            input { class: "fq", r#type: "search", value: "{q_now}", spellcheck: "false",
+                                placeholder: tr(en, "Filtrar arquivos do projeto", "Filter project files"),
+                                aria_label: tr(en, "Filtrar arquivos do projeto", "Filter project files"),
+                                oninput: move |e| tree_q.set(e.value()),
+                                onkeydown: move |e| if e.key() == Key::Escape && !tree_q.peek().is_empty() { e.stop_propagation(); tree_q.set(String::new()); } }
+                            button { class: if ign_now { "ftog on" } else { "ftog" }, aria_pressed: if ign_now { "true" } else { "false" },
+                                title: tr(en, "Mostrar o que o .gitignore esconde", "Show what .gitignore hides"),
+                                onclick: move |_| { let v = !*show_ignored.peek(); show_ignored.set(v); }, {tr(en, "Ignorados", "Ignored")} }
+                            button { class: "ftog", title: tr(en, "Ler a pasta de novo", "Read the folder again"), aria_label: tr(en, "Recarregar", "Reload"),
+                                onclick: move |_| { let n = *tree_rev.peek(); tree_rev.set(n.wrapping_add(1)); }, "↻" }
+                        }
+                        if ft.no_project {
+                            div { class: "xs pad", {tr(en, "Esta conversa não está num projeto com pasta.", "This chat isn't in a project with a folder.")} }
+                        } else if shown_nodes.is_empty() && searching {
+                            div { class: "xs pad", {tr(en, "Nenhum arquivo com esse nome.", "No file with that name.")} }
+                        } else if shown_nodes.is_empty() {
+                            div { class: "xs pad", {tr(en, "Pasta vazia.", "Empty folder.")} }
+                        }
+                        div { class: "tree", role: "tree",
+                            for n in shown_nodes.iter() {
                                 {
-                                    let (path, dir, shut) = (n.path.clone(), n.dir, closed_now.contains(&n.path));
+                                    let (path, dir, shut) = (n.path.clone(), n.dir, !searching && !open_now.contains(&n.path));
+                                    let row = match (dir, n.ignored) { (true, true) => "xt dir ign", (true, false) => "xt dir", (false, true) => "xt ign", (false, false) => "xt" };
+                                    let name = match (n.modified, n.hit) { (true, _) => "xnm mod", (false, true) => "nm hit", _ => "nm" };
                                     rsx! {
-                                        div { key: "{n.path}", class: if dir { "xt dir" } else { "xt" }, style: "padding-left:{n.depth * 14}px",
-                                            onclick: move |_| if dir { let mut c = closed.write(); if !c.remove(&path) { c.insert(path.clone()); } },
-                                            span { class: "ar", if dir { if shut { "▸" } else { "▾" } } }
-                                            span { class: if n.modified { "xnm mod" } else { "nm" }, "{n.name()}" }
+                                        div { key: "{n.path}", class: row, role: "treeitem", title: "{n.path}", style: "padding-left:{n.depth * 14}px",
+                                            onclick: move |_| if dir && !searching { toggle_dir(&mut open.write(), &path); },
+                                            span { class: "ar", if dir && !searching { if shut { "▸" } else { "▾" } } }
+                                            span { class: name, "{n.name()}" }
                                             if n.modified { span { class: "mk", "M" } }
                                         }
                                     }
                                 }
+                            }
+                        }
+                        if !ft.no_project {
+                            div { class: "xs fnote",
+                                if ft.truncated { span { class: "cut", {tr(en, "Lista cortada no limite do painel. Use o filtro.", "List cut at the panel limit. Use the filter.")} } }
+                                if ft.gitignore { span { {tr(en, "Seguindo o .gitignore do projeto", "Following the project's .gitignore")} } }
+                                else if ex.files.read().is_some() { span { {tr(en, "Sem .gitignore: só pastas geradas ficam escondidas", "No .gitignore: only generated folders are hidden")} } }
                             }
                         }
                         if let Some(g) = d.github.clone() {
@@ -461,28 +544,146 @@ pub fn Panel(ex: Extras, link: Link, en: bool, active: Signal<Option<String>>) -
                             }
                         }
                     },
-                    Tab::Diff => rsx! {
-                        div { class: "diff",
-                            for f in d.diff.iter() {
-                                div { key: "{f.path}", class: "df", "{f.path}" }
-                                for (i, (k, line)) in f.lines.iter().enumerate() {
-                                    div { key: "{i}", class: match k { DiffKind::Add => "dl add", DiffKind::Del => "dl del", DiffKind::Same => "dl" }, "{line}" }
+                    Tab::Diff => {
+                        // F11.03: blocos de todos os arquivos, na ordem, para navegar; só o primeiro arquivo
+                        // (a escrita pendente) decide por bloco
+                        let flat: Vec<(usize, usize)> = d.diff.iter().enumerate().flat_map(|(fi, f)| (0..f.blocks.len()).map(move |bi| (fi, bi))).collect();
+                        let nav = flat.len();
+                        let cur = (*focus.read()).min(nav.saturating_sub(1));
+                        let alvo = d.diff.first().cloned().unwrap_or_default();
+                        let n = alvo.blocks.len();
+                        let por_bloco = alvo.partial && decided.read().is_none();
+                        let rej = rejected.read().clone();
+                        let aceitos: Vec<usize> = (0..n).filter(|i| !rej.contains(i)).collect();
+                        let k = aceitos.len();
+                        let ir = move |i: usize, flat: &[(usize, usize)]| {
+                            let mut f = focus;
+                            f.set(i);
+                            if let Some((fi, bi)) = flat.get(i) {
+                                let _ = document::eval(&format!("var e=document.getElementById('dblk-{fi}-{bi}');if(e)e.scrollIntoView({{block:'nearest'}})"));
+                            }
+                        };
+                        let (flat_k, flat_p, flat_n) = (flat.clone(), flat.clone(), flat.clone());
+                        rsx! {
+                            if nav > 1 {
+                                div { class: "dnav",
+                                    button { class: "xbtn", title: tr(en, "Bloco anterior (k)", "Previous block (k)"), disabled: cur == 0,
+                                        onclick: move |_| ir(step_block(cur, nav, -1), &flat_p), "‹" }
+                                    span { class: "xs", {format!("{} {}/{nav}", tr(en, "Bloco", "Block"), cur + 1)} }
+                                    button { class: "xbtn", title: tr(en, "Próximo bloco (j)", "Next block (j)"), disabled: cur + 1 >= nav,
+                                        onclick: move |_| ir(step_block(cur, nav, 1), &flat_n), "›" }
+                                    span { class: "sp" }
+                                    if por_bloco {
+                                        button { class: "dlink", onclick: move |_| rejected.write().clear(), {tr(en, "Aceitar todos", "Accept all")} }
+                                        button { class: "dlink", onclick: move |_| { let mut r = rejected.write(); r.extend(0..n); }, {tr(en, "Recusar todos", "Reject all")} }
+                                    }
+                                }
+                            }
+                            div { class: "diff", tabindex: "0",
+                                onkeydown: move |e| {
+                                    let tecla = e.key();
+                                    match tecla {
+                                        Key::Character(c) if c == "j" => ir(step_block(cur, nav, 1), &flat_k),
+                                        Key::Character(c) if c == "k" => ir(step_block(cur, nav, -1), &flat_k),
+                                        Key::Character(c) if (c == "a" || c == "r") && por_bloco => {
+                                            if let Some((0, bi)) = flat_k.get(cur).copied() {
+                                                let mut r = rejected.write();
+                                                if c == "a" { r.remove(&bi); } else { r.insert(bi); }
+                                            }
+                                        }
+                                        _ => {}
+                                    }
+                                },
+                                for (fi, f) in d.diff.iter().enumerate() {
+                                    div { key: "{f.path}", class: "df", "{f.path}" }
+                                    if f.blocks.is_empty() {
+                                        for (i, (kind, line)) in f.lines.iter().enumerate() {
+                                            div { key: "{i}", class: line_class(*kind), "{line}" }
+                                        }
+                                    }
+                                    for (bi, b) in f.blocks.iter().enumerate() {
+                                        {
+                                            let idx = flat.iter().position(|x| *x == (fi, bi)).unwrap_or(0);
+                                            let recusado = fi == 0 && rej.contains(&bi);
+                                            let decide_aqui = fi == 0 && por_bloco;
+                                            let nb = f.blocks.len();
+                                            let mut cls = String::from("dblk");
+                                            if idx == cur && nav > 1 { cls.push_str(" cur"); }
+                                            if recusado { cls.push_str(" off"); }
+                                            rsx! {
+                                                div { key: "{fi}-{bi}", id: "dblk-{fi}-{bi}", class: "{cls}", onclick: move |_| { let mut f = focus; f.set(idx); },
+                                                    div { class: "dbh",
+                                                        span { {format!("{} {}/{nb}", tr(en, "Bloco", "Block"), bi + 1)} }
+                                                        span { class: "p", "+{b.plus}" }
+                                                        span { class: "m", "−{b.minus}" }
+                                                        span { class: "sp" }
+                                                        if b.cut {
+                                                            span { class: "xs", {tr(en, "cortado", "cut")} }
+                                                        } else if decide_aqui {
+                                                            div { class: "seg",
+                                                                button { class: if recusado { "" } else { "on" }, onclick: move |e| { e.stop_propagation(); rejected.write().remove(&bi); }, {tr(en, "Aceitar", "Accept")} }
+                                                                button { class: if recusado { "on no" } else { "" }, onclick: move |e| { e.stop_propagation(); rejected.write().insert(bi); }, {tr(en, "Recusar", "Reject")} }
+                                                            }
+                                                        }
+                                                    }
+                                                    for (i, (kind, line)) in b.lines.iter().enumerate() {
+                                                        div { key: "{i}", class: line_class(*kind), "{line}" }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if alvo.partial && n > 1 && decided.read().is_none() {
+                                div { class: "xs", {tr(en, "j/k navega entre blocos · a aceita · r recusa", "j/k moves between blocks · a accepts · r rejects")} }
+                            } else if !alvo.blocks.is_empty() && !alvo.partial && n > 0 && decided.read().is_none() {
+                                div { class: "xs", {tr(en, "Esta alteração só pode ser aprovada inteira ou negada.", "This change can only be approved whole or denied.")} }
+                            }
+                            div { class: "dact",
+                                match *decided.read() {
+                                    None if d.diff.is_empty() => rsx! { span { class: "xs", {tr(en, "Nada aguardando aprovação nesta conversa.", "Nothing waiting for approval in this chat.")} } },
+                                    None => rsx! {
+                                        if !por_bloco || k == n {
+                                            button { class: "xbtn primary", onclick: { let id = d.diff_id.clone(); move |_| { decided.set(Some(true)); l_diff.notify("diff_decidir", json!({"allow":true,"id":id})); } },
+                                                if por_bloco { {tr(en, "Aprovar tudo", "Approve all")} } else { {tr(en, "Aprovar", "Approve")} } }
+                                        } else if k > 0 {
+                                            button { class: "xbtn primary", onclick: {
+                                                    let (id, base, blocos, l) = (d.diff_id.clone(), alvo.base.clone(), aceitos.clone(), l_part.clone());
+                                                    move |_| {
+                                                        decided.set(Some(true));
+                                                        partial_done.set(Some((blocos.len(), n)));
+                                                        diff_err.set(None);
+                                                        let (id, base, blocos, l) = (id.clone(), base.clone(), blocos.clone(), l.clone());
+                                                        spawn(async move {
+                                                            if let Err(e) = l.call("diff_decidir", json!({"allow":true,"id":id,"blocks":blocos,"base":base})).await {
+                                                                decided.set(None);
+                                                                partial_done.set(None);
+                                                                diff_err.set(Some(e));
+                                                            }
+                                                        });
+                                                    }
+                                                },
+                                                {format!("{} {k} {} {n} {}", tr(en, "Aplicar", "Apply"), tr(en, "de", "of"), tr(en, "blocos", "blocks"))} }
+                                        }
+                                        button { class: "xbtn", onclick: { let id = d.diff_id.clone(); move |_| { decided.set(Some(false)); link.notify("diff_decidir", json!({"allow":false,"id":id})); } }, {tr(en, "Negar", "Deny")} }
+                                        if let Some(e) = diff_err.read().clone() { span { class: "res no", "{e}" } }
+                                    },
+                                    Some(true) => match *partial_done.read() {
+                                        Some((a, t)) => rsx! { span { class: "res ok", {xi("check")} {format!("{} {a} {} {t} {}", tr(en, "Aplicados", "Applied"), tr(en, "de", "of"), tr(en, "blocos", "blocks"))} } },
+                                        None => rsx! { span { class: "res ok", {xi("check")} {tr(en, "Aprovado", "Approved")} } },
+                                    },
+                                    Some(false) => rsx! { span { class: "res no", {xi("x")} {tr(en, "Negado", "Denied")} } },
                                 }
                             }
                         }
-                        div { class: "dact",
-                            match *decided.read() {
-                                None if d.diff.is_empty() => rsx! { span { class: "xs", {tr(en, "Nada aguardando aprovação nesta conversa.", "Nothing waiting for approval in this chat.")} } },
-                                None => rsx! {
-                                    button { class: "xbtn primary", onclick: { let id = d.diff_id.clone(); move |_| { decided.set(Some(true)); l_diff.notify("diff_decidir", json!({"allow":true,"id":id})); } }, {tr(en, "Aprovar", "Approve")} }
-                                    button { class: "xbtn", onclick: { let id = d.diff_id.clone(); move |_| { decided.set(Some(false)); link.notify("diff_decidir", json!({"allow":false,"id":id})); } }, {tr(en, "Negar", "Deny")} }
-                                },
-                                Some(true) => rsx! { span { class: "res ok", {xi("check")} {tr(en, "Aprovado", "Approved")} } },
-                                Some(false) => rsx! { span { class: "res no", {xi("x")} {tr(en, "Negado", "Denied")} } },
-                            }
-                        }
+                    }
+                    Tab::Terminal if vivo_aberto => rsx! {
+                        crate::terminal::Controle { vivo: ex.vivo, link: l_vivo.clone(), en, pasta: d.root.clone() }
+                        crate::terminal::Tela { vivo: ex.vivo, link: l_vivo.clone(), en }
                     },
                     Tab::Terminal => rsx! {
+                        crate::terminal::Controle { vivo: ex.vivo, link: l_vivo.clone(), en, pasta: d.root.clone() }
                         div { class: "term",
                             div { class: "tout",
                                 for (i, l) in d.terminal.iter().chain(ex.term.read().iter()).enumerate() { div { key: "{i}", "{l}" } }
@@ -710,10 +911,50 @@ pub fn Host(ex: Extras, link: Link, active: Signal<Option<String>>) -> Element {
     use_effect(move || {
         let v = res.read().clone();
         // sem resposta do núcleo, o painel fica como está (vazio na janela real, exemplo na prévia)
-        if let Some(Some(v)) = v {
+        if let Some(Some(v)) = v.filter(|x| x.as_ref().is_some_and(Value::is_object)) {
             let mut data = ex.data;
             data.set(CtxData::from_json(&v));
         }
+    });
+    // aba Arquivos: pede a árvore de novo quando muda a conversa, as pastas abertas, o filtro ou "Ignorados"
+    let l_tree = link.clone();
+    let tree = use_resource(move || {
+        let l = l_tree.clone();
+        let on_files = *ex.tab.read() == Some(Tab::Files);
+        let id = active.read().clone().unwrap_or_default();
+        let open: Vec<String> = ex.open.read().iter().cloned().collect();
+        let q = ex.tree_q.read().trim().to_string();
+        let ignored = *ex.show_ignored.read();
+        let _rev = *ex.tree_rev.read();
+        async move {
+            if !on_files || id.is_empty() {
+                return None;
+            }
+            if !q.is_empty() {
+                // espera a digitação parar antes de varrer o projeto
+                tokio::time::sleep(std::time::Duration::from_millis(220)).await;
+            }
+            l.call("arvore", json!({"conv":id,"open":open,"q":q,"ignored":ignored})).await.ok()
+        }
+    });
+    use_effect(move || {
+        if let Some(Some(v)) = tree.read().clone() {
+            let mut files = ex.files;
+            files.set(Some(FileTree::from_json(&v)));
+        }
+    });
+    // outra conversa pode ser outro projeto: pastas abertas, filtro e árvore recomeçam
+    let mut last_conv = use_signal(|| None::<Option<String>>);
+    use_effect(move || {
+        let now = active.read().clone();
+        let before = last_conv.peek().clone();
+        if before.as_ref().is_some_and(|b| *b != now) {
+            let (mut open, mut files, mut q) = (ex.open, ex.files, ex.tree_q);
+            open.set(HashSet::new());
+            files.set(None);
+            q.set(String::new());
+        }
+        last_conv.set(Some(now));
     });
     use_future(move || {
         let l = link.clone();

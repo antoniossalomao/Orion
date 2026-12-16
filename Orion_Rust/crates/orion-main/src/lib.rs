@@ -6,6 +6,7 @@
 //! - [`host`]: lado do processo principal (abre o filho e atende os pedidos com o núcleo)
 //! - [`link`]: protocolo e cliente; sem processo principal responde com dados de exemplo
 //! - [`notes`]/[`extras`]: editor de notas, menus, painel de contexto do chat e conflito do vault
+//! - [`term`]/[`terminal`]: tela e teclas do PowerShell ao vivo do painel do chat (F11.02)
 //! - [`ui`]: ilha com Face ID, entrada, início, barra lateral e chat
 //! - [`ilha`]: com a ilha de desktop aberta, o Face ID vai para ela, que some com o Orion em foco
 
@@ -24,6 +25,8 @@ pub mod overlays;
 pub mod palette;
 pub mod segundo_plano;
 pub mod notes;
+pub mod term;
+pub mod terminal;
 pub mod ui;
 pub mod work;
 

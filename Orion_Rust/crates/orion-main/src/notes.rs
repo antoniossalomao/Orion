@@ -216,7 +216,7 @@ impl Tab {
             "ctx" => Tab::Context,
             "ctx-arquivos" => Tab::Files,
             "ctx-diff" => Tab::Diff,
-            "ctx-terminal" => Tab::Terminal,
+            "ctx-terminal" | "ctx-terminal-vivo" => Tab::Terminal,
             "ctx-artefatos" => Tab::Artifacts,
             "ctx-github" => Tab::Github,
             _ => return None,
@@ -231,6 +231,10 @@ pub struct TreeNode {
     pub dir: bool,
     /// `M` quando o arquivo foi alterado.
     pub modified: bool,
+    /// O `.gitignore` do projeto esconde (só aparece com "Mostrar ignorados").
+    pub ignored: bool,
+    /// Bate com a busca da aba Arquivos.
+    pub hit: bool,
 }
 
 impl TreeNode {
@@ -244,9 +248,63 @@ impl TreeNode {
     }
 }
 
-/// Nós visíveis: os que não estão dentro de uma pasta fechada.
-pub fn visible_nodes<'a>(nodes: &'a [TreeNode], closed: &HashSet<String>) -> Vec<&'a TreeNode> {
-    nodes.iter().filter(|n| !closed.iter().any(|c| n.path.len() > c.len() && n.path.starts_with(c.as_str()) && n.path.as_bytes()[c.len()] == b'/')).collect()
+impl TreeNode {
+    /// Nó como o núcleo manda: `{path, dir, modified, ignored, hit}` (caminho relativo, com `/`).
+    pub fn from_json(n: &Value) -> Option<Self> {
+        let p = n["path"].as_str().filter(|p| !p.is_empty())?;
+        let b = |k: &str| n[k].as_bool().unwrap_or(false);
+        Some(TreeNode { path: p.into(), depth: p.matches('/').count(), dir: b("dir"), modified: b("modified"), ignored: b("ignored"), hit: b("hit") })
+    }
+}
+
+/// Nós visíveis: os que estão na raiz ou cujas pastas acima estão todas abertas.
+pub fn visible_nodes<'a>(nodes: &'a [TreeNode], open: &HashSet<String>) -> Vec<&'a TreeNode> {
+    nodes
+        .iter()
+        .filter(|n| {
+            let mut cur = n.path.as_str();
+            while let Some((pai, _)) = cur.rsplit_once('/') {
+                if !open.contains(pai) {
+                    return false;
+                }
+                cur = pai;
+            }
+            true
+        })
+        .collect()
+}
+
+/// Resposta do núcleo a `arvore` (aba Arquivos): nós já filtrados pelo `.gitignore` do projeto.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FileTree {
+    pub nodes: Vec<TreeNode>,
+    /// Passou do teto de itens: a lista mostrada está incompleta.
+    pub truncated: bool,
+    /// O filtro em uso é o do `.gitignore`/Git (sem ele, só pastas geradas conhecidas saem).
+    pub gitignore: bool,
+    /// A conversa não está ligada a um projeto com pasta.
+    pub no_project: bool,
+}
+
+impl FileTree {
+    pub fn from_json(v: &Value) -> Self {
+        Self {
+            nodes: v["nodes"].as_array().map(|a| a.iter().filter_map(TreeNode::from_json).collect()).unwrap_or_default(),
+            truncated: v["truncated"].as_bool().unwrap_or(false),
+            gitignore: v["gitignore"].as_bool().unwrap_or(false),
+            no_project: v["no_project"].as_bool().unwrap_or(false),
+        }
+    }
+}
+
+/// Abre ou fecha uma pasta da árvore. Fechar também fecha as pastas de dentro, para que reabrir mostre só um nível.
+pub fn toggle_dir(open: &mut HashSet<String>, path: &str) {
+    if open.remove(path) {
+        let prefixo = format!("{path}/");
+        open.retain(|p| !p.starts_with(&prefixo));
+    } else {
+        open.insert(path.to_string());
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -256,10 +314,52 @@ pub enum DiffKind {
     Same,
 }
 
+/// Um trecho alterado da escrita pendente (F11.03): aceito ou recusado por inteiro.
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiffBlock {
+    pub lines: Vec<(DiffKind, String)>,
+    pub plus: usize,
+    pub minus: usize,
+    /// Não coube inteiro na prévia: a escrita só pode ser aprovada inteira ou negada.
+    pub cut: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct DiffFile {
     pub path: String,
     pub lines: Vec<(DiffKind, String)>,
+    /// Blocos da prévia; vazio quando o núcleo não dividiu (arquivo grande, não texto).
+    pub blocks: Vec<DiffBlock>,
+    /// SHA do arquivo que a prévia leu: vai junto do aceite por bloco.
+    pub base: String,
+    /// O núcleo aceita decidir este arquivo bloco a bloco.
+    pub partial: bool,
+}
+
+impl DiffFile {
+    /// Blocos de exemplo, um por trecho separado por ` …` (só as cenas de prévia usam).
+    fn sample(path: &str, lines: &[&str]) -> Self {
+        let blocks: Vec<DiffBlock> = lines.split(|l| *l == " …").map(|b| block(diff_lines(b))).collect();
+        Self { path: path.into(), lines: diff_lines(lines), partial: blocks.len() > 1, blocks, base: "previa".into() }
+    }
+}
+
+fn strs(v: &Value) -> Vec<&str> {
+    v.as_array().map(|l| l.iter().filter_map(Value::as_str).collect()).unwrap_or_default()
+}
+
+fn block(lines: Vec<(DiffKind, String)>) -> DiffBlock {
+    let plus = lines.iter().filter(|l| l.0 == DiffKind::Add).count();
+    let minus = lines.iter().filter(|l| l.0 == DiffKind::Del).count();
+    DiffBlock { lines, plus, minus, cut: false }
+}
+
+/// Bloco seguinte (`step` = 1) ou anterior (`step` = -1), parando nas pontas.
+pub fn step_block(cur: usize, total: usize, step: isize) -> usize {
+    if total == 0 {
+        return 0;
+    }
+    cur.min(total - 1).saturating_add_signed(step).min(total - 1)
 }
 
 /// Linhas do diff: `+ …` entra, `- …` sai, o resto é contexto.
@@ -296,6 +396,8 @@ pub struct CtxData {
     pub project: String,
     pub branch: String,
     pub model: String,
+    /// Pasta do projeto da conversa (onde o terminal ao vivo abre); vazia sem projeto.
+    pub root: String,
     pub note_path: String,
     pub note_commit: String,
     /// Uso da janela de contexto, de 0 a 100.
@@ -317,15 +419,32 @@ pub struct CtxData {
 impl CtxData {
     /// Dados de exemplo (a conversa de RAM das capturas).
     pub fn sample() -> Self {
-        let node = |p: &str, depth, dir, modified| TreeNode { path: p.into(), depth, dir, modified };
+        let node = |p: &str, depth, dir, modified| TreeNode { path: p.into(), depth, dir, modified, ignored: false, hit: false };
         let diff = vec![
-            DiffFile { path: "src/memory/index.rs".into(), lines: diff_lines(&["- let bytes = std::fs::read(&path)?;", "- let index = VectorIndex::from_bytes(&bytes, 1024)?;", "+ let file = File::open(&path)?;", "+ let map = unsafe { Mmap::map(&file)? };", "+ let index = VectorIndex::from_bytes(&map, 1024)?;"]) },
-            DiffFile { path: "src/embed/cache.rs".into(), lines: diff_lines(&["- cache: HashMap<u64, Vec<f32>>,", "+ cache: LruCache<u64, Vec<f32>>, // 64 MB"]) },
+            DiffFile::sample(
+                "src/memory/index.rs",
+                &[
+                    "  pub fn open(path: &Path) -> Result<Self> {",
+                    "- let bytes = std::fs::read(&path)?;",
+                    "- let index = VectorIndex::from_bytes(&bytes, 1024)?;",
+                    "+ let file = File::open(&path)?;",
+                    "+ let map = unsafe { Mmap::map(&file)? };",
+                    "+ let index = VectorIndex::from_bytes(&map, 1024)?;",
+                    "      Ok(Self { index })",
+                    " …",
+                    "  fn dims(&self) -> usize {",
+                    "-     768",
+                    "+     1024",
+                    "  }",
+                ],
+            ),
+            DiffFile::sample("src/embed/cache.rs", &["- cache: HashMap<u64, Vec<f32>>,", "+ cache: LruCache<u64, Vec<f32>>, // 64 MB"]),
         ];
         Self {
             project: "Orion".into(),
             branch: "claude/funny-hamilton-jb1svh".into(),
             model: "Auto".into(),
+            root: "C:\\Projetos\\Orion".into(),
             note_path: "Recursos/Orion/Memória/2026-10-15 - Orion RAM otimização.md".into(),
             note_commit: "main · a3f9c12 · 09:13".into(),
             used_pct: 30,
@@ -378,6 +497,7 @@ impl CtxData {
         };
         s("project", &mut d.project);
         s("branch", &mut d.branch);
+        s("root", &mut d.root);
         s("model", &mut d.model);
         s("note_path", &mut d.note_path);
         s("note_commit", &mut d.note_commit);
@@ -398,20 +518,26 @@ impl CtxData {
         if let Some(a) = v["diff"].as_array() {
             d.diff = a
                 .iter()
-                .map(|f| DiffFile { path: f["file"].as_str().unwrap_or("").into(), lines: diff_lines(&f["lines"].as_array().map(|l| l.iter().filter_map(Value::as_str).collect::<Vec<_>>()).unwrap_or_default()) })
+                .map(|f| {
+                    let blocks: Vec<DiffBlock> = f["blocks"]
+                        .as_array()
+                        .map(|b| b.iter().map(|x| DiffBlock { cut: x["cut"].as_bool().unwrap_or(false), ..block(diff_lines(&strs(&x["lines"]))) }).collect())
+                        .unwrap_or_default();
+                    DiffFile {
+                        path: f["file"].as_str().unwrap_or("").into(),
+                        lines: diff_lines(&strs(&f["lines"])),
+                        partial: f["partial"].as_bool().unwrap_or(false) && blocks.len() > 1 && blocks.iter().all(|b| !b.cut),
+                        blocks,
+                        base: f["base"].as_str().unwrap_or("").into(),
+                    }
+                })
                 .collect();
             let (p, m) = diff_totals(&d.diff);
             d.plus = p;
             d.minus = m;
         }
         if let Some(a) = v["tree"].as_array() {
-            d.tree = a
-                .iter()
-                .filter_map(|n| {
-                    let p = n["path"].as_str()?;
-                    Some(TreeNode { path: p.into(), depth: p.matches('/').count(), dir: n["dir"].as_bool().unwrap_or(false), modified: n["modified"].as_bool().unwrap_or(false) })
-                })
-                .collect();
+            d.tree = a.iter().filter_map(TreeNode::from_json).collect();
         }
         match v.get("github") {
             Some(g) if g.is_object() => {
@@ -495,26 +621,45 @@ mod tests {
     }
 
     #[test]
-    fn arvore_esconde_o_que_esta_em_pasta_fechada() {
+    fn arvore_so_mostra_o_que_esta_em_pasta_aberta() {
         let d = CtxData::sample();
-        let mut closed = HashSet::new();
-        assert_eq!(visible_nodes(&d.tree, &closed).len(), d.tree.len());
-        closed.insert("orion/crates/orion-memory".to_string());
-        let v: Vec<_> = visible_nodes(&d.tree, &closed).iter().map(|n| n.path.as_str()).collect();
+        let mut open: HashSet<String> = d.tree.iter().filter(|n| n.dir).map(|n| n.path.clone()).collect();
+        assert_eq!(visible_nodes(&d.tree, &open).len(), d.tree.len());
+        toggle_dir(&mut open, "orion/crates/orion-memory");
+        let v: Vec<_> = visible_nodes(&d.tree, &open).iter().map(|n| n.path.as_str()).collect();
         assert!(v.contains(&"orion/crates/orion-memory"), "a própria pasta continua à vista");
         assert!(!v.contains(&"orion/crates/orion-memory/index.rs"));
         assert!(v.contains(&"orion/crates/orion-voice/wake.rs"));
-        // pasta de nome parecido não é filha
-        closed.insert("orion/crates/orion-v".to_string());
-        assert!(visible_nodes(&d.tree, &closed).iter().any(|n| n.path.ends_with("wake.rs")));
+        // fechar a pasta de cima fecha as de dentro: reabrir mostra só um nível
+        toggle_dir(&mut open, "orion/crates");
+        assert!(!open.contains("orion/crates/orion-voice"));
+        toggle_dir(&mut open, "orion/crates");
+        let v: Vec<_> = visible_nodes(&d.tree, &open).iter().map(|n| n.path.as_str()).collect();
+        assert!(v.contains(&"orion/crates/orion-voice") && !v.contains(&"orion/crates/orion-voice/wake.rs"));
+        // pasta de nome parecido não abre a outra
+        let so_v: HashSet<String> = ["orion".into(), "orion/crates".into(), "orion/crates/orion-v".into()].into();
+        assert!(!visible_nodes(&d.tree, &so_v).iter().any(|n| n.path.ends_with("wake.rs")));
+    }
+
+    #[test]
+    fn arvore_do_nucleo() {
+        let t = FileTree::from_json(&json!({"nodes":[{"path":"src","dir":true},{"path":"src/a.rs","modified":true,"hit":true},{"path":""},{"path":"target","dir":true,"ignored":true}],"truncated":true,"gitignore":true}));
+        assert_eq!(t.nodes.len(), 3, "nó sem caminho é descartado");
+        assert_eq!(t.nodes[1].depth, 1);
+        assert!(t.nodes[1].modified && t.nodes[1].hit && !t.nodes[1].dir);
+        assert!(t.nodes[2].ignored);
+        assert!(t.truncated && t.gitignore && !t.no_project);
+        assert_eq!(FileTree::from_json(&Value::Null), FileTree::default());
     }
 
     #[test]
     fn diff_conta_e_classifica() {
         let d = CtxData::sample();
-        assert_eq!(d.diff[0].lines[0].0, DiffKind::Del);
-        assert_eq!(d.diff[0].lines[2].0, DiffKind::Add);
-        assert_eq!(diff_totals(&d.diff), (4, 3));
+        assert_eq!(d.diff[0].lines[1].0, DiffKind::Del);
+        assert_eq!(d.diff[0].lines[3].0, DiffKind::Add);
+        assert_eq!(diff_totals(&d.diff), (5, 4));
+        assert_eq!(d.diff[0].blocks.len(), 2);
+        assert!(d.diff[0].partial && !d.diff[1].partial);
     }
 
     #[test]

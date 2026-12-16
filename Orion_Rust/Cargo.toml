@@ -68,6 +68,8 @@ thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 regex = "1"
+# árvore de arquivos do painel: as mesmas regras de .gitignore do Git (F11.04)
+ignore = "0.4"
 sha2 = "0.10"
 hex = "0.4"
 rand = "0.8"

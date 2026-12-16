@@ -249,6 +249,48 @@ pub struct Approval {
     pub detail: String,
     /// `None` = aguardando; `Some(true)` = aprovada; `Some(false)` = negada.
     pub decision: Option<bool>,
+    /// Revisão antes do commit (F11.06), quando o pedido faz um `git commit`.
+    pub review: Option<Review>,
+}
+
+/// Revisão local do que o commit vai levar: resumo e os achados mais graves primeiro.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Review {
+    /// `confirmar` (crítico), `atencao` (alto) ou `ok`.
+    pub verdict: String,
+    pub summary: String,
+    pub items: Vec<ReviewItem>,
+    /// Achados além dos mostrados.
+    pub more: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewItem {
+    /// `critico`, `alto` ou `aviso`.
+    pub severity: String,
+    pub place: String,
+    pub text: String,
+}
+
+impl Review {
+    pub fn from_json(v: &Value) -> Option<Self> {
+        let o = v.as_object()?;
+        let txt = |k: &str| o.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+        let items = o
+            .get("items")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .map(|i| ReviewItem {
+                        severity: i["severity"].as_str().unwrap_or("aviso").into(),
+                        place: i["place"].as_str().unwrap_or("").into(),
+                        text: i["text"].as_str().unwrap_or("").into(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        Some(Review { verdict: txt("verdict"), summary: txt("summary"), items, more: o.get("more").and_then(Value::as_u64).unwrap_or(0) as usize })
+    }
 }
 
 /// Pedido de confirmação do núcleo: só há provedores que treinam e o conteúdo é privado.
@@ -320,6 +362,7 @@ impl Message {
             title: a["title"].as_str().unwrap_or("").into(),
             detail: a["detail"].as_str().unwrap_or("").into(),
             decision: None,
+            review: Review::from_json(&a["review"]),
         });
         let role = if v["role"].as_str() == Some("user") { Role::User } else { Role::Assistant };
         Self { role, text: v["text"].as_str().unwrap_or("").into(), tools, approval, private: None, model: model_label(v["model"].as_str().unwrap_or("")) }

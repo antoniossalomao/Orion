@@ -245,6 +245,8 @@ pub async fn modo_panico(
     }
     if c.ativo {
         st.modos.entrar_panico("web")?;
+        // REGRAS.md: pânico é corte; o terminal ao vivo fecha na hora
+        super::trabalho::fechar_terminais();
         if let Some(e) = &st.escuta {
             e.set_suspended(true);
         }
@@ -738,6 +740,11 @@ pub async fn tool_permissions_save(
     choice.save(&st.settings.data_dir)?;
     crate::estado::apply_tool_permissions(&st.policy, choice, &st.desktop_tool_names, &st.web_tool_names);
     *current = choice;
+    drop(current);
+    // revogar vale na hora: o terminal ao vivo é ferramenta do computador
+    if !choice.desktop_tools {
+        super::trabalho::fechar_terminais();
+    }
     Ok(Json(serde_json::to_value(choice).map_err(anyhow::Error::from)?))
 }
 
