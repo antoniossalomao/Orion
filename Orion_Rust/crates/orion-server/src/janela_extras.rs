@@ -4,7 +4,7 @@
 use crate::janela::{s, Janela};
 use serde_json::{json, Value};
 
-fn enc(t: &str) -> String {
+pub(crate) fn enc(t: &str) -> String {
     t.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 

@@ -254,7 +254,8 @@ pub enum Chat {
     Text(String),
     Model(String),
     Tool(Value),
-    Approval { id: String, tool: String, risk: String, reason: String, args: Value, truncated: bool },
+    /// `review`: revisão antes do commit (F11.06) quando o pedido é um `git commit`; `Null` nos outros.
+    Approval { id: String, tool: String, risk: String, reason: String, args: Value, truncated: bool, review: Value },
     Error(String),
     Done { message_id: Option<i64>, session_id: Option<String> },
 }
@@ -760,6 +761,7 @@ pub fn parse_bloco(bloco: &str) -> Vec<Chat> {
             reason: s("reason"),
             args: a.get("args").cloned().unwrap_or(Value::Null),
             truncated: a.get("args_truncated").and_then(Value::as_bool).unwrap_or(false),
+            review: a.get("review").filter(|r| r.is_object()).cloned().unwrap_or(Value::Null),
         }];
     }
     if let Some(e) = v.get("error").and_then(Value::as_str) {
@@ -798,7 +800,7 @@ mod tests {
     fn aprovacao_traz_campos_e_corte_dos_argumentos() {
         let b = "data: {\"approval\":{\"id\":\"a1\",\"tool\":\"gravar\",\"risk\":\"alto\",\"reason\":\"grava nota\",\"args\":{\"p\":1},\"args_truncated\":true}}\n\n";
         match &parse_bloco(b)[..] {
-            [Chat::Approval { id, tool, risk, reason, args, truncated }] => {
+            [Chat::Approval { id, tool, risk, reason, args, truncated, .. }] => {
                 assert_eq!((id.as_str(), tool.as_str(), risk.as_str(), reason.as_str()), ("a1", "gravar", "alto", "grava nota"));
                 assert_eq!(args, &json!({"p":1}));
                 assert!(*truncated);

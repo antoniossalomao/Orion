@@ -6,6 +6,9 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 
 ### Adicionado
 
+- **Árvore de arquivos com `.gitignore` (F11.04):** a aba Arquivos do painel do chat segue o `.gitignore` do projeto, relido a cada abertura de pasta; abre qualquer nível, filtra pelo nome em todo o projeto e, com "Ignorados", mostra esmaecido o que o `.gitignore` esconde.
+- **Diff por blocos com aceite parcial (F11.03):** a aba Diff do painel do chat divide a escrita pendente em blocos, navega entre eles (botões ‹ ›, teclas j/k) e deixa aceitar ou recusar cada um (botões ou teclas a/r). "Aplicar 2 de 3 blocos" grava só o que você aceitou; o resto do arquivo fica como estava. Se o arquivo mudou desde que o diff apareceu, o Orion recusa e pede para abrir o diff de novo.
+- **Revisão antes do commit (F11.06):** quando o Orion vai rodar um `git commit`, ele lê antes o que o commit leva e mostra no cartão de aprovação o que achou: segredo (chaves de API, tokens, chave privada, `.env`, `orion.db`), código inseguro (SQL montado com texto, TLS desligado, `unsafe` sem `SAFETY`, HTML sem escapar) e deslizes de boas práticas (`unwrap`, `todo!`, `dbg!`, marcador de conflito). Roda neste computador, sem rede, e o relatório nunca repete o segredo. Com a autorização persistente ligada, um achado crítico ainda faz o Orion pedir sua aprovação antes de commitar. Também dá para pedir a revisão do que está preparado pela consulta Git do projeto (operação `revisao`).
 - **Terminal ao vivo no painel do chat:** na aba Terminal, "Abrir PowerShell ao vivo" abre um PowerShell de verdade dentro do Orion, com cores, comandos que pedem resposta no meio (`npm init`) e progresso na hora (`cargo build`). Ctrl+V cola, Ctrl+Shift+C copia, a roda do mouse rola. Abrir pede sua confirmação; com pasta bloqueada fica só o terminal de um comando; pânico fecha. (F11.02)
 
 ## [0.1.0] — 2026-12-12 · V1

@@ -84,6 +84,7 @@ pub fn router(st: Estado) -> Router {
         .route("/approvals", get(pendentes))
         .route("/approvals/:id/resume", post(retomar))
         .route("/approvals/:id/decide", post(decidir))
+        .route("/approvals/:id/decide-blocks", post(decidir_por_bloco))
         .route("/resultados", get(listar_resultados))
         .route("/resultados/limpar", post(limpar_resultados))
         .route("/resultados/:id", delete(apagar_resultado))
