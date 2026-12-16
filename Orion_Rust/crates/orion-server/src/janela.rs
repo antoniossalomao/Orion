@@ -451,6 +451,21 @@ impl Janela {
         if !allow {
             return Ok(Value::Null);
         }
+        self.retomar_aprovada(id).await
+    }
+
+    /// F11.03: aceita só os blocos escolhidos na aba Diff. O núcleo recompõe o arquivo e devolve a aprovação
+    /// que vale (a mesma, com todos os blocos; uma nova, com parte deles); nenhum bloco nega.
+    pub(crate) async fn aprovar_por_bloco(&self, id: &str, blocos: &[usize], base: &str) -> Result<Value, String> {
+        let v = self.api.post(&format!("/approvals/{id}/decide-blocks"), json!({"blocks": blocos, "base": base})).await?;
+        let valida = s(&v, "id").to_string();
+        if s(&v, "status") != "approved" || valida.is_empty() {
+            return Ok(Value::Null);
+        }
+        self.retomar_aprovada(&valida).await
+    }
+
+    async fn retomar_aprovada(&self, id: &str) -> Result<Value, String> {
         let r = consumir(&self.api, &format!("/approvals/{id}/resume"), json!({"canal": "web"}), &|t| self.avisar(json!({"ev":"chat_delta","conv":"","text":t}))).await?;
         Ok(r.json(""))
     }
