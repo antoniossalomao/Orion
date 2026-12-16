@@ -7,6 +7,7 @@
 //! `arquivar`, `apagar` e `sair`; `diff_decidir {id,allow,blocks?,base?}` (F11.03: aceite por bloco) e `terminal {cmd}` → `{lines}` esperam a resposta.
 //! A aba Arquivos pede `arvore {conv,open,q,ignored}` → `{nodes,truncated,gitignore}` (F11.04): o núcleo
 //! filtra pelo `.gitignore` do projeto a cada pedido e só desce nas pastas abertas.
+//! O PowerShell ao vivo da aba Terminal fica em [`crate::terminal`].
 use crate::link::Link;
 use crate::model::Conv;
 use crate::notes::{parse_md, step_block, toggle_dir, visible_nodes, Block, Conflict, CtxData, DiffKind, FileTree, Inline, Note, Tab, EFFORTS, MODEL_GROUPS, TABS};
@@ -61,6 +62,8 @@ pub struct Extras {
     /// Muda para pedir a árvore de novo (botão Recarregar).
     pub tree_rev: Signal<u32>,
     pub term: Signal<Vec<String>>,
+    /// PowerShell ao vivo da aba Terminal (fica aberto ao trocar de aba).
+    pub vivo: Signal<crate::terminal::Vivo>,
     pub data: Signal<CtxData>,
     /// Nota que não abriu (o motivo do núcleo), mostrado por alguns segundos.
     pub note_err: Signal<Option<String>>,
@@ -70,6 +73,7 @@ impl Extras {
     pub fn new(scene: &str) -> Self {
         let scene = scene.to_string();
         let preview = !scene.is_empty();
+        let vivo_previa = scene == "ctx-terminal-vivo";
         Self {
             menu: use_signal({
                 let s = scene.clone();
@@ -99,6 +103,7 @@ impl Extras {
             show_ignored: use_signal(|| false),
             tree_rev: use_signal(|| 0),
             term: use_signal(Vec::new),
+            vivo: use_signal(move || if vivo_previa { crate::terminal::Vivo::previa() } else { crate::terminal::Vivo::default() }),
             data: use_signal(move || if preview { CtxData::sample() } else { CtxData::default() }),
             note_err: use_signal(|| None),
         }
@@ -434,7 +439,8 @@ pub fn Panel(ex: Extras, link: Link, en: bool) -> Element {
     let mut cmd = use_signal(String::new);
     // comando que o núcleo pediu para confirmar: Enter de novo com o mesmo texto roda
     let mut pending_cmd = use_signal(String::new);
-    let (l_note, l_diff, l_term, l_part) = (link.clone(), link.clone(), link.clone(), link.clone());
+    let (l_note, l_diff, l_term, l_part, l_vivo) = (link.clone(), link.clone(), link.clone(), link.clone(), link.clone());
+    let vivo_aberto = ex.vivo.read().aberto();
     let open_now = open.read().clone();
     let q_now = tree_q.read().clone();
     let searching = !q_now.trim().is_empty();
@@ -448,7 +454,7 @@ pub fn Panel(ex: Extras, link: Link, en: bool) -> Element {
     let has_usage = used > 0 || !d.used_text.is_empty();
     let has_changes = !d.changes.is_empty() || d.plus > 0 || d.minus > 0;
     rsx! {
-        aside { class: "xp",
+        aside { class: if tab == Tab::Terminal && vivo_aberto { "xp wide" } else { "xp" },
             div { class: "xtabs", role: "tablist",
                 for t in TABS {
                     button { key: "{t.label(false)}", class: if t == tab { "xtab on" } else { "xtab" }, role: "tab", onclick: move |_| tab_sig.set(Some(t)), {t.label(en)} }
@@ -672,7 +678,12 @@ pub fn Panel(ex: Extras, link: Link, en: bool) -> Element {
                             }
                         }
                     }
+                    Tab::Terminal if vivo_aberto => rsx! {
+                        crate::terminal::Controle { vivo: ex.vivo, link: l_vivo.clone(), en, pasta: d.root.clone() }
+                        crate::terminal::Tela { vivo: ex.vivo, link: l_vivo.clone(), en }
+                    },
                     Tab::Terminal => rsx! {
+                        crate::terminal::Controle { vivo: ex.vivo, link: l_vivo.clone(), en, pasta: d.root.clone() }
                         div { class: "term",
                             div { class: "tout",
                                 for (i, l) in d.terminal.iter().chain(ex.term.read().iter()).enumerate() { div { key: "{i}", "{l}" } }

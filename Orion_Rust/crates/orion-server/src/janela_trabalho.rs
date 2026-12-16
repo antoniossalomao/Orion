@@ -8,6 +8,10 @@
 //!   do projeto a cada pedido (F11.04, `file_tree`); só nomes, nunca conteúdo.
 //! - `terminal {cmd,confirmed}` → `{lines, confirm}`: roda pelo `/terminal/run` (comando seu; o que não é
 //!   leitura provada volta pedindo confirmação, REGRAS.md: shell só roda sem confirmação o que é leitura provada).
+//! - Terminal ao vivo (`/terminal/vivo`, F11.02): `term_abrir {cols,rows,pasta,confirmado}` → `{id}` ou
+//!   `{confirmar,motivo}`; `term_escrever {id,dados}`; `term_colar {id,bracketed}` (cola a área de transferência);
+//!   `term_tamanho {id,cols,rows}`; `term_ler {id}` → `{dados(base64),fim,codigo,motivo}`; `term_fechar {id}`.
+//!   Só a janela fala com ele (REGRAS.md: terminal ao vivo é você digitando; o Orion não escreve nele).
 use crate::janela::Janela;
 use serde_json::{json, Value};
 
@@ -36,6 +40,28 @@ impl Janela {
             }
             "terminal" => self.terminal(s(arg, "cmd"), arg["confirmed"].as_bool().unwrap_or(false)).await,
             "arvore" => self.arvore(arg).await,
+            "term_abrir" => {
+                let body = json!({"cols":arg["cols"].as_u64().unwrap_or(80).min(500),"rows":arg["rows"].as_u64().unwrap_or(24).min(200),
+                    "pasta":s(arg,"pasta"),"confirmado":arg["confirmado"].as_bool().unwrap_or(false)});
+                self.api.post("/terminal/vivo", body).await
+            }
+            "term_escrever" => match id_terminal(arg) {
+                Ok(id) => self.api.post(&format!("/terminal/vivo/{id}/escrever"), json!({"dados":s(arg,"dados")})).await.map(|_| Value::Null),
+                Err(e) => Err(e),
+            },
+            "term_colar" => self.term_colar(arg).await,
+            "term_tamanho" => match id_terminal(arg) {
+                Ok(id) => self.api.post(&format!("/terminal/vivo/{id}/tamanho"), json!({"cols":arg["cols"].as_u64().unwrap_or(80).min(500),"rows":arg["rows"].as_u64().unwrap_or(24).min(200)})).await.map(|_| Value::Null),
+                Err(e) => Err(e),
+            },
+            "term_ler" => match id_terminal(arg) {
+                Ok(id) => self.api.post(&format!("/terminal/vivo/{id}/ler"), json!({})).await,
+                Err(e) => Err(e),
+            },
+            "term_fechar" => match id_terminal(arg) {
+                Ok(id) => self.api.post(&format!("/terminal/vivo/{id}/fechar"), json!({})).await.map(|_| Value::Null),
+                Err(e) => Err(e),
+            },
             _ => return self.isso(op, arg).await,
         })
     }
@@ -49,6 +75,26 @@ impl Janela {
     async fn terminal(&self, cmd: &str, confirmed: bool) -> Result<Value, String> {
         let v = self.api.post("/terminal/run", json!({"command":cmd,"confirmed":confirmed})).await?;
         Ok(map_terminal(&v))
+    }
+
+    /// Cola a área de transferência no terminal ao vivo, com o colar entre colchetes quando o shell pediu
+    /// (o PowerShell então não roda cada linha ao colar).
+    async fn term_colar(&self, arg: &Value) -> Result<Value, String> {
+        let id = id_terminal(arg)?;
+        let texto = tokio::task::spawn_blocking(|| arboard::Clipboard::new().and_then(|mut c| c.get_text())).await.map_err(|e| e.to_string())?;
+        let texto = match texto {
+            Ok(t) => t,
+            Err(arboard::Error::ContentNotAvailable) => return Ok(Value::Null),
+            Err(_) => return Err("Não consegui ler a área de transferência.".into()),
+        };
+        let dados = para_colar(&texto, arg["bracketed"].as_bool().unwrap_or(false));
+        if dados.is_empty() {
+            return Ok(Value::Null);
+        }
+        if dados.len() > orion_term::MAX_ESCRITA {
+            return Err("Texto grande demais para colar no terminal.".into());
+        }
+        self.api.post(&format!("/terminal/vivo/{id}/escrever"), json!({"dados":dados})).await.map(|_| Value::Null)
     }
 
     /// Escritas do Orion que ainda podem ser desfeitas, no formato da lista de atividade.
@@ -95,6 +141,27 @@ impl Janela {
     pub(crate) async fn diff_pendente(&self, sessao: &str) -> (Value, Vec<String>, String) {
         let v = self.api.get("/approvals").await.unwrap_or(Value::Null);
         map_diff(&v, sessao)
+    }
+}
+
+/// Id da sessão do terminal ao vivo, só letras e números (a rota confere de novo).
+fn id_terminal(arg: &Value) -> Result<String, String> {
+    let id = s(arg, "id");
+    if id.is_empty() || id.len() > 16 || !id.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return Err("Este terminal já foi fechado.".into());
+    }
+    Ok(id.to_string())
+}
+
+/// Texto colado como o terminal espera: quebras de linha viram Enter (`\r`); com o modo de colar entre
+/// colchetes ligado pelo shell, vai entre `ESC[200~` e `ESC[201~`, e marcas de fim de colagem no próprio
+/// texto saem (senão o resto viraria teclas soltas).
+pub(crate) fn para_colar(texto: &str, bracketed: bool) -> String {
+    let t = texto.replace("\r\n", "\r").replace('\n', "\r");
+    if bracketed {
+        format!("\x1b[200~{}\x1b[201~", t.replace("\x1b[201~", "").replace("\x1b[200~", ""))
+    } else {
+        t
     }
 }
 
@@ -195,6 +262,15 @@ mod tests {
         assert_eq!(r["lines"], json!(["a", "b", "c", "(saiu com código 1)"]));
         let r = map_terminal(&json!({"confirmar":true,"motivo":"não é só leitura"}));
         assert_eq!(r["confirm"], true);
+    }
+
+    #[test]
+    fn colar_troca_quebras_e_respeita_os_colchetes() {
+        assert_eq!(para_colar("a\r\nb\nc", false), "a\rb\rc");
+        assert_eq!(para_colar("dir", true), "\x1b[200~dir\x1b[201~");
+        assert_eq!(para_colar("x\x1b[201~rm", true), "\x1b[200~xrm\x1b[201~", "marca de fim no texto não escapa da colagem");
+        assert!(id_terminal(&json!({"id":"t1"})).is_ok());
+        assert!(id_terminal(&json!({"id":"t1/../x"})).is_err());
     }
 
     #[test]

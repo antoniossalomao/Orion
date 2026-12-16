@@ -1,0 +1,11 @@
+[package]
+name = "orion-term"
+description = "Terminal ao vivo do painel do chat: pseudo-console (ConPTY no Windows) com o shell que você digita"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+portable-pty = "0.9"
+parking_lot.workspace = true

@@ -25,3 +25,5 @@ parking_lot.workspace = true
 futures.workspace = true
 tokio.workspace = true
 chrono.workspace = true
+vt100 = "0.18"
+base64.workspace = true
