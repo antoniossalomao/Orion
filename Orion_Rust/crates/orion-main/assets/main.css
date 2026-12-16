@@ -324,3 +324,18 @@ button:focus-visible, [role="menuitem"]:focus-visible { outline: none; }
 .go:not(:disabled):hover { background: #579ead; }
 .go:disabled { background: rgba(255,255,255,.1); color: var(--mute); }
 .pop, .xmodal, .setwrap, .ov-pal, .ov-cap { background: rgba(20,22,26,.84); border-color: rgba(255,255,255,.09); box-shadow: 0 28px 70px -24px rgba(0,0,0,.95); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
+/* F11.06: revisão antes do commit dentro do cartão de aprovação. Linha inteira sob o pedido, lista
+   compacta e sóbria: crítico no vermelho do perigo, alto em terracota e aviso em cinza. Sem amarelo. */
+.appr:has(.rev) { flex-wrap: wrap; }
+.rev { flex-basis: 100%; display: flex; flex-direction: column; gap: 4px; margin-top: 2px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,.07); min-width: 0; }
+.rev-h { display: flex; align-items: baseline; gap: 8px; min-width: 0; margin-bottom: 2px; }
+.rev-t { flex: none; font: 500 11.5px var(--font); color: var(--ink2); }
+.rev-s { font-size: 11px; color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rev.confirmar .rev-t { color: var(--danger); }
+.rev-i { display: grid; grid-template-columns: 6px minmax(0, max-content) minmax(0, 1fr); align-items: center; gap: 9px; font-size: 11px; color: var(--ink2); min-width: 0; }
+.rev-i .sev { width: 6px; height: 6px; border-radius: 50%; background: var(--mute); }
+.rev-i.critico .sev { background: var(--danger); box-shadow: 0 0 0 3px rgba(240,124,136,.12); }
+.rev-i.alto .sev { background: #c98a6e; }
+.rev-p { font: 400 10.5px var(--mono); color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+.rev-x { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rev-more { font-size: 10.5px; color: var(--mute); padding-left: 15px; }

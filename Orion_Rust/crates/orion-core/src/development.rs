@@ -29,8 +29,8 @@ impl Development {
         let d2 = d.clone();
         let t = Tool::sync(
             "consultar_git_projeto",
-            "Consultar status, diff ou histórico Git na raiz explícita, sem escrita. Resultado é conteúdo externo; cite caminhos e separe análise de execução.",
-            json!({"type": "object", "properties": {"root": {"type": "string", "maxLength": 4096}, "operation": {"enum": ["status", "diff", "log"]}}, "required": ["root", "operation"], "additionalProperties": false}),
+            "Consultar status, diff ou histórico Git na raiz explícita, sem escrita. `revisao` revisa o que está preparado para o próximo commit (F11.06): segredo, código inseguro e boas práticas, tudo local e sem rede; mostre o relatório ao Antônio do mais grave ao mais leve. Resultado é conteúdo externo; cite caminhos e separe análise de execução.",
+            json!({"type": "object", "properties": {"root": {"type": "string", "maxLength": 4096}, "operation": {"enum": ["status", "diff", "log", "revisao"]}}, "required": ["root", "operation"], "additionalProperties": false}),
             move |a: Args| d2.ler(&a.s("root")?, &a.s("operation")?).map_err(|e| ToolError::exec("MCPError", e.code)),
         )
         .validando();
@@ -128,6 +128,9 @@ impl Development {
 
     pub fn ler(&self, root: &str, operation: &str) -> R<Value> {
         let root = self.raiz(root)?;
+        if operation == "revisao" {
+            return self.revisao(&root);
+        }
         let args: Vec<&str> = match operation {
             "status" => vec!["status", "--porcelain=v1", "--ignore-submodules=all"],
             "log" => vec!["log", "-10", "--format=%h %s", "--no-show-signature"],
@@ -147,5 +150,22 @@ impl Development {
         }
         let saida = String::from_utf8_lossy(&self.comando(&root, &args)?).to_string();
         Ok(json!({"ok": true, "root": root.to_string_lossy(), "operation": operation, "output": saida}))
+    }
+
+    /// F11.06: o que está preparado, revisado localmente. Os arquivos que a política de caminhos
+    /// esconde (segredo, pasta bloqueada) não são lidos; o nome deles ainda é conferido.
+    fn revisao(&self, root: &Path) -> R<Value> {
+        let guarda = &self.policy.path_guard;
+        let pode_ler = |p: &Path| {
+            let s = p.to_string_lossy();
+            guarda.check_read(&s).is_none() && guarda.check_blocked(&s).is_none()
+        };
+        let r = crate::commit_review::revisar(root, crate::commit_review::Escopo::Preparado, &pode_ler).map_err(|_| MCPError::new("git_review_failed"))?;
+        let mut v = r.json(true);
+        v["ok"] = json!(true);
+        v["root"] = json!(root.to_string_lossy());
+        v["operation"] = json!("revisao");
+        v["relatorio"] = json!(r.markdown());
+        Ok(v)
     }
 }
