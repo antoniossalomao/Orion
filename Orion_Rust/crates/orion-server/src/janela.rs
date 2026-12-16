@@ -196,6 +196,9 @@ impl Janela {
                 if let Some(r) = self.canvas_op(other, &arg).await {
                     return r;
                 }
+                if let Some(r) = self.github_op(other, &arg).await {
+                    return r;
+                }
                 // avisos sem efeito aqui (`fechar`); a janela mostra o aviso por conta própria
                 self.extra(other, &arg).await.unwrap_or(Ok(Value::Null))
             }
@@ -437,7 +440,7 @@ impl Janela {
     }
 
     /// Projeto da conversa (os documentos anexados ficam no projeto dela). Conversa nova não tem projeto.
-    async fn projeto_da(&self, conv: &str) -> Option<String> {
+    pub(crate) async fn projeto_da(&self, conv: &str) -> Option<String> {
         let id = self.alias.lock().get(conv).cloned().unwrap_or_else(|| conv.to_string());
         if id.is_empty() || id.starts_with("novo-") {
             return None;

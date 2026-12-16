@@ -4,7 +4,9 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 
 ## [Não lançado]
 
-Nada ainda. A v0.1.0 não foi publicada; o que entrar antes da tag vai na seção dela.
+### Adicionado
+
+- **GitHub no painel do chat (F11.05):** aba GitHub com os pull requests abertos do repositório do projeto, o status de CI de cada um, os checks, o diff com número de linha e as conversas de revisão por linha. Clique numa linha para comentar e responda às conversas sem sair do Orion (com o token do GitHub guardado em Configurações). Links só abrem no github.com.
 
 ## [0.1.0] — 2026-12-12 · V1
 

@@ -15,6 +15,7 @@ pub mod chatmd;
 pub mod ilha;
 pub mod conhecimento;
 pub mod extras;
+pub mod github;
 pub mod link;
 pub mod lista;
 pub mod maestro;

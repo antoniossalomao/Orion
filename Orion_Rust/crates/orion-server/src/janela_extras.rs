@@ -297,7 +297,7 @@ impl Janela {
     }
 }
 
-fn webbrowser_open(url: &str) -> std::io::Result<()> {
+pub(crate) fn webbrowser_open(url: &str) -> std::io::Result<()> {
     #[cfg(windows)]
     let mut c = std::process::Command::new("rundll32");
     #[cfg(windows)]

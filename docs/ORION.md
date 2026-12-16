@@ -1698,7 +1698,7 @@ M1 (v1 Base) ──► M2 (Trabalho & Código: F11-F13)
 - [ ] **F11.02** Painel de Terminal emulado nativo no app iced via pseudo-console do Windows (ConPTY / `iced_term`).
 - [ ] **F11.03** Visualizador de diferenças de código (*diff viewer*) com navegação por blocos modificados e botões de aceite parcial.
 - [ ] **F11.04** Painel de navegação na árvore de arquivos do projeto com filtro dinâmico de `.gitignore`.
-- [ ] **F11.05** Integração bidirecional com GitHub: listagem de pull requests, visualização de status de CI e comentários em linhas de código.
+- [~] **F11.05** Integração bidirecional com GitHub: listagem de pull requests, visualização de status de CI e comentários em linhas de código. *16/12/2026:* aba GitHub no painel do chat (`orion-core/src/github.rs`, `orion-server/src/rotas/github.rs`, `orion-main/src/github.rs`): PRs abertos do `origin` do projeto com CI, checks, diff numerado e conversas por linha; comentário novo por clique na linha e resposta, só com token (D06). Testes contra servidor local; falta o aceite no Windows com o GitHub real. Não é ferramenta do modelo; dar ao agente a leitura de PRs exige registrar a classe no REGRAS.md em PR separado.
 - [ ] **F11.06** Revisão cruzada assistida: o Orion gera relatórios de segurança e boas práticas antes de cada commit.
 - [ ] **F11.07** Extensão leve para VS Code conectada ao núcleo via stdio/loopback seguro.
 

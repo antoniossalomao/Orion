@@ -190,9 +190,10 @@ pub enum Tab {
     Diff,
     Terminal,
     Artifacts,
+    Github,
 }
 
-pub const TABS: [Tab; 5] = [Tab::Context, Tab::Files, Tab::Diff, Tab::Terminal, Tab::Artifacts];
+pub const TABS: [Tab; 6] = [Tab::Context, Tab::Files, Tab::Diff, Tab::Terminal, Tab::Artifacts, Tab::Github];
 
 impl Tab {
     pub fn label(self, en: bool) -> &'static str {
@@ -205,6 +206,7 @@ impl Tab {
             (Tab::Terminal, _) => "Terminal",
             (Tab::Artifacts, false) => "Artefatos",
             (Tab::Artifacts, true) => "Artifacts",
+            (Tab::Github, _) => "GitHub",
         }
     }
 
@@ -216,6 +218,7 @@ impl Tab {
             "ctx-diff" => Tab::Diff,
             "ctx-terminal" => Tab::Terminal,
             "ctx-artefatos" => Tab::Artifacts,
+            "ctx-github" => Tab::Github,
             _ => return None,
         })
     }
@@ -531,6 +534,7 @@ mod tests {
     fn abas_vem_do_nome_da_cena() {
         assert_eq!(Tab::from_scene("ctx-diff"), Some(Tab::Diff));
         assert_eq!(Tab::from_scene("chat"), None);
-        assert_eq!(TABS.len(), 5);
+        assert_eq!(Tab::from_scene("ctx-github"), Some(Tab::Github));
+        assert_eq!(TABS.len(), 6);
     }
 }
