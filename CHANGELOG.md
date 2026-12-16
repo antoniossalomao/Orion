@@ -4,7 +4,10 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 
 ## [Não lançado]
 
-Nada ainda. A v0.1.0 não foi publicada; o que entrar antes da tag vai na seção dela.
+### Adicionado
+
+- **Árvore de arquivos com `.gitignore` (F11.04):** a aba Arquivos do painel do chat segue o `.gitignore` do projeto, relido a cada abertura de pasta; abre qualquer nível, filtra pelo nome em todo o projeto e, com "Ignorados", mostra esmaecido o que o `.gitignore` esconde.
+- **Diff por blocos com aceite parcial (F11.03):** a aba Diff do painel do chat divide a escrita pendente em blocos, navega entre eles (botões ‹ ›, teclas j/k) e deixa aceitar ou recusar cada um (botões ou teclas a/r). "Aplicar 2 de 3 blocos" grava só o que você aceitou; o resto do arquivo fica como estava. Se o arquivo mudou desde que o diff apareceu, o Orion recusa e pede para abrir o diff de novo.
 
 ## [0.1.0] — 2026-12-12 · V1
 
