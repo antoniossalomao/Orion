@@ -939,9 +939,30 @@ fn map_sessoes(v: &Value, now: f64) -> Value {
 }
 
 /// `/projects` → nomes dos projetos ativos.
+/// Revisão antes do commit (F11.06) no formato do cartão: veredito, resumo e até 8 achados.
+fn cartao_revisao(r: &Value) -> Value {
+    let itens: Vec<Value> = arr(r, "achados")
+        .iter()
+        .take(8)
+        .map(|a| {
+            let lugar = match a["linha"].as_u64() {
+                Some(l) => format!("{}:{l}", s(a, "arquivo")),
+                None => s(a, "arquivo").to_string(),
+            };
+            let vezes = a["ocorrencias"].as_u64().filter(|n| *n > 1).map(|n| format!(" (×{n})")).unwrap_or_default();
+            json!({"severity":s(a,"severidade"),"place":lugar,"text":format!("{}{vezes}", s(a, "mensagem"))})
+        })
+        .collect();
+    let resto = arr(r, "achados").len().saturating_sub(itens.len());
+    json!({"verdict":s(r,"veredito"),"summary":s(r,"resumo"),"items":itens,"more":resto})
+}
+
 /// `/approvals` → cartão da página Aprovações (args já vêm redigidos pelo núcleo).
 fn map_aprovacao(a: &Value) -> Value {
-    let fields: Vec<Value> = a["args"].as_object().map(|o| o.iter().map(|(k, v)| json!({"k":k,"v":v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())})).collect()).unwrap_or_default();
+    let mut fields: Vec<Value> = a["args"].as_object().map(|o| o.iter().map(|(k, v)| json!({"k":k,"v":v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())})).collect()).unwrap_or_default();
+    if a["review"].is_object() {
+        fields.push(json!({"k":"revisão","v":s(&a["review"],"resumo")}));
+    }
     json!({"id":s(a,"id"),"head":s(a,"tool"),"time":"","text":s(a,"reason"),"scope":s(a,"risk"),
         "tool":s(a,"tool"),"fields":fields,"conv":s(a,"session_id"),"conv_title":""})
 }
@@ -1057,10 +1078,13 @@ async fn consumir(api: &Api, path: &str, body: Value, delta: &(dyn Fn(&str) + Se
             }
             Chat::Model(m) => r.model = m,
             Chat::Tool(v) => r.tool(&v),
-            Chat::Approval { id, tool, reason, args, .. } => {
+            Chat::Approval { id, tool, reason, args, review, .. } => {
                 r.aprovacao(&tool, &reason, &args);
                 if let Some(a) = r.approval.as_mut() {
                     a["id"] = json!(id);
+                    if review.is_object() {
+                        a["review"] = cartao_revisao(&review);
+                    }
                 }
             }
             Chat::Error(e) if e == "confirmar_envio_privado" => r.private_confirm = true,

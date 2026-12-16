@@ -4,7 +4,9 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 
 ## [Não lançado]
 
-Nada ainda. A v0.1.0 não foi publicada; o que entrar antes da tag vai na seção dela.
+### Adicionado
+
+- **Revisão antes do commit (F11.06):** quando o Orion vai rodar um `git commit`, ele lê antes o que o commit leva e mostra no cartão de aprovação o que achou: segredo (chaves de API, tokens, chave privada, `.env`, `orion.db`), código inseguro (SQL montado com texto, TLS desligado, `unsafe` sem `SAFETY`, HTML sem escapar) e deslizes de boas práticas (`unwrap`, `todo!`, `dbg!`, marcador de conflito). Roda neste computador, sem rede, e o relatório nunca repete o segredo. Com a autorização persistente ligada, um achado crítico ainda faz o Orion pedir sua aprovação antes de commitar. Também dá para pedir a revisão do que está preparado pela consulta Git do projeto (operação `revisao`).
 
 ## [0.1.0] — 2026-12-12 · V1
 

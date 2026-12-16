@@ -677,6 +677,8 @@ pub async fn pendentes(_: Admin, State(st): State<Estado>) -> Json<Value> {
                     "args": orion_policy::redact(&Value::Object(a.args.clone()), 2000),
                     "args_truncated": orion_core::agent::truncado(&a.args),
                     "expires_at": a.expires_at,
+                    // F11.06: revisão do commit que este pedido vai fazer, quando houver
+                    "review": st.agent.as_ref().and_then(|ag| ag.revisao_da_aprovacao(&a.id)),
                 })
             })
             .collect(),

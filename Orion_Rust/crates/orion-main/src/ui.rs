@@ -694,7 +694,7 @@ fn sample_chat() -> Vec<Message> {
                 crate::model::Tool { name: "Ler arquivo".into(), detail: "crates/orion-app/src/island.rs".into(), done: true },
                 crate::model::Tool { name: "Buscar no vault".into(), detail: "“decisões da interface”".into(), done: true },
             ],
-            approval: Some(crate::model::Approval { id: "ap-1".into(), title: "Criar o crate orion-main".into(), detail: "Orion_Rust/crates/orion-main/".into(), decision: None }),
+            approval: Some(crate::model::Approval { id: "ap-1".into(), title: "Criar o crate orion-main".into(), detail: "Orion_Rust/crates/orion-main/".into(), decision: None, review: None }),
             private: None,
             model: "Claude Opus 5.5".into(),
         },
@@ -1206,6 +1206,24 @@ fn Bubble(ctx: Ctx, index: usize, m: Message) -> Element {
                         },
                         Some(true) => rsx! { span { class: "res ok", {icon("check")} {tr(en, "Aprovado", "Approved")} } },
                         Some(false) => rsx! { span { class: "res no", {icon("x")} {tr(en, "Negado", "Denied")} } },
+                    }
+                    if let Some(r) = a.review.clone() {
+                        div { class: "rev {r.verdict}",
+                            div { class: "rev-h",
+                                span { class: "rev-t", {tr(en, "Revisão antes do commit", "Pre-commit review")} }
+                                span { class: "rev-s", "{r.summary}" }
+                            }
+                            for (i, it) in r.items.iter().enumerate() {
+                                div { class: "rev-i {it.severity}", key: "{i}",
+                                    i { class: "sev" }
+                                    span { class: "rev-p", "{it.place}" }
+                                    span { class: "rev-x", "{it.text}" }
+                                }
+                            }
+                            if r.more > 0 {
+                                div { class: "rev-more", {if en { format!("and {} more", r.more) } else { format!("e mais {}", r.more) }} }
+                            }
+                        }
                     }
                 }
             }
