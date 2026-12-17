@@ -6,6 +6,7 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 
 ### Adicionado
 
+- **Filtros e linha do tempo no grafo da Memória (F16.05, F16.06):** cada filtro de tipo mostra quantas notas tem, e tipo sem nota some. Clicar num tipo da legenda mostra só ele e enquadra; clicar de novo (ou em "Só …") volta aos filtros de antes. Acima da régua de data aparecem as notas de cada dia; o play mostra o vault crescendo dia a dia, e as notas do dia escolhido ganham um anel fino.
 - **Rotina disparada por pasta (F12.06):** uma rotina pode ter o gatilho `{tipo: pasta, valor: "~/Downloads"}`. Quando algo entra, muda ou sai da pasta e ela fica parada por 10 s, o Orion roda a rotina concedida (no máximo uma vez por minuto) e avisa com a contagem ("2 novos"). Só olha nome, tamanho e data dos arquivos soltos, nunca abre arquivo; pasta bloqueada não é vigiada; não perturbe e pânico seguram.
 - **Tempo no briefing da manhã (F12.07):** com "Tempo no briefing" ligado, o briefing traz a temperatura agora, a máxima, a mínima e a chance de chuva da sua cidade (Open-Meteo; sai só o nome da cidade). Ligar o briefing agora sugere 7h.
 - **Conversa tem prioridade (F13.04):** enquanto você conversa com o Orion (chat, voz, Telegram ou canvas), as tarefas pesadas em segundo plano cedem a vez: a fila não começa tarefa nova, as que rodam ficam pausadas no fim do passo atual e a pesquisa noturna e o resumo das conversas esperam. Dois minutos depois da última resposta, tudo volta de onde parou, e o tempo pausado não conta no limite de minutos da tarefa.

@@ -63,6 +63,28 @@ html, body { background: #05060a; }
 .time { display: flex; align-items: center; gap: 14px; padding: 10px 22px 16px; font: 400 12.5px var(--font); color: var(--mute); }
 .time input { flex: 1; -webkit-appearance: none; appearance: none; height: 3px; border-radius: 3px; background: rgba(255,255,255,.1); outline: none; }
 .time input::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%; background: var(--acc); box-shadow: 0 0 12px var(--glow); border: 0; }
+/* filtros (F16.06): contagem por tipo no chip; a legenda isola um tipo com um clique */
+.flt .n { font-size: 11.5px; color: var(--mute); font-variant-numeric: tabular-nums; }
+.flt.off .n { opacity: .6; }
+.flt.solo { color: var(--ink); border-color: rgba(255,255,255,.18); gap: 6px; padding-right: 8px; }
+.flt.solo svg.i { width: 12px; height: 12px; color: var(--mute); }
+.legend .lg { display: flex; align-items: center; gap: 7px; padding: 3px 6px; margin: -3px -6px; border-radius: 8px; color: var(--mute); font-size: 12px; pointer-events: auto; transition: color .2s, background .2s, opacity .2s; }
+.legend .lg:hover { color: var(--ink2); background: rgba(255,255,255,.04); }
+.legend .lg.off { opacity: .45; }
+.legend .lg.on { color: var(--ink); }
+.legend .lg i { width: 7px; height: 7px; border-radius: 50%; background: var(--c); }
+/* linha do tempo (F16.05): notas por dia acima da régua, play e quantas nasceram no dia da alça */
+.time .track { flex: 1; display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.time .hist { display: flex; align-items: flex-end; gap: 1px; height: 22px; padding: 0 6px; }
+.time .hist i { flex: 1; min-width: 1px; max-width: 8px; margin: 0 auto; border-radius: 1px; background: rgba(255,255,255,.07); transition: background .2s; }
+.time .hist i.on { background: rgba(255,255,255,.2); }
+.time .hist i.cur { background: var(--acc); }
+.time .track input { flex: none; width: 100%; }
+.time .play { width: 28px; height: 28px; }
+.time .play svg.i { width: 13px; height: 13px; }
+.time .play.on { color: var(--ink); background: rgba(255,255,255,.06); }
+.time .ate { white-space: nowrap; }
+.time .ate b { font-weight: 400; color: var(--ink2); }
 .det { position: absolute; top: 4px; right: 22px; width: 300px; max-height: calc(100% - 90px); overflow-y: auto; padding: 18px 18px 16px; border: 1px solid rgba(255,255,255,.08); border-radius: 16px;
   background: rgba(8,10,15,.78); backdrop-filter: blur(10px); box-shadow: 0 24px 60px -24px #000; animation: rise .3s var(--ease) both; }
 .det::-webkit-scrollbar { width: 5px; } .det::-webkit-scrollbar-thumb { background: var(--line2); border-radius: 5px; }

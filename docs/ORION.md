@@ -1764,8 +1764,8 @@ M1 (v1 Base) ──► M2 (Trabalho & Código: F11-F13)
 - [ ] **F16.02** Pipeline de renderização 3D nativa sobre `wgpu` com suporte a câmera orbital, rotação, zoom suave e iluminação espacial.
 - [ ] **F16.03** Simulação de física de nós em GPU via Compute Shader implementando o algoritmo de árvore Barnes-Hut.
 - [ ] **F16.04** Capacidade de renderização com desempenho estável a 60 fps em grafos massivos contendo de 1.000 a 10.000 nós e arestas.
-- [ ] **F16.05** Visualização em linha do tempo tridimensional (*Timeline 3D*) mostrando a evolução temporal das memórias e conexões do vault.
-- [ ] **F16.06** Filtros dinâmicos por tipos de nós (Projetos, Fatos, Pessoas, Conceitos, Decisões) com isolamento instantâneo de agrupamentos (*clusters*).
+- [~] **F16.05** Visualização em linha do tempo tridimensional (*Timeline 3D*) mostrando a evolução temporal das memórias e conexões do vault. *Desde 17/12/2026, no grafo atual (`orion-inicio/assets/memoria.js`, canvas): barras com as notas de cada dia acima da régua de data, play que faz o vault crescer dia a dia (régua inteira em ~12 s), anel fino nas notas que nasceram no dia da alça e "+N neste dia"; sem nenhuma data, a régua some. A versão em wgpu fica com a F16.02. Visto só no Linux (JS simulado em Node); falta ver na janela do Windows.*
+- [~] **F16.06** Filtros dinâmicos por tipos de nós (Projetos, Fatos, Pessoas, Conceitos, Decisões) com isolamento instantâneo de agrupamentos (*clusters*). *Desde 17/12/2026, sobre os 7 tipos que o grafo já usa (Projeto a Relatório; o grafo do núcleo mapeia fatos, tópicos e conversas neles): cada chip mostra quantas notas o tipo tem até a data da régua, tipo sem nota no vault some dos chips e da legenda, e um clique na legenda isola o tipo e enquadra ("Só Pesquisas" volta aos filtros de antes). Tipos próprios de Pessoas e Decisões não existem nos dados; ficam para quando o núcleo os mandar. Falta ver na janela do Windows.*
 
 ---
 
