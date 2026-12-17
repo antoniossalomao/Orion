@@ -278,7 +278,7 @@ pub async fn turno_de_voz(
 
     let mut pedacos = String::new();
     let mut aprovacoes = vec![];
-    let mut stream = ag.run(TurnRequest {
+    let mut stream = ag.run_interativo(TurnRequest {
         channel: CANAL.into(),
         text: texto,
         expected_session: session_id,

@@ -332,7 +332,7 @@ async fn run_turn(st: &Estado, ws: &str, node: &orion_core::canvas::Node, text: 
         let mut out = String::new();
         let mut error = None;
         let consume = async {
-            let mut ev = agent.run(req);
+            let mut ev = agent.run_interativo(req);
             while let Some(e) = ev.next().await {
                 match e.kind {
                     "text" => out += e.data["text"].as_str().unwrap_or(""),
