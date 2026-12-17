@@ -139,7 +139,7 @@ fn opcionais(s: &Settings) -> Vec<Checagem> {
         }
     }
     if s.screen_memory {
-        if crate::ocr_windows::disponivel() {
+        if crate::tela_windows::ocr_disponivel() {
             out.push(c("memória da tela", Nivel::Ok, format!("OCR do Windows, guarda {} dia(s)", s.screen_retention_days)));
         } else if which("tesseract").is_some() {
             out.push(c("memória da tela", Nivel::Ok, format!("OCR local (tesseract), guarda {} dia(s)", s.screen_retention_days)));

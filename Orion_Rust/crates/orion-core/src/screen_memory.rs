@@ -7,7 +7,10 @@
 //!   sistema; fora dele, ou sem pacote de idioma, o tesseract); o texto vai para o SQLite
 //!   (`screen_log`, com busca FTS5 e cifrado junto com o banco quando o Orion usa SQLCipher),
 //!   apagado depois de `ORION_SCREEN_RETENTION_DAYS`;
-//! - intervalo longo (5 min por padrão, mínimo 1 min), pausa por comando e por API;
+//! - um quadro a cada 5 s por padrão (F20.02, escolha do Antônio em 17/12/2026; mínimo 5 s), só se
+//!   houve tecla ou mouse desde o quadro anterior; pausa por comando e por API. No Windows tudo é
+//!   chamada direta ao sistema (`tela_windows.rs`): a imagem fica só na memória, nunca em disco, e
+//!   tela com os mesmos pixels nem passa pelo OCR;
 //! - janelas excluídas: se o título (ou o programa) da janela ativa casa com a lista de exclusão, a
 //!   captura nem acontece. Se o título não pode ser lido, a captura também não acontece (falha
 //!   fechada), a menos que você libere `ORION_SCREEN_ALLOW_UNKNOWN_TITLE`;
@@ -29,7 +32,7 @@ use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 pub const PAUSA: &str = "tela:pausa";
-pub const MIN_INTERVALO_S: u64 = 60;
+pub const MIN_INTERVALO_S: u64 = 5;
 pub const MAX_TEXTO: usize = 4000;
 pub const MIN_TEXTO: usize = 30;
 /// Acima disso o texto novo conta como o mesmo quadro (F20: deduplicação por similaridade).
@@ -51,10 +54,6 @@ pub const JANELAS_PRIVADAS: &[&str] = &[
 static CPF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b").unwrap());
 static CARTAO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(?:\d[ -]?){13,19}\b").unwrap());
 
-const PS_JANELA: &str = "Add-Type @\"\nusing System; using System.Runtime.InteropServices; using System.Text;\npublic class W {\n  [DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow();\n  [DllImport(\"user32.dll\")] public static extern int GetWindowText(\n    IntPtr h, StringBuilder s, int n); }\n\"@;\n$sb = New-Object System.Text.StringBuilder 256;[void][W]::GetWindowText([W]::GetForegroundWindow(), $sb, 256); $sb.ToString()";
-const PS_PROCESSO: &str = "Add-Type @\"\nusing System; using System.Runtime.InteropServices;\npublic class P {\n  [DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow();\n  [DllImport(\"user32.dll\")] public static extern uint GetWindowThreadProcessId(\n    IntPtr h, out uint pid); }\n\"@;\n$p = 0; [void][P]::GetWindowThreadProcessId([P]::GetForegroundWindow(), [ref]$p);if ($p) { (Get-Process -Id $p -ErrorAction SilentlyContinue).ProcessName }";
-/// Windows: a estação de entrada some (OpenInputDesktop falha) quando a tela está bloqueada.
-const PS_BLOQUEIO: &str = "Add-Type @\"\nusing System; using System.Runtime.InteropServices;\npublic class L {\n  [DllImport(\"user32.dll\")] public static extern IntPtr OpenInputDesktop(\n    uint f, bool i, uint a);\n  [DllImport(\"user32.dll\")] public static extern bool CloseDesktop(IntPtr h); }\n\"@;\n$d = [L]::OpenInputDesktop(0, $false, 0x0100);if ($d -eq [IntPtr]::Zero) { 'locked' } else { [void][L]::CloseDesktop($d); 'unlocked' }";
 const JXA_BLOQUEIO: &str = "ObjC.import(\"CoreGraphics\");var d = ObjC.deepUnwrap(ObjC.castRefToObject($.CGSessionCopyCurrentDictionary()));(d && d.CGSSessionScreenIsLocked) ? 'locked' : 'unlocked'";
 
 /// "KeePassXC.exe" → "keepassxc": compara sem caixa nem extensão.
@@ -67,11 +66,6 @@ pub fn parse_lista(bruto: &str) -> Vec<String> {
     bruto.split(';').map(|p| p.trim().to_lowercase()).filter(|p| !p.is_empty()).collect()
 }
 
-fn ps(script: &str) -> Option<Vec<String>> {
-    let exe = which("pwsh").or_else(|| which("powershell"))?.to_string_lossy().into_owned();
-    Some(vec![exe, "-NoProfile".into(), "-NonInteractive".into(), "-Command".into(), script.into()])
-}
-
 fn rodar_texto(argv: &[String]) -> Option<String> {
     let r = rodar(argv, None, Duration::from_secs(10), None).ok()?;
     (r.codigo == Some(0)).then(|| String::from_utf8_lossy(&r.stdout).trim().to_string()).filter(|s| !s.is_empty())
@@ -79,9 +73,10 @@ fn rodar_texto(argv: &[String]) -> Option<String> {
 
 /// Título da janela ativa, ou `None` se este sistema não consegue dizer (Wayland, sem xdotool).
 pub fn titulo_da_janela() -> Option<String> {
-    let argv = if cfg!(windows) {
-        ps(PS_JANELA)?
-    } else if cfg!(target_os = "macos") {
+    if cfg!(windows) {
+        return crate::tela_windows::titulo_em_foco();
+    }
+    let argv = if cfg!(target_os = "macos") {
         vec!["osascript".into(), "-e".into(), "tell application \"System Events\" to get name of first application process whose frontmost is true".into()]
     } else if which("xdotool").is_some() {
         vec!["xdotool".into(), "getactivewindow".into(), "getwindowname".into()]
@@ -95,7 +90,7 @@ pub fn titulo_da_janela() -> Option<String> {
 /// o título muda, o programa não.
 pub fn app_em_foco() -> Option<String> {
     if cfg!(windows) {
-        return rodar_texto(&ps(PS_PROCESSO)?);
+        return crate::tela_windows::programa_em_foco();
     }
     if cfg!(target_os = "macos") {
         return titulo_da_janela();
@@ -111,9 +106,10 @@ pub fn app_em_foco() -> Option<String> {
 /// `true` se a tela está bloqueada, `false` se não, `None` se este sistema não consegue dizer. Quem
 /// chama trata `None` como bloqueada (falha fechada).
 pub fn tela_bloqueada() -> Option<bool> {
-    let saida = if cfg!(windows) {
-        rodar_texto(&ps(PS_BLOQUEIO)?)
-    } else if cfg!(target_os = "macos") {
+    if cfg!(windows) {
+        return crate::tela_windows::bloqueada();
+    }
+    let saida = if cfg!(target_os = "macos") {
         rodar_texto(&["osascript".into(), "-l".into(), "JavaScript".into(), "-e".into(), JXA_BLOQUEIO.into()])
     } else if which("loginctl").is_some() {
         let sessao = std::env::var("XDG_SESSION_ID").unwrap_or_else(|_| "auto".into());
@@ -154,9 +150,10 @@ pub fn similaridade(a: &str, b: &str) -> f32 {
         .ratio()
 }
 
-/// OCR local: primeiro o do Windows (F20.03), depois o tesseract. Devolve o texto e o motor usado.
+/// OCR local de um arquivo: primeiro o do Windows (F20.03), depois o tesseract. Devolve o texto e o
+/// motor usado.
 pub fn ocr_local(imagem: &Path, langs: &str) -> Option<(String, &'static str)> {
-    if let Some(t) = crate::ocr_windows::ocr(imagem) {
+    if let Some(t) = crate::tela_windows::ocr_arquivo(imagem) {
         return Some((t, "windows"));
     }
     ocr_tesseract(imagem, langs).map(|t| (t, "tesseract"))
@@ -208,6 +205,7 @@ pub struct Stats {
     pub iguais: u64,
     pub bloqueada: u64,
     pub privadas: u64,
+    pub paradas: u64,
     pub motor: &'static str,
 }
 
@@ -223,6 +221,11 @@ pub struct ScreenMemory {
     ocr_langs: String,
     ultima: Mutex<f64>,
     ultimo_texto: Mutex<String>,
+    /// Resumo numérico dos pixels do último quadro (nunca a imagem).
+    ultimo_quadro: Mutex<u64>,
+    /// Última tecla ou mouse vista pelo Windows no quadro anterior.
+    ultima_entrada: Mutex<Option<u32>>,
+    rodando: std::sync::atomic::AtomicBool,
     dia_poda: Mutex<String>,
     pub stats: Mutex<Stats>,
     /// E10.10: escudo de foco (REGRAS.md: o escudo de foco pergunta; nunca bloqueia, fecha nem segura nada).
@@ -242,6 +245,9 @@ impl ScreenMemory {
             ocr_langs: ocr_langs.into(),
             ultima: Mutex::new(f64::NEG_INFINITY),
             ultimo_texto: Mutex::new(String::new()),
+            ultimo_quadro: Mutex::new(0),
+            ultima_entrada: Mutex::new(None),
+            rodando: std::sync::atomic::AtomicBool::new(false),
             dia_poda: Mutex::new(String::new()),
             stats: Mutex::new(Stats::default()),
             on_capture: Mutex::new(None),
@@ -260,8 +266,19 @@ impl ScreenMemory {
         !self.pausada() && crate::util::agora() - *self.ultima.lock() >= self.interval_s as f64
     }
 
-    /// Faz UMA captura (bloqueante). Devolve o que aconteceu, nunca o conteúdo.
+    /// Faz UMA captura (bloqueante). Devolve o que aconteceu, nunca o conteúdo. Duas ao mesmo tempo
+    /// não acontecem: a segunda volta "ocupada".
     pub fn run(&self) -> String {
+        use std::sync::atomic::Ordering;
+        if self.rodando.swap(true, Ordering::AcqRel) {
+            return "ocupada".into();
+        }
+        let r = self.capturar_uma();
+        self.rodando.store(false, Ordering::Release);
+        r
+    }
+
+    fn capturar_uma(&self) -> String {
         *self.ultima.lock() = crate::util::agora();
         self.podar();
         // tela bloqueada (ou sem como saber, a menos que você libere): nem captura (E5.3)
@@ -269,6 +286,15 @@ impl ScreenMemory {
         if bloqueio == Some(true) || (bloqueio.is_none() && !self.allow_unknown) {
             self.stats.lock().bloqueada += 1;
             return "bloqueada".into();
+        }
+        // ninguém mexeu no teclado nem no mouse desde o quadro anterior: nada novo para ler
+        if let Some(entrada) = crate::tela_windows::ultima_entrada() {
+            let mut u = self.ultima_entrada.lock();
+            if *u == Some(entrada) {
+                self.stats.lock().paradas += 1;
+                return "parada".into();
+            }
+            *u = Some(entrada);
         }
         let titulo = match titulo_da_janela() {
             Some(t) => t,
@@ -304,7 +330,18 @@ impl ScreenMemory {
                 }
             }
         }
-        let bruto = {
+        let bruto = match crate::tela_windows::ler_tela(&self.ultimo_quadro) {
+            crate::tela_windows::Quadro::Texto(t) => Some(Some((t, "windows"))),
+            crate::tela_windows::Quadro::Igual => {
+                self.stats.lock().iguais += 1;
+                return "igual".into();
+            }
+            crate::tela_windows::Quadro::Falhou => return "captura_falhou".into(),
+            crate::tela_windows::Quadro::Indisponivel => None,
+        };
+        let bruto = if let Some(b) = bruto {
+            b
+        } else {
             let Ok(tmp) = tempfile_dir() else { return "captura_falhou".into() };
             let arquivo = tmp.join("t.jpg");
             let r = if !capturar_tela(&arquivo) || !arquivo.is_file() { None } else { Some(ocr_local(&arquivo, &self.ocr_langs)) };
@@ -366,7 +403,7 @@ impl ScreenMemory {
         json!({
             "ligada": true, "pausada": self.pausada(), "registros": self.memory.screen_count(0.0), "hoje": self.memory.screen_count(crate::util::agora() - 86400.0),
             "gravadas": s.gravadas, "excluidas": s.excluidas, "sem_titulo": s.sem_titulo, "ocr_falhou": s.ocr_falhou, "iguais": s.iguais, "bloqueada": s.bloqueada,
-            "privadas": s.privadas, "ocr": if s.motor.is_empty() { Value::Null } else { json!(s.motor) },
+            "privadas": s.privadas, "paradas": s.paradas, "ocr": if s.motor.is_empty() { Value::Null } else { json!(s.motor) },
         })
     }
 }

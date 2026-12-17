@@ -126,7 +126,7 @@ impl RuntimePreferences {
             ),
             (
                 self.screen_interval_s as f64,
-                60.0,
+                5.0,
                 3600.0,
                 "screen_interval_s",
             ),

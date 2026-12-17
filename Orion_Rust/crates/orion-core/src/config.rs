@@ -597,7 +597,7 @@ impl Settings {
             command_history: e.b("command_history", false)?,
             telegram_voice_reply: e.b("telegram_voice_reply", false)?,
             screen_memory: e.b("screen_memory", false)?,
-            screen_interval_s: e.num("screen_interval_s", 300u64, Some(60), Some(3600))?,
+            screen_interval_s: e.num("screen_interval_s", 5u64, Some(5), Some(3600))?,
             screen_retention_days: e.num("screen_retention_days", 7i64, Some(1), Some(90))?,
             screen_exclude: e
                 .s("screen_exclude", "senha;password;passwd;banco;bank;bitwarden;1password;keepass;lastpass;nubank;login;token;pix;cartão;cartao;cpf"),

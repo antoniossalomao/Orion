@@ -134,6 +134,8 @@ pub struct JobRunner {
     sleep: Option<Arc<crate::memory::sleep::SleepCycle>>,
     research: Option<Arc<crate::research::NightResearch>>,
     screen: Option<Arc<crate::screen_memory::ScreenMemory>>,
+    /// `run_forever` roda a memória da tela no próprio laço (5 s não cabem no tick de 30 s).
+    tela_em_laco: std::sync::atomic::AtomicBool,
     vida: Option<Arc<crate::vida::VidaJobs>>,
     downloads: Option<Arc<crate::downloads::Downloads>>,
     historicos: Option<Arc<crate::historicos::Historicos>>,
@@ -184,6 +186,7 @@ impl JobRunner {
             sleep: None,
             research: None,
             screen: None,
+            tela_em_laco: std::sync::atomic::AtomicBool::new(false),
             vida: None,
             downloads: None,
             historicos: None,
@@ -345,10 +348,8 @@ impl JobRunner {
                 }
             }
         }
-        // pânico corta e não perturbe pausa a memória da tela
-        let suspensa = self.modos.as_ref().is_some_and(|m| m.panico() || m.nao_perturbe());
-        if let Some(t) = self.screen.clone().filter(|t| !suspensa && t.devida()) {
-            rel.tela = tokio::task::spawn_blocking(move || t.run()).await.ok();
+        if !self.tela_em_laco.load(std::sync::atomic::Ordering::Acquire) {
+            rel.tela = self.rodar_tela().await;
         }
         if let Some(sono) = self.sleep.clone().filter(|s| s.devida()) {
             if self.pode(&mut rel, "o ciclo de sono", &["gateway"]) {
@@ -833,14 +834,37 @@ impl JobRunner {
         json!({"ativo": true, "ultima_rodada": *self.ultima_rodada.lock(), "erros": *self.ultimos_erros.lock()})
     }
 
-    /// Laço do lifespan: primeira rodada depois de `tick_s` (a subida não espera job).
+    /// Uma captura da memória da tela, se estiver na hora. Pânico corta e não perturbe pausa.
+    async fn rodar_tela(&self) -> Option<String> {
+        let suspensa = self.modos.as_ref().is_some_and(|m| m.panico() || m.nao_perturbe());
+        let t = self.screen.clone().filter(|t| !suspensa && t.devida())?;
+        tokio::task::spawn_blocking(move || t.run()).await.ok()
+    }
+
+    /// Laço do lifespan: primeira rodada depois de `tick_s` (a subida não espera job). A memória da
+    /// tela tem laço próprio, conferido a cada segundo, para o intervalo de 5 s valer de verdade.
     pub async fn run_forever(self: Arc<Self>, tick_s: f64) {
-        loop {
-            tokio::time::sleep(std::time::Duration::from_secs_f64(tick_s)).await;
-            let rel = self.tick().await;
-            if !rel.erros.is_empty() {
-                tracing::warn!("jobs com erro: {}", rel.erros.join("; "));
-            }
+        if self.screen.is_some() {
+            self.tela_em_laco.store(true, std::sync::atomic::Ordering::Release);
         }
+        let principal = async {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs_f64(tick_s)).await;
+                let rel = self.tick().await;
+                if !rel.erros.is_empty() {
+                    tracing::warn!("jobs com erro: {}", rel.erros.join("; "));
+                }
+            }
+        };
+        let tela = async {
+            if self.screen.is_none() {
+                return;
+            }
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                let _ = self.rodar_tela().await;
+            }
+        };
+        tokio::join!(principal, tela);
     }
 }
