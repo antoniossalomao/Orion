@@ -5,6 +5,10 @@
 //! de leitura. O que ele julgar útil fazer vira uma proposta (texto, depois de `PROPOSTAS:`) que
 //! você aceita ou descarta item a item; aceitar devolve o texto para o campo de mensagem, e aí vale
 //! a política de sempre. Tetos: passos, minutos e cota gratuita (REGRAS.md: custo zero).
+//!
+//! F13.04: enquanto você conversa com o Orion, a fila não começa tarefa nova e as que rodam ficam
+//! `pausada` no próximo passo; quando a conversa esfria, voltam a `rodando` de onde pararam. O
+//! tempo parado não conta no teto de minutos.
 
 use crate::agent::{Agent, TurnRequest};
 use crate::modos::Modos;
@@ -85,6 +89,8 @@ pub struct TarefasBg {
     /// Ler-modificar-gravar das propostas: dois cliques ao mesmo tempo não apagam a decisão um do outro.
     decisoes: Mutex<()>,
     retentativa: std::sync::atomic::AtomicBool,
+    /// Já há quem espere a conversa esfriar para drenar a fila (F13.04); nunca mais de um.
+    esperando_conversa: std::sync::atomic::AtomicBool,
 }
 
 fn linha(r: &serde_json::Map<String, Value>) -> Value {
@@ -98,7 +104,7 @@ fn linha(r: &serde_json::Map<String, Value>) -> Value {
 
 impl TarefasBg {
     pub fn new(memory: Arc<Store>, ops: Arc<Operations>, agent: Arc<Agent>, custos: Option<Arc<Custos>>, modos: Option<Arc<Modos>>) -> Self {
-        TarefasBg { memory, ops, agent, custos, modos, tarefas: Mutex::new(HashMap::new()), drenagem: Mutex::new(()), decisoes: Mutex::new(()), retentativa: std::sync::atomic::AtomicBool::new(false) }
+        TarefasBg { memory, ops, agent, custos, modos, tarefas: Mutex::new(HashMap::new()), drenagem: Mutex::new(()), decisoes: Mutex::new(()), retentativa: std::sync::atomic::AtomicBool::new(false), esperando_conversa: std::sync::atomic::AtomicBool::new(false) }
     }
 
     pub fn criar(self: &Arc<Self>, objetivo: &str, max_passos: i64, max_min: i64) -> Result<Value, TarefaBgError> {
@@ -129,12 +135,12 @@ impl TarefasBg {
         self.obter(tid)
     }
 
-    /// Ao abrir o Orion: o que estava rodando quando ele fechou fica `interrompida` (não recomeça
-    /// sozinho no meio) e a fila volta a andar.
+    /// Ao abrir o Orion: o que estava rodando (ou pausado pela conversa) quando ele fechou fica
+    /// `interrompida` (não recomeça sozinho no meio) e a fila volta a andar.
     pub fn retomar_fila(self: &Arc<Self>) {
         let agora = self.memory.now();
         let r = self.memory.tx(|c| {
-            c.execute("UPDATE background_tasks SET status='interrompida', finished_at=? WHERE status='rodando'", orion_store::rusqlite::params![agora])?;
+            c.execute("UPDATE background_tasks SET status='interrompida', finished_at=? WHERE status IN ('rodando','pausada')", orion_store::rusqlite::params![agora])?;
             Ok(())
         });
         if let Err(e) = r {
@@ -158,6 +164,19 @@ impl TarefasBg {
         });
     }
 
+    /// Drena a fila assim que a conversa esfriar (F13.04); nunca mais de uma espera agendada.
+    fn depois_da_conversa(self: &Arc<Self>) {
+        if self.esperando_conversa.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        let me = self.clone();
+        tokio::spawn(async move {
+            me.agent.conversa.ceder().await;
+            me.esperando_conversa.store(false, std::sync::atomic::Ordering::SeqCst);
+            me.proxima();
+        });
+    }
+
     fn rodando(&self) -> usize {
         self.tarefas.lock().values().filter(|t| !t.is_finished()).count()
     }
@@ -171,6 +190,14 @@ impl TarefasBg {
             let segura = self.modos.as_ref().is_some_and(|m| m.panico()) || self.custos.as_ref().is_some_and(|c| !c.pode_usar("gateway", true, "a tarefa em segundo plano"));
             if segura {
                 self.tentar_depois();
+                return;
+            }
+            // você está conversando: a tarefa nova espera a conversa esfriar (F13.04)
+            if self.agent.conversa.conversando() {
+                let tem_fila = self.memory.query("SELECT id FROM background_tasks WHERE status='na_fila' LIMIT 1", &[]).is_ok_and(|r| !r.is_empty());
+                if tem_fila {
+                    self.depois_da_conversa();
+                }
                 return;
             }
             let Ok(rows) = self.memory.query("SELECT * FROM background_tasks WHERE status='na_fila' ORDER BY id LIMIT 1", &[]) else { return };
@@ -198,34 +225,59 @@ impl TarefasBg {
         let mut texto = String::new();
         let mut passos = 0i64;
         let mut status = "concluida";
-        let consumir = async {
-            // um canal por tarefa: com várias rodando juntas, cada uma tem a sua conversa
-            let canal = format!("{CANAL}:{tid}");
-            let _ = self.memory.new_session(&canal, Some(&format!("Tarefa: {objetivo}").chars().take(120).collect::<String>()), None);
-            let req = TurnRequest { channel: canal, text: prompt(&objetivo), read_only: true, ..Default::default() };
-            let mut eventos = self.agent.run(req);
-            while let Some(ev) = eventos.next().await {
-                match ev.kind {
-                    "text" => texto += ev.data["text"].as_str().unwrap_or(""),
-                    "tool" if matches!(ev.data.get("decision").and_then(Value::as_str), None | Some("allow")) => {
+        // o prazo anda só enquanto a tarefa roda: cada pausa pela conversa o empurra para frente
+        let mut prazo = tokio::time::Instant::now() + std::time::Duration::from_secs((max_min * 60) as u64);
+        prazo += self.ceder(tid).await;
+        // um canal por tarefa: com várias rodando juntas, cada uma tem a sua conversa
+        let canal = format!("{CANAL}:{tid}");
+        let _ = self.memory.new_session(&canal, Some(&format!("Tarefa: {objetivo}").chars().take(120).collect::<String>()), None);
+        let req = TurnRequest { channel: canal, text: prompt(&objetivo), read_only: true, ..Default::default() };
+        let mut eventos = self.agent.run(req);
+        loop {
+            let ev = match tokio::time::timeout_at(prazo, eventos.next()).await {
+                Err(_) => {
+                    status = "estourou_tempo";
+                    break;
+                }
+                Ok(None) => break,
+                Ok(Some(ev)) => ev,
+            };
+            match ev.kind {
+                "text" => texto += ev.data["text"].as_str().unwrap_or(""),
+                "tool" => {
+                    if matches!(ev.data.get("decision").and_then(Value::as_str), None | Some("allow")) {
                         passos += 1;
                         if passos > max_passos {
                             status = "estourou_passos";
-                            return;
+                            break;
                         }
                     }
-                    "error" => {
-                        texto += &format!("\n(erro: {})", ev.data["message"].as_str().unwrap_or("?"));
-                        status = "falhou";
-                    }
-                    _ => {}
+                    // fim de um passo: nada aberto com o modelo nem com ferramenta, bom ponto para ceder
+                    prazo += self.ceder(tid).await;
                 }
+                "error" => {
+                    texto += &format!("\n(erro: {})", ev.data["message"].as_str().unwrap_or("?"));
+                    status = "falhou";
+                }
+                _ => {}
             }
-        };
-        if tokio::time::timeout(std::time::Duration::from_secs((max_min * 60) as u64), consumir).await.is_err() {
-            status = "estourou_tempo";
         }
         self.fechar(tid, &objetivo, &texto, status);
+    }
+
+    /// Se você está conversando, marca a tarefa `pausada`, espera a conversa esfriar e volta a
+    /// `rodando` (F13.04). Devolve o tempo parado. O UPDATE só vale de `rodando` para `pausada` e
+    /// de volta: um cancelamento no meio não é desfeito.
+    async fn ceder(&self, tid: i64) -> std::time::Duration {
+        if !self.agent.conversa.conversando() {
+            return std::time::Duration::ZERO;
+        }
+        let _ = self.memory.tx(|c| Ok(c.execute("UPDATE background_tasks SET status='pausada' WHERE id=? AND status='rodando'", orion_store::rusqlite::params![tid])?));
+        tracing::info!(target: "orion.audit", "tarefa_bg_pausada id={tid}");
+        let parado = self.agent.conversa.ceder().await;
+        let _ = self.memory.tx(|c| Ok(c.execute("UPDATE background_tasks SET status='rodando' WHERE id=? AND status='pausada'", orion_store::rusqlite::params![tid])?));
+        tracing::info!(target: "orion.audit", "tarefa_bg_retomada id={tid} parada_s={}", parado.as_secs());
+        parado
     }
 
     fn fechar(&self, tid: i64, objetivo: &str, texto: &str, status: &str) {
@@ -235,7 +287,7 @@ impl TarefasBg {
         let agora = self.memory.now();
         let r = self.memory.tx(|c| {
             c.execute(
-                "UPDATE background_tasks SET status=?, report=?, proposals=?, finished_at=? WHERE id=? AND status='rodando'",
+                "UPDATE background_tasks SET status=?, report=?, proposals=?, finished_at=? WHERE id=? AND status IN ('rodando','pausada')",
                 orion_store::rusqlite::params![status, rel, json!(propostas).to_string(), agora, tid],
             )?;
             Ok(())
@@ -283,7 +335,7 @@ impl TarefasBg {
         }
         let agora = self.memory.now();
         self.memory.tx(|c| {
-            c.execute("UPDATE background_tasks SET status='cancelada', finished_at=? WHERE id=? AND status IN ('rodando','na_fila')", orion_store::rusqlite::params![agora, tid])?;
+            c.execute("UPDATE background_tasks SET status='cancelada', finished_at=? WHERE id=? AND status IN ('rodando','pausada','na_fila')", orion_store::rusqlite::params![agora, tid])?;
             Ok(())
         })?;
         Ok(())

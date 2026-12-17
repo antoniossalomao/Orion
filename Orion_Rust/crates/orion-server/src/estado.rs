@@ -876,7 +876,7 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
             a.after_turn = Some(crate::diary::hook(memory.clone(), vault.clone(), settings.data_dir.join("imagens"), live.diary.clone()));
             // F06.11: resumo final de cada conversa parada, pelo modelo local (só com ele instalado)
             if let Some(c) = &a.compactor {
-                crate::resumos::spawn_loop(memory.clone(), c.clone(), vault, settings.data_dir.join("imagens"), live.diary.clone(), modos.clone());
+                crate::resumos::spawn_loop(memory.clone(), c.clone(), vault, settings.data_dir.join("imagens"), live.diary.clone(), modos.clone(), a.conversa.clone());
             }
         }
         *a.indice.write() = Some(indice);

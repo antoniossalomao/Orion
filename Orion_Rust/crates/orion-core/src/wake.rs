@@ -377,7 +377,7 @@ impl WakeListener {
                 tracing::info!(target: "orion.audit", "wake_turno caracteres={}", texto.chars().count());
                 let mut pedacos = String::new();
                 let mut pediu_aprovacao = false;
-                let mut stream = ag.run(TurnRequest { channel: "voice".into(), text: texto, ..Default::default() });
+                let mut stream = ag.run_interativo(TurnRequest { channel: "voice".into(), text: texto, ..Default::default() });
                 while let Some(ev) = stream.next().await {
                     if me.pausada() || me.suspensa.load(Ordering::SeqCst) {
                         return;
