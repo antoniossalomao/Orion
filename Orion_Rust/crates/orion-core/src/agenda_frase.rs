@@ -1,6 +1,8 @@
-//! F12.01: agendamento em linguagem natural (pt-BR), sem modelo. Entende o básico do dia a dia:
+//! F12.01/F12.03: agendamento em linguagem natural (pt-BR), sem modelo. Entende o básico do dia a dia:
 //! "todo dia às 8h", "a cada 30 minutos", "de hora em hora", "amanhã às 15h30", "hoje às 9 da noite",
-//! "daqui a 2 horas", "em 10/11 às 9h". O que não entender vira erro claro, nunca um palpite.
+//! "daqui a 2 horas", "em 45 minutos", "em 10/11 às 9h", "toda terça às 14h", "segundas e quartas às 9h",
+//! "de segunda a sexta às 8h", "dias úteis às 7h30", "sexta às 18h", "terça que vem às 10h".
+//! O que não entender vira erro claro, nunca um palpite.
 
 use chrono::{Datelike, Duration, Local, NaiveDate, NaiveTime, TimeZone};
 use regex::Regex;
@@ -10,7 +12,8 @@ use std::sync::LazyLock;
 pub enum Quando {
     /// Uma vez, nesse instante (segundos UTC).
     Unico(f64),
-    /// Todo dia, em `HH:MM`.
+    /// Todo dia em `HH:MM`, ou só em alguns dias da semana: `HH:MM ter,qui`
+    /// (formato de `orion_store::ops::horario_com_dias`).
     Diario(String),
     /// A cada N minutos.
     Intervalo(i64),
@@ -21,7 +24,14 @@ static DAQUI: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(?:daqui a|daqui
 // "horas" vem antes de "h" na alternância: senão o "h" come o começo de "horas" e o período se perde
 static HORA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(?:às|as|ás|a partir das|pelas)\s+(\d{1,2})(?:\s*(?:horas?|hrs?)\b|\s*(?::|h)(\d{2})?)?(?:\s+da\s+(manhã|manha|tarde|noite|madrugada))?").unwrap());
 /// Datas que ainda não são entendidas: com elas, a hora sozinha cairia no dia errado.
-const DATAS_DESCONHECIDAS: [&str; 16] = ["segunda", "terça", "terca", "quarta", "quinta", "sexta", "sábado", "sabado", "domingo", "semana", "mês", "fim de", "útil", "úteis", "util ", "uteis"];
+const DATAS_DESCONHECIDAS: [&str; 5] = ["semana", "mês", "mes que vem", "fim de", "quinzena"];
+/// Dia da semana, no singular ou plural, com ou sem "-feira": "terça", "terças-feiras", "sábados".
+const DIA: &str = r"(segunda|terça|terca|quarta|quinta|sexta|sábado|sabado|domingo)(s?)(?:-feiras?|\s+feiras?)?";
+static DIA_SEMANA: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"\b{DIA}\b")).unwrap());
+/// Intervalo de dias: "de segunda a sexta", "de quarta à sexta", "segunda até sábado".
+/// "todo dia 5": dia do mês, que ainda não existe (sem isso viraria todo dia).
+static TODO_DIA_N: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\btodo(?:s os)? dias?\s+\d{1,2}\s+(?:às|as|ás|de cada|do m[eê]s)\b|\bdia\s+\d{1,2}\s+de cada m[eê]s").unwrap());
+static FAIXA: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"\b(?:de\s+)?{DIA}\s+(?:a|à|até|ate)\s+{DIA}\b")).unwrap());
 /// Parte de uma duração: "1 hora", "30 minutos", "2 dias" (soma todas: "1 hora e 30 minutos").
 static PARTE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(\d{1,4})\s*(minutos?|min|horas?|h|dias?)\b").unwrap());
 /// Hora sem "às" e sem "h", só com o período: "amanhã 9 da noite".
@@ -54,6 +64,54 @@ fn hora(f: &str) -> Result<Option<NaiveTime>, String> {
         _ => h,
     };
     NaiveTime::from_hms_opt(h, m, 0).map(Some).ok_or_else(|| format!("hora inválida: {h:02}:{m:02}"))
+}
+
+/// Dia da semana pelo nome (1 = segunda, 7 = domingo).
+fn num_dia(nome: &str) -> u32 {
+    match nome {
+        "segunda" => 1,
+        "terça" | "terca" => 2,
+        "quarta" => 3,
+        "quinta" => 4,
+        "sexta" => 5,
+        "sábado" | "sabado" => 6,
+        _ => 7,
+    }
+}
+
+/// Dias da semana citados (1 a 7, sem repetição, na ordem da semana) e se algum veio no plural.
+/// Faixas valem dia a dia ("de sexta a segunda" passa pelo fim de semana); "dias úteis" e "fim de
+/// semana" viram os dias deles.
+fn dias_citados(f: &str) -> (Vec<u32>, bool) {
+    let mut dias = vec![];
+    let mut plural = false;
+    for c in FAIXA.captures_iter(f) {
+        let (a, b) = (num_dia(&c[1]), num_dia(&c[3]));
+        let mut d = a;
+        loop {
+            dias.push(d);
+            if d == b {
+                break;
+            }
+            d = d % 7 + 1;
+        }
+        plural = true;
+    }
+    for c in DIA_SEMANA.captures_iter(f) {
+        dias.push(num_dia(&c[1]));
+        plural |= !c[2].is_empty();
+    }
+    if f.contains("dia útil") || f.contains("dias úteis") || f.contains("dia util") || f.contains("dias uteis") {
+        dias.extend(1..=5);
+        plural = true;
+    }
+    if f.contains("fim de semana") || f.contains("fins de semana") || f.contains("final de semana") || f.contains("finais de semana") {
+        dias.extend([6, 7]);
+        plural |= f.contains("fins de") || f.contains("finais de");
+    }
+    dias.sort_unstable();
+    dias.dedup();
+    (dias, plural)
 }
 
 fn instante(dia: NaiveDate, h: NaiveTime) -> Option<f64> {
@@ -93,17 +151,30 @@ pub fn interpretar(frase: &str, agora: f64) -> Result<Quando, String> {
         }
         return Ok(Quando::Intervalo(min));
     }
+    // F12.03: dias da semana. Repete com "toda/todo", plural ("terças"), faixa ou dias úteis;
+    // sem isso, um dia só é a próxima vez que ele chega ("sexta às 18h").
+    let (dias, plural) = dias_citados(f);
+    let repete = plural || ["toda", "todo", "todas", "todos", "semanal"].iter().any(|d| f.contains(d));
+    if !dias.is_empty() && repete {
+        if f.contains("todo mês") || f.contains("todo mes") {
+            return Err("repetição por mês ainda não existe: use 'toda terça', 'todo dia' ou 'a cada N horas'".into());
+        }
+        let h = hora(f)?.ok_or("diga o horário: ex. 'toda terça às 14h'")?;
+        return Ok(Quando::Diario(orion_store::ops::horario_com_dias(&h.format("%H:%M").to_string(), &dias)));
+    }
+    if ["toda semana", "todas as semanas", "semanalmente"].iter().any(|d| f.contains(d)) {
+        return Err("diga o dia da semana: ex. 'toda segunda às 9h'".into());
+    }
+    if ["todo mês", "todo mes", "todos os meses", "mensalmente"].iter().any(|d| f.contains(d)) || TODO_DIA_N.is_match(f) {
+        return Err("repetição por mês ainda não existe: use 'toda terça', 'todo dia' ou 'a cada N horas'".into());
+    }
     let diario = ["todo dia", "todos os dias", "diariamente", "toda manhã", "toda noite", "toda tarde"].iter().any(|d| f.contains(d));
     if diario {
-        // "todo dia útil", "de segunda a sexta": restrição de dia ainda não existe; não vira todo dia
         if DATAS_DESCONHECIDAS.iter().any(|d| f.contains(d)) {
-            return Err("só dá para repetir todo dia ou a cada N minutos/horas; dias úteis ou da semana ainda não".into());
+            return Err("não entendi os dias: use 'todo dia', 'toda terça', 'de segunda a sexta' ou 'dias úteis'".into());
         }
         let h = hora(f)?.ok_or("diga o horário: ex. 'todo dia às 8h'")?;
         return Ok(Quando::Diario(h.format("%H:%M").to_string()));
-    }
-    if ["toda segunda", "toda terça", "toda quarta", "toda quinta", "toda sexta", "todo sábado", "todo domingo", "toda semana", "todo mês"].iter().any(|d| f.contains(d)) {
-        return Err("repetição por semana ou mês ainda não existe: use 'todo dia' ou 'a cada N horas'".into());
     }
     if let Some(c) = DAQUI.captures(f) {
         // soma todas as partes a partir daqui: "daqui a 1 hora e 30 minutos" são 90 min
@@ -138,11 +209,26 @@ pub fn interpretar(frase: &str, agora: f64) -> Result<Quando, String> {
         let data = NaiveDate::from_ymd_opt(ano, m, d).ok_or("data inválida")?;
         // sem ano e já passou: é o do ano que vem
         Some(if c.get(3).is_none() && data < hoje { NaiveDate::from_ymd_opt(ano + 1, m, d).ok_or("data inválida")? } else { data })
+    } else if let [d] = dias[..] {
+        // próxima vez que o dia chega; hoje só se a hora ainda não passou (conferido abaixo),
+        // e "que vem"/"próxima" pula o dia de hoje
+        let hj = hoje.weekday().number_from_monday();
+        let falta = if ["semana que vem", "próxima semana", "proxima semana"].iter().any(|p| f.contains(p)) {
+            // a terça da semana que vem: até a segunda seguinte e mais os dias até a terça
+            8 - hj + d - 1
+        } else {
+            let falta = (d + 7 - hj) % 7;
+            let pula = falta == 0 && ["que vem", "próxima", "proxima", "próximo", "proximo"].iter().any(|p| f.contains(p));
+            if pula { 7 } else { falta }
+        };
+        Some(hoje + Duration::days(falta as i64))
+    } else if dias.len() > 1 {
+        return Err("mais de um dia: para repetir, diga 'toda segunda e quarta às 9h'; para uma vez, um dia só".into());
     } else {
         None
     };
     if dia.is_none() && DATAS_DESCONHECIDAS.iter().any(|d| f.contains(d)) {
-        return Err("dia da semana ou 'semana/mês que vem' ainda não são entendidos: use 'amanhã', 'hoje' ou a data (10/11)".into());
+        return Err("'semana/mês que vem' ainda não é entendido: diga o dia ('terça às 10h'), 'amanhã' ou a data (10/11)".into());
     }
     let h = hora(f)?;
     let (dia, h) = match (dia, h) {
@@ -157,7 +243,9 @@ pub fn interpretar(frase: &str, agora: f64) -> Result<Quando, String> {
         if f.contains("hoje") || DATA.is_match(f) {
             return Err("esse horário já passou".into());
         }
-        t = instante(dia + Duration::days(1), h).ok_or("hora local inexistente")?;
+        // dia da semana que é hoje, com a hora já passada: a mesma hora na semana que vem
+        let pulo = if dias.len() == 1 { 7 } else { 1 };
+        t = instante(dia + Duration::days(pulo), h).ok_or("hora local inexistente")?;
     }
     Ok(Quando::Unico(t))
 }

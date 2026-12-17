@@ -108,6 +108,9 @@ impl Store {
     fn finish_open(path: PathBuf, conn: Connection, embedder: Option<Arc<dyn Embedder>>, clock: Clock) -> Result<Self> {
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
+        // F12.04: cada commit vai ao disco antes de voltar; uma queda de energia não leva a fila
+        // nem um agendamento já gravado (é o padrão do SQLite, aqui fixado de propósito)
+        conn.pragma_update(None, "synchronous", "FULL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         let store = Store {
             path,
