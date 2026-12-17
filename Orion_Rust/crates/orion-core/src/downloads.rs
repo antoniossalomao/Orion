@@ -114,7 +114,7 @@ pub struct Downloads {
     padrao: PathBuf,
 }
 
-fn expandir(p: &str) -> PathBuf {
+pub fn expandir(p: &str) -> PathBuf {
     // `~\` também: no Windows o arquivo de regras pode vir com barra invertida
     match p.strip_prefix("~/").or_else(|| p.strip_prefix("~\\")).or(if p == "~" { Some("") } else { None }) {
         Some(resto) => dirs_home().join(resto),

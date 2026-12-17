@@ -54,7 +54,7 @@ fn com_backup_do_app(s: &Settings) -> Settings {
 pub fn posso_desligar(s: &Settings) -> anyhow::Result<i32> {
     let store = orion_core::dbopen::open_store(&s.db_path())?;
     let rodando: Vec<serde_json::Value> = store
-        .query("SELECT objective FROM background_tasks WHERE status='rodando'", &[])?
+        .query("SELECT objective FROM background_tasks WHERE status IN ('rodando','pausada')", &[])?
         .iter()
         .map(|r| serde_json::json!({"status": "rodando", "objective": r["objective"]}))
         .collect();

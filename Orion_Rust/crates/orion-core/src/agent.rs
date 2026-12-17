@@ -163,6 +163,8 @@ pub struct Agent {
     revisoes: Mutex<HashMap<String, Value>>,
     /// Desde que subiu, para o painel.
     pub rotas: Mutex<HashMap<String, u64>>,
+    /// F13.04: turnos interativos em andamento; o trabalho em segundo plano cede a vez a eles.
+    pub conversa: Arc<crate::preempcao::Preempcao>,
 }
 
 impl Agent {
@@ -192,6 +194,7 @@ impl Agent {
             camada: Mutex::new(HashMap::new()),
             revisoes: Mutex::new(HashMap::new()),
             rotas: Mutex::new(HashMap::new()),
+            conversa: Arc::new(crate::preempcao::Preempcao::default()),
         }
     }
 
@@ -296,6 +299,12 @@ impl Agent {
     }
 
     // ── entradas ──────────────────────────────────────────────────────────
+    /// Turno com você do outro lado (chat, voz, Telegram, canvas): enquanto ele vive, as tarefas
+    /// pesadas em segundo plano cedem a vez (F13.04).
+    pub fn run_interativo(self: &Arc<Self>, req: TurnRequest) -> EventStream {
+        self.conversa.acompanhar(self.run(req))
+    }
+
     pub fn run(self: &Arc<Self>, req: TurnRequest) -> EventStream {
         let me = self.clone();
         Box::pin(async_stream::stream! {

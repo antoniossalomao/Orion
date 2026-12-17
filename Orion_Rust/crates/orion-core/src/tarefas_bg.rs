@@ -5,6 +5,15 @@
 //! de leitura. O que ele julgar útil fazer vira uma proposta (texto, depois de `PROPOSTAS:`) que
 //! você aceita ou descarta item a item; aceitar devolve o texto para o campo de mensagem, e aí vale
 //! a política de sempre. Tetos: passos, minutos e cota gratuita (REGRAS.md: custo zero).
+//!
+//! F12.04: a fila mora no SQLite (commit síncrono) e sobrevive a queda de energia. Tarefa que falha
+//! (provedor fora, rede) volta para a fila com espera exponencial (1, 4 e 16 min); tarefa que estava
+//! rodando quando o Orion caiu recomeça do início ao abrir. Recomeçar é seguro porque a tarefa só lê
+//! (REGRAS.md: tarefa em segundo plano só lê e propõe). As duas contam tentativa, até `MAX_TENTATIVAS`.
+//!
+//! F13.04: enquanto você conversa com o Orion, a fila não começa tarefa nova e as que rodam ficam
+//! `pausada` no próximo passo; quando a conversa esfria, voltam a `rodando` de onde pararam. O
+//! tempo parado não conta no teto de minutos.
 
 use crate::agent::{Agent, TurnRequest};
 use crate::modos::Modos;
@@ -28,6 +37,15 @@ pub const MAX_PROPOSTAS: usize = 10;
 pub const MAX_PROPOSTA: usize = 240;
 /// Tarefas rodando ao mesmo tempo; as outras esperam na fila, por ordem de chegada (F04.21).
 pub const MAX_PARALELAS: usize = 3;
+/// Execuções de uma tarefa contando a primeira: falha ou queda do PC gastam uma (F12.04).
+pub const MAX_TENTATIVAS: i64 = 4;
+/// Espera antes da tentativa seguinte: 1 min, depois ×4 (1, 4, 16 min).
+pub const ESPERA_BASE_S: f64 = 60.0;
+
+/// Segundos até a próxima tentativa depois da tentativa `feitas` (1 = a primeira) falhar.
+pub fn espera_retentativa(feitas: i64) -> f64 {
+    ESPERA_BASE_S * 4f64.powi((feitas.clamp(1, 8) - 1) as i32)
+}
 
 static PROPOSTAS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^[ \t]*PROPOSTAS:[ \t]*$").unwrap());
 
@@ -84,7 +102,10 @@ pub struct TarefasBg {
     drenagem: Mutex<()>,
     /// Ler-modificar-gravar das propostas: dois cliques ao mesmo tempo não apagam a decisão um do outro.
     decisoes: Mutex<()>,
-    retentativa: std::sync::atomic::AtomicBool,
+    /// Quando a fila acorda sozinha da próxima vez (segundos UTC); `None`: nenhum despertar marcado.
+    acordar: Mutex<Option<f64>>,
+    /// Já há quem espere a conversa esfriar para drenar a fila (F13.04); nunca mais de um.
+    esperando_conversa: std::sync::atomic::AtomicBool,
 }
 
 fn linha(r: &serde_json::Map<String, Value>) -> Value {
@@ -98,7 +119,7 @@ fn linha(r: &serde_json::Map<String, Value>) -> Value {
 
 impl TarefasBg {
     pub fn new(memory: Arc<Store>, ops: Arc<Operations>, agent: Arc<Agent>, custos: Option<Arc<Custos>>, modos: Option<Arc<Modos>>) -> Self {
-        TarefasBg { memory, ops, agent, custos, modos, tarefas: Mutex::new(HashMap::new()), drenagem: Mutex::new(()), decisoes: Mutex::new(()), retentativa: std::sync::atomic::AtomicBool::new(false) }
+        TarefasBg { memory, ops, agent, custos, modos, tarefas: Mutex::new(HashMap::new()), drenagem: Mutex::new(()), decisoes: Mutex::new(()), acordar: Mutex::new(None), esperando_conversa: std::sync::atomic::AtomicBool::new(false) }
     }
 
     pub fn criar(self: &Arc<Self>, objetivo: &str, max_passos: i64, max_min: i64) -> Result<Value, TarefaBgError> {
@@ -129,31 +150,71 @@ impl TarefasBg {
         self.obter(tid)
     }
 
-    /// Ao abrir o Orion: o que estava rodando quando ele fechou fica `interrompida` (não recomeça
-    /// sozinho no meio) e a fila volta a andar.
+    /// Ao abrir o Orion (F12.04): o que estava rodando (ou pausado pela conversa, F13.04) quando ele fechou ou caiu volta para a fila e
+    /// recomeça do início, na mesma ordem; quem já gastou as `MAX_TENTATIVAS` fica `interrompida`.
     pub fn retomar_fila(self: &Arc<Self>) {
         let agora = self.memory.now();
         let r = self.memory.tx(|c| {
-            c.execute("UPDATE background_tasks SET status='interrompida', finished_at=? WHERE status='rodando'", orion_store::rusqlite::params![agora])?;
-            Ok(())
+            let voltaram = c.execute(
+                "UPDATE background_tasks SET status='na_fila', retry_at=NULL WHERE status IN ('rodando','pausada') AND attempts<?",
+                orion_store::rusqlite::params![MAX_TENTATIVAS],
+            )?;
+            let pararam = c.execute("UPDATE background_tasks SET status='interrompida', finished_at=? WHERE status IN ('rodando','pausada')", orion_store::rusqlite::params![agora])?;
+            Ok((voltaram, pararam))
         });
-        if let Err(e) = r {
-            tracing::error!("fila de tarefas em segundo plano não retomou: {e}");
-            return;
+        match r {
+            Ok((0, 0)) => {}
+            Ok((voltaram, pararam)) => tracing::info!("fila de tarefas em segundo plano: {voltaram} retomada(s), {pararam} interrompida(s) sem tentativa sobrando"),
+            Err(e) => {
+                tracing::error!("fila de tarefas em segundo plano não retomou: {e}");
+                return;
+            }
         }
         self.proxima();
     }
 
-    /// Uma nova drenagem em 10 minutos, se ainda houver fila; nunca mais de uma agendada.
+    /// Marca uma nova drenagem daqui a `segundos`. Só cria outro despertar se ele for antes do que
+    /// já está marcado; despertar a mais é inofensivo (a drenagem confere tudo sob a trava).
+    fn acordar_em(self: &Arc<Self>, segundos: f64) {
+        let segundos = segundos.clamp(1.0, 24.0 * 3600.0);
+        let alvo = self.memory.now() + segundos;
+        {
+            let mut a = self.acordar.lock();
+            if a.is_some_and(|t| t <= alvo + 1.0) {
+                return;
+            }
+            *a = Some(alvo);
+        }
+        let me = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs_f64(segundos)).await;
+            {
+                let mut a = me.acordar.lock();
+                if a.is_some_and(|t| t <= me.memory.now() + 1.0) {
+                    *a = None;
+                }
+            }
+            me.proxima();
+        });
+    }
+
+    /// Depois de uma pausa (pânico, cota), tenta de novo em 10 minutos se ainda houver fila.
     fn tentar_depois(self: &Arc<Self>) {
         let tem_fila = self.memory.query("SELECT id FROM background_tasks WHERE status='na_fila' LIMIT 1", &[]).is_ok_and(|r| !r.is_empty());
-        if !tem_fila || self.retentativa.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        if tem_fila {
+            self.acordar_em(600.0);
+        }
+    }
+
+    /// Drena a fila assim que a conversa esfriar (F13.04); nunca mais de uma espera agendada.
+    fn depois_da_conversa(self: &Arc<Self>) {
+        if self.esperando_conversa.swap(true, std::sync::atomic::Ordering::SeqCst) {
             return;
         }
         let me = self.clone();
         tokio::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_secs(600)).await;
-            me.retentativa.store(false, std::sync::atomic::Ordering::SeqCst);
+            me.agent.conversa.ceder().await;
+            me.esperando_conversa.store(false, std::sync::atomic::Ordering::SeqCst);
             me.proxima();
         });
     }
@@ -173,13 +234,35 @@ impl TarefasBg {
                 self.tentar_depois();
                 return;
             }
-            let Ok(rows) = self.memory.query("SELECT * FROM background_tasks WHERE status='na_fila' ORDER BY id LIMIT 1", &[]) else { return };
-            let Some(r) = rows.first() else { return };
+            // você está conversando: a tarefa nova espera a conversa esfriar (F13.04)
+            if self.agent.conversa.conversando() {
+                let tem_fila = self.memory.query("SELECT id FROM background_tasks WHERE status='na_fila' LIMIT 1", &[]).is_ok_and(|r| !r.is_empty());
+                if tem_fila {
+                    self.depois_da_conversa();
+                }
+                return;
+            }
+            // só quem já pode tentar: as que esperam a vez da retentativa ficam para o despertar
+            let agora = self.memory.now();
+            let Ok(rows) =
+                self.memory.query("SELECT * FROM background_tasks WHERE status='na_fila' AND (retry_at IS NULL OR retry_at<=?) ORDER BY id LIMIT 1", &[&agora])
+            else {
+                return;
+            };
+            let Some(r) = rows.first() else {
+                let espera = self.memory.query("SELECT MIN(retry_at) AS t FROM background_tasks WHERE status='na_fila' AND retry_at>?", &[&agora]);
+                if let Some(t) = espera.ok().and_then(|r| r.first().and_then(|x| x.get("t")).and_then(Value::as_f64)) {
+                    self.acordar_em(t - agora);
+                }
+                return;
+            };
             let tid = r.get("id").and_then(Value::as_i64).unwrap_or(0);
             let objetivo = r.get("objective").and_then(Value::as_str).unwrap_or("").to_string();
             let orc: Value = r.get("budget").and_then(Value::as_str).and_then(|b| serde_json::from_str(b).ok()).unwrap_or_default();
             let (max_passos, max_min) = (orc["max_passos"].as_i64().unwrap_or(MAX_PASSOS), orc["max_min"].as_i64().unwrap_or(MAX_MINUTOS));
-            let marcou = self.memory.tx(|c| Ok(c.execute("UPDATE background_tasks SET status='rodando' WHERE id=? AND status='na_fila'", orion_store::rusqlite::params![tid])?));
+            let marcou = self.memory.tx(|c| {
+                Ok(c.execute("UPDATE background_tasks SET status='rodando', attempts=attempts+1, retry_at=NULL WHERE id=? AND status='na_fila'", orion_store::rusqlite::params![tid])?)
+            });
             if !matches!(marcou, Ok(1)) {
                 return;
             }
@@ -198,44 +281,90 @@ impl TarefasBg {
         let mut texto = String::new();
         let mut passos = 0i64;
         let mut status = "concluida";
-        let consumir = async {
-            // um canal por tarefa: com várias rodando juntas, cada uma tem a sua conversa
-            let canal = format!("{CANAL}:{tid}");
-            let _ = self.memory.new_session(&canal, Some(&format!("Tarefa: {objetivo}").chars().take(120).collect::<String>()), None);
-            let req = TurnRequest { channel: canal, text: prompt(&objetivo), read_only: true, ..Default::default() };
-            let mut eventos = self.agent.run(req);
-            while let Some(ev) = eventos.next().await {
-                match ev.kind {
-                    "text" => texto += ev.data["text"].as_str().unwrap_or(""),
-                    "tool" if matches!(ev.data.get("decision").and_then(Value::as_str), None | Some("allow")) => {
+        // o prazo anda só enquanto a tarefa roda: cada pausa pela conversa o empurra para frente
+        let mut prazo = tokio::time::Instant::now() + std::time::Duration::from_secs((max_min * 60) as u64);
+        prazo += self.ceder(tid).await;
+        // um canal por tarefa: com várias rodando juntas, cada uma tem a sua conversa
+        let canal = format!("{CANAL}:{tid}");
+        let _ = self.memory.new_session(&canal, Some(&format!("Tarefa: {objetivo}").chars().take(120).collect::<String>()), None);
+        let req = TurnRequest { channel: canal, text: prompt(&objetivo), read_only: true, ..Default::default() };
+        let mut eventos = self.agent.run(req);
+        loop {
+            let ev = match tokio::time::timeout_at(prazo, eventos.next()).await {
+                Err(_) => {
+                    status = "estourou_tempo";
+                    break;
+                }
+                Ok(None) => break,
+                Ok(Some(ev)) => ev,
+            };
+            match ev.kind {
+                "text" => texto += ev.data["text"].as_str().unwrap_or(""),
+                "tool" => {
+                    if matches!(ev.data.get("decision").and_then(Value::as_str), None | Some("allow")) {
                         passos += 1;
                         if passos > max_passos {
                             status = "estourou_passos";
-                            return;
+                            break;
                         }
                     }
-                    "error" => {
-                        texto += &format!("\n(erro: {})", ev.data["message"].as_str().unwrap_or("?"));
-                        status = "falhou";
-                    }
-                    _ => {}
+                    // fim de um passo: nada aberto com o modelo nem com ferramenta, bom ponto para ceder
+                    prazo += self.ceder(tid).await;
                 }
+                "error" => {
+                    texto += &format!("\n(erro: {})", ev.data["message"].as_str().unwrap_or("?"));
+                    status = "falhou";
+                }
+                _ => {}
             }
-        };
-        if tokio::time::timeout(std::time::Duration::from_secs((max_min * 60) as u64), consumir).await.is_err() {
-            status = "estourou_tempo";
         }
         self.fechar(tid, &objetivo, &texto, status);
     }
 
+    /// Se você está conversando, marca a tarefa `pausada`, espera a conversa esfriar e volta a
+    /// `rodando` (F13.04). Devolve o tempo parado. O UPDATE só vale de `rodando` para `pausada` e
+    /// de volta: um cancelamento no meio não é desfeito.
+    async fn ceder(&self, tid: i64) -> std::time::Duration {
+        if !self.agent.conversa.conversando() {
+            return std::time::Duration::ZERO;
+        }
+        let _ = self.memory.tx(|c| Ok(c.execute("UPDATE background_tasks SET status='pausada' WHERE id=? AND status='rodando'", orion_store::rusqlite::params![tid])?));
+        tracing::info!(target: "orion.audit", "tarefa_bg_pausada id={tid}");
+        let parado = self.agent.conversa.ceder().await;
+        let _ = self.memory.tx(|c| Ok(c.execute("UPDATE background_tasks SET status='rodando' WHERE id=? AND status='pausada'", orion_store::rusqlite::params![tid])?));
+        tracing::info!(target: "orion.audit", "tarefa_bg_retomada id={tid} parada_s={}", parado.as_secs());
+        parado
+    }
+
     fn fechar(&self, tid: i64, objetivo: &str, texto: &str, status: &str) {
+        let feitas = self.obter(tid).ok().and_then(|t| t["attempts"].as_i64()).unwrap_or(1);
+        // F12.04: falha de execução (provedor fora, rede) volta para a fila com espera exponencial;
+        // estouro de passos ou de tempo não, porque repetir só gastaria a cota de novo
+        if status == "falhou" && feitas < MAX_TENTATIVAS && !self.modos.as_ref().is_some_and(|m| m.panico()) {
+            let espera = espera_retentativa(feitas);
+            let quando = self.memory.now() + espera;
+            let hora = chrono::DateTime::from_timestamp(quando as i64, 0).map(|d| d.with_timezone(&chrono::Local).format("%H:%M").to_string()).unwrap_or_default();
+            let erro: String = texto.lines().rev().find(|l| l.contains("(erro:")).unwrap_or("").trim().chars().take(300).collect();
+            let nota = format!("Tentativa {feitas} de {MAX_TENTATIVAS} falhou; a próxima começa às {hora}.\n{erro}");
+            let r = self.memory.tx(|c| {
+                c.execute(
+                    "UPDATE background_tasks SET status='na_fila', retry_at=?, report=? WHERE id=? AND status IN ('rodando','pausada')",
+                    orion_store::rusqlite::params![quando, nota.trim(), tid],
+                )?;
+                Ok(())
+            });
+            match r {
+                Ok(()) => return,
+                Err(e) => tracing::error!("tarefa em segundo plano {tid} não voltou para a fila: {e}"),
+            }
+        }
         let (relatorio, propostas) = separar_propostas(texto);
         let rel: String = relatorio.chars().take(MAX_RELATORIO).collect();
         let rel = if rel.is_empty() { "(sem relatório)".to_string() } else { rel };
         let agora = self.memory.now();
         let r = self.memory.tx(|c| {
             c.execute(
-                "UPDATE background_tasks SET status=?, report=?, proposals=?, finished_at=? WHERE id=? AND status='rodando'",
+                "UPDATE background_tasks SET status=?, report=?, proposals=?, finished_at=? WHERE id=? AND status IN ('rodando','pausada')",
                 orion_store::rusqlite::params![status, rel, json!(propostas).to_string(), agora, tid],
             )?;
             Ok(())
@@ -243,9 +372,10 @@ impl TarefasBg {
         if let Err(e) = r {
             tracing::error!("tarefa em segundo plano {tid} não fechou: {e}");
         }
+        let tentativas = if status == "falhou" && feitas > 1 { format!(", depois de {feitas} tentativas") } else { String::new() };
         let _ = self.ops.notify(
             "tarefa_bg",
-            &format!("Tarefa em segundo plano ({}): {}", status.replace('_', " "), objetivo.chars().take(80).collect::<String>()),
+            &format!("Tarefa em segundo plano ({}{tentativas}): {}", status.replace('_', " "), objetivo.chars().take(80).collect::<String>()),
             Some(&format!("bg:{tid}")),
             false,
         );
@@ -283,7 +413,7 @@ impl TarefasBg {
         }
         let agora = self.memory.now();
         self.memory.tx(|c| {
-            c.execute("UPDATE background_tasks SET status='cancelada', finished_at=? WHERE id=? AND status IN ('rodando','na_fila')", orion_store::rusqlite::params![agora, tid])?;
+            c.execute("UPDATE background_tasks SET status='cancelada', finished_at=? WHERE id=? AND status IN ('rodando','pausada','na_fila')", orion_store::rusqlite::params![agora, tid])?;
             Ok(())
         })?;
         Ok(())

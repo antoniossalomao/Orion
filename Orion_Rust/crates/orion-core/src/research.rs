@@ -158,6 +158,11 @@ impl NightResearch {
         }
         let mut secoes = vec![];
         for assunto in assuntos {
+            // F13.04: na rodada da noite, se você está conversando, o próximo assunto espera a
+            // conversa esfriar; o "rodar agora" foi pedido por você e não cede
+            if marcar {
+                self.agent.conversa.ceder().await;
+            }
             let _ = self.memory.new_session("pesquisa", Some(&format!("Pesquisa: {assunto}").chars().take(120).collect::<String>()), None);
             let mut texto = String::new();
             let mut s = self.agent.run(TurnRequest { channel: "pesquisa".into(), text: prompt(assunto), read_only: true, ..Default::default() });
@@ -165,6 +170,10 @@ impl NightResearch {
                 match ev.kind {
                     "text" => texto += ev.data["text"].as_str().unwrap_or(""),
                     "error" => texto += &format!("\n(erro: {})", ev.data["message"].as_str().unwrap_or("?")),
+                    // fim de um passo: cede a vez à conversa antes do próximo (F13.04)
+                    "tool" if marcar => {
+                        self.agent.conversa.ceder().await;
+                    }
                     _ => {}
                 }
             }

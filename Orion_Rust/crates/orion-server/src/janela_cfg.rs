@@ -68,7 +68,7 @@ pub fn so_texto(agente: &str) -> String {
 
 /// Interruptores que viram uma mudança nas preferências de recursos (`/config/runtime`).
 pub fn e_recurso(key: &str) -> bool {
-    matches!(key, "auto.briefing" | "auto.research" | "auto.telegram" | "cam.presence" | "cam.objects")
+    matches!(key, "auto.briefing" | "auto.weather" | "auto.research" | "auto.telegram" | "cam.presence" | "cam.objects")
 }
 
 /// Mudança nas preferências salvas para o interruptor `key`. A câmera só fica ligada enquanto algo a usa
@@ -78,10 +78,15 @@ pub fn patch_recurso(key: &str, on: bool, saved: &Value) -> Option<Map<String, V
     let hora = |campo: &str, padrao: &str| if on { Some(s(saved, campo)).filter(|h| !h.is_empty()).unwrap_or(padrao).to_string() } else { String::new() };
     match key {
         "auto.briefing" => {
-            p.insert("briefing_at".into(), json!(hora("briefing_at", "07:30")));
+            // F12.07: briefing matinal às 7h, se você não escolheu outra hora
+            p.insert("briefing_at".into(), json!(hora("briefing_at", "07:00")));
             if on {
                 p.insert("jobs_enabled".into(), json!(true));
             }
+        }
+        "auto.weather" => {
+            // F12.07: previsão do tempo no briefing (opt-in; sai o nome da cidade para o Open-Meteo)
+            p.insert("briefing_weather".into(), json!(on));
         }
         "auto.research" => {
             p.insert("research_at".into(), json!(hora("research_at", "03:00")));
@@ -122,6 +127,7 @@ fn indice_manter(minutos: u64) -> usize {
 pub fn valores_recurso(saved: &Value, v: &mut Map<String, Value>) {
     v.insert("local.keep".into(), json!(indice_manter(saved["local_model_keep_min"].as_u64().unwrap_or(0))));
     v.insert("auto.briefing".into(), json!(!s(saved, "briefing_at").is_empty()));
+    v.insert("auto.weather".into(), json!(saved["briefing_weather"].as_bool().unwrap_or(false)));
     v.insert("auto.research".into(), json!(!s(saved, "research_at").is_empty()));
     v.insert("auto.telegram".into(), json!(saved["telegram_enabled"].as_bool().unwrap_or(true)));
     v.insert("cam.presence".into(), json!(saved["presence_enabled"].as_bool().unwrap_or(false)));
@@ -724,7 +730,7 @@ mod tests {
     fn interruptores_de_recurso_viram_preferencias() {
         let saved = json!({"briefing_at":"","research_at":"02:00","presence_enabled":false,"camera_watch":true,"camera":true,"telegram_enabled":true});
         let p = patch_recurso("auto.briefing", true, &saved).unwrap();
-        assert_eq!(p["briefing_at"], "07:30");
+        assert_eq!(p["briefing_at"], "07:00");
         assert_eq!(p["jobs_enabled"], true);
         assert_eq!(patch_recurso("auto.research", true, &saved).unwrap()["research_at"], "02:00", "mantém o horário escolhido");
         assert_eq!(patch_recurso("auto.research", false, &saved).unwrap()["research_at"], "");

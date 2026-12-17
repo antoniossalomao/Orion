@@ -57,6 +57,7 @@ pub mod palmas;
 pub mod persona;
 pub mod plugins_locais;
 pub mod ponte;
+pub mod preempcao;
 pub mod presenca;
 pub mod projects;
 pub mod propostas;

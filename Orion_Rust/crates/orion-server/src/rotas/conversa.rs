@@ -323,7 +323,7 @@ pub async fn editar_pedido(_: Admin, State(st): State<Estado>, Path(msg_id): Pat
         }
         return Ok(stream_sse(turno_assinatura(st.clone(), c.canal, s.id, c.texto, sub, Some(msg_id))));
     }
-    Ok(stream_sse(a.run(TurnRequest { channel: c.canal, text: c.texto, expected_session: Some(s.id), edit_message: Some(msg_id), ..Default::default() })))
+    Ok(stream_sse(a.run_interativo(TurnRequest { channel: c.canal, text: c.texto, expected_session: Some(s.id), edit_message: Some(msg_id), ..Default::default() })))
 }
 
 #[derive(Deserialize)]
@@ -637,7 +637,7 @@ pub async fn chat(_: Admin, State(st): State<Estado>, Json(mut c): Json<Mensagem
     // Só depois de todas as validações: as imagens saem da guarda e vão ao turno.
     let images = super::imagens::tomar(&c.imagens)?;
     let a = agente(&st)?;
-    Ok(stream_sse(a.run(TurnRequest { channel: c.canal, text: c.texto, images, external, selection, expected_session: Some(s.id), skill_forcada: c.skill, ..Default::default() })))
+    Ok(stream_sse(a.run_interativo(TurnRequest { channel: c.canal, text: c.texto, images, external, selection, expected_session: Some(s.id), skill_forcada: c.skill, ..Default::default() })))
 }
 
 /// As skills da sua pasta `skills/` (nome e descrição): para `/skill` e a paleta.
