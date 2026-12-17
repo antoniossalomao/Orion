@@ -69,22 +69,53 @@ pub(crate) fn barras_cota(resumo: &Value) -> Value {
 
 /// Nome de tela de um provedor do orçamento semanal (`cli:claude` → "Claude").
 fn nome_cli(provider: &str) -> String {
-    match provider.strip_prefix("cli:").unwrap_or(provider) {
-        "claude" => "Claude".into(),
-        "codex" => "Codex".into(),
-        "gemini" => "Gemini CLI".into(),
-        outro => outro.to_string(),
+    orion_ai::cli_usage::display_name(provider)
+}
+
+/// " · acaba qui 19/12 14:00" quando a projeção diz que a cota acaba antes de renovar (F13.05).
+fn previsao(item: &Value) -> String {
+    match (item["runs_out_at"].as_i64(), item["lasts_until_reset"].as_bool()) {
+        (Some(t), _) => format!(" · acaba {}", orion_ai::cli_usage::when(t)),
+        (None, Some(true)) => " · dura até renovar".to_string(),
+        _ => String::new(),
     }
 }
 
-/// Barras de "Assinaturas" a partir do orçamento semanal (rota `/budget`, campo `quotas`). É estimativa
-/// local em chamadas, não o uso oficial; o teto que bloqueia é 95% (`Budget::reserve`).
+/// Barra de uma assinatura com leitura oficial da CLI (F13.02): a janela semanal mais cheia ou, sem
+/// semanal, a mais cheia que houver.
+fn barra_oficial(provider: &str, janelas: &[Value]) -> Option<Value> {
+    let p = |w: &Value| w["percent"].as_f64().unwrap_or(0.0);
+    let semanais: Vec<&Value> = janelas.iter().filter(|w| w["weekly"] == true).collect();
+    let candidatas: Vec<&Value> = if semanais.is_empty() { janelas.iter().collect() } else { semanais };
+    let w = candidatas.into_iter().max_by(|a, b| p(a).total_cmp(&p(b)))?;
+    let pct = p(w).round().clamp(0.0, 100.0) as i64;
+    let renova = w["resets_at"].as_i64().map(|t| format!(" · renova {}", orion_ai::cli_usage::when(t))).unwrap_or_default();
+    let detail = if w["weekly"] == true {
+        let fim = previsao(w);
+        format!("{pct}% na semana, lido da CLI{}", if fim.is_empty() { renova } else { fim })
+    } else if w["kind"] == "5h" {
+        format!("{pct}% nas últimas 5 h, lido da CLI{renova}")
+    } else {
+        format!("{pct}% usado, lido da CLI{renova}")
+    };
+    Some(json!({"label": nome_cli(provider), "pct": pct, "detail": detail}))
+}
+
+/// Barras de "Assinaturas" a partir do orçamento semanal (rota `/budget`, campo `quotas`). Com leitura
+/// oficial da CLI (F13.02) a barra mostra o uso real; sem ela, a estimativa local em chamadas, cujo teto
+/// que bloqueia é 95% (`Budget::reserve`).
 pub(crate) fn barras_assinaturas(quotas: &Value) -> Value {
     let itens: Vec<Value> = arr(quotas)
         .iter()
-        .filter(|q| !txt(q, "provider").is_empty() && q["weekly_calls"].as_i64().unwrap_or(0) > 0)
-        .map(|q| {
+        .filter(|q| !txt(q, "provider").is_empty())
+        .filter_map(|q| {
+            if let Some(b) = barra_oficial(txt(q, "provider"), arr(&q["official"])) {
+                return Some(b);
+            }
             let (usado, semana) = (q["used"].as_i64().unwrap_or(0).max(0), q["weekly_calls"].as_i64().unwrap_or(0));
+            if semana <= 0 {
+                return None;
+            }
             let teto = q["weekly_cap"].as_i64().unwrap_or(semana * 95 / 100);
             let detail = if usado >= teto {
                 match q["reset_at"].as_i64().and_then(|t| chrono::DateTime::from_timestamp(t, 0)) {
@@ -92,9 +123,9 @@ pub(crate) fn barras_assinaturas(quotas: &Value) -> Value {
                     None => "teto da semana atingido".to_string(),
                 }
             } else {
-                format!("{} de {} na semana", milhar(usado), milhar(semana))
+                format!("{} de {} na semana{}", milhar(usado), milhar(semana), if q["runs_out_at"].is_i64() { previsao(q) } else { String::new() })
             };
-            json!({"label": nome_cli(txt(q, "provider")), "pct": pct(usado, semana), "detail": detail})
+            Some(json!({"label": nome_cli(txt(q, "provider")), "pct": pct(usado, semana), "detail": detail}))
         })
         .collect();
     json!(itens)

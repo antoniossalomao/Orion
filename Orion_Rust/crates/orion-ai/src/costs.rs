@@ -72,11 +72,13 @@ pub struct Custos {
     pub memory: Arc<Store>,
     pub cotas: parking_lot::RwLock<Vec<(String, Cota)>>,
     ops: Option<Arc<Operations>>,
+    /// Orçamento semanal das assinaturas: os avisos de 80% e 90% saem junto dos daqui (F13.03).
+    pub budget: parking_lot::RwLock<Option<Arc<crate::budget::Budget>>>,
 }
 
 impl Custos {
     pub fn new(memory: Arc<Store>, cotas: Vec<(String, Cota)>, ops: Option<Arc<Operations>>) -> Self {
-        Custos { memory, cotas: parking_lot::RwLock::new(cotas), ops }
+        Custos { memory, cotas: parking_lot::RwLock::new(cotas), ops, budget: parking_lot::RwLock::new(None) }
     }
 
     /// Atualiza os limites sem apagar o uso registrado (REGRAS.md: custo zero (sem API paga)).
@@ -174,7 +176,7 @@ impl Custos {
     }
 
     /// Avisa uma vez por período quando uma cota passa de 80% e outra quando chega ao limite
-    /// (F13.05). Só avisa: quem decide se o chat segue é o gateway, e o chat nunca é bloqueado.
+    /// (F13.05); as assinaturas avisam em 80% e 90% da semana (F13.03). Só avisa: quem decide se o chat segue é o gateway, e o chat nunca é bloqueado.
     /// Devolve quantos avisos novos saíram.
     pub fn alertas(&self) -> usize {
         let Some(ops) = &self.ops else { return 0 };
@@ -197,6 +199,13 @@ impl Custos {
                 continue;
             }
             let _ = self.memory.counter_set(&marca, 1);
+            if ops.notify("cota", &texto, Some(&marca), false).is_ok() {
+                n += 1;
+            }
+        }
+        // Assinaturas (Claude, Codex): uso oficial lido das CLIs ou a estimativa local, em 80% e 90%.
+        let budget = self.budget.read().clone();
+        for (marca, texto) in budget.map(|b| b.alerts()).unwrap_or_default() {
             if ops.notify("cota", &texto, Some(&marca), false).is_ok() {
                 n += 1;
             }

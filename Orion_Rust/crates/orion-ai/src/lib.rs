@@ -20,3 +20,4 @@ pub mod vision;
 pub use gateway::{ChatGateway, Endpoint, Event, GatewayError};
 
 pub mod budget;
+pub mod cli_usage;
