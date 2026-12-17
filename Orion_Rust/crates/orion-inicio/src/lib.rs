@@ -205,6 +205,10 @@ struct Stats {
     dates: u64,
     date: String,
     first: String,
+    /// Notas de cada tipo até a data da alça, sem contar o filtro.
+    types: [u64; 7],
+    /// Notas que nasceram no dia da alça.
+    fresh: u64,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -280,8 +284,14 @@ pub fn Memoria(props: MemoriaProps) -> Element {
     let mut q = use_signal(String::new);
     let mut lidas_on = use_signal(|| false);
     let mut cut = use_signal(|| 0u64);
-    // A alça da linha do tempo começa no fim uma vez só; antes, levá-la ao começo (0) a fazia voltar ao fim.
-    let mut cut_ready = use_signal(|| false);
+    // A alça segue a data que o grafo mostra (começa no fim e anda sozinha no play). Antes ela era posta no fim a
+    // cada contagem, e levá-la ao começo (0) a fazia voltar ao fim.
+    let mut playing = use_signal(|| false);
+    // Notas por dia (barras da linha do tempo) e por tipo no vault inteiro (tipo sem nota não ganha chip).
+    let mut hist = use_signal(Vec::<u64>::new);
+    let mut tall = use_signal(|| None::<[u64; 7]>);
+    // Tipo isolado pela legenda e os filtros de antes, para voltar a eles.
+    let mut solo = use_signal(|| None::<(usize, [bool; 7])>);
     let mut stats = use_signal(Stats::default);
     let mut sel = use_signal(|| None::<Viz>);
     let mut ajustes = use_signal(|| false);
@@ -315,11 +325,25 @@ pub fn Memoria(props: MemoriaProps) -> Element {
                     st.dates = v["dates"].as_u64().unwrap_or(0);
                     st.date = s(&v, "date");
                     st.first = s(&v, "first");
-                    if !*cut_ready.peek() && st.dates > 0 {
-                        cut_ready.set(true);
-                        cut.set(st.dates.saturating_sub(1));
+                    st.fresh = v["fresh"].as_u64().unwrap_or(0);
+                    for (i, n) in v["types"].as_array().into_iter().flatten().take(7).enumerate() {
+                        st.types[i] = n.as_u64().unwrap_or(0);
+                    }
+                    if let Some(c) = v["cut"].as_u64() {
+                        if *cut.peek() != c {
+                            cut.set(c);
+                        }
                     }
                 }
+                Some("hist") => {
+                    hist.set(v["v"].as_array().map(|a| a.iter().map(|x| x.as_u64().unwrap_or(0)).collect()).unwrap_or_default());
+                    let mut t = [0u64; 7];
+                    for (i, n) in v["all"].as_array().into_iter().flatten().take(7).enumerate() {
+                        t[i] = n.as_u64().unwrap_or(0);
+                    }
+                    tall.set(Some(t));
+                }
+                Some("play") => playing.set(v["v"].as_bool().unwrap_or(false)),
                 Some("sel") => sel.set(parse_viz(&v["node"])),
                 _ => {}
             }
@@ -328,6 +352,35 @@ pub fn Memoria(props: MemoriaProps) -> Element {
 
     let st = stats.read().clone();
     let cur = sel.read().clone();
+    // Legenda: um clique mostra só aquele tipo e enquadra; outro clique no mesmo tipo volta aos filtros de antes.
+    let mut isolar = move |i: usize| {
+        let atual = *solo.peek();
+        let f = match atual {
+            Some((t, antes)) if t == i => {
+                solo.set(None);
+                antes
+            }
+            _ => {
+                let antes = atual.map(|(_, a)| a).unwrap_or(*filt.peek());
+                let mut f = [false; 7];
+                f[i] = true;
+                solo.set(Some((i, antes)));
+                f
+            }
+        };
+        filt.set(f);
+        send(json!({"k":"filt","v":f}));
+        send(json!({"k":"fit"}));
+    };
+    // tipo sem nenhuma nota no vault some dos chips e da legenda (antes de o grafo contar, todos aparecem)
+    let tem = move |i: usize| tall.read().is_none_or(|t| t[i] > 0);
+    // raiz quadrada: o dia da importação do vault não achata os outros
+    let barras: Vec<String> = {
+        let h = hist.read();
+        let pico = h.iter().copied().max().unwrap_or(0).max(1) as f64;
+        h.iter().map(|&n| format!("height:{:.1}%", 8.0 + 92.0 * (n as f64 / pico).sqrt())).collect()
+    };
+    let solo_now = *solo.read();
     rsx! {
         div { class: "mem",
             div { class: "top",
@@ -339,7 +392,7 @@ pub fn Memoria(props: MemoriaProps) -> Element {
                         oninput: move |e| { q.set(e.value()); send(json!({"k":"q","v":e.value()})); },
                     }
                 }
-                for (i, (_, nome, cor)) in TIPOS.iter().enumerate() {
+                for (i, (_, nome, cor)) in TIPOS.iter().enumerate().filter(|(i, _)| tem(*i)) {
                     button {
                         key: "{i}",
                         class: if filt.read()[i] { "flt" } else { "flt off" },
@@ -348,9 +401,25 @@ pub fn Memoria(props: MemoriaProps) -> Element {
                             let mut f = *filt.read();
                             f[i] = !f[i];
                             filt.set(f);
+                            solo.set(None);
                             send(json!({"k":"filt","v":f}));
                         },
                         i { class: "d" } "{nome}"
+                        span { class: "n", "{st.types[i]}" }
+                    }
+                }
+                if let Some((t, antes)) = solo_now {
+                    button {
+                        class: "flt solo",
+                        title: "Voltar aos filtros de antes",
+                        onclick: move |_| {
+                            solo.set(None);
+                            filt.set(antes);
+                            send(json!({"k":"filt","v":antes}));
+                            send(json!({"k":"fit"}));
+                        },
+                        {format!("Só {}", TIPOS[t].1)}
+                        span { dangerous_inner_html: I_X }
                     }
                 }
                 button {
@@ -366,8 +435,15 @@ pub fn Memoria(props: MemoriaProps) -> Element {
             div { class: "stage2",
                 canvas { id: "grafo", class: "g" }
                 div { class: "legend",
-                    for (i, (_, _, cor)) in TIPOS.iter().enumerate() {
-                        span { key: "{i}", style: "--c:{cor}", i {} {["Projeto", "Área", "Conceito", "Pesquisa", "Recurso", "Conversa com IA", "Relatório"][i]} }
+                    for (i, (_, nome, cor)) in TIPOS.iter().enumerate().filter(|(i, _)| tem(*i)) {
+                        button {
+                            key: "{i}",
+                            class: match solo_now { Some((t, _)) if t == i => "lg on", _ if !filt.read()[i] => "lg off", _ => "lg" },
+                            style: "--c:{cor}",
+                            title: if matches!(solo_now, Some((t, _)) if t == i) { "Voltar aos filtros de antes".to_string() } else { format!("Mostrar só {nome}") },
+                            onclick: move |_| isolar(i),
+                            i {} {["Projeto", "Área", "Conceito", "Pesquisa", "Recurso", "Conversa com IA", "Relatório"][i]}
+                        }
                     }
                 }
                 if ajustes() {
@@ -422,20 +498,51 @@ pub fn Memoria(props: MemoriaProps) -> Element {
                     }
                 }
             }
-            div { class: "time",
-                span { "{br_date(&st.first)}" }
-                input {
-                    r#type: "range",
-                    min: "0",
-                    max: "{st.dates.saturating_sub(1)}",
-                    value: "{cut}",
-                    oninput: move |e| {
-                        let v: u64 = e.value().parse().unwrap_or(0);
-                        cut.set(v);
-                        send(json!({"k":"cut","v":v}));
-                    },
+            // Linha do tempo: barras com as notas de cada dia, alça para voltar no tempo e play para ver o vault crescer.
+            // Sem nenhuma data no grafo, não aparece.
+            if st.dates > 0 {
+                div { class: "time",
+                    if st.dates > 1 {
+                        button {
+                            class: if playing() { "ic play on" } else { "ic play" },
+                            aria_label: if playing() { "Pausar" } else { "Ver o vault crescer" },
+                            title: if playing() { "Pausar" } else { "Ver o vault crescer" },
+                            onclick: move |_| { let v = !playing(); playing.set(v); send(json!({"k":"play","v":v})); },
+                            span { dangerous_inner_html: if playing() { I_PAUSE } else { I_PLAY } }
+                        }
+                    }
+                    span { "{br_date(&st.first)}" }
+                    div { class: "track",
+                        if !barras.is_empty() {
+                            div { class: "hist", aria_hidden: "true",
+                                for (k, alt) in barras.iter().enumerate() {
+                                    i {
+                                        key: "{k}",
+                                        class: if k as u64 == cut() { "cur" } else if (k as u64) < cut() { "on" } else { "" },
+                                        style: "{alt}",
+                                    }
+                                }
+                            }
+                        }
+                        input {
+                            r#type: "range",
+                            min: "0",
+                            max: "{st.dates.saturating_sub(1)}",
+                            value: "{cut}",
+                            aria_label: "Data do grafo",
+                            oninput: move |e| {
+                                let v: u64 = e.value().parse().unwrap_or(0);
+                                cut.set(v);
+                                playing.set(false);
+                                send(json!({"k":"cut","v":v}));
+                            },
+                        }
+                    }
+                    span { class: "ate",
+                        "até {br_date(&st.date)}"
+                        if st.fresh > 0 { b { " · +{st.fresh} neste dia" } }
+                    }
                 }
-                span { "até {br_date(&st.date)}" }
             }
         }
     }
