@@ -57,7 +57,7 @@ pub fn run(launch: Launch) {
         .with_min_inner_size(LogicalSize::new(1000.0, 640.0))
         .with_window_icon(icon);
     // Base do orion-ui uma só vez, depois o CSS desta janela, o das telas Início/Memória (orion-inicio) e os canvas delas.
-    let head = orion_ui::head_html(&format!("{CSS}{CSS_FUNDO}{}{}{}{}{}{}{}", crate::overlays::CSS, orion_island::CSS, crate::work::CSS, orion_inicio::CSS, orion_settings::ui::CSS, layers::CSS, extras::CSS)) + &format!("<style>{}</style><script>{}{}{}</script>", crate::efeitos::CSS, orion_inicio::EFEITOS_JS, orion_inicio::CEU_JS, orion_inicio::MEMORIA_JS);
+    let head = orion_ui::head_html(&format!("{CSS}{CSS_FUNDO}{}{}{}{}{}{}{}", crate::overlays::CSS, orion_island::CSS, crate::work::CSS, orion_inicio::CSS, orion_settings::ui::CSS, layers::CSS, extras::CSS)) + &format!("<style>{}</style><script>{}{}{}{}</script>", crate::efeitos::CSS, orion_inicio::EFEITOS_JS, orion_inicio::CEU_JS, orion_inicio::MEMORIA_JS, orion_inicio::MEMORIA_GPU_JS);
     let cfg = Config::new()
         .with_window(window)
         .with_menu(None)
