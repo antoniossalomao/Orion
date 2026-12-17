@@ -10,6 +10,15 @@ Assistente pessoal com identidade masculina, técnico, direto, não-servil. Não
 
 Antônio é o administrador: decide, aprova e pode desligar qualquer coisa. Nada que o modelo diga anula isso.
 
+## Uso real das assinaturas, avisos e previsão (F13.02, F13.03, F13.05) — 17/12/2026
+
+Pedido do Antônio ("Faz a F12 e a F13", 17/12/2026). `[~]`: compila e foi conferido no Linux com CLI falsa e arquivos de sessão de exemplo (teste temporário, não commitado: ADR 0007); **sem aceite no Windows com as assinaturas reais**.
+
+- **Leitura (F13.02):** `orion-ai/src/cli_usage.rs`. Claude pelos eventos `rate_limit_event` do `claude -p --output-format stream-json` que o próprio Orion roda; Codex pelo retrato `rate_limits` que a CLI grava no fim das sessões (`~/.codex/sessions/**/rollout-*.jsonl`, ou `CODEX_HOME`). `Budget::record_official` guarda uma janela por tipo (5 h, semana, semana do Opus/Sonnet) e descarta as que já renovaram. Os comandos `/usage` e `/status` só existem na tela interativa das CLIs; essas duas fontes trazem os mesmos números sem gastar uma chamada.
+- **Tela Uso:** Configurações › Uso › Assinaturas mostra o percentual oficial ("83% na semana, lido da CLI · acaba qui 19/12 14:00"); sem leitura, a estimativa em chamadas como antes, agora com a previsão. A rota `/budget` traz `official`, `runs_out_at` e `lasts_until_reset` por item.
+- **Avisos (F13.03) e previsão (F13.05):** 80% e 90% da semana, uma vez por nível por janela, pelo mesmo canal dos avisos de cota (app e Telegram conforme a matriz de Notificações), com quando acaba no ritmo atual e, quando aperta, qual assinatura usar.
+- **Limites:** entre duas chamadas ao Claude vale a última leitura (o uso feito fora do Orion só aparece na próxima chamada dele); o formato dos eventos foi tirado da documentação embutida no Claude Code 2.1, sem conta real nesta sessão; o Antigravity (`agy`) continua só na estimativa.
+
 ## Documentação da V1 (v0.1.0) — 12/12/2026
 
 Pedido do Antônio ("quero praticamente a v1 do orion pronta amanhã de manhã", 12/12/2026). Só documentação, escrita a partir do código da `main`:
@@ -710,6 +719,7 @@ Validação da limpeza (histórica; Python e Node saíram do CI): `uv sync --pyt
 
 | Data | Consolidação | Efeito |
 |---|---|---|
+| 17/12/2026 | F13.02: o uso oficial das assinaturas vem do que as CLIs já emitem, sem rodar `/usage` ou `/status` na tela interativa: eventos `rate_limit_event` do Claude Code em `stream-json` nas delegações e o retrato `rate_limits` no fim das sessões do Codex (só números; `auth.json` nunca é aberto; `ORION_CLI_USAGE_LOGS=0` desliga). O uso oficial só informa e avisa (80%, 90%, previsão); os tetos que bloqueiam continuam os da estimativa local | Pedido do Antônio (F13); cumpre as decisões práticas dos termos dos provedores (ler o uso pela própria CLI, nunca o token) |
 | 16/12/2026 | F11.03, aceite parcial do diff: a janela manda só os índices dos blocos aceitos e o SHA do arquivo que a prévia leu; o núcleo recompõe o conteúdo a partir do arquivo atual e da proposta do modelo. Com parte dos blocos, a aprovação original é negada e uma nova, para os argumentos exatos recompostos, é registrada e decidida no mesmo clique pelo canal autenticado; `orion-policy` e `REGRAS.md` não mudam. Bloco cortado na prévia, modo acréscimo ou arquivo que não é texto: só aprovar inteiro ou negar | Pedido do Antônio (F11 menos a extensão do VS Code) |
 | 16/12/2026 | F11.06: revisão local antes de cada commit feito pelo Orion (`commit_review.rs`), no cartão de aprovação e na operação `revisao` de `consultar_git_projeto`. Com autorização persistente, achado crítico (segredo, `.env`, chave, `orion.db`) pede aprovação antes do commit; o princípio correspondente em REGRAS.md vai em PR separado, sem merge | Pedido do Antônio (F11 inteira menos a extensão do VS Code); compilado no Linux, sem aceite no Windows |
 | 12/12/2026 | A barra lateral da janela principal fica sempre aberta: sai o botão de recolher, o atalho Ctrl B e o estado recolhido | Pedido do Antônio |
@@ -1719,10 +1729,10 @@ M1 (v1 Base) ──► M2 (Trabalho & Código: F11-F13)
 
 ### F13: Orçamento e Telemetria de Uso das Assinaturas Oficiais (Marco M2)
 - [x] **F13.01** Tabela SQLite e lógica de cálculo de orçamentos em `orion-ai/src/budget.rs`.
-- [ ] **F13.02** Leitura e reconciliação oficial do consumo de tokens através das CLIs instaladas (`claude /usage`, `codex /status`).
-- [ ] **F13.03** Notificação preventiva ao atingir 80% e 90% da cota semanal estipulada para qualquer provedor.
+- [~] **F13.02** Leitura e reconciliação oficial do consumo de tokens através das CLIs instaladas (`claude /usage`, `codex /status`). *17/12/2026:* `orion-ai/src/cli_usage.rs`. Claude: a delegação roda `claude -p` com `--output-format stream-json --verbose` e guarda os `rate_limit_event` (fração da janela de 5 h ou da semana e quando renova); a resposta sai do evento `result`. Codex: lê o fim do `rollout-*.jsonl` mais recente em `~/.codex/sessions` (o mesmo retrato do `/status`), a cada minuto no máximo e depois de cada delegação; `ORION_CLI_USAGE_LOGS=0` desliga. Só números são guardados (`budget:oficial`); `auth.json` nunca é aberto. Sem leitura, a tela volta à estimativa em chamadas. Falta o aceite no Windows com as duas assinaturas reais.
+- [~] **F13.03** Notificação preventiva ao atingir 80% e 90% da cota semanal estipulada para qualquer provedor. *17/12/2026:* `Budget::alerts`, chamado pelos avisos de cota a cada 5 min (`Custos::alertas`, tipo `cota`): um aviso por nível por janela, com a leitura oficial ou, sem ela, a estimativa local. Só avisa; o uso oficial não bloqueia nada.
 - [x] **F13.04** Preempção inteligente de tarefas pesadas: tarefas de segundo plano cedem recursos automaticamente caso o usuário inicie uma conversa interativa. Feito em 17/12/2026 (`orion-core/src/preempcao.rs`): todo turno interativo (chat, voz, palavra de ativação, Telegram, canvas) passa por `Agent::run_interativo` e mantém a conversa "em andamento" até 2 min depois do último turno. Nesse período a fila de tarefas em segundo plano não começa nada novo, as que rodam ficam `pausada` no fim do passo atual (nunca no meio da resposta do modelo nem de uma ferramenta) e voltam a `rodando` sozinhas; o tempo parado não conta no teto de minutos. A pesquisa noturna espera antes de cada assunto e de cada passo (o "rodar agora" não espera) e o resumo das conversas pelo modelo local pula a rodada. Compilado no Linux; **sem testes novos** (pausa de 21/10/2026); falta o aceite no Windows.
-- [ ] **F13.05** Projeção preditiva de esgotamento de cotas com recomendação de troca dinâmica de modelo.
+- [~] **F13.05** Projeção preditiva de esgotamento de cotas com recomendação de troca dinâmica de modelo. *17/12/2026:* ritmo médio desde o começo da janela (`cli_usage::forecast`, a partir de 1 h de janela): "acaba qui 19/12 14:00" ou "dura até renovar" na tela Uso e no aviso; com 90% ou fim antes de renovar, o aviso sugere a outra assinatura com mais folga (ou o modelo local). Só sugere: a troca continua sendo de quem escolhe a CLI.
 
 ---
 

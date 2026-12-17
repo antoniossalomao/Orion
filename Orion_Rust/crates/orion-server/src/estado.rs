@@ -1231,6 +1231,7 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
     if let Some(d) = &delegator {
         *d.weekly_budget.lock() = Some(budget.clone());
     }
+    *custos.budget.write() = Some(budget.clone());
     let voz = Arc::new(orion_core::voice::VozStats::default());
     let estado_voz = Arc::new(orion_core::vida::EstadoVoz::default());
     let desktop_wake = Arc::new(std::sync::atomic::AtomicBool::new(false));

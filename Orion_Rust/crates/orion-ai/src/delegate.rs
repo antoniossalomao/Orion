@@ -5,7 +5,7 @@
 //! passa por shell: o prompt vai como UM argumento. A CLI não herda `ORION_*`
 //! (REGRAS.md: segredos nunca em log, audit ou processo filho).
 
-use crate::saidas;
+use crate::{cli_usage, saidas};
 use orion_store::Store;
 use regex::Regex;
 use serde_json::{json, Value};
@@ -252,6 +252,13 @@ impl Delegator {
                 argv.extend(depois(nome));
             }
             argv.extend(ag.argv.iter().skip(2).map(|a| a.replace("{prompt}", &prompt)));
+            // Claude Code de verdade: eventos JSON trazem a cota oficial (F13.02); a resposta sai do `result`.
+            let claude_stream = nome == "claude"
+                && exe.file_stem().is_some_and(|s| s.to_string_lossy().eq_ignore_ascii_case("claude"))
+                && !argv.iter().any(|a| a == "--output-format");
+            if claude_stream {
+                argv.extend(["--output-format", "stream-json", "--verbose"].map(String::from));
+            }
             let inicio = Instant::now();
             let reg = |r: Option<&Saida>| {
                 saidas::registrar(
@@ -278,6 +285,26 @@ impl Delegator {
                 }
             };
             reg(Some(&r));
+            let mut r = r;
+            if claude_stream {
+                let lido = cli_usage::parse_claude_stream(&r.stdout, self.store.now() as i64);
+                if let Some(budget) = self.weekly_budget.lock().clone() {
+                    budget.record_official("cli:claude", lido.windows);
+                }
+                // Saída que não veio em eventos (versão antiga, erro antes de começar) fica como veio.
+                if lido.json {
+                    // erro relatado no `result` (cota, login) segue o caminho de falha, como no modo texto
+                    if lido.is_error && r.code == Some(0) {
+                        r.code = Some(1);
+                    }
+                    r.stdout = lido.result.unwrap_or_default();
+                }
+            }
+            if nome == "codex" {
+                if let Some(budget) = self.weekly_budget.lock().clone() {
+                    budget.refresh_codex_now();
+                }
+            }
             let saida = r.stdout.trim().to_string();
             if r.code == Some(0) {
                 let truncado = saida.chars().count() > self.max_output;

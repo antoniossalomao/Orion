@@ -616,7 +616,9 @@ pub async fn cota_resumo(_: Admin, State(st): State<Estado>) -> ApiResult<Json<V
 
 /// REGRAS.md: painel só lê e nunca mostra segredo.
 pub async fn budget_status(_: Admin, State(st): State<Estado>) -> Json<Value> {
-    Json(json!({"quotas":st.budget.summary(),"source":"estimativa_local_em_chamadas"}))
+    // Cada item diz a fonte: `cli` (uso oficial lido da CLI, F13.02) ou a estimativa local em chamadas.
+    let quotas = tokio::task::spawn_blocking(move || st.budget.summary()).await.unwrap_or_default();
+    Json(json!({"quotas":quotas,"source":"por_item"}))
 }
 pub async fn budget_configure(
     _: Admin,
