@@ -2,7 +2,8 @@
 //! (preto quase puro, névoa azul leve, linhas finas, Geist, direção "A suave").
 //!
 //! São componentes de palco: ocupam a área de conteúdo e não trazem barra lateral nem barra de título,
-//! que ficam com a moldura do app. O grafo e a esfera são canvas 2D (`assets/memoria.js`, `assets/ceu.js`).
+//! que ficam com a moldura do app. A esfera é canvas 2D (`assets/ceu.js`); o grafo usa a placa de vídeo pelo WebGPU
+//! (`assets/memoria_gpu.js`) e volta sozinho ao canvas 2D (`assets/memoria.js`) quando ela não está disponível.
 mod icons;
 
 use dioxus::prelude::*;
@@ -14,6 +15,8 @@ pub const CEU_JS: &str = include_str!("../assets/ceu.js");
 pub const MEMORIA_JS: &str = include_str!("../assets/memoria.js");
 /// Efeitos visuais (F17): brilho dos nós em WebGPU/WGSL e corte de efeitos fora da tomada. Vem antes do grafo.
 pub const EFEITOS_JS: &str = include_str!("../assets/efeitos.js");
+/// Física e desenho do grafo na placa de vídeo (F16.02 a F16.04); carregado junto com o `MEMORIA_JS`.
+pub const MEMORIA_GPU_JS: &str = include_str!("../assets/memoria_gpu.js");
 /// Snapshot do vault (nós, tipos, pastas, links) usado enquanto o servidor não entrega o grafo real.
 pub const VAULT_JSON: &str = include_str!("../assets/vault.json");
 /// Notas "lidas agora" no exemplo.
@@ -31,7 +34,7 @@ pub const TIPOS: [(&str, &str, &str); 7] = [
 
 /// `<head>` das janelas desta crate: base do `orion-ui` + CSS das telas + scripts dos canvas.
 pub fn head_html() -> String {
-    format!("{}<style>{CSS}</style><script>{EFEITOS_JS}{CEU_JS}{MEMORIA_JS}</script>", orion_ui::head_html(""))
+    format!("{}<style>{CSS}</style><script>{EFEITOS_JS}{CEU_JS}{MEMORIA_JS}{MEMORIA_GPU_JS}</script>", orion_ui::head_html(""))
 }
 
 pub fn greet(hour: u32) -> &'static str {
@@ -213,6 +216,32 @@ struct Stats {
     fresh: u64,
 }
 
+/// Medidor do painel Ajustes: onde o grafo é desenhado e quantos quadros por segundo.
+#[derive(Clone, Default, PartialEq)]
+struct Perf {
+    gpu: bool,
+    quer: bool,
+    fps: u64,
+    ms: f64,
+}
+
+impl Perf {
+    fn linha(&self) -> String {
+        let onde = if self.gpu {
+            "Desenho na placa de vídeo"
+        } else if self.quer {
+            "Placa de vídeo indisponível, desenho no processador"
+        } else {
+            "Desenho no processador"
+        };
+        if self.fps == 0 {
+            format!("{onde} · parado")
+        } else {
+            format!("{onde} · {} quadros/s · {:.1} ms", self.fps, self.ms).replace('.', ",")
+        }
+    }
+}
+
 #[derive(Clone, PartialEq, Debug)]
 struct Viz {
     i: i64,
@@ -298,6 +327,7 @@ pub fn Memoria(props: MemoriaProps) -> Element {
     let mut sel = use_signal(|| None::<Viz>);
     let mut ajustes = use_signal(|| false);
     let mut forcas = use_signal(|| [0.5f32; 4]);
+    let mut perf = use_signal(Perf::default);
 
     let ev = use_hook(|| {
         let data = props.vault.clone().unwrap_or_else(|| VAULT_JSON.to_string());
@@ -347,6 +377,12 @@ pub fn Memoria(props: MemoriaProps) -> Element {
                 }
                 Some("play") => playing.set(v["v"].as_bool().unwrap_or(false)),
                 Some("sel") => sel.set(parse_viz(&v["node"])),
+                Some("perf") => perf.set(Perf {
+                    gpu: v["gpu"].as_bool().unwrap_or(false),
+                    quer: v["quer"].as_bool().unwrap_or(false),
+                    fps: v["fps"].as_u64().unwrap_or(0),
+                    ms: v["ms"].as_f64().unwrap_or(0.0),
+                }),
                 _ => {}
             }
         }
@@ -461,10 +497,18 @@ pub fn Memoria(props: MemoriaProps) -> Element {
                             }
                         }
                         p { "Arraste uma nota: as vizinhas vão junto." }
+                        div { class: "gpu",
+                            button {
+                                class: if perf.read().quer { "flt" } else { "flt off" },
+                                onclick: move |_| { let v = !perf.read().quer; perf.write().quer = v; send(json!({"k":"gpu","v":v})); },
+                                "Usar a placa de vídeo"
+                            }
+                            small { {perf.read().linha()} }
+                        }
                     }
                 }
                 div { class: "zoom",
-                    button { class: if ajustes() { "ic on" } else { "ic" }, aria_label: "Ajustes do grafo", onclick: move |_| ajustes.set(!ajustes()), span { dangerous_inner_html: I_GEAR } }
+                    button { class: if ajustes() { "ic on" } else { "ic" }, aria_label: "Ajustes do grafo", onclick: move |_| { let v = !ajustes(); ajustes.set(v); send(json!({"k":"perf","v":v})); }, span { dangerous_inner_html: I_GEAR } }
                     button { class: "ic", aria_label: "Aproximar", onclick: move |_| send(json!({"k":"zoom","v":1.25})), span { dangerous_inner_html: I_PLUS } }
                     button { class: "ic", aria_label: "Afastar", onclick: move |_| send(json!({"k":"zoom","v":0.8})), span { dangerous_inner_html: I_MINUS } }
                     button { class: "ic", aria_label: "Enquadrar", onclick: move |_| send(json!({"k":"fit"})), span { dangerous_inner_html: I_FIT } }

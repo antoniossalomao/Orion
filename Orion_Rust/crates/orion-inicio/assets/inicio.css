@@ -113,6 +113,8 @@ html, body { background: #05060a; }
 .forcas label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--ink); } .forcas small { font-size: 10.5px; color: var(--mute); }
 .forcas input[type=range] { width: 100%; margin-top: 4px; accent-color: var(--acc); }
 .forcas p { font-size: 10.5px; color: var(--mute); }
+.forcas .gpu { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,.06); }
+.forcas .gpu .flt { height: 28px; font-size: 12px; } .forcas .gpu small { font-size: 10.5px; color: var(--mute); }
 /* seletor de projeto e anexos do início */
 .pmenu { position: relative; } .pills button { white-space: nowrap; }
 .pscrim { position: fixed; inset: 0; z-index: 40; }
