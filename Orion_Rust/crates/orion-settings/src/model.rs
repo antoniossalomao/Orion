@@ -317,7 +317,8 @@ const CONECTORES: Page = Page {
             Toggles("skills.lista", "skill.set", "Nenhuma skill instalada."),
         ]),
         sec("Automações", &[
-            row("Briefing da manhã", "Resumo do dia com agenda e pendências", Switch("auto.briefing", false)),
+            row("Briefing da manhã", "Às 7h: agenda, lembretes e pendências do dia", Switch("auto.briefing", false)),
+            row("Tempo no briefing", "Previsão de hoje da sua cidade (Open-Meteo: sai só o nome da cidade)", Switch("auto.weather", false)),
             row("Pesquisa em segundo plano", "Junta fontes e salva no vault", Switch("auto.research", false)),
             row("Telegram", "Avisos e aprovações pelo bot", Switch("auto.telegram", false)),
         ]),

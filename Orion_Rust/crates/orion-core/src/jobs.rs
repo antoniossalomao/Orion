@@ -7,7 +7,7 @@
 //!
 //! Quem entrega os avisos é o canal (Telegram, web) lendo `GET /notifications`.
 
-use crate::briefing::{build_briefing, build_weekly, Agenda};
+use crate::briefing::{build_briefing, build_weekly, Agenda, Clima};
 use crate::memory::consolidate::Consolidator;
 use crate::memory::Completer;
 use crate::modos::Modos;
@@ -128,6 +128,8 @@ pub struct JobRunner {
     consolidator: Option<Arc<Consolidator>>,
     processes: Option<Arc<ProcessManager>>,
     agenda: Option<Arc<Agenda>>,
+    /// F12.07: previsão do tempo no briefing (opt-in).
+    clima: Option<Arc<Clima>>,
     weekly_ai: Option<Arc<dyn Completer>>,
     sleep: Option<Arc<crate::memory::sleep::SleepCycle>>,
     research: Option<Arc<crate::research::NightResearch>>,
@@ -177,6 +179,7 @@ impl JobRunner {
             consolidator: None,
             processes: None,
             agenda: None,
+            clima: None,
             weekly_ai: None,
             sleep: None,
             research: None,
@@ -209,6 +212,10 @@ impl JobRunner {
     }
     pub fn com_agenda(mut self, a: Arc<Agenda>) -> Self {
         self.agenda = Some(a);
+        self
+    }
+    pub fn com_clima(mut self, c: Arc<Clima>) -> Self {
+        self.clima = Some(c);
         self
     }
     pub fn com_leitura_semanal(mut self, c: Arc<dyn Completer>) -> Self {
@@ -741,9 +748,10 @@ impl JobRunner {
         if self.memory.counter_get("briefing:ultimo") >= hoje {
             return Ok(false);
         }
-        // pânico: nada de rede
+        // pânico: nada de rede (agenda e clima ficam de fora)
         let agenda = if self.panico() { None } else { self.agenda.as_deref() };
-        let texto = build_briefing(&self.ops, agora, &self.cfg.nome, agenda);
+        let clima = if self.panico() { None } else { self.clima.as_deref() };
+        let texto = build_briefing(&self.ops, agora, &self.cfg.nome, agenda, clima);
         self.ops.notify("briefing", &texto, Some(&format!("briefing:{hoje}")), false)?;
         self.memory.counter_set("briefing:ultimo", hoje)?; // depois do aviso: falhar não o perde
         if dt.weekday().num_days_from_monday() == 0 {

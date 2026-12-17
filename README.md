@@ -38,7 +38,7 @@ A V1 traz a janela principal inteira em Dioxus (a interface anterior, em iced, f
 - **Maestro:** canvas infinito com chats, notas e páginas ligados por setas, e missões que o Maestro divide em subtarefas para as CLIs.
 - **Voz e visão locais:** palavra "Orion" e duas palmas (sempre locais; o instalador as liga e Configurações desliga), ditado por Whisper local, voz ao vivo, Face ID com YuNet e SFace, objetos e gestos na GPU.
 - **Sempre à mão:** bandeja, ilha de desktop no topo da tela, mini-janela, captura rápida e atalhos globais.
-- **Rotinas:** por frase, palmas, tecla, Telegram ou horário (`gatilhos: [{tipo: horario, valor: "08:45"}]`), sempre depois da sua concessão; o resultado chega como aviso no app e no Telegram.
+- **Rotinas:** por frase, palmas, tecla, Telegram, horário (`gatilhos: [{tipo: horario, valor: "08:45"}]`) ou mudança numa pasta (`{tipo: pasta, valor: "~/Downloads"}`), sempre depois da sua concessão; o resultado chega como aviso no app e no Telegram.
 - **Canal do celular:** Telegram (texto, voz, foto e botões de aprovação, `/status`, `/nuvem`, `/briefing voz`), só para os IDs permitidos.
 
 ## Instalação no Windows
