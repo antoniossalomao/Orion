@@ -2,6 +2,8 @@
 (function () {
   'use strict';
   var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // na bateria (efeitos automáticos, F17.04) o céu e a esfera seguem vivos, mas a 5 quadros por segundo
+  function proximo(f) { if (window.OrionEfeitos && OrionEfeitos.economia()) setTimeout(function () { requestAnimationFrame(f); }, 200); else requestAnimationFrame(f); }
   function prng(seed) { return function () { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }; }
 
   // ---- céu: pontos fixos e cintilação lenta ----
@@ -38,7 +40,7 @@
           }
         }
       }
-      if (!reduce) requestAnimationFrame(frame);
+      if (!reduce) proximo(frame);
     }
     size(); requestAnimationFrame(frame);
   };
@@ -109,7 +111,7 @@
         }
         ctx.fill();
       }
-      if (!reduce) requestAnimationFrame(frame);
+      if (!reduce) proximo(frame);
     }
     requestAnimationFrame(frame);
   };

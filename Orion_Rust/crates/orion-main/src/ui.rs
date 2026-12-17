@@ -57,7 +57,7 @@ pub fn run(launch: Launch) {
         .with_min_inner_size(LogicalSize::new(1000.0, 640.0))
         .with_window_icon(icon);
     // Base do orion-ui uma só vez, depois o CSS desta janela, o das telas Início/Memória (orion-inicio) e os canvas delas.
-    let head = orion_ui::head_html(&format!("{CSS}{CSS_FUNDO}{}{}{}{}{}{}{}", crate::overlays::CSS, orion_island::CSS, crate::work::CSS, orion_inicio::CSS, orion_settings::ui::CSS, layers::CSS, extras::CSS)) + &format!("<script>{}{}</script>", orion_inicio::CEU_JS, orion_inicio::MEMORIA_JS);
+    let head = orion_ui::head_html(&format!("{CSS}{CSS_FUNDO}{}{}{}{}{}{}{}", crate::overlays::CSS, orion_island::CSS, crate::work::CSS, orion_inicio::CSS, orion_settings::ui::CSS, layers::CSS, extras::CSS)) + &format!("<style>{}</style><script>{}{}{}</script>", crate::efeitos::CSS, orion_inicio::EFEITOS_JS, orion_inicio::CEU_JS, orion_inicio::MEMORIA_JS);
     let cfg = Config::new()
         .with_window(window)
         .with_menu(None)
@@ -98,19 +98,23 @@ enum Page {
 }
 
 /// Aparência escolhida em Configurações › Geral (índices das opções): fonte do chat, tamanho do texto,
-/// largura da transcrição e movimento. Vira classes na raiz da janela.
+/// largura da transcrição, movimento, efeitos visuais e brilho do grafo (F17). Vira classes na raiz da janela.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Look {
     pub font: usize,
     pub size: usize,
     pub width: usize,
     pub motion: usize,
+    /// Efeitos visuais: 0 automático (cortados fora da tomada), 1 sempre, 2 desligados.
+    pub fx: usize,
+    /// Brilho dos nós do grafo: 0 desligado, 1 sutil, 2 médio.
+    pub glow: usize,
 }
 
 impl Look {
     pub fn from_init(v: &Value) -> Self {
         let n = |k: &str, d: usize, max: usize| v[k].as_u64().map_or(d, |x| (x as usize).min(max));
-        Self { font: n("font", 0, 1), size: n("size", 1, 2), width: n("width", 1, 2), motion: n("motion", 0, 1) }
+        Self { font: n("font", 0, 1), size: n("size", 1, 2), width: n("width", 1, 2), motion: n("motion", 0, 1), fx: n("fx", 0, 2), glow: n("glow", 1, 2) }
     }
 
     /// Aplica uma opção que mudou; outras chaves não mexem na aparência.
@@ -120,6 +124,8 @@ impl Look {
             "size" => self.size = pick.min(2),
             "width" => self.width = pick.min(2),
             "motion" => self.motion = pick.min(1),
+            "fx" => self.fx = pick.min(2),
+            "glow" => self.glow = pick.min(2),
             _ => {}
         }
         self
@@ -641,6 +647,22 @@ fn App() -> Element {
     use_hook(|| crate::ilha::init(init));
     crate::ilha::use_focus_report(ctx.link());
     let ov = layers::use_ov(&scene);
+    // F17.04: fora da tomada o modo Automático corta os efeitos. A leitura roda numa thread à parte, porque o
+    // sistema pode demorar a responder, e só troca a classe quando o estado muda.
+    let mut bateria = use_signal(|| false);
+    use_future(move || async move {
+        loop {
+            let (tx, rx) = futures::channel::oneshot::channel();
+            std::thread::spawn(move || {
+                let _ = tx.send(crate::efeitos::na_bateria());
+            });
+            let agora = rx.await.unwrap_or(false);
+            if *bateria.peek() != agora {
+                bateria.set(agora);
+            }
+            tokio::time::sleep(crate::efeitos::LEITURA).await;
+        }
+    });
     use_future(move || async move {
         let mut rx = crate::link::events();
         while let Some(v) = rx.recv().await {
@@ -659,8 +681,9 @@ fn App() -> Element {
     let screen = *ctx.screen.read();
     let version = env!("CARGO_PKG_VERSION").to_string();
     let look = ctx.look.read().class();
+    let fx = { let l = ctx.look.read(); crate::efeitos::classes(l.fx, l.glow, *bateria.read()) };
     rsx! {
-        div { class: "app {look}", tabindex: "0",
+        div { class: "app {look} {fx}", tabindex: "0",
             onkeydown: move |e| {
                 if *ctx.screen.peek() == Screen::Main && layers::on_key(ctx, ov, &e) {
                     return;
@@ -1345,7 +1368,7 @@ fn SettingsHost(ctx: Ctx) -> Element {
     let cmd_w = cmd;
     let bridge = orion_settings::link::Bridge {
         set: std::sync::Arc::new(move |key, value| {
-            if let (true, Some(pick)) = (matches!(key, "font" | "size" | "width" | "motion"), value.as_u64()) {
+            if let (true, Some(pick)) = (matches!(key, "font" | "size" | "width" | "motion" | "fx" | "glow"), value.as_u64()) {
                 let mut a = aparencia;
                 a.set(Some((key.to_string(), pick as usize)));
             }

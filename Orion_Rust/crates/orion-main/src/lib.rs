@@ -8,11 +8,13 @@
 //! - [`notes`]/[`extras`]: editor de notas, menus, painel de contexto do chat e conflito do vault
 //! - [`term`]/[`terminal`]: tela e teclas do PowerShell ao vivo do painel do chat (F11.02)
 //! - [`ui`]: ilha com Face ID, entrada, início, barra lateral e chat
+//! - [`efeitos`]: vidro fosco, brilho do grafo e corte de efeitos fora da tomada (F17)
 //! - [`ilha`]: com a ilha de desktop aberta, o Face ID vai para ela, que some com o Orion em foco
 
 pub mod host;
 pub mod arquivadas;
 pub mod chatmd;
+pub mod efeitos;
 pub mod ilha;
 pub mod conhecimento;
 pub mod extras;

@@ -220,9 +220,11 @@
         if (S.playT >= per) { S.playT = 0; if (S.cut < dates.length - 1) { S.cut++; dropHidden(); stats(); S.dirty = true; } if (S.cut >= dates.length - 1) { S.play = false; emit({ k: 'play', v: false }); } }
       }
       if (S.alpha > 0.002) { for (var s = 0; s < (reduce ? 40 : 3) && S.alpha > 0.002; s++) step(); S.dirty = true; if (S.alpha <= 0.002) { if (S.fitAtRest) { S.fitAtRest = false; fit(); } stats(); } }
-      // Configurações › Geral › Movimento reduzido para a rotação, além da preferência do sistema
-      if (S.spin && !S.drag && S.sel < 0 && !document.querySelector('.app.m-red')) { S.rot += dt * 0.045; S.dirty = true; }
-      if (S.dirty) { S.dirty = false; draw(); }
+      // Configurações › Geral › Movimento reduzido para a rotação, além da preferência do sistema;
+      // na bateria (efeitos automáticos) o grafo também para de girar sozinho (F17.04)
+      var eco = window.OrionEfeitos && OrionEfeitos.economia();
+      if (S.spin && !S.drag && S.sel < 0 && !eco && !document.querySelector('.app.m-red')) { S.rot += dt * 0.045; S.dirty = true; }
+      if (S.dirty) { S.dirty = false; draw(); if (window.OrionEfeitos) OrionEfeitos.quadro(canvas); }
       requestAnimationFrame(frame);
     }
     function resize() {

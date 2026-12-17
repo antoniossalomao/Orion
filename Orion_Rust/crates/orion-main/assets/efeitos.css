@@ -1,0 +1,19 @@
+/* ======== F17 · efeitos visuais discretos (17/12/2026). Pedido do Antônio em 12/12: "fundo preto e minimalismo
+   e elegância no resto", sem aurora, estrelas chamativas nem amarelo. Nada aqui traz cor nova. ======== */
+
+/* F17.03 · vidro fosco: os menus e painéis flutuantes que ainda eram opacos ganham a mesma receita dos menus do
+   app (cinza quase preto a 86 %, borda fina, desfoque de 20 px). O que está atrás só aparece como névoa. */
+.app .plist, .app .mz-pop, .app .mz-edact, .app .mz-hud, .app .mz-mini, .app .mz-ctx {
+  background: rgba(20,22,26,.86); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
+
+/* Visual leve: Efeitos visuais › Desligados, ou Automático fora da tomada ou com a transparência desligada no
+   Windows (o script põe data-fx-lite no html). Sem desfoque em lugar nenhum; cada superfície fica com um fundo
+   opaco do mesmo tom, para o texto não perder contraste. Os véus atrás de modais seguem translúcidos. */
+html[data-fx-lite] .app, html[data-fx-lite] .app * { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+html[data-fx-lite] .app .side { background: #101215; }
+html[data-fx-lite] .app .chat-head { background: #0d0f12; }
+html[data-fx-lite] .app .chatrow .xp { background: #141619; }
+html[data-fx-lite] .app .cmp { background: #16181c; }
+html[data-fx-lite] .app :is(.pop, .xmodal, .setwrap, .ov-pal, .ov-cap, .plist, .mz-pop, .mz-edact, .mz-hud, .mz-mini, .mz-ctx) { background: #141619; }
+html[data-fx-lite] .app :is(.zoom, .det, .forcas) { background: #0a0c11; }
+html[data-fx-lite] .app .stage2 canvas.brilho { display: none !important; }
