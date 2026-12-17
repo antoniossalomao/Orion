@@ -34,7 +34,7 @@ pub fn ops_tools(ops: Arc<Operations>) -> Vec<Tool> {
             "Cria, lista, conclui ou remove lembretes com data/hora (o aviso chega pelo canal).",
             json!({"type": "object", "properties": {
                 "acao": {"type": "string", "enum": ["criar", "listar", "pendentes", "concluir", "remover"]},
-                "titulo": texto, "quando": {"type": "string", "description": "ISO (2026-06-25T14:30:00) ou frase em pt-BR ('amanhã às 9h', 'daqui a 2 horas')"},
+                "titulo": texto, "quando": {"type": "string", "description": "ISO (2026-06-25T14:30:00) ou frase em pt-BR ('amanhã às 9h', 'sexta às 18h', 'daqui a 2 horas')"},
                 "lembrete_id": inteiro, "nota": texto,
                 "insistir_min": {"type": "integer", "description": "reavisa a cada N min (5 a 1440); 0 = uma vez"},
                 "em_minutos": {"type": "integer", "description": "timer: avisa daqui a N minutos (1 a 1440), no lugar de 'quando'"},
@@ -71,14 +71,14 @@ pub fn ops_tools(ops: Arc<Operations>) -> Vec<Tool> {
         ),
         Tool::sync(
             "gerenciar_agendamentos",
-            "Cria/lista/pausa/remove agendamentos (único, diário ou a cada N minutos). Para criar, prefira 'frase' com o pedido do Antônio em pt-BR (ex.: 'todo dia às 8h', 'a cada 2 horas', 'amanhã às 15h30'). O disparo AVISA o Antônio; a ferramenta informada é só registrada, não roda sozinha.",
+            "Cria/lista/pausa/remove agendamentos (único, diário, em dias da semana ou a cada N minutos). Para criar, prefira 'frase' com o pedido do Antônio em pt-BR (ex.: 'todo dia às 8h', 'toda terça às 14h', 'de segunda a sexta às 8h', 'a cada 2 horas', 'amanhã às 15h30', 'em 45 minutos'). O disparo AVISA o Antônio; a ferramenta informada é só registrada, não roda sozinha.",
             json!({"type": "object", "properties": {
                 "acao": {"type": "string", "enum": ["criar", "listar", "pausar", "retomar", "remover"]},
                 "titulo": texto,
-                "frase": {"type": "string", "description": "quando, em pt-BR: 'todo dia às 8h', 'a cada 30 minutos', 'amanhã às 15h', 'daqui a 2 horas', '10/11 às 9h'; substitui tipo/quando/horario/intervalo_min"},
+                "frase": {"type": "string", "description": "quando, em pt-BR: 'todo dia às 8h', 'toda terça às 14h', 'segundas e quartas às 9h', 'dias úteis às 7h30', 'sexta às 18h', 'a cada 30 minutos', 'amanhã às 15h', 'em 45 minutos', '10/11 às 9h'; substitui tipo/quando/horario/intervalo_min"},
                 "tipo": {"type": "string", "enum": ["unico", "diario", "intervalo_min"]},
                 "quando": {"type": "string", "description": "ISO, só para tipo 'unico'"},
-                "horario": {"type": "string", "description": "HH:MM, só para tipo 'diario'"},
+                "horario": {"type": "string", "description": "HH:MM, só para tipo 'diario'; 'HH:MM ter,qui' repete só nesses dias (seg,ter,qua,qui,sex,sab,dom)"},
                 "intervalo_min": inteiro, "ferramenta": texto,
                 "parametros": {"type": "string", "description": "JSON com os argumentos"},
                 "agendamento_id": inteiro,

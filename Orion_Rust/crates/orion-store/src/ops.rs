@@ -6,7 +6,7 @@
 
 use crate::scope::current;
 use crate::{invalid, query_maps, Result, Store, StoreError};
-use chrono::{Local, NaiveDate, NaiveDateTime, TimeZone};
+use chrono::{Datelike, Local, NaiveDate, NaiveDateTime, TimeZone};
 use regex::Regex;
 use rusqlite::types::Value as Sql;
 use serde_json::{json, Map, Value};
@@ -79,19 +79,26 @@ pub fn next_run(kind: &str, base: f64, when: Option<f64>, time_of_day: &str, int
     match kind {
         "unico" => when.ok_or_else(|| StoreError::Invalid("tipo 'unico' exige 'quando' (ISO)".into())),
         "diario" => {
-            let erro = || StoreError::Invalid("tipo 'diario' exige 'horario' no formato HH:MM".into());
-            let (h, m) = time_of_day.split_once(':').ok_or_else(erro)?;
+            let erro = || StoreError::Invalid("tipo 'diario' exige 'horario' no formato HH:MM (ou 'HH:MM ter,qui' só nesses dias)".into());
+            let (hm, dias) = dividir_horario(time_of_day)?;
+            let (h, m) = hm.split_once(':').ok_or_else(erro)?;
             let (h, m): (u32, u32) = (h.trim().parse().map_err(|_| erro())?, m.trim().parse().map_err(|_| erro())?);
             let dia = chrono::DateTime::from_timestamp(base as i64, 0).ok_or_else(erro)?.with_timezone(&Local).date_naive();
-            let prox = dia.and_hms_opt(h, m, 0).ok_or_else(erro)?;
             // horário que não existe no dia (pulo do horário de verão) vira a hora seguinte; sem
             // isso o disparo falharia e o agendamento ficaria vencido para sempre
             let ts_local = |n: NaiveDateTime| local_ts(n).or_else(|_| local_ts(n + chrono::Duration::hours(1)));
-            let mut ts = ts_local(prox)?;
-            if ts <= base {
-                ts = ts_local(prox + chrono::Duration::days(1))?;
+            // F12.03: com dias da semana, pula os outros dias; 8 voltas cobrem a semana inteira
+            for k in 0..8 {
+                let d = dia + chrono::Duration::days(k);
+                if dias != 0 && dias & (1 << d.weekday().number_from_monday()) == 0 {
+                    continue;
+                }
+                let ts = ts_local(d.and_hms_opt(h, m, 0).ok_or_else(erro)?)?;
+                if ts > base {
+                    return Ok(ts);
+                }
             }
-            Ok(ts)
+            Err(erro())
         }
         "intervalo_min" => {
             if interval_min <= 0 {
@@ -101,6 +108,35 @@ pub fn next_run(kind: &str, base: f64, when: Option<f64>, time_of_day: &str, int
         }
         _ => invalid(format!("tipo inválido: {kind}. Use: {}", TIPOS_AGENDAMENTO.join(", "))),
     }
+}
+
+/// Dias da semana de um agendamento diário, na ordem ISO (segunda = 1).
+pub const DIAS_SEMANA: [&str; 7] = ["seg", "ter", "qua", "qui", "sex", "sab", "dom"];
+
+/// `HH:MM` ou `HH:MM ter,qui` → (`HH:MM`, máscara de dias com o bit `1 << n`, n de 1 a 7; 0 = todo dia).
+/// Os dias moram no próprio horário: o esquema e o tipo `diario` continuam os mesmos (F12.03).
+pub fn dividir_horario(time_of_day: &str) -> Result<(&str, u8)> {
+    let t = time_of_day.trim();
+    let Some((hm, resto)) = t.split_once(char::is_whitespace) else { return Ok((t, 0)) };
+    let mut mascara = 0u8;
+    for d in resto.split(',').map(str::trim).filter(|d| !d.is_empty()) {
+        let d = d.to_lowercase().replace('á', "a");
+        let n = DIAS_SEMANA.iter().position(|x| *x == d).ok_or_else(|| StoreError::Invalid(format!("dia da semana inválido: '{d}' (use {})", DIAS_SEMANA.join(","))))?;
+        mascara |= 1 << (n + 1);
+    }
+    // os sete dias valem como todo dia
+    Ok((hm, if mascara == 0b1111_1110 { 0 } else { mascara }))
+}
+
+/// Horário de agendamento diário só em alguns dias (`dias` de 1 = segunda a 7 = domingo).
+pub fn horario_com_dias(hm: &str, dias: &[u32]) -> String {
+    let mut ds: Vec<u32> = dias.iter().copied().filter(|d| (1..=7).contains(d)).collect();
+    ds.sort_unstable();
+    ds.dedup();
+    if ds.is_empty() || ds.len() == 7 {
+        return hm.to_string();
+    }
+    format!("{hm} {}", ds.iter().map(|d| DIAS_SEMANA[*d as usize - 1]).collect::<Vec<_>>().join(","))
 }
 
 /// Prévia das próximas `n` execuções de um agendamento, em `DD/MM HH:MM` local (F12.01).
