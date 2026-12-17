@@ -12,6 +12,8 @@ use serde_json::{json, Value};
 pub const CSS: &str = include_str!("../assets/inicio.css");
 pub const CEU_JS: &str = include_str!("../assets/ceu.js");
 pub const MEMORIA_JS: &str = include_str!("../assets/memoria.js");
+/// Efeitos visuais (F17): brilho dos nós em WebGPU/WGSL e corte de efeitos fora da tomada. Vem antes do grafo.
+pub const EFEITOS_JS: &str = include_str!("../assets/efeitos.js");
 /// Snapshot do vault (nós, tipos, pastas, links) usado enquanto o servidor não entrega o grafo real.
 pub const VAULT_JSON: &str = include_str!("../assets/vault.json");
 /// Notas "lidas agora" no exemplo.
@@ -29,7 +31,7 @@ pub const TIPOS: [(&str, &str, &str); 7] = [
 
 /// `<head>` das janelas desta crate: base do `orion-ui` + CSS das telas + scripts dos canvas.
 pub fn head_html() -> String {
-    format!("{}<style>{CSS}</style><script>{CEU_JS}{MEMORIA_JS}</script>", orion_ui::head_html(""))
+    format!("{}<style>{CSS}</style><script>{EFEITOS_JS}{CEU_JS}{MEMORIA_JS}</script>", orion_ui::head_html(""))
 }
 
 pub fn greet(hour: u32) -> &'static str {
@@ -434,6 +436,8 @@ pub fn Memoria(props: MemoriaProps) -> Element {
             }
             div { class: "stage2",
                 canvas { id: "grafo", class: "g" }
+                // F17.02: brilho dos nós somado por cima do grafo; some sozinho sem WebGPU ou com o brilho desligado
+                canvas { class: "brilho", aria_hidden: "true" }
                 div { class: "legend",
                     for (i, (_, nome, cor)) in TIPOS.iter().enumerate().filter(|(i, _)| tem(*i)) {
                         button {

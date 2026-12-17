@@ -10,6 +10,16 @@ Assistente pessoal com identidade masculina, técnico, direto, não-servil. Não
 
 Antônio é o administrador: decide, aprova e pode desligar qualquer coisa. Nada que o modelo diga anula isso.
 
+## Efeitos visuais discretos (F17.02 a F17.04) — 17/12/2026
+
+Pedido do Antônio ("faz tudo, mas com cuidado", M5, 17/12/2026). `[~]`: compila e foi conferido no Linux (prévia sob Xvfb e o shader WGSL rodado de verdade no wgpu sobre um print do grafo, com um programa de conferência fora do repositório; sem teste novo: ADR 0007); **sem aceite no Windows**.
+
+- **Brilho dos nós (F17.02):** `orion-inicio/assets/efeitos.js`. WebGPU da própria WebView2 com shaders WGSL: passo claro em meia resolução, desfoque gaussiano separável em meia e em um quarto, e a luz somada por cima do grafo num canvas irmão (`mix-blend-mode: plus-lighter`). Só nós acesos e coloridos brilham (o passo claro pesa a saturação, então rótulos, anéis brancos e arestas ficam de fora) e o halo tem a cor do próprio nó. Redesenha só quando o grafo redesenha. Sem WebGPU, ou com erro de GPU, a camada some e o canvas 2D segue igual. Vale para qualquer canvas com um irmão `canvas.brilho`, então o grafo em wgpu da F16 pode reaproveitar.
+- **Vidro fosco (F17.03):** `orion-main/assets/efeitos.css`. Os menus e painéis flutuantes que ainda eram opacos (seletor de projeto do Início, menus, HUD e minimapa do Maestro) ganham a mesma receita dos menus do app (cinza a 86 %, desfoque de 20 px). O visual leve tira todo desfoque e põe fundo opaco do mesmo tom.
+- **Corte fora da tomada (F17.04):** `orion-main/src/efeitos.rs` lê a bateria (`starship-battery`) a cada 30 s numa thread à parte e marca a raiz com `bat`. No modo Automático, na bateria ou com "efeitos de transparência" desligados no Windows (`prefers-reduced-transparency`), fica o visual leve, o grafo para de girar sozinho e o céu e a esfera do Início caem para 5 quadros por segundo.
+- **Configurações › Geral:** "Efeitos visuais" (Automático, Sempre, Desligados; padrão Automático) e "Brilho no grafo" (Desligado, Sutil, Médio; padrão Sutil). Prints em `orion-prints/f17/` nos arquivos do projeto.
+- **Falta no Windows:** WebGPU ligado na WebView2 da máquina, o brilho com o grafo girando (custo de GPU), o desfoque real (a prévia no Linux não desfoca) e a troca tomada/bateria num notebook.
+
 ## Uso real das assinaturas, avisos e previsão (F13.02, F13.03, F13.05) — 17/12/2026
 
 Pedido do Antônio ("Faz a F12 e a F13", 17/12/2026). `[~]`: compila e foi conferido no Linux com CLI falsa e arquivos de sessão de exemplo (teste temporário, não commitado: ADR 0007); **sem aceite no Windows com as assinaturas reais**.
@@ -600,7 +610,7 @@ Os caminhos abaixo são relativos a `Orion_Rust/crates/`, salvo indicação. O d
 | F14 / M3 | Parcial | `channels/telegram.rs`, 2FA e cartões remotos; áudio | PIN crítico, reserva Hello, comandos de nuvem, fila/ocupado, energia/WoL, ACL Tailscale e dois aparelhos reais; cliente é HTTP próprio, sem teloxide |
 | F15 / M4 | Parcial | `orion-voice`, `native_audio.rs`, `wake.rs`, `voice.rs` | Silero, wake word final, qualidade/latência/eco medidos, visualização de áudio, atalhos completos, overlay de legenda/tradução e briefing em podcast |
 | F16 / M5 | Parcial | `grafo.rs`, endpoints/parser de wikilinks e canvas nativo 2D; `7ae8efd` adiciona forças multiescala, colisões, rótulos, arestas por grau, enquadramento com painel e grafo local 1/2 saltos | Renderer/layout/compute 3D wgpu, persistência incremental, aliases completos, clusters, timeline, navegação e desempenho 1k/5k/10k no Windows |
-| F17 / M5 | Pendente | Céu do setup já tem render próprio; não é a entrega F17 | Bloom/blur do grafo em WGSL, qualidade automática, bateria e controles |
+| F17 / M5 | Parcial (17/12/2026) | Brilho dos nós em WGSL (WebGPU da WebView2), vidro fosco nos menus, corte fora da tomada e controles em Configurações › Geral | Aceite no Windows; brilho nas estrelas do céu |
 | F18 / M6 | Parcial | Câmera nokhwa, Haar/LBPH, presença, avistamentos/rotas | Runtime YOLO, prova facial real, indicadores de câmera, bloqueio/retorno conforme especificação, retenção/lugar dos objetos e UI final |
 | F19 / M7 | Parcial | Cliente/servidor MCP, OAuth, host, catálogo, skills/plugins/importação e export credentials | WASM/Wasmtime/WIT, MCP Apps isolados, revisão anti-rug-pull completa, UI Conectores, extensão de navegador e validação com servidores reais |
 | F20 / M8 | Parcial | Ponte/captura, `screen_memory.rs`, OCR externo e legenda | Spotlight/seleção nativos, UI Automation/OCR Windows, mascaramento visual, Click to Do, gravação/detecção de reuniões e banco cifrado |
@@ -719,6 +729,7 @@ Validação da limpeza (histórica; Python e Node saíram do CI): `uv sync --pyt
 
 | Data | Consolidação | Efeito |
 |---|---|---|
+| 17/12/2026 | F17 dentro da WebView2: o brilho dos nós é WebGPU com shaders WGSL num canvas por cima do grafo, não um passo de wgpu nativo, porque a janela é Dioxus. Efeitos discretos e desligáveis (Configurações › Geral: Efeitos visuais e Brilho no grafo), sem cor nova; o modo Automático corta vidro, brilho e animações contínuas fora da tomada ou com a transparência desligada no Windows | Pedido do Antônio ("faz tudo, mas com cuidado"), dentro do visual sóbrio pedido em 12/12 |
 | 17/12/2026 | F13.02: o uso oficial das assinaturas vem do que as CLIs já emitem, sem rodar `/usage` ou `/status` na tela interativa: eventos `rate_limit_event` do Claude Code em `stream-json` nas delegações e o retrato `rate_limits` no fim das sessões do Codex (só números; `auth.json` nunca é aberto; `ORION_CLI_USAGE_LOGS=0` desliga). O uso oficial só informa e avisa (80%, 90%, previsão); os tetos que bloqueiam continuam os da estimativa local | Pedido do Antônio (F13); cumpre as decisões práticas dos termos dos provedores (ler o uso pela própria CLI, nunca o token) |
 | 16/12/2026 | F11.03, aceite parcial do diff: a janela manda só os índices dos blocos aceitos e o SHA do arquivo que a prévia leu; o núcleo recompõe o conteúdo a partir do arquivo atual e da proposta do modelo. Com parte dos blocos, a aprovação original é negada e uma nova, para os argumentos exatos recompostos, é registrada e decidida no mesmo clique pelo canal autenticado; `orion-policy` e `REGRAS.md` não mudam. Bloco cortado na prévia, modo acréscimo ou arquivo que não é texto: só aprovar inteiro ou negar | Pedido do Antônio (F11 menos a extensão do VS Code) |
 | 16/12/2026 | F11.06: revisão local antes de cada commit feito pelo Orion (`commit_review.rs`), no cartão de aprovação e na operação `revisao` de `consultar_git_projeto`. Com autorização persistente, achado crítico (segredo, `.env`, chave, `orion.db`) pede aprovação antes do commit; o princípio correspondente em REGRAS.md vai em PR separado, sem merge | Pedido do Antônio (F11 inteira menos a extensão do VS Code); compilado no Linux, sem aceite no Windows |
@@ -1771,9 +1782,9 @@ M1 (v1 Base) ──► M2 (Trabalho & Código: F11-F13)
 
 ### F17: Efeitos Visuais Avançados e Shaders (Marco M5)
 - [~] **F17.01** Céu estrelado procedural com dispersão luminosa calculado em CPU em `orion-sky`.
-- [ ] **F17.02** Shaders em WGSL dedicados para pós-processamento gráfico: efeito bloom de alta qualidade nos nós e estrelas.
-- [ ] **F17.03** Efeito de desfoque de vidro (*acrylic / frosted glass*) em tempo real sob painéis flutuantes e menus.
-- [ ] **F17.04** Escalonador dinâmico de qualidade visual: redução automática de efeitos para economizar bateria ao desconectar da tomada.
+- [~] **F17.02** Shaders em WGSL dedicados para pós-processamento gráfico: efeito bloom de alta qualidade nos nós e estrelas. *(17/12/2026: nós do grafo da Memória, WebGPU na WebView2, padrão Sutil; estrelas do céu ficam como estão; sem aceite no Windows)*
+- [~] **F17.03** Efeito de desfoque de vidro (*acrylic / frosted glass*) em tempo real sob painéis flutuantes e menus. *(17/12/2026: `backdrop-filter` em todos os menus e painéis flutuantes; sem aceite no Windows)*
+- [~] **F17.04** Escalonador dinâmico de qualidade visual: redução automática de efeitos para economizar bateria ao desconectar da tomada. *(17/12/2026: modo Automático; sem aceite num notebook)*
 
 ---
 

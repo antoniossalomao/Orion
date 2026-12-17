@@ -150,13 +150,15 @@ pub fn ask(action: &str) -> Option<Ask> {
 const GERAL: Page = Page {
     id: "geral",
     label: "Geral",
-    keywords: "idioma fonte texto largura escala densidade movimento tom respostas notificações sons não perturbe",
+    keywords: "idioma fonte texto largura escala densidade movimento efeitos vidro brilho bateria tom respostas notificações sons não perturbe",
     sections: &[
         sec("Interface", &[
             row("Idioma", "Vale quando você abrir o Orion de novo", Seg("lang", &["Português", "English"], 0)),
             row("Escala da interface", "Também com Ctrl + e Ctrl −", Seg("scale", &["90%", "100%", "115%", "130%", "150%"], 1)),
             row("Densidade", "Altura das linhas na barra lateral e nas listas", Seg("density", &["Confortável", "Compacta"], 0)),
             row("Movimento", "Reduzido desliga o texto em tempo real e a rotação do grafo", Seg("motion", &["Sistema", "Reduzido"], 0)),
+            row("Efeitos visuais", "Vidro fosco nos menus e brilho no grafo. Automático desliga fora da tomada", Seg("fx", &["Automático", "Sempre", "Desligados"], 0)),
+            row("Brilho no grafo", "Halo discreto na cor de cada nó da Memória", Seg("glow", &["Desligado", "Sutil", "Médio"], 1)),
         ]),
         sec("Conversa", &[
             row("Fonte do chat", "Usada nas respostas do Orion", Seg("font", &["Geist", "Sistema"], 0)),

@@ -5856,6 +5856,7 @@ dependencies = [
  "orion-ui",
  "parking_lot",
  "serde_json",
+ "starship-battery",
  "tokio",
  "vt100",
 ]
