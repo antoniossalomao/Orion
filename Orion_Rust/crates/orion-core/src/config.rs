@@ -184,6 +184,8 @@ pub struct Settings {
     pub injection_model: Option<PathBuf>,
     pub capture_folder: String,
     pub briefing_at: String,
+    /// F12.07: previsão do tempo de `weather_city` no briefing (Open-Meteo; opt-in).
+    pub briefing_weather: bool,
     pub briefing_calendar_email: String,
     pub briefing_calendar_tool: String,
     pub repos: Vec<PathBuf>,
@@ -587,6 +589,7 @@ impl Settings {
             injection_model: e.path_opt("injection_model"),
             capture_folder,
             briefing_at: hora("ORION_BRIEFING_AT", e.s("briefing_at", ""), "precisa estar no formato HH:MM (ex.: 07:30)")?,
+            briefing_weather: e.b("briefing_weather", false)?,
             briefing_calendar_email: e.s("briefing_calendar_email", ""),
             briefing_calendar_tool: e.s("briefing_calendar_tool", "google__get_events"),
             repos,

@@ -962,18 +962,25 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
     let export = Arc::new(orion_core::mcp_export::Export { memory: memory.clone(), policy: policy.clone(), creds: export_credentials.clone() });
     let downloads = Arc::new(orion_core::downloads::Downloads::new(settings.data_dir.join("regras_downloads.yaml"), memory.clone(), policy.path_guard.clone()));
     let rotinas = Arc::new(orion_core::rotinas::RotinaStore::new(settings.data_dir.join("rotinas"), memory.clone()));
+    // F12.07 (opt-in): previsão de hoje no briefing, pelo Open-Meteo (sai só o nome da cidade)
+    let clima_briefing: Option<Arc<orion_core::briefing::Clima>> = settings.briefing_weather.then(|| {
+        let cidade = settings.weather_city.clone();
+        Arc::new(move || orion_core::briefing::clima_de_hoje(&cidade)) as Arc<orion_core::briefing::Clima>
+    });
     let (executor_rotinas, tarefas_bg) = match &agent {
         Some(a) => {
             let mut ex = orion_core::rotinas::Executor::new(rotinas.clone(), a.tools.clone(), policy.clone(), memory.clone(), ops.clone());
             ex.modos = Some(modos.clone());
             let o = ops.clone();
             let nome = nome_do_usuario(orion_core::onboarding::Profile::load(&settings.data_dir).ok().flatten().as_ref());
-            ex.briefing = Some(Arc::new(move || orion_core::briefing::build_briefing(&o, orion_core::util::agora(), &nome, None)));
+            let cl = clima_briefing.clone();
+            ex.briefing = Some(Arc::new(move || orion_core::briefing::build_briefing(&o, orion_core::util::agora(), &nome, None, cl.as_deref())));
             let tb = orion_core::tarefas_bg::TarefasBg::new(memory.clone(), ops.clone(), a.clone(), Some(custos.clone()), Some(modos.clone()));
             let tb = Arc::new(tb);
             tb.retomar_fila();
             let ex = Arc::new(ex);
             relogio_de_rotinas(rotinas.clone(), ex.clone(), ops.clone());
+            vigia_de_pastas(rotinas.clone(), ex.clone(), ops.clone());
             (Some(ex), Some(tb))
         }
         None => (None, None),
@@ -1077,6 +1084,7 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
                     *t.modos.lock() = Some(modos.clone());
                     *t.nome.lock() = nome_atual(&settings.data_dir);
                     *t.agenda.lock() = agenda_briefing.clone();
+                    *t.clima.lock() = clima_briefing.clone();
                     *t.eventos.lock() = settings.telegram_events.split(',').map(|e| e.trim().to_lowercase()).filter(|e| !e.is_empty()).collect();
                     if settings.telegram_voice_reply {
                         *t.speaker.lock() = speaker.clone();
@@ -1139,6 +1147,9 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
             .com_historicos(historicos.clone());
         if let Some(a) = &agenda_briefing {
             j = j.com_agenda(a.clone());
+        }
+        if let Some(c) = &clima_briefing {
+            j = j.com_clima(c.clone());
         }
         if let Some(vg) = &vigia {
             j = j.com_vigia(vg.clone());
@@ -1536,6 +1547,46 @@ fn relogio_de_rotinas(rotinas: Arc<orion_core::rotinas::RotinaStore>, ex: Arc<or
             tokio::time::sleep(std::time::Duration::from_secs(20)).await;
         }
     });
+}
+
+/// Gatilho `pasta` das rotinas (F12.06): a cada 15 s confere as pastas vigiadas; quando uma muda e
+/// assenta, roda a rotina concedida. Só contagens chegam ao aviso; nome de arquivo não vira argumento
+/// (REGRAS.md: automação sua vale pelo arquivo concedido; pânico é corte; não perturbe só segura).
+fn vigia_de_pastas(rotinas: Arc<orion_core::rotinas::RotinaStore>, ex: Arc<orion_core::rotinas::Executor>, ops: Arc<orion_store::ops::Operations>) {
+    tokio::spawn(async move {
+        let vigia = Arc::new(orion_core::rotinas::VigiaPastas::new());
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+            let (v, r, guard) = (vigia.clone(), rotinas.clone(), ex.policy.path_guard.clone());
+            let eventos = tokio::task::spawn_blocking(move || v.verificar(&r, &guard, orion_core::util::agora())).await.unwrap_or_default();
+            for ev in eventos {
+                match ev {
+                    orion_core::rotinas::EventoPasta::Problema { nome, pasta, motivo } => {
+                        let marca = format!("rotina:{nome}:pasta:problema:{}", chrono::Local::now().format("%Y%m%d%H%M%S"));
+                        let texto = format!("Rotina {nome}: não dá para vigiar {} ({motivo})", pasta.display());
+                        let _ = ops.notify("rotina", &texto, Some(&marca), false);
+                    }
+                    orion_core::rotinas::EventoPasta::Rodar { nome, pasta, mudanca } => {
+                        let (ex, ops) = (ex.clone(), ops.clone());
+                        tokio::spawn(async move {
+                            let r = ex.executar(&nome, "pasta").await;
+                            tracing::info!(target: "orion.audit", "rotina_pasta rotina={nome} status={}", r.status);
+                            let texto = aviso_de_pasta(&nome, &pasta.display().to_string(), &mudanca.texto(), &r.status, &r.motivo);
+                            let marca = format!("rotina:{nome}:pasta:{}", chrono::Local::now().format("%Y%m%d%H%M%S"));
+                            let _ = ops.notify("rotina", &texto, Some(&marca), false);
+                        });
+                    }
+                }
+            }
+        }
+    });
+}
+
+/// Texto do aviso de uma rotina que rodou porque a pasta mudou.
+pub fn aviso_de_pasta(nome: &str, pasta: &str, mudanca: &str, status: &str, motivo: &str) -> String {
+    let base = aviso_de_rotina(nome, "", status, motivo);
+    let resto = base.strip_prefix(&format!("Rotina {nome} das : ")).unwrap_or(&base);
+    format!("Rotina {nome} ({pasta} mudou: {mudanca}): {resto}")
 }
 
 /// Texto do aviso de uma rotina que rodou pelo horário.

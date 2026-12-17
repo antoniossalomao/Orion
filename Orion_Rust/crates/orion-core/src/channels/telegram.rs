@@ -118,6 +118,8 @@ pub struct TelegramChannel {
     pub painel: Mutex<Option<Texto>>,
     /// Agenda do briefing (REGRAS.md: agenda do briefing é leitura fixa, sem modelo).
     pub agenda: Mutex<Option<Arc<crate::briefing::Agenda>>>,
+    /// F12.07: previsão do tempo do briefing (opt-in, Open-Meteo).
+    pub clima: Mutex<Option<Arc<crate::briefing::Clima>>>,
     /// Nome no `/briefing` (o app põe o primeiro nome do perfil; sem perfil, o padrão dos trabalhos).
     pub nome: Mutex<String>,
     /// `/tela` (REGRAS.md: memória da tela: só texto, local e com opt-in).
@@ -185,6 +187,7 @@ impl TelegramChannel {
             notify_every: Duration::from_secs(15),
             painel: Mutex::new(None),
             agenda: Mutex::new(None),
+            clima: Mutex::new(None),
             nome: Mutex::new(crate::jobs::JobsConfig::default().nome),
             tela: Mutex::new(None),
             camera: Mutex::new(None),
@@ -612,11 +615,12 @@ impl TelegramChannel {
                 self.dizer(chat_id, &r).await;
             }
             "/briefing" => {
-                // pânico: a agenda (rede) fica de fora, como no briefing dos trabalhos
+                // pânico: a agenda e o clima (rede) ficam de fora, como no briefing dos trabalhos
                 let panico = self.modos.lock().as_ref().is_some_and(|m| m.panico());
                 let ag = if panico { None } else { self.agenda.lock().clone() };
+                let cl = if panico { None } else { self.clima.lock().clone() };
                 let (ops, nome) = (self.ops.clone(), self.nome.lock().clone());
-                let r = tokio::task::spawn_blocking(move || crate::briefing::build_briefing(&ops, crate::util::agora(), &nome, ag.as_deref()))
+                let r = tokio::task::spawn_blocking(move || crate::briefing::build_briefing(&ops, crate::util::agora(), &nome, ag.as_deref(), cl.as_deref()))
                     .await
                     .unwrap_or_default();
                 self.dizer(chat_id, &r).await;
