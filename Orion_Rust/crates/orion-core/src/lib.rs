@@ -76,6 +76,7 @@ pub mod relatorio;
 pub mod rotinas;
 pub mod screen_memory;
 pub mod skills;
+pub mod tela_windows;
 pub mod nuvem;
 pub mod tarefas_bg;
 pub mod tools;
