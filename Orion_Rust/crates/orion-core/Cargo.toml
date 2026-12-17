@@ -70,6 +70,9 @@ ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "
 prost = "0.14"
 nokhwa = { version = "0.10.11", default-features = false, features = ["input-native"] }
 
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = ["Foundation", "Foundation_Collections", "Graphics_Imaging", "Media_Ocr", "Storage", "Storage_Streams", "Win32_System_WinRT"] }
+
 [features]
 local-vulkan = ["orion-voice/vulkan"]
 sqlcipher = ["orion-store/sqlcipher"]

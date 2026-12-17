@@ -3,12 +3,17 @@
 //!
 //! - a imagem nunca fica: a captura vai para um arquivo temporário, o OCR lê, o arquivo é apagado na
 //!   hora (mesmo se o OCR falhar). Nada de imagem em disco, na memória do Orion ou na rede;
-//! - só texto, só local: o OCR roda no computador (tesseract); o texto vai para o SQLite
-//!   (`screen_log`), apagado depois de `ORION_SCREEN_RETENTION_DAYS`;
+//! - só texto, só local: o OCR roda no computador (no Windows, o `Windows.Media.Ocr` do próprio
+//!   sistema; fora dele, ou sem pacote de idioma, o tesseract); o texto vai para o SQLite
+//!   (`screen_log`, com busca FTS5 e cifrado junto com o banco quando o Orion usa SQLCipher),
+//!   apagado depois de `ORION_SCREEN_RETENTION_DAYS`;
 //! - intervalo longo (5 min por padrão, mínimo 1 min), pausa por comando e por API;
 //! - janelas excluídas: se o título (ou o programa) da janela ativa casa com a lista de exclusão, a
 //!   captura nem acontece. Se o título não pode ser lido, a captura também não acontece (falha
 //!   fechada), a menos que você libere `ORION_SCREEN_ALLOW_UNKNOWN_TITLE`;
+//! - janelas privadas (InPrivate, anônima, navegação privativa) nunca são capturadas, mesmo que a
+//!   lista de exclusão tenha sido trocada;
+//! - quadro quase igual ao anterior (95% ou mais do texto igual) é descartado para não inchar o banco;
 //! - o texto é filtrado: linhas com cara de segredo são descartadas antes de gravar;
 //! - o modelo só lê por `buscar_tela` (leitura, conteúdo externo); o audit registra só contagens.
 
@@ -19,7 +24,6 @@ use orion_store::Store;
 use parking_lot::Mutex;
 use regex::Regex;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::path::Path;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
@@ -28,6 +32,22 @@ pub const PAUSA: &str = "tela:pausa";
 pub const MIN_INTERVALO_S: u64 = 60;
 pub const MAX_TEXTO: usize = 4000;
 pub const MIN_TEXTO: usize = 30;
+/// Acima disso o texto novo conta como o mesmo quadro (F20: deduplicação por similaridade).
+pub const SIMILARIDADE_MAX: f32 = 0.95;
+/// Marcas que os navegadores põem no título da janela privada. Ficam fora da lista configurável para
+/// valerem mesmo quando você troca `ORION_SCREEN_EXCLUDE` (REGRAS.md: memória da tela: só texto,
+/// local e com opt-in).
+pub const JANELAS_PRIVADAS: &[&str] = &[
+    "inprivate",
+    "incognito",
+    "anônima",
+    "anonima",
+    "private browsing",
+    "navegação privativa",
+    "navegacao privativa",
+    "navegação privada",
+    "navegacao privada",
+];
 static CPF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b").unwrap());
 static CARTAO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(?:\d[ -]?){13,19}\b").unwrap());
 
@@ -113,6 +133,35 @@ pub fn tela_bloqueada() -> Option<bool> {
     }
 }
 
+/// `true` se o título é de uma janela privada de navegador.
+pub fn janela_privada(titulo: &str) -> bool {
+    let t = titulo.to_lowercase();
+    JANELAS_PRIVADAS.iter().any(|m| t.contains(m))
+}
+
+/// Quanto dois textos se parecem, de 0 a 1 (1 = iguais). Comparação por caractere, com prazo curto
+/// para não travar o ciclo em textos muito diferentes.
+pub fn similaridade(a: &str, b: &str) -> f32 {
+    if a == b {
+        return 1.0;
+    }
+    if a.is_empty() || b.is_empty() {
+        return 0.0;
+    }
+    similar::TextDiff::configure()
+        .deadline(std::time::Instant::now() + Duration::from_millis(200))
+        .diff_chars(a, b)
+        .ratio()
+}
+
+/// OCR local: primeiro o do Windows (F20.03), depois o tesseract. Devolve o texto e o motor usado.
+pub fn ocr_local(imagem: &Path, langs: &str) -> Option<(String, &'static str)> {
+    if let Some(t) = crate::ocr_windows::ocr(imagem) {
+        return Some((t, "windows"));
+    }
+    ocr_tesseract(imagem, langs).map(|t| (t, "tesseract"))
+}
+
 /// Texto da imagem pelo tesseract local. `None` se não está instalado ou se falhou.
 pub fn ocr_tesseract(imagem: &Path, langs: &str) -> Option<String> {
     let exe = which("tesseract")?.to_string_lossy().into_owned();
@@ -158,6 +207,8 @@ pub struct Stats {
     pub ocr_falhou: u64,
     pub iguais: u64,
     pub bloqueada: u64,
+    pub privadas: u64,
+    pub motor: &'static str,
 }
 
 pub type OnCapture = Arc<dyn Fn(&str) + Send + Sync>;
@@ -171,7 +222,7 @@ pub struct ScreenMemory {
     allow_unknown: bool,
     ocr_langs: String,
     ultima: Mutex<f64>,
-    ultimo_hash: Mutex<String>,
+    ultimo_texto: Mutex<String>,
     dia_poda: Mutex<String>,
     pub stats: Mutex<Stats>,
     /// E10.10: escudo de foco (REGRAS.md: o escudo de foco pergunta; nunca bloqueia, fecha nem segura nada).
@@ -190,7 +241,7 @@ impl ScreenMemory {
             allow_unknown,
             ocr_langs: ocr_langs.into(),
             ultima: Mutex::new(f64::NEG_INFINITY),
-            ultimo_hash: Mutex::new(String::new()),
+            ultimo_texto: Mutex::new(String::new()),
             dia_poda: Mutex::new(String::new()),
             stats: Mutex::new(Stats::default()),
             on_capture: Mutex::new(None),
@@ -227,6 +278,10 @@ impl ScreenMemory {
                 return "sem_titulo".into();
             }
         };
+        if janela_privada(&titulo) {
+            self.stats.lock().privadas += 1;
+            return "privada".into();
+        }
         let baixo = titulo.to_lowercase();
         if self.exclude.iter().any(|e| baixo.contains(e)) {
             self.stats.lock().excluidas += 1;
@@ -252,7 +307,7 @@ impl ScreenMemory {
         let bruto = {
             let Ok(tmp) = tempfile_dir() else { return "captura_falhou".into() };
             let arquivo = tmp.join("t.jpg");
-            let r = if !capturar_tela(&arquivo) || !arquivo.is_file() { None } else { Some(ocr_tesseract(&arquivo, &self.ocr_langs)) };
+            let r = if !capturar_tela(&arquivo) || !arquivo.is_file() { None } else { Some(ocr_local(&arquivo, &self.ocr_langs)) };
             // a imagem não sobrevive a este bloco, aconteça o que acontecer
             let _ = std::fs::remove_file(&arquivo);
             let _ = std::fs::remove_dir_all(&tmp);
@@ -261,27 +316,27 @@ impl ScreenMemory {
                 Some(b) => b,
             }
         };
-        let Some(bruto) = bruto else {
+        let Some((bruto, motor)) = bruto else {
             self.stats.lock().ocr_falhou += 1;
             return "ocr_indisponivel".into();
         };
+        self.stats.lock().motor = motor;
         let texto = filtrar(&bruto);
         if texto.is_empty() {
             return "pouco_texto".into();
         }
-        let h = hex::encode(Sha256::digest(texto.as_bytes()));
         {
-            let mut u = self.ultimo_hash.lock();
-            if *u == h {
+            let mut u = self.ultimo_texto.lock();
+            if similaridade(&u, &texto) >= SIMILARIDADE_MAX {
                 self.stats.lock().iguais += 1;
                 return "igual".into();
             }
-            *u = h;
+            *u = texto.clone();
         }
         // falha ao gravar não conta como gravada nem dispara o escudo de foco
         if let Err(e) = self.memory.add_screen(&texto, &titulo, &programa) {
             tracing::warn!("memória da tela: não consegui gravar: {e}");
-            self.ultimo_hash.lock().clear();
+            self.ultimo_texto.lock().clear();
             return "gravacao_falhou".into();
         }
         self.stats.lock().gravadas += 1;
@@ -311,6 +366,7 @@ impl ScreenMemory {
         json!({
             "ligada": true, "pausada": self.pausada(), "registros": self.memory.screen_count(0.0), "hoje": self.memory.screen_count(crate::util::agora() - 86400.0),
             "gravadas": s.gravadas, "excluidas": s.excluidas, "sem_titulo": s.sem_titulo, "ocr_falhou": s.ocr_falhou, "iguais": s.iguais, "bloqueada": s.bloqueada,
+            "privadas": s.privadas, "ocr": if s.motor.is_empty() { Value::Null } else { json!(s.motor) },
         })
     }
 }

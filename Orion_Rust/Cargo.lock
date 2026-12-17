@@ -5788,6 +5788,7 @@ dependencies = [
  "url",
  "uuid",
  "wait-timeout",
+ "windows 0.61.3",
  "zeroize",
  "zip",
 ]

@@ -603,7 +603,7 @@ Os caminhos abaixo são relativos a `Orion_Rust/crates/`, salvo indicação. O d
 | F17 / M5 | Pendente | Céu do setup já tem render próprio; não é a entrega F17 | Bloom/blur do grafo em WGSL, qualidade automática, bateria e controles |
 | F18 / M6 | Parcial | Câmera nokhwa, Haar/LBPH, presença, avistamentos/rotas | Runtime YOLO, prova facial real, indicadores de câmera, bloqueio/retorno conforme especificação, retenção/lugar dos objetos e UI final |
 | F19 / M7 | Parcial | Cliente/servidor MCP, OAuth, host, catálogo, skills/plugins/importação e export credentials | WASM/Wasmtime/WIT, MCP Apps isolados, revisão anti-rug-pull completa, UI Conectores, extensão de navegador e validação com servidores reais |
-| F20 / M8 | Parcial | Ponte/captura, `screen_memory.rs`, OCR externo e legenda | Spotlight/seleção nativos, UI Automation/OCR Windows, mascaramento visual, Click to Do, gravação/detecção de reuniões e banco cifrado |
+| F20 / M8 | Parcial | Ponte/captura, `screen_memory.rs`, OCR do Windows (`ocr_windows.rs`) com reserva no tesseract, janelas privadas fora, deduplicação por similaridade, busca FTS5 no chat (`buscar_tela`) e banco cifrado com SQLCipher; legenda | Captura a cada 5 s com detecção de atividade, Spotlight/seleção nativos, UI Automation, mascaramento visual, Click to Do, gravação/detecção de reuniões e teste no Windows real |
 | F21 / M8 | Parcial | Busca/fetch web e `research.rs`; sidecar separado | Navegador visível/CDP/chromiumoxide ou integração explícita do sidecar, política por ação, pesquisa com relatório/progresso e monitores completos |
 | F22 / M8 | Pendente | Bind/login local não equivalem à integração de rede | Sync entre PCs, ACL/exit node, subnet/WoL, Home Assistant/Alexa, Siri/Atalhos, Phone Link e Saúde |
 | F23 / M8 | Parcial | `vida.rs`, OAuth/agenda/MCP, captura de gastos e reserva LLM local | Integrações Google reais, OFX/CSV bancário completo, telas novas, origem SMS, tempo de uso/bem-estar, export pessoal e uma semana de validação |
@@ -1800,9 +1800,9 @@ M1 (v1 Base) ──► M2 (Trabalho & Código: F11-F13)
 
 ### F20: Memória de Tela, OCR e Inteligência de Trabalho (Marco M8)
 - [~] **F20.01** Captura pontual de tela via `xcap` ou APIs nativas do Windows em `orion-core/src/tools/vision.rs`.
-- [ ] **F20.02** Pipeline de captura contínua e silenciosa da tela (1 quadro a cada 5 segundos) com descarte automático de telas bloqueadas ou janelas privadas.
-- [ ] **F20.03** Motor de OCR nativo do Windows (`Windows.Media.Ocr`) processando localmente sem enviar imagens para fora.
-- [ ] **F20.04** Banco de dados criptografado de memória de tela permitindo busca por texto visto no monitor ("qual era aquele gráfico que vi na segunda-feira?").
+- [~] **F20.02** Pipeline de captura contínua e silenciosa da tela (1 quadro a cada 5 segundos) com descarte automático de telas bloqueadas ou janelas privadas. *(17/12/2026: tela bloqueada, janela sem título, lista de exclusão e janelas privadas de navegador (InPrivate, anônima, navegação privativa) já ficam fora, e quadro com 95% ou mais do texto igual ao anterior é descartado. O intervalo continua 5 min por padrão e mínimo de 1 min; 5 s com detecção de atividade fica para decisão do Antônio.)*
+- [x] **F20.03** Motor de OCR nativo do Windows (`Windows.Media.Ocr`) processando localmente sem enviar imagens para fora. *(17/12/2026: `orion-core/src/ocr_windows.rs`, idiomas do perfil do Windows, tela grande lida em blocos do tamanho máximo do motor; sem pacote de idioma cai no tesseract. Falta o teste no Windows real.)*
+- [x] **F20.04** Banco de dados criptografado de memória de tela permitindo busca por texto visto no monitor ("qual era aquele gráfico que vi na segunda-feira?"). *(17/12/2026: `screen_log` com FTS5 fica no `orion.db`, cifrado pelo SQLCipher no build de release; o chat busca por `buscar_tela`. Falta o teste no Windows real.)*
 - [ ] **F20.05** Recurso "Click to Do": clicar sobre qualquer texto ou imagem na tela para acionar ações inteligentes contextuais.
 - [ ] **F20.06** Detecção automática de reuniões ativas (Google Meet, Teams, Zoom) com sugestão de gravação e geração de ata.
 
