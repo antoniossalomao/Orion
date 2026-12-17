@@ -2,6 +2,8 @@
 //!
 //! Texto determinístico, sem modelo (REGRAS.md: captura rápida e briefing não passam pelo
 //! modelo): roda sem gateway, não gasta cota e não tem como ser desviado por conteúdo externo.
+//! F12.07: com `ORION_BRIEFING_WEATHER` ligado, entra a previsão de hoje da cidade
+//! (`ORION_WEATHER_CITY`), lida do Open-Meteo como números e código do tempo e escrita aqui.
 
 use crate::util::local;
 use chrono::{Datelike, Duration, Local, TimeZone};
@@ -39,7 +41,83 @@ fn s(r: &Value, k: &str) -> String {
 
 pub type Agenda = dyn Fn(f64) -> Option<String> + Send + Sync;
 
-pub fn build_briefing(ops: &Operations, agora: f64, nome: &str, agenda: Option<&Agenda>) -> String {
+/// F12.07: a previsão de hoje já em texto (`None`: desligada ou sem resposta).
+pub type Clima = dyn Fn() -> Option<String> + Send + Sync;
+
+/// F12.07: previsão de hoje da cidade pelo Open-Meteo (sem chave, destino fixo). Sai só o nome da
+/// cidade; voltam números e o código do tempo, que vira texto aqui. Nenhum texto da resposta entra
+/// no briefing além do nome da cidade que o próprio geocoder devolve, cortado e sem quebra de linha.
+/// Bloqueia até 10 s numa thread própria (pode ser chamada de dentro do executor assíncrono).
+pub fn clima_de_hoje(cidade: &str) -> Option<String> {
+    let cidade = cidade.trim().chars().take(80).collect::<String>();
+    if cidade.is_empty() {
+        return None;
+    }
+    std::thread::spawn(move || consultar_clima(&cidade)).join().ok().flatten()
+}
+
+fn consultar_clima(cidade: &str) -> Option<String> {
+    use crate::tools::web::{GEOCODING, PREVISAO};
+    let mut m = orion_ai::saidas::medir("open-meteo", "weather", "", cidade.len(), "texto");
+    let c = reqwest::blocking::Client::builder().timeout(std::time::Duration::from_secs(10)).build().ok()?;
+    let gb = c.get(GEOCODING).query(&[("name", cidade), ("count", "1"), ("language", "pt")]).send().ok()?.error_for_status().ok()?.bytes().ok()?;
+    let gj: Value = serde_json::from_slice(&gb).ok()?;
+    let lugar = gj["results"].as_array().and_then(|a| a.first()).cloned()?;
+    let (lat, lon) = (lugar["latitude"].as_f64()?, lugar["longitude"].as_f64()?);
+    let pb = c
+        .get(PREVISAO)
+        .query(&[
+            ("latitude", lat.to_string()),
+            ("longitude", lon.to_string()),
+            ("current", "temperature_2m,weather_code".into()),
+            ("daily", "temperature_2m_max,temperature_2m_min,precipitation_probability_max".into()),
+            ("timezone", "auto".into()),
+            ("forecast_days", "1".into()),
+        ])
+        .send()
+        .ok()?
+        .error_for_status()
+        .ok()?
+        .bytes()
+        .ok()?;
+    let d: Value = serde_json::from_slice(&pb).ok()?;
+    m.ok = true;
+    m.bytes_in = gb.len() + pb.len();
+    let limpo = |v: &Value| v.as_str().map(|t| t.chars().filter(|c| !c.is_control()).take(60).collect::<String>()).filter(|t| !t.trim().is_empty());
+    let local = [limpo(&lugar["name"]), limpo(&lugar["admin1"])].into_iter().flatten().collect::<Vec<_>>().join(", ");
+    let dia = |k: &str| d["daily"][k].as_array().and_then(|a| a.first()).and_then(Value::as_f64);
+    Some(texto_clima(
+        if local.is_empty() { cidade } else { &local },
+        d["current"]["temperature_2m"].as_f64(),
+        d["current"]["weather_code"].as_i64(),
+        dia("temperature_2m_max"),
+        dia("temperature_2m_min"),
+        dia("precipitation_probability_max"),
+    ))
+}
+
+/// Linhas da seção de clima do briefing, só com o que veio em número.
+pub fn texto_clima(local: &str, temp: Option<f64>, codigo: Option<i64>, max: Option<f64>, min: Option<f64>, chuva: Option<f64>) -> String {
+    let mut linhas = vec![];
+    match (temp, codigo) {
+        (Some(t), Some(c)) => linhas.push(format!("Agora {t:.0} °C, {}", crate::tools::web::clima(c))),
+        (Some(t), None) => linhas.push(format!("Agora {t:.0} °C")),
+        (None, Some(c)) => linhas.push(format!("Agora: {}", crate::tools::web::clima(c))),
+        _ => {}
+    }
+    if let (Some(a), Some(b)) = (max, min) {
+        linhas.push(format!("Máxima {a:.0} °C, mínima {b:.0} °C"));
+    }
+    if let Some(p) = chuva {
+        linhas.push(format!("Chance de chuva: {p:.0}%"));
+    }
+    if linhas.is_empty() {
+        linhas.push("Sem previsão agora".into());
+    }
+    format!("🌤️ Tempo em {local}\n{}", linhas.iter().map(|l| format!("• {l}")).collect::<Vec<_>>().join("\n"))
+}
+
+pub fn build_briefing(ops: &Operations, agora: f64, nome: &str, agenda: Option<&Agenda>, clima: Option<&Clima>) -> String {
     let dt = local(agora);
     let inicio = inicio_do_dia(agora);
     let fim = proximo_dia(agora);
@@ -76,8 +154,10 @@ pub fn build_briefing(ops: &Operations, agora: f64, nome: &str, agenda: Option<&
         .map(|t| format!("{}{}", s(t, "title"), if s(t, "status") == "em_andamento" { " (em andamento)" } else { "" }))
         .collect();
     let de_agenda = agenda.and_then(|a| a(agora));
+    let tempo = clima.and_then(|c| c()).unwrap_or_default();
     let partes = [
         format!("☀️ Bom dia, {nome}. Hoje é {}, {}.", DIAS[dt.weekday().num_days_from_monday() as usize], dt.format("%d/%m/%Y")),
+        tempo,
         de_agenda.map(|a| format!("📅 Agenda de hoje (Google)\n{a}")).unwrap_or_default(),
         secao("⏰ Atrasados", &atrasados),
         secao("🔔 Lembretes de hoje", &de_hoje),
@@ -85,7 +165,8 @@ pub fn build_briefing(ops: &Operations, agora: f64, nome: &str, agenda: Option<&
         secao("✅ Tarefas em aberto", &linhas_tarefas),
     ];
     let mut corpo: Vec<String> = partes.into_iter().filter(|p| !p.is_empty()).collect();
-    if corpo.len() == 1 {
+    // só a saudação (e talvez o tempo): nada pendente
+    if corpo.iter().skip(1).all(|p| p.starts_with("🌤️")) {
         corpo.push("Nada pendente por aqui.".into());
     }
     corpo.join("\n\n")

@@ -32,7 +32,9 @@ pub const DIRETAS: [&str; 1] = ["controlar_midia"];
 pub const LIBERAVEIS: [&str; 1] = ["abrir_app"];
 pub const TIPO: &str = "rotina";
 /// O não perturbe segura estes.
-pub const GATILHOS_AUTOMATICOS: [&str; 3] = ["palmas", "tecla", "horario"];
+pub const GATILHOS_AUTOMATICOS: [&str; 4] = ["palmas", "tecla", "horario", "pasta"];
+/// F12.06: caminho da pasta vigiada (o gatilho `pasta` aceita mais que os 80 de um valor comum).
+pub const MAX_CAMINHO_PASTA: usize = 400;
 
 pub fn normalizar_frase(texto: &str) -> String {
     let sem: String = texto.to_lowercase().nfkd().filter(|c| !unicode_normalization::char::is_combining_mark(*c)).collect();
@@ -82,11 +84,18 @@ impl Rotina {
             return Err(format!("passos: entre 1 e {MAX_PASSOS}"));
         }
         for g in &self.gatilhos {
-            if !["frase", "palmas", "tecla", "telegram", "horario"].contains(&g.tipo.as_str()) {
+            if !["frase", "palmas", "tecla", "telegram", "horario", "pasta"].contains(&g.tipo.as_str()) {
                 return Err(format!("gatilhos: tipo '{}' inválido", g.tipo));
             }
-            if g.valor.as_ref().is_some_and(|v| v.chars().count() > 80) {
+            let limite = if g.tipo == "pasta" { MAX_CAMINHO_PASTA } else { 80 };
+            if g.valor.as_ref().is_some_and(|v| v.chars().count() > limite) {
                 return Err("gatilhos: valor grande demais".into());
+            }
+            if g.tipo == "pasta" {
+                let v = g.valor.as_deref().unwrap_or("").trim();
+                if !(v.starts_with('~') || std::path::Path::new(v).is_absolute()) {
+                    return Err("gatilho 'pasta' precisa de um caminho completo ou começando com ~ (ex.: ~/Downloads)".into());
+                }
             }
             if g.tipo == "frase" && g.valor.as_deref().is_none_or(|v| normalizar_frase(v).is_empty()) {
                 return Err("gatilho 'frase' precisa de um valor".into());
@@ -221,6 +230,20 @@ impl RotinaStore {
             .collect()
     }
 
+    /// F12.06: rotinas concedidas com gatilho `pasta` e a pasta (expandida) de cada uma.
+    pub fn com_pasta(&self) -> Vec<(String, PathBuf)> {
+        let mut v = vec![];
+        for c in self.listar().into_iter().filter(|c| c.estado == "concedida") {
+            let Some(r) = c.rotina.as_ref() else { continue };
+            for g in r.gatilhos.iter().filter(|g| g.tipo == "pasta") {
+                if let Some(p) = g.valor.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+                    v.push((c.nome.clone(), crate::downloads::expandir(p)));
+                }
+            }
+        }
+        v
+    }
+
     pub fn por_frase(&self, texto: &str) -> Option<Carregada> {
         let alvo = normalizar_frase(texto);
         if alvo.is_empty() {
@@ -282,6 +305,7 @@ impl Executor {
             "frase" => Some(&["frase"]),
             "telegram" => Some(&["telegram", "frase"]),
             "horario" => Some(&["horario"]),
+            "pasta" => Some(&["pasta"]),
             _ => None,
         };
         if exige.is_some_and(|e| !rotina.gatilhos.iter().any(|g| e.contains(&g.tipo.as_str()))) {
@@ -319,7 +343,11 @@ impl Executor {
                 info["estado"] = json!("ok");
             } else if passo.briefing == Some(true) {
                 self.audit(nome, passo, "allow", Some("read"), &format!("origem={origem}; briefing"));
-                let texto = self.briefing.as_ref().map(|b| b()).unwrap_or_else(|| "(briefing indisponível)".into());
+                // o briefing pode consultar a agenda e o clima (rede): fora da thread do executor
+                let texto = match self.briefing.clone() {
+                    Some(b) => tokio::task::spawn_blocking(move || b()).await.unwrap_or_else(|_| "(briefing indisponível)".into()),
+                    None => "(briefing indisponível)".into(),
+                };
                 let _ = self.ops.notify("rotina", &texto, None, true);
                 info["estado"] = json!("ok");
             } else {
@@ -393,6 +421,175 @@ impl Executor {
             "reason": format!("{nome}: {}; origem={origem}", res.status).chars().take(200).collect::<String>(),
         }));
         res
+    }
+}
+
+/// F12.06: a pasta só conta como mudada depois de ficar este tempo sem mexer (download em andamento
+/// não dispara a rotina no meio).
+pub const ASSENTAR_S: f64 = 10.0;
+/// F12.06: a mesma rotina não dispara pela mesma pasta mais de uma vez neste intervalo; o que mudar
+/// no meio espera e entra no disparo seguinte.
+pub const INTERVALO_PASTA_S: f64 = 60.0;
+/// F12.06: acima disso a pasta não é vigiada (avisa uma vez).
+pub const MAX_ITENS_PASTA: usize = 5000;
+
+/// O que mudou numa pasta vigiada desde o último disparo. Só contagens: nome de arquivo não vai para
+/// aviso nem para a rotina.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Mudanca {
+    pub novos: usize,
+    pub alterados: usize,
+    pub removidos: usize,
+}
+
+impl Mudanca {
+    fn vazia(&self) -> bool {
+        self.novos + self.alterados + self.removidos == 0
+    }
+
+    fn somar(&mut self, o: Mudanca) {
+        self.novos += o.novos;
+        self.alterados += o.alterados;
+        self.removidos += o.removidos;
+    }
+
+    /// "2 novos, 1 alterado".
+    pub fn texto(&self) -> String {
+        let mut p = vec![];
+        if self.novos > 0 {
+            p.push(format!("{} {}", self.novos, if self.novos == 1 { "novo" } else { "novos" }));
+        }
+        if self.alterados > 0 {
+            p.push(format!("{} {}", self.alterados, if self.alterados == 1 { "alterado" } else { "alterados" }));
+        }
+        if self.removidos > 0 {
+            p.push(format!("{} {}", self.removidos, if self.removidos == 1 { "removido" } else { "removidos" }));
+        }
+        p.join(", ")
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum EventoPasta {
+    /// A pasta mudou e assentou: rodar a rotina com origem `pasta`.
+    Rodar { nome: String, pasta: PathBuf, mudanca: Mudanca },
+    /// A pasta não pode ser vigiada (bloqueada, sumiu, grande demais). Sai uma vez até o motivo mudar.
+    Problema { nome: String, pasta: PathBuf, motivo: String },
+}
+
+#[derive(Default)]
+struct Foto {
+    arquivos: std::collections::HashMap<String, (u64, i64)>,
+    pendente: Mudanca,
+    mudou_em: f64,
+    ultimo_disparo: f64,
+    problema: Option<String>,
+    pronta: bool,
+}
+
+/// F12.06: vigia das pastas dos gatilhos `pasta` (REGRAS.md: automação sua vale pelo arquivo
+/// concedido). Lê só nome, tamanho e data dos arquivos soltos da pasta, sem abrir nenhum, sem
+/// subpasta e sem seguir link. Nada do que está na pasta vira argumento: a rotina roda com os passos
+/// fixos do arquivo, e o executor ainda confere concessão, pânico e não perturbe. Pasta bloqueada nas
+/// Configurações não é lida (REGRAS.md: pasta bloqueada não é lida nem escrita).
+#[derive(Default)]
+pub struct VigiaPastas {
+    fotos: Mutex<std::collections::HashMap<(String, PathBuf), Foto>>,
+}
+
+fn ignorado(nome: &str) -> bool {
+    let n = nome.to_lowercase();
+    nome.starts_with('.') || nome.starts_with("~$") || crate::downloads::PARCIAIS.iter().any(|p| n.ends_with(p))
+}
+
+/// Arquivos soltos da pasta: nome → (tamanho, data em segundos).
+fn fotografar(pasta: &std::path::Path) -> Result<std::collections::HashMap<String, (u64, i64)>, String> {
+    let meta = std::fs::symlink_metadata(pasta).map_err(|_| "a pasta não existe ou não pode ser lida".to_string())?;
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err("o caminho não é uma pasta (link não vale)".into());
+    }
+    let rd = std::fs::read_dir(pasta).map_err(|_| "a pasta não pode ser lida".to_string())?;
+    let mut m = std::collections::HashMap::new();
+    for e in rd.flatten() {
+        if m.len() >= MAX_ITENS_PASTA {
+            return Err(format!("a pasta tem mais de {MAX_ITENS_PASTA} arquivos"));
+        }
+        let nome = e.file_name().to_string_lossy().into_owned();
+        if ignorado(&nome) {
+            continue;
+        }
+        let Ok(md) = std::fs::symlink_metadata(e.path()) else { continue };
+        if !md.is_file() {
+            continue;
+        }
+        let quando = md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).unwrap_or(0);
+        m.insert(nome, (md.len(), quando));
+    }
+    Ok(m)
+}
+
+fn comparar(antes: &std::collections::HashMap<String, (u64, i64)>, agora: &std::collections::HashMap<String, (u64, i64)>) -> Mudanca {
+    let mut d = Mudanca::default();
+    for (k, v) in agora {
+        match antes.get(k) {
+            None => d.novos += 1,
+            Some(a) if a != v => d.alterados += 1,
+            _ => {}
+        }
+    }
+    d.removidos = antes.keys().filter(|k| !agora.contains_key(*k)).count();
+    d
+}
+
+impl VigiaPastas {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Uma passada: lê as pastas das rotinas concedidas e devolve o que disparar. A primeira leitura
+    /// de cada pasta só tira a foto (o que já estava lá não dispara).
+    pub fn verificar(&self, store: &RotinaStore, guard: &orion_policy::PathGuard, agora: f64) -> Vec<EventoPasta> {
+        let alvos = store.com_pasta();
+        let mut fotos = self.fotos.lock();
+        fotos.retain(|k, _| alvos.contains(k));
+        let mut eventos = vec![];
+        for (nome, pasta) in alvos {
+            let foto = fotos.entry((nome.clone(), pasta.clone())).or_default();
+            let leitura = match guard.check_blocked(&pasta.to_string_lossy()) {
+                Some(motivo) => Err(motivo),
+                None => fotografar(&pasta),
+            };
+            let arquivos = match leitura {
+                Ok(a) => a,
+                Err(motivo) => {
+                    if foto.problema.as_deref() != Some(motivo.as_str()) {
+                        eventos.push(EventoPasta::Problema { nome: nome.clone(), pasta: pasta.clone(), motivo: motivo.clone() });
+                    }
+                    // a foto recomeça quando a pasta voltar: o que estiver nela então não dispara
+                    *foto = Foto { problema: Some(motivo), ultimo_disparo: foto.ultimo_disparo, ..Default::default() };
+                    continue;
+                }
+            };
+            foto.problema = None;
+            if !foto.pronta {
+                foto.arquivos = arquivos;
+                foto.pronta = true;
+                continue;
+            }
+            let d = comparar(&foto.arquivos, &arquivos);
+            if !d.vazia() {
+                foto.pendente.somar(d);
+                foto.mudou_em = agora;
+                foto.arquivos = arquivos;
+                continue;
+            }
+            if !foto.pendente.vazia() && agora - foto.mudou_em >= ASSENTAR_S && agora - foto.ultimo_disparo >= INTERVALO_PASTA_S {
+                eventos.push(EventoPasta::Rodar { nome: nome.clone(), pasta: pasta.clone(), mudanca: foto.pendente });
+                foto.pendente = Mudanca::default();
+                foto.ultimo_disparo = agora;
+            }
+        }
+        eventos
     }
 }
 
