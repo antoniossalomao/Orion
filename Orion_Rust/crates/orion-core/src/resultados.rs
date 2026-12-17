@@ -1,6 +1,6 @@
 //! Biblioteca de resultados (C34): o que o Orion gerou fica numa pasta própria, com versões.
 //!
-//! O agente chama `Library::registrar` depois de `gerar_documento` ou `gerar_imagem`; a cópia vai
+//! O agente chama `Library::registrar` depois de `gerar_documento`, `converter_arquivo` ou `gerar_imagem`; a cópia vai
 //! para `<dados>/resultados/` com nome gerado aqui. A API só serve arquivos que moram nessa
 //! pasta: nenhum caminho vindo do modelo é lido de volta.
 
@@ -58,6 +58,11 @@ impl Library {
         }
         let (origem, kind) = match tool {
             "gerar_documento" => (PathBuf::from(dados.get("path")?.as_str()?), "documento"),
+            "converter_arquivo" => {
+                let p = PathBuf::from(dados.get("path")?.as_str()?);
+                let imagem = matches!(extensao(&p).as_str(), ".png" | ".jpg" | ".jpeg" | ".webp");
+                (p, if imagem { "imagem" } else { "documento" })
+            }
             "gerar_imagem" => {
                 let n = Path::new(dados.get("arquivo")?.as_str()?).file_name()?.to_owned();
                 (self.imagens().join(n), "imagem")

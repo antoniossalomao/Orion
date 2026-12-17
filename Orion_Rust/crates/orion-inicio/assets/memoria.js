@@ -32,9 +32,13 @@
       var f = 120 / (Math.sqrt(v / N) || 1); nodes.forEach(function (n) { n[ax] = (n[ax] - mu) * f; });
     });
     var dates = Array.from(new Set(nodes.map(function (n) { return n.date; }).filter(Boolean))).sort();
+    // linha do tempo: índice da data de cada nota (-1 sem data) e quantas notas nasceram em cada dia
+    var dix = {}; dates.forEach(function (d, i) { dix[d] = i; });
+    var hist = dates.map(function () { return 0; }), tall = [0, 0, 0, 0, 0, 0, 0];
+    nodes.forEach(function (n) { n.di = n.date ? dix[n.date] : -1; if (n.di >= 0) hist[n.di]++; if (n.t < 7) tall[n.t]++; });
 
     var S = { filt: [true, true, true, true, true, false, false].map(function (_, i) { return i < 6; }), q: '', read: false, cut: dates.length - 1,
-      F: { c: 0.5, r: 0.5, l: 0.5, d: 0.5 }, k0: 1, sel: -1, hov: -1, local: null, k: 1, px: 0, py: 0, rot: 0.55, pitch: 0.42, spin: !reduce, fv: 0, lastF: -1, alpha: 1, fitAtRest: true, dirty: true, drag: null, mx: 0, my: 0 };
+      F: { c: 0.5, r: 0.5, l: 0.5, d: 0.5 }, play: false, playT: 0, tl: false, k0: 1, sel: -1, hov: -1, local: null, k: 1, px: 0, py: 0, rot: 0.55, pitch: 0.42, spin: !reduce, fv: 0, lastF: -1, alpha: 1, fitAtRest: true, dirty: true, drag: null, mx: 0, my: 0 };
     S.filt[6] = false;
 
     // ---- forças (repulsão limitada por grade, molas dos links, gravidade esférica) ----
@@ -90,7 +94,9 @@
       if (adj[c].indexOf(i) >= 0) return true;
       return S.local.d >= 2 && adj[c].some(function (m) { return adj[m].indexOf(i) >= 0; });
     }
-    function visible(i) { var n = nodes[i]; return S.filt[n.t] && (!n.date || n.date <= dates[S.cut]) && inLocal(i); }
+    function visible(i) { var n = nodes[i]; return S.filt[n.t] && n.di <= S.cut && inLocal(i); }
+    // nota que nasceu no dia da alça: ganha um anel fino enquanto a linha do tempo está em uso
+    function fresh(i) { return S.tl && nodes[i].di === S.cut; }
     function matches(i) { return S.q && nodes[i].nl.indexOf(norm(S.q)) >= 0; }
     function nbOf(i) { return i >= 0 ? adj[i] : []; }
 
@@ -111,7 +117,9 @@
 
     function shown() { var c = 0; for (var i = 0; i < N; i++) if (visible(i)) c++; return c; }
     function vlinks() { var c = 0; for (var i = 0; i < links.length; i++) if (visible(links[i][0]) && visible(links[i][1])) c++; return c; }
-    function stats() { emit({ k: 'stats', shown: shown(), total: N, links: vlinks(), dates: dates.length, date: dates[S.cut] || '', first: dates[0] || '' }); }
+    // por tipo: notas até a data da alça, sem contar o próprio filtro (o chip mostra quantas voltam ao ligar)
+    function types() { var c = [0, 0, 0, 0, 0, 0, 0]; for (var i = 0; i < N; i++) { var n = nodes[i]; if (n.t < 7 && n.di <= S.cut && inLocal(i)) c[n.t]++; } return c; }
+    function stats() { emit({ k: 'stats', shown: shown(), total: N, links: vlinks(), dates: dates.length, date: dates[S.cut] || '', first: dates[0] || '', cut: S.cut, types: types(), fresh: hist[S.cut] || 0 }); }
     function emitSel() {
       if (S.sel < 0) { emit({ k: 'sel', node: null }); return; }
       var n = nodes[S.sel];
@@ -173,6 +181,7 @@
             ctx.beginPath(); ctx.moveTo(p.x - L, p.y); ctx.lineTo(p.x + L, p.y); ctx.moveTo(p.x, p.y - L); ctx.lineTo(p.x, p.y + L); ctx.stroke();
           }
         }
+        if (on && fresh(i) && i !== S.sel) { ctx.strokeStyle = 'rgba(232,236,244,' + (0.5 * Math.max(0.6, br)).toFixed(3) + ')'; ctx.lineWidth = 0.9; ctx.beginPath(); ctx.arc(p.x, p.y, nr + 2.6, 0, 6.2832); ctx.stroke(); }
         if (i === S.sel || (S.read && n.read)) { ctx.strokeStyle = 'rgba(240,243,248,.9)'; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.arc(p.x, p.y, nr + 3.2, 0, 6.2832); ctx.stroke(); }
         var showLbl = on && (isf || n.t < 2 || (n.hub && kr >= 0.72) || (hasQ && matches(i)) || (S.read && n.read) || (focus >= 0 && fset[i] && n.deg > 10) || (kr > 1.45 && n.deg >= 8) || kr > 2.15);
         if (showLbl && (depth < 0.78 || isf || S.hov === i || S.sel === i)) {
@@ -205,10 +214,17 @@
       if (canvas.clientWidth !== W || canvas.clientHeight !== H || dpr !== (window.devicePixelRatio || 1)) resize();
       var wantF = S.sel >= 0 || S.hov >= 0 ? 1 : 0; if (wantF) S.lastF = S.sel >= 0 ? S.sel : S.hov;
       if (S.fv !== wantF) { S.fv = reduce || Math.abs(wantF - S.fv) < 0.01 ? wantF : S.fv + (wantF - S.fv) * (1 - Math.exp(-dt * 12)); S.dirty = true; }
+      if (S.play) { // um dia por passo; a régua inteira leva uns 12 s (com poucas datas, até 0,6 s por dia)
+        S.playT += dt;
+        var per = Math.max(0.08, Math.min(0.6, 12 / Math.max(1, dates.length)));
+        if (S.playT >= per) { S.playT = 0; if (S.cut < dates.length - 1) { S.cut++; dropHidden(); stats(); S.dirty = true; } if (S.cut >= dates.length - 1) { S.play = false; emit({ k: 'play', v: false }); } }
+      }
       if (S.alpha > 0.002) { for (var s = 0; s < (reduce ? 40 : 3) && S.alpha > 0.002; s++) step(); S.dirty = true; if (S.alpha <= 0.002) { if (S.fitAtRest) { S.fitAtRest = false; fit(); } stats(); } }
-      // Configurações › Geral › Movimento reduzido para a rotação, além da preferência do sistema
-      if (S.spin && !S.drag && S.sel < 0 && !document.querySelector('.app.m-red')) { S.rot += dt * 0.045; S.dirty = true; }
-      if (S.dirty) { S.dirty = false; draw(); }
+      // Configurações › Geral › Movimento reduzido para a rotação, além da preferência do sistema;
+      // na bateria (efeitos automáticos) o grafo também para de girar sozinho (F17.04)
+      var eco = window.OrionEfeitos && OrionEfeitos.economia();
+      if (S.spin && !S.drag && S.sel < 0 && !eco && !document.querySelector('.app.m-red')) { S.rot += dt * 0.045; S.dirty = true; }
+      if (S.dirty) { S.dirty = false; draw(); if (window.OrionEfeitos) OrionEfeitos.quadro(canvas); }
       requestAnimationFrame(frame);
     }
     function resize() {
@@ -254,13 +270,19 @@
         case 'fit': fit(); break;
         case 'force': S.F[c.i] = c.v; S.alpha = Math.max(S.alpha, 0.6); S.fitAtRest = false; break; // sem reenquadrar: a mudança de tamanho fica visível
         case 'forceReset': S.F = { c: 0.5, r: 0.5, l: 0.5, d: 0.5 }; S.alpha = 1; S.fitAtRest = true; break;
-        case 'cut': S.cut = Math.max(0, Math.min(dates.length - 1, c.v | 0)); if (S.sel >= 0 && !visible(S.sel)) { S.sel = -1; S.local = null; emitSel(); } stats(); break;
+        case 'cut': S.cut = Math.max(0, Math.min(dates.length - 1, c.v | 0)); S.tl = true; S.play = false; dropHidden(); stats(); break;
+        case 'play': // do fim, recomeça do primeiro dia
+          S.play = !!c.v && dates.length > 1; S.playT = 0; S.tl = S.tl || S.play;
+          if (S.play && S.cut >= dates.length - 1) { S.cut = 0; dropHidden(); stats(); }
+          if (!S.play) emit({ k: 'play', v: false });
+          break;
         case 'select': S.sel = c.v; S.local = null; if (c.v >= 0) centre(c.v); emitSel(); break;
         case 'local': if (S.sel >= 0) { var d = S.local && S.local.c === S.sel ? S.local.d : 0; S.local = d === 0 ? { c: S.sel, d: 1 } : d === 1 ? { c: S.sel, d: 2 } : null; emitSel(); stats(); } break;
         case 'selectByLabel': for (var i = 0; i < N; i++) if (nodes[i].label === c.v) { S.sel = i; centre(i); emitSel(); break; } break;
       }
       S.dirty = true;
     }
+    function dropHidden() { if (S.sel >= 0 && !visible(S.sel)) { S.sel = -1; S.local = null; emitSel(); } }
     function centre(i) { project(); S.px += W / 2 - proj[i].x; S.py += H / 2 - proj[i].y; }
 
     resize();
@@ -268,6 +290,7 @@
     else { // abre já com a forma aproximada e deixa as forças acabarem ao vivo
       for (var z2 = 0; z2 < 240 && S.alpha > 0.002; z2++) step(); fit();
     }
+    emit({ k: 'hist', v: hist, all: tall });
     stats(); emitSel();
     requestAnimationFrame(frame);
     return { cmd: cmd, nodes: nodes, state: S };

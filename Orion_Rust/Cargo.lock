@@ -5749,6 +5749,7 @@ dependencies = [
  "jiff",
  "jsonschema",
  "libc",
+ "lopdf 0.47.0",
  "nokhwa",
  "orion-ai",
  "orion-local",
@@ -5856,6 +5857,7 @@ dependencies = [
  "orion-ui",
  "parking_lot",
  "serde_json",
+ "starship-battery",
  "tokio",
  "vt100",
 ]

@@ -4,6 +4,8 @@
 //! (REGRAS.md: conteúdo externo é dado, não instrução). Gerar: txt, md, html, csv, docx, xlsx,
 //! pptx e pdf. Em planilha, texto que começa com `=`, `+`, `-` ou `@` é gravado como **texto**, nunca
 //! como fórmula (REGRAS.md: o que o modelo escreve nunca vira comando para o computador).
+//! Converter (F25.06): `converter_arquivo` usa o `conversor` (imagem, áudio, vídeo, documentos e
+//! comprimir PDF) e grava um arquivo novo, sem nunca sobrescrever o original.
 
 use super::registry::{obj, Tool};
 use crate::util::expanduser;
@@ -120,7 +122,7 @@ fn esc(t: &str) -> String {
     html_escape::encode_text(t).into_owned()
 }
 
-fn gerar_docx(caminho: &Path, conteudo: &str, titulo: &str) -> anyhow::Result<()> {
+pub(crate) fn gerar_docx(caminho: &Path, conteudo: &str, titulo: &str) -> anyhow::Result<()> {
     let p = |estilo: Option<&str>, texto: &str| -> String {
         let st = estilo.map(|s| format!("<w:pPr><w:pStyle w:val=\"{s}\"/></w:pPr>")).unwrap_or_default();
         format!("<w:p>{st}<w:r><w:t xml:space=\"preserve\">{}</w:t></w:r></w:p>", esc(texto))
@@ -187,7 +189,7 @@ fn gerar_xlsx(caminho: &Path, conteudo: &str, titulo: &str) -> anyhow::Result<()
     super::ooxml::gravar_xlsx(caminho, &nome, &linhas_de_planilha(conteudo))
 }
 
-fn gerar_pdf(caminho: &Path, conteudo: &str, titulo: &str) -> anyhow::Result<()> {
+pub(crate) fn gerar_pdf(caminho: &Path, conteudo: &str, titulo: &str) -> anyhow::Result<()> {
     use printpdf::{BuiltinFont, Mm, Op, PdfDocument, PdfFontHandle, PdfPage, PdfSaveOptions, Point, Pt, TextItem};
     let mut doc = PdfDocument::new(if titulo.is_empty() { "Documento" } else { titulo });
     let mut paginas: Vec<Vec<Op>> = vec![vec![]];
@@ -274,6 +276,7 @@ pub fn document_tools(vault: Option<PathBuf>) -> Vec<Tool> {
                           "caracteres": n, "conteudo": texto.chars().take(limite).collect::<String>(), "truncado": n > limite}))
             },
         ),
+        converter_tool(vault.clone()),
         Tool::sync(
             "gerar_documento",
             "Gera um documento (txt, md, html, csv, docx, xlsx, pptx, pdf) a partir de texto. Em planilha, 'conteudo' é JSON (lista de listas) ou linhas com ';' entre as colunas. Em apresentação (pptx), cada '# Título' abre um slide e '- item' vira tópico.",
@@ -335,4 +338,62 @@ pub fn document_tools(vault: Option<PathBuf>) -> Vec<Tool> {
             },
         ),
     ]
+}
+
+/// `converter_arquivo` (F25.06): converte ou comprime um arquivo e grava o resultado numa pasta
+/// escolhida. Caminho absoluto obrigatório: um nome começando com `-` nunca chega ao ffmpeg ou ao
+/// LibreOffice como opção.
+fn converter_tool(vault: Option<PathBuf>) -> Tool {
+    Tool::sync(
+        "converter_arquivo",
+        "Converte um arquivo no computador para outro formato e grava uma cópia nova (o original fica intacto): imagem (png, jpg, webp, pdf), áudio e vídeo (pelo ffmpeg), documentos (docx, xlsx, pptx, txt, md, csv, pdf, html; sem LibreOffice converte só o texto) e 'comprimir' para deixar um PDF menor. Use formato '?' para ver o que dá para fazer com o arquivo.",
+        obj(
+            json!({
+                "path": {"type": "string", "description": "caminho completo do arquivo de origem"},
+                "formato": {"type": "string", "description": "formato de saída (ex.: pdf, docx, webp, mp3) ou 'comprimir' para PDF"},
+                "pasta_destino": {"type": "string", "description": "pasta onde gravar o arquivo novo (use a pasta do original se a pessoa não disse outra)"},
+            }),
+            &["path", "formato", "pasta_destino"],
+        ),
+        move |a| {
+            let origem = expanduser(&a.s("path")?);
+            let formato = a.s("formato")?;
+            if !origem.is_absolute() {
+                return Ok(json!({"erro": "informe o caminho completo do arquivo"}));
+            }
+            let ext = origem.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
+            let possiveis = crate::conversor::formatos_para(&ext);
+            if formato.trim() == "?" {
+                return Ok(if possiveis.is_empty() { json!({"erro": "não sei converter esse tipo de arquivo"}) } else { json!({"ok": true, "formatos": possiveis}) });
+            }
+            let destino = expanduser(&a.s("pasta_destino")?);
+            if !destino.is_absolute() {
+                return Ok(json!({"erro": "informe o caminho completo da pasta de destino"}));
+            }
+            if destino.is_file() {
+                return Ok(json!({"erro": format!("o destino é um arquivo, não uma pasta: {}", destino.display())}));
+            }
+            // F02.24: nada com segredo entra no vault (conferido pelo texto do documento de origem)
+            if vault.as_deref().is_some_and(|v| crate::vault_guard::dentro_do_vault(v, &destino.join("x"))) && TIPOS_LEITURA.contains(&crate::resultados::extensao(&origem).as_str()) {
+                if std::fs::metadata(&origem).is_ok_and(|m| m.len() > MAX_ARQUIVO) {
+                    return Ok(json!({"erro": format!("para gravar no vault, o documento precisa ter até {} MB", MAX_ARQUIVO / 1024 / 1024)}));
+                }
+                let texto = extrair_texto(&origem).unwrap_or_default();
+                if let Err(e) = crate::vault_guard::checar_destino(vault.as_deref(), &destino.join("x"), &texto) {
+                    return Ok(json!({"erro": e}));
+                }
+            }
+            Ok(match crate::conversor::converter_detalhado(&origem, &formato, &destino) {
+                Ok(c) => {
+                    let bytes = std::fs::metadata(&c.arquivo).map(|m| m.len()).unwrap_or(0);
+                    let mut r = json!({"ok": true, "path": c.arquivo.display().to_string(), "formato": crate::conversor::formato_normal(&formato), "bytes": bytes});
+                    if let Some(aviso) = c.aviso {
+                        r["aviso"] = json!(aviso);
+                    }
+                    r
+                }
+                Err(e) => json!({"erro": e.to_string()}),
+            })
+        },
+    )
 }

@@ -51,6 +51,7 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 quick-xml = "0.41"
 pdf-extract = "0.12"
 printpdf = { version = "0.13", default-features = false }
+lopdf = { version = "0.47", default-features = false }
 csv = "1"
 pbkdf2 = "0.12"
 argon2 = "0.5"

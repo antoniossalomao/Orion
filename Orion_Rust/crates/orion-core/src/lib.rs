@@ -22,6 +22,7 @@ pub mod channels;
 pub mod commit_review;
 pub mod config;
 pub mod conversor;
+pub mod pdf_compacto;
 pub mod desfazer;
 pub mod desligar;
 pub mod development;

@@ -27,3 +27,5 @@ tokio.workspace = true
 chrono.workspace = true
 vt100 = "0.18"
 base64.workspace = true
+# F17.04: tomada ou bateria, para o modo Automático dos efeitos
+starship-battery.workspace = true

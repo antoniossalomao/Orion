@@ -52,6 +52,7 @@ chromiumoxide.workspace = true
 quick-xml.workspace = true
 pdf-extract.workspace = true
 printpdf.workspace = true
+lopdf.workspace = true
 csv.workspace = true
 pbkdf2.workspace = true
 argon2.workspace = true
