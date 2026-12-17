@@ -608,7 +608,7 @@ Os caminhos abaixo são relativos a `Orion_Rust/crates/`, salvo indicação. O d
 | F22 / M8 | Pendente | Bind/login local não equivalem à integração de rede | Sync entre PCs, ACL/exit node, subnet/WoL, Home Assistant/Alexa, Siri/Atalhos, Phone Link e Saúde |
 | F23 / M8 | Parcial | `vida.rs`, OAuth/agenda/MCP, captura de gastos e reserva LLM local | Integrações Google reais, OFX/CSV bancário completo, telas novas, origem SMS, tempo de uso/bem-estar, export pessoal e uma semana de validação |
 | F24 / M8 | Pendente | Leitura de documentos/busca genéricas não concluem estudo | FSRS, tutor, progresso, conexões de notas e fluxo de estudo/PDF/TTS |
-| F25 / M8 | Parcial | Histórico local, Downloads, ferramentas de apps/mídia/documentos, conversor e planos | UI/hotkeys finais, desfazer/Lixeira, Spotify oficial, modo jogo/economia, PowerPoint e conversões ainda ausentes (inclui comprimir PDF) |
+| F25 / M8 | Parcial | Histórico local, Downloads, ferramentas de apps/mídia/documentos, Word/Excel/PowerPoint pelo `gerar_documento`, conversor (também no chat, `converter_arquivo`), conversão de texto sem LibreOffice e comprimir PDF nativo (F25.06, 17/12/2026) | UI/hotkeys finais, desfazer/Lixeira, Spotify oficial, modo jogo/economia |
 | F26 / M9 | Pendente | Há contadores e tarefas de fundo restritas; não são automelhoria | Fila/termos, agendamento 90%/12h, PRs/testes/evals, interrupção por pedido, auditoria e dependências automáticas |
 | F27 / M9 | Parcial documental | Memórias/README/vault, inventário e limpeza do código obsoleto | Auditorias finais, offline ponta a ponta, performance, export/migração/restauração, descarte no PC, release 1.0 e plano macOS |
 
@@ -1844,8 +1844,9 @@ M1 (v1 Base) ──► M2 (Trabalho & Código: F11-F13)
 
 ### F25: Utilidades do Sistema, Mídia e Manipulação de Documentos (Marco M8)
 - [~] **F25.01** Extração de texto de documentos PDF já integrada na v1.
-- [ ] **F25.02** Ferramenta nativa de compressão e otimização de arquivos PDF sem uso de utilitários externos.
-- [ ] **F25.03** Conversor de formatos de imagem e documentos (`.docx` para `.pdf`, `.png` para `.webp`).
+- [x] **F25.02** Ferramenta nativa de compressão e otimização de arquivos PDF sem uso de utilitários externos. Feito em 17/12/2026 (F25.06): `orion-core/src/pdf_compacto.rs` (lopdf) regrava imagens grandes como JPEG 70, reduz as que passam de 2000 px, comprime fluxos soltos, tira objetos sem uso e grava com fluxos de objetos; só grava se ficar menor, nunca sobrescreve e recusa PDF com senha. Falta o aceite no Windows com PDFs reais.
+- [x] **F25.03** Conversor de formatos de imagem e documentos (`.docx` para `.pdf`, `.png` para `.webp`). Feito em 17/12/2026 (F25.06): imagem é nativa; documento usa o LibreOffice quando há e, sem ele, o Orion converte o texto (txt, md, csv, docx, xlsx, pdf para txt, html, docx, pdf, pptx, csv e xlsx) e avisa que o layout não vem. No chat, a ferramenta `converter_arquivo` (classe escrita, pasta de destino conferida pela política). Falta o aceite no Windows.
+- [x] **F25.06** Documentos e utilitários: Word, Excel e PowerPoint pelo `gerar_documento` (PowerPoint no PR #223) e o conversor acima (17/12/2026).
 - [ ] **F25.04** Integração oficial com o cliente desktop do Spotify para controle de reprodução e trilha de foco.
 - [ ] **F25.05** Modo de Alto Desempenho / Jogos: suspensão automática de todas as rotinas em segundo plano e liberação de memória RAM ao iniciar jogos.
 

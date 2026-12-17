@@ -5749,6 +5749,7 @@ dependencies = [
  "jiff",
  "jsonschema",
  "libc",
+ "lopdf 0.47.0",
  "nokhwa",
  "orion-ai",
  "orion-local",

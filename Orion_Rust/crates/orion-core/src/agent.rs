@@ -1122,7 +1122,7 @@ impl Agent {
             }
         }
         if let Some(lib) = &self.library {
-            if chamada.name == "gerar_documento" || chamada.name == "gerar_imagem" {
+            if matches!(chamada.name.as_str(), "gerar_documento" | "gerar_imagem" | "converter_arquivo") {
                 let (lib, sid, nome, b) = (lib.clone(), session_id.clone(), chamada.name.clone(), bruto.clone());
                 let guardado = tokio::task::spawn_blocking(move || lib.registrar(Some(&sid), &nome, &b)).await.ok().flatten();
                 if let Some(g) = guardado {

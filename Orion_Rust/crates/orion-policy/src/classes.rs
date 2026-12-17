@@ -171,6 +171,8 @@ pub fn default_tools() -> HashMap<String, ToolSpec> {
         // escrita (com log)
         t("escrever_arquivo", Write).path("path"),
         t("gerar_documento", Write).path("path"),
+        // grava um arquivo novo na pasta escolhida; programa fixo (ffmpeg, LibreOffice), argv sem texto do modelo (F25.06)
+        t("converter_arquivo", Write).path("pasta_destino").read_path("path"),
         t("organizar_pasta", Write).path("path").organize(),
         t("escrever_clipboard", Write),
         t("salvar_memoria", Write),
