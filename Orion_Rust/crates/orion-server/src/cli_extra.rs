@@ -199,7 +199,7 @@ pub fn rotina(s: &Settings, acao: &str, nome: Option<&str>, sim: bool) -> anyhow
 
 /// Converte um arquivo no computador e guarda a cópia na biblioteca de resultados (E9.9).
 pub fn converter(s: &Settings, arquivo: &str, formato: &str, saida: Option<&str>) -> anyhow::Result<i32> {
-    use orion_core::conversor::{converter_e_guardar, formatos_para};
+    use orion_core::conversor::{converter_guardar_detalhado, formatos_para};
     let origem = std::path::PathBuf::from(arquivo);
     if formato == "?" {
         let lista = formatos_para(&origem.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default());
@@ -209,9 +209,12 @@ pub fn converter(s: &Settings, arquivo: &str, formato: &str, saida: Option<&str>
     let store = Arc::new(orion_core::dbopen::open_store(&s.db_path())?);
     let destino = saida.map(std::path::PathBuf::from).unwrap_or_else(|| s.data_dir.join("conversoes"));
     let lib = orion_core::resultados::Library::new(store, s.data_dir.join("resultados"));
-    match converter_e_guardar(&origem, formato, &destino, Some(&lib)) {
-        Ok((arq, item)) => {
-            println!("pronto: {}", arq.display());
+    match converter_guardar_detalhado(&origem, formato, &destino, Some(&lib)) {
+        Ok((c, item)) => {
+            println!("pronto: {}", c.arquivo.display());
+            if let Some(aviso) = c.aviso {
+                println!("{aviso}");
+            }
             if let Some(i) = item {
                 println!("cópia na biblioteca de resultados (id {})", i["id"]);
             }
