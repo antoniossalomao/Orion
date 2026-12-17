@@ -268,6 +268,11 @@
     if (err) { cv.remove(); device.destroy(); throw new Error('WGSL: ' + err.message); }
 
     var msaa = null, mw = 0, mh = 0;
+    // Quadros na fila da placa: com mais de um esperando, o laço pula o quadro em vez de empilhar trabalho
+    // (numa placa lenta a fila crescia sem fim e a leitura das posições nunca chegava).
+    var pending = 0;
+    function ready() { return !failed && pending < 2; }
+    function track() { pending++; device.queue.onSubmittedWorkDone().then(function () { pending--; }, function () { pending--; }); }
     var simData = new ArrayBuffer(SLOT * MAXS), simU = new Uint32Array(simData), simF = new Float32Array(simData);
 
     // ---- física ----
@@ -290,32 +295,38 @@
         cp.setPipeline(pInt); cp.setBindGroup(0, gInt[s]); cp.dispatchWorkgroups(wg);
       }
       cp.end();
-      device.queue.submit([enc.finish()]);
+      device.queue.submit([enc.finish()]); track();
     }
 
     // ---- leitura das posições de volta (rótulos, clique, enquadrar) ----
+    // Duas cópias se revezam. `sync()` espera uma leitura pedida depois dela (vale a do quadro seguinte também),
+    // então nunca fica esperando enquanto o laço de quadros ocupa as duas cópias.
     var staging = [device.createBuffer({ size: N * 16, usage: SU.MAP_READ | SU.COPY_DST }), device.createBuffer({ size: N * 16, usage: SU.MAP_READ | SU.COPY_DST })];
-    var busy = [false, false], seq = 0, applied = 0;
+    var busy = [false, false], seq = 0, applied = 0, waiters = [];
+    function settle(err) {
+      waiters = waiters.filter(function (w) { if (err) { w.rej(err); return false; } if (w.after < applied) { w.res(); return false; } return true; });
+    }
     function readback() {
-      if (failed) return Promise.reject(new Error('GPU parada'));
+      if (failed) return null;
       var k = busy[0] ? (busy[1] ? -1 : 1) : 0;
       if (k < 0) return null; // as duas cópias ainda em leitura: pula este quadro
       var my = ++seq, st = staging[k]; busy[k] = true;
       var enc = device.createCommandEncoder(); enc.copyBufferToBuffer(bPos, 0, st, 0, N * 16); device.queue.submit([enc.finish()]);
       return st.mapAsync(GPUMapMode.READ).then(function () {
-        var a = new Float32Array(st.getMappedRange());
+        var a = new Float32Array(st.getMappedRange()), ok = true;
         if (my > applied) {
-          applied = my;
-          for (var i = 0; i < N; i++) { var x = a[i * 4], y = a[i * 4 + 1], z = a[i * 4 + 2], n = g.nodes[i]; if (isFinite(x) && isFinite(y) && isFinite(z)) { n.x = x; n.y = y; n.z = z; } else { st.unmap(); busy[k] = false; fail('posição inválida'); return; } }
+          for (var i = 0; i < N * 4; i++) if (!isFinite(a[i])) { ok = false; break; }
+          if (ok) { applied = my; for (i = 0; i < N; i++) { var n = g.nodes[i]; n.x = a[i * 4]; n.y = a[i * 4 + 1]; n.z = a[i * 4 + 2]; } }
         }
         st.unmap(); busy[k] = false;
-      }, function (e) { busy[k] = false; throw e; });
+        if (!ok) { settle(new Error('posição inválida')); fail('posição inválida'); } else settle(null);
+      }, function (e) { busy[k] = false; settle(e); });
     }
-    // garante que as posições do CPU sejam as da GPU depois de tudo o que já foi enviado
+    function kick() { if (failed) { settle(new Error('GPU parada')); return; } if (waiters.length && !readback()) setTimeout(kick, 4); }
     function sync() {
-      function tryIt() { var p = readback(); return p ? p : new Promise(function (r) { setTimeout(r, 4); }).then(tryIt); }
-      return tryIt();
+      return new Promise(function (res, rej) { waiters.push({ after: seq, res: res, rej: rej }); kick(); });
     }
+
     // ---- desenho ----
     var view = new Float32Array(32);
     function writeView(b, v, edge) {
@@ -347,11 +358,11 @@
       if (fl) { rp.setPipeline(pFocusEdges); rp.setBindGroup(0, gFocus); rp.draw(fl * 2); }
       if (count) { rp.setPipeline(pNodes); rp.setBindGroup(0, gNodes); rp.draw(4, count); }
       rp.end();
-      device.queue.submit([enc.finish()]);
+      device.queue.submit([enc.finish()]); track();
     }
 
     function destroy() { failed = true; try { cv.remove(); } catch (e) { /* nada */ } try { device.destroy(); } catch (e) { /* nada */ } }
-    return { simulate: simulate, readback: readback, sync: sync, render: render, destroy: destroy, canvas: cv, maxSteps: MAXS,
+    return { ready: ready, simulate: simulate, readback: readback, sync: sync, render: render, destroy: destroy, canvas: cv, maxSteps: MAXS,
       name: (info.vendor || '') + (info.architecture ? ' ' + info.architecture : '') };
   }
 

@@ -250,10 +250,11 @@
         var per = Math.max(0.08, Math.min(0.6, 12 / Math.max(1, dates.length)));
         if (S.playT >= per) { S.playT = 0; if (S.cut < dates.length - 1) { S.cut++; dropHidden(); stats(); S.dirty = true; } if (S.cut >= dates.length - 1) { S.play = false; emit({ k: 'play', v: false }); } }
       }
-      if (S.alpha > 0.002) {
+      var busyGpu = gpu && !gpu.ready(); // placa ainda com o quadro anterior: este espera
+      if (S.alpha > 0.002 && !busyGpu) {
         if (gpu) {
           var batch = []; for (var s = 0; s < (reduce ? 40 : 3) && S.alpha > 0.002; s++) { batch.push(params()); S.alpha *= 0.985; }
-          gpu.simulate(batch); var rb = gpu.readback(); if (rb) rb.catch(noop);
+          gpu.simulate(batch); gpu.readback();
           if (S.alpha <= 0.002) { var g0 = gpu; g0.sync().then(function () { if (gpu === g0) atRest(); }, noop); }
         } else { for (var s2 = 0; s2 < (reduce ? 40 : 3) && S.alpha > 0.002; s2++) step(); if (S.alpha <= 0.002) atRest(); }
         S.dirty = true;
@@ -263,7 +264,7 @@
       var eco = window.OrionEfeitos && OrionEfeitos.economia();
       if (S.spin && !S.drag && S.sel < 0 && !eco && !document.querySelector('.app.m-red')) { S.rot += dt * 0.045; S.dirty = true; }
       // o brilho (F17.02) lê os nós de onde eles são desenhados: o canvas da placa de vídeo ou o 2D
-      if (S.dirty) { S.dirty = false; var t0 = performance.now(); draw(); meter.ms += performance.now() - t0; meter.draws++; if (window.OrionEfeitos) OrionEfeitos.quadro(gpu ? gpu.canvas : canvas); }
+      if (S.dirty && !busyGpu) { S.dirty = false; var t0 = performance.now(); draw(); meter.ms += performance.now() - t0; meter.draws++; if (window.OrionEfeitos) OrionEfeitos.quadro(gpu ? gpu.canvas : canvas); }
       if (t - meter.t0 >= 1000) { if (S.perf) emitPerf(t); meter.t0 = t; meter.draws = 0; meter.ms = 0; }
       requestAnimationFrame(frame);
     }
