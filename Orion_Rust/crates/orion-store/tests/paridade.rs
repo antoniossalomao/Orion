@@ -14,7 +14,7 @@ use serde_json::json;
 use std::collections::HashSet;
 use std::path::Path;
 use orion_testkit::Relogio;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 // ── apoio ───────────────────────────────────────────────────────────────────
@@ -41,11 +41,12 @@ fn conceito(tok: &str) -> &str {
 struct Fake {
     quebrado: AtomicBool,
     dim: usize,
+    chamadas: AtomicUsize,
 }
 
 impl Fake {
     fn novo() -> Arc<Self> {
-        Arc::new(Fake { quebrado: AtomicBool::new(false), dim: 128 })
+        Arc::new(Fake { quebrado: AtomicBool::new(false), dim: 128, chamadas: AtomicUsize::new(0) })
     }
 }
 
@@ -54,6 +55,7 @@ impl Embedder for Fake {
         self.dim
     }
     fn embed(&self, texts: &[String]) -> anyhow::Result<Vec<Vec<f32>>> {
+        self.chamadas.fetch_add(1, Ordering::SeqCst);
         if self.quebrado.load(Ordering::SeqCst) {
             anyhow::bail!("API de embedding fora do ar");
         }
@@ -419,6 +421,25 @@ fn vault_ignora_ocultos_e_remove_o_que_sumiu() {
     let c = s.index_vault(&v).unwrap();
     assert_eq!((c.new, c.updated, c.same, c.removed), (0, 1, 0, 1));
     assert!(s.search("ideia de app", 8, &Kind::ALL).unwrap().is_empty());
+}
+
+#[test]
+fn vault_gera_vetores_num_passe_so_em_lotes() {
+    let d = tmp();
+    let emb = Fake::novo();
+    let s = loja_vec(d.path(), &emb);
+    let v = d.path().join("vault");
+    std::fs::create_dir_all(&v).unwrap();
+    for i in 0..40 {
+        std::fs::write(v.join(format!("nota{i}.md")), format!("nota número {i} sobre estudo")).unwrap();
+    }
+    assert_eq!(s.index_vault(&v).unwrap().new, 40);
+    // 40 trechos em lotes de 32: duas chamadas (antes, uma por nota)
+    assert_eq!(emb.chamadas.load(Ordering::SeqCst), 2);
+    assert_eq!(s.embed_pending(32).unwrap(), 0, "nada ficou na fila");
+    emb.chamadas.store(0, Ordering::SeqCst);
+    assert_eq!(s.index_vault(&v).unwrap().same, 40);
+    assert_eq!(emb.chamadas.load(Ordering::SeqCst), 0, "nada mudou: nenhuma chamada");
 }
 
 #[test]

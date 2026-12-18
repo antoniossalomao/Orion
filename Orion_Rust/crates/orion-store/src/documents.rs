@@ -31,14 +31,22 @@ pub struct VaultCount {
 impl Store {
     /// Indexa (ou reindexa) um documento. Idempotente por hash de conteúdo.
     pub fn index_document(&self, source: &str, title: &str, texto: &str) -> Result<IndexResult> {
+        let r = self.index_document_sem_vetor(source, title, texto)?;
+        if r != IndexResult::Same {
+            self.try_embed();
+        }
+        Ok(r)
+    }
+
+    /// Grava o documento e os trechos; os vetores ficam na fila (`embedded=0`) para quem chama gerar.
+    fn index_document_sem_vetor(&self, source: &str, title: &str, texto: &str) -> Result<IndexResult> {
         let projeto = current().project_id;
         let source = match &projeto {
             Some(p) => format!("project:{p}/{source}"),
             None => source.to_string(),
         };
         let h = hex::encode(Sha256::digest(texto.as_bytes()));
-        let corpo = strip_frontmatter(texto);
-        let r = self.tx(|c| {
+        self.tx(|c| {
             let r: Option<(i64, String)> = c
                 .query_row(
                     "SELECT id, content_hash FROM documents WHERE source=? AND project_id IS ?",
@@ -59,6 +67,8 @@ impl Store {
                 params![source, title, h, self.now(), projeto],
             )?;
             let did = c.last_insert_rowid();
+            // nota igual sai antes daqui: o corpo só é preparado para o que vai ser gravado
+            let corpo = strip_frontmatter(texto);
             for (i, trecho) in chunk_text(&corpo, 800, 100).iter().enumerate() {
                 c.execute(
                     "INSERT INTO chunks(document_id, ord, text) VALUES (?,?,?)",
@@ -66,11 +76,7 @@ impl Store {
                 )?;
             }
             Ok(if r.is_some() { IndexResult::Updated } else { IndexResult::New })
-        })?;
-        if r != IndexResult::Same {
-            self.try_embed();
-        }
-        Ok(r)
+        })
     }
 
     pub(crate) fn delete_document_in(&self, c: &Connection, doc_id: i64) -> Result<()> {
@@ -176,11 +182,16 @@ impl Store {
             vistos.insert(rel.clone());
             links.insert(rel.clone(), wikilinks(&texto));
             let titulo = arq.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-            match self.index_document(&rel, &titulo, &texto)? {
+            // os vetores saem num passe só no fim, em lotes de 32: antes era uma chamada à API de
+            // embeddings por nota nova ou alterada, o que esbarra na cota gratuita num vault grande
+            match self.index_document_sem_vetor(&rel, &titulo, &texto)? {
                 IndexResult::New => contagem.new += 1,
                 IndexResult::Updated => contagem.updated += 1,
                 IndexResult::Same => contagem.same += 1,
             }
+        }
+        if contagem.new + contagem.updated > 0 {
+            self.try_embed();
         }
         let projeto = current().project_id;
         let prefixo = projeto.as_ref().map(|p| format!("project:{p}/")).unwrap_or_default();
