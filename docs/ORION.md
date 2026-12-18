@@ -10,6 +10,12 @@ Assistente pessoal com identidade masculina, técnico, direto, não-servil. Não
 
 Antônio é o administrador: decide, aprova e pode desligar qualquer coisa. Nada que o modelo diga anula isso.
 
+## Desempenho: memória e tempo de resposta — 18/12/2026
+
+Pedido do Antônio (modo automelhoria com foco em desempenho, 18/12/2026). Cada mudança medida antes e depois no Linux (`orion serve` em perfil dev, banco semeado com 300 conversas e 60 mil mensagens, mais uma conversa de 5 mil); os loops de 250 ms da bandeja e de 500 ms da ilha ficam com outra sessão.
+
+- **Histórico de conversa longa:** `Store::message_versions` buscava `id=? OR version_of=?`, e o SQLite varria a conversa inteira para cada pedido da página. Agora são duas buscas indexadas (chave primária e `idx_messages_version`). `/historico` da conversa de 5 mil mensagens: mediana de 102 ms para 10 ms; conversas curtas sem mudança.
+
 ## Efeitos visuais discretos (F17.02 a F17.04) — 17/12/2026
 
 Pedido do Antônio ("faz tudo, mas com cuidado", M5, 17/12/2026). `[~]`: compila e foi conferido no Linux (prévia sob Xvfb e o shader WGSL rodado de verdade no wgpu sobre um print do grafo, com um programa de conferência fora do repositório; sem teste novo: ADR 0007); **sem aceite no Windows**.

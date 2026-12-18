@@ -23,6 +23,10 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 - **Fila de tarefas em segundo plano que aguenta queda de energia (F12.04):** se o PC desligar ou o Orion fechar no meio, a tarefa recomeça sozinha ao abrir. Se o provedor ou a rede falhar, ela tenta de novo em 1, 4 e 16 minutos antes de desistir, e o aviso final diz quantas tentativas foram.
 - **GitHub no painel do chat (F11.05):** aba GitHub com os pull requests abertos do repositório do projeto, o status de CI de cada um, os checks, o diff com número de linha e as conversas de revisão por linha. Clique numa linha para comentar e responda às conversas sem sair do Orion (com o token do GitHub guardado em Configurações). Links só abrem no github.com.
 
+### Mudado
+
+- **Conversa longa abre mais rápido:** o histórico de uma conversa com milhares de mensagens carrega cerca de 10 vezes mais rápido (5 mil mensagens: de 100 ms para 10 ms por página).
+
 ## [0.1.0] — 2026-12-12 · V1
 
 Primeira versão usável no Windows: um executável em Rust (`orion.exe`) com o núcleo e as janelas em Dioxus, sem porta de API e sem Python no produto.

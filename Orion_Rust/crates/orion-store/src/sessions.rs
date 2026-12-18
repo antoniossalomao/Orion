@@ -418,7 +418,12 @@ impl Store {
     /// Todas as versões de um pedido, da mais antiga à mais nova (inclui a primeira).
     pub fn message_versions(&self, session_id: &str, root_id: i64) -> Result<Vec<Message>> {
         let c = self.conn();
-        let mut st = c.prepare("SELECT * FROM messages WHERE session_id=?1 AND (id=?2 OR version_of=?2) ORDER BY id")?;
+        // Duas buscas indexadas (chave primária e `idx_messages_version`) em vez de `id=? OR version_of=?`,
+        // que varria a conversa inteira a cada pedido do histórico (5 mil mensagens: 100 ms por página).
+        let mut st = c.prepare_cached(
+            "SELECT * FROM messages WHERE id=?2 AND session_id=?1
+             UNION ALL SELECT * FROM messages WHERE version_of=?2 AND session_id=?1 ORDER BY id",
+        )?;
         let rows = st.query_map(params![session_id, root_id], message_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
