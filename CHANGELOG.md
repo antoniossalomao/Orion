@@ -26,6 +26,7 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 ### Mudado
 
 - **Documentação refeita:** README novo, com recursos, telas, instalação, arquitetura e roadmap; a pasta `docs/` ganhou índice, guias (instalação, uso, configuração, linha de comando, desenvolvimento), roadmap, decisões (uma ADR por arquivo) e histórico. O `ORION.md` voltou a ser um resumo do estado atual, e a `ARQUITETURA.md` começa pelo que existe hoje.
+- **Visual dos painéis novos alinhado ao resto do app:** no painel do chat, a aba ativa volta a ter o traço (agora no azul petróleo), "Aprovar tudo" e "Publicar comentário" ficam iguais ao Aprovar do chat, listas vazias aparecem num quadro discreto e o terminal ao vivo perde o anel de foco grosso. Os avisos trocam o âmbar por uma terracota apagada (o amarelo do terminal também), Configurações › Uso pinta a barra a partir de 80%, Aprovações destaca o Aprovar e a contagem de notas da Memória não some mais à direita.
 
 ## [0.1.0] — 2026-12-12 · V1
 

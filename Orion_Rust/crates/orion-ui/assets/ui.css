@@ -3,7 +3,7 @@
   --bg: #0a0b0d; --titlebar: #0a0b0d; --surf: #111316; --raise: #15181b; --line: #1d2025; --line2: #262a30;
   --ink: #e8eaed; --ink2: #aab0b8; --mute: #7d838c;
   --acc: #4a8c99; --acc-soft: rgba(74,140,153,.12); --acc-line: rgba(74,140,153,.45); --acc-ink: #071a1f;
-  --ok: #74cfae; --warn: #c8b48c; --danger: #f07c88;
+  --ok: #74cfae; --warn: #c98a6e; --danger: #f07c88;
   --font: "Geist", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --display: "Geist", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   --mono: "Geist Mono", "Cascadia Mono", Consolas, monospace;
@@ -75,7 +75,7 @@ h1 { margin-top: 10px; font: 300 26px/1.2 var(--display); letter-spacing: -.01em
 .chk small { display: block; font-size: 11px; color: var(--mute); }
 .chk p { display: flex; align-items: center; gap: 8px; margin-top: 4px; font: 400 12px/1.3 var(--font); color: var(--ink); }
 .dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 8px rgba(116,207,174,.45); }
-.dot.warn { background: var(--warn); box-shadow: 0 0 8px rgba(230,178,92,.45); }
+.dot.warn { background: var(--warn); box-shadow: 0 0 8px rgba(201,138,110,.45); }
 .hint { margin-top: 8px; font-size: 12px; color: var(--mute); line-height: 1.55; }
 .hint.bad { color: var(--danger); }
 
@@ -183,7 +183,7 @@ h1 { font-weight: 250; letter-spacing: -.015em; background: linear-gradient(180d
 .model.on { border-color: var(--acc-line); background: linear-gradient(180deg, rgba(74,140,153,.16), rgba(74,140,153,.06)); box-shadow: 0 0 0 1px rgba(74,140,153,.15), 0 8px 24px -12px var(--glow); }
 .on .tick { box-shadow: 0 0 10px var(--glow); }
 .dot { box-shadow: 0 0 0 3px rgba(116,207,174,.12), 0 0 10px rgba(116,207,174,.5); }
-.dot.warn { box-shadow: 0 0 0 3px rgba(230,178,92,.12), 0 0 10px rgba(230,178,92,.5); }
+.dot.warn { box-shadow: 0 0 0 3px rgba(201,138,110,.12), 0 0 10px rgba(201,138,110,.5); }
 .chk small { letter-spacing: .02em; }
 
 .btn { transition: background .2s, border-color .2s, box-shadow .25s, transform .15s var(--ease), color .2s; }

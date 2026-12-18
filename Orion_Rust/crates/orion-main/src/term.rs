@@ -34,10 +34,10 @@ pub fn cabe(largura: f64, altura: f64) -> (u16, u16) {
     (cols.clamp(20, 500), rows.clamp(5, 200))
 }
 
-/// Paleta das 16 cores ANSI no fundo grafite do Orion. O amarelo do terminal vira um âmbar apagado
+/// Paleta das 16 cores ANSI no fundo grafite do Orion. O amarelo do terminal vira uma terracota apagada
 /// (o amarelo vivo destoa do app); o azul puxa para o azul petróleo do acento.
 const PALETA: [&str; 16] = [
-    "#1b1f24", "#e06c75", "#7ec9a4", "#d4a373", "#5b9faa", "#b48ead", "#5fb3b3", "#c9d1d9", "#5c6773", "#f0868f", "#98dcb9", "#e0b98f", "#7bb8c2", "#c9a6c2", "#7fcaca", "#f2f5f8",
+    "#1b1f24", "#e06c75", "#7ec9a4", "#c99273", "#5b9faa", "#b48ead", "#5fb3b3", "#c9d1d9", "#5c6773", "#f0868f", "#98dcb9", "#dba58a", "#7bb8c2", "#c9a6c2", "#7fcaca", "#f2f5f8",
 ];
 
 /// Cor CSS de uma cor do terminal (`None` = a padrão do tema).
