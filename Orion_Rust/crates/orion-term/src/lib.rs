@@ -178,8 +178,15 @@ impl Terminais {
             })
             .map_err(|e| e.to_string())?;
         let id = format!("t{}", self.proximo.fetch_add(1, Ordering::Relaxed) + 1);
-        let sessao = Sessao { master: Mutex::new(par.master), writer: Mutex::new(writer), killer: Mutex::new(killer), saida };
-        self.sessoes.lock().insert(id.clone(), Arc::new(sessao));
+        let sessao = Arc::new(Sessao { master: Mutex::new(par.master), writer: Mutex::new(writer), killer: Mutex::new(killer), saida });
+        // confere de novo sob a trava: dois pedidos ao mesmo tempo passavam do máximo
+        let mut sessoes = self.sessoes.lock();
+        if sessoes.len() >= MAX_SESSOES {
+            drop(sessoes);
+            drop(sessao); // o Drop mata o shell que acabou de abrir
+            return Err(format!("Já há {MAX_SESSOES} terminais abertos: feche um antes."));
+        }
+        sessoes.insert(id.clone(), sessao);
         Ok(id)
     }
 

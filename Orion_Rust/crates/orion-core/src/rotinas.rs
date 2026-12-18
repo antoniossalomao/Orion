@@ -315,6 +315,14 @@ impl Executor {
         if !b.is_empty() {
             return Resultado::novo(nome, "recusada", b);
         }
+        // pasta que muda o dia todo: sem isso cada mudança abria uma conversa e uma aprovação nova da
+        // mesma rotina enquanto a primeira esperava você
+        if origem == "pasta" {
+            let marca = format!(" da rotina {nome}");
+            if self.policy.approvals.pending(None, false).iter().any(|a| a.reason.ends_with(&marca)) {
+                return Resultado::novo(nome, "recusada", "um passo dela ainda espera a sua aprovação");
+            }
+        }
         if !self.rodando.lock().insert(nome.to_string()) {
             return Resultado::novo(nome, "recusada", "essa rotina já está rodando");
         }
