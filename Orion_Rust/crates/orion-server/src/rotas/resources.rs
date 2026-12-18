@@ -48,7 +48,6 @@ pub fn apply_preferences(st: &Estado, patch: Value) -> ApiResult<Value> {
 }
 
 /// F07.03: valores da primeira execução, para "Restaurar padrão".
-
 pub async fn runtime_save(
     _: Admin,
     State(st): State<Estado>,

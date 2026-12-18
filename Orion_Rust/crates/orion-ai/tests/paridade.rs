@@ -10,6 +10,9 @@
 //! `netguard::buscar` com redirecionamentos e TLS (a barreira de rede não aceita resolvedor
 //! injetado; só host público passa, então não há como apontar para um servidor local).
 
+// `trava()` segura um `std::sync::Mutex` durante os `await` de propósito (veja a função).
+#![allow(clippy::await_holding_lock)]
+
 use orion_testkit::http::{servidor, sse, texto, Req, Resp, Servidor};
 use orion_testkit::Relogio;
 use orion_ai::costs::{cotas_de, host_gratuito, Cota, Custos, Quotas};
@@ -29,7 +32,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 // ── apoio ───────────────────────────────────────────────────────────────────
 static TRAVA: Mutex<()> = Mutex::new(());
 
-/// O destino do registro de saída é global: quem fala com a rede segura esta trava.
+/// O destino do registro de saída é global: quem fala com a rede segura esta trava. Ela é segurada de
+/// propósito durante os `await` do teste: cada `#[tokio::test]` tem o próprio runtime, então a trava só
+/// enfileira testes (entre threads) e não trava nenhuma tarefa do mesmo runtime.
 fn trava() -> MutexGuard<'static, ()> {
     let g = TRAVA.lock().unwrap_or_else(|e| e.into_inner());
     saidas::definir_destino(None);

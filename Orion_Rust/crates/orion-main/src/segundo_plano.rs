@@ -187,7 +187,7 @@ pub fn SegundoPlano(link: Signal<Link>, en: bool) -> Element {
                             let feitas = m.etapas.iter().filter(|e| e.estado == "ok").count();
                             let total = m.etapas.len();
                             let open = aberta.read().as_deref() == Some(m.id.as_str());
-                            let pct = if total == 0 { 0 } else { feitas * 100 / total };
+                            let pct = (feitas * 100).checked_div(total).unwrap_or(0);
                             let (i1, i2, i3, i4) = (id.clone(), id.clone(), id.clone(), id.clone());
                             rsx! {
                                 div { class: if espera { "bg-card wait" } else { "bg-card" }, key: "{m.id}",
@@ -277,7 +277,7 @@ pub fn SegundoPlano(link: Signal<Link>, en: bool) -> Element {
                                         if cancelavel {
                                             button { class: "btn ghost sm", onclick: move |_| {
                                                 notify("nuvem_cancelar", json!({"i": i}));
-                                                tarefas.write().get_mut(i).map(|t| { t.running = false; t.proj = "cancelada".into(); });
+                                                if let Some(t) = tarefas.write().get_mut(i) { t.running = false; t.proj = "cancelada".into(); }
                                             }, {tr(en, "Cancelar", "Cancel")} }
                                         }
                                     }
