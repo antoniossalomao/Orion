@@ -736,7 +736,6 @@ fn App() -> Element {
                     return;
                 }
                 if e.key() == Key::Escape && ctx.ex.escape() {
-                    return;
                 }
             },
             TitleBar { title: "Orion".to_string(), version, maximizable: true, on_close: move |_| { close_link.notify("fechar", Value::Null); w.close(); } }

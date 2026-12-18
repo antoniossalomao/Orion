@@ -139,10 +139,10 @@ pub(crate) fn gerar_docx(caminho: &Path, conteudo: &str, titulo: &str) -> anyhow
             p(Some("Heading2"), t)
         } else if r.starts_with("## ") || r.starts_with("# ") {
             p(Some("Heading1"), r.split_once(' ').map(|x| x.1).unwrap_or(""))
-        } else if r.starts_with("- ") || r.starts_with("* ") {
-            p(Some("ListBullet"), &r[2..])
-        } else if r.starts_with("1. ") {
-            p(Some("ListNumber"), &r[3..])
+        } else if let Some(item) = r.strip_prefix("- ").or_else(|| r.strip_prefix("* ")) {
+            p(Some("ListBullet"), item)
+        } else if let Some(item) = r.strip_prefix("1. ") {
+            p(Some("ListNumber"), item)
         } else {
             p(None, r)
         };

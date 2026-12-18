@@ -158,7 +158,7 @@ impl Painel {
             }
         }
         // `Counter.most_common`: mais usadas primeiro; empate fica na ordem em que apareceu
-        por_ferramenta.sort_by(|a, b| b.1.cmp(&a.1));
+        por_ferramenta.sort_by_key(|p| std::cmp::Reverse(p.1));
         json!({
             "janela_h": JANELA_H,
             "total": linhas.len(),

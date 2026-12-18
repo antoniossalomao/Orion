@@ -110,8 +110,8 @@ impl VaultParser {
     fn extract_title(body: &str) -> Option<String> {
         for line in body.lines() {
             let line_trim = line.trim();
-            if line_trim.starts_with("# ") {
-                let title = line_trim[2..].trim();
+            if let Some(title) = line_trim.strip_prefix("# ") {
+                let title = title.trim();
                 if !title.is_empty() {
                     return Some(title.to_string());
                 }
