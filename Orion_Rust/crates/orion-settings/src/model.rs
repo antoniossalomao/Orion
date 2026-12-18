@@ -330,7 +330,7 @@ const CONECTORES: Page = Page {
 const VOZ: Page = Page {
     id: "voz",
     label: "Voz e câmera",
-    keywords: "palavra orion palmas idioma estilo mini barra presença onde eu deixei rosto face id objetos charon crédito",
+    keywords: "palavra orion palmas idioma estilo mini barra presença onde eu deixei rosto face id objetos charon crédito webcam privacidade luz chave cortar",
     sections: &[
         sec("Voz", &[
             row("Palavra Orion", "Acorda o Orion por voz, reconhecida no computador", Switch("voice.wake", false)),
@@ -339,6 +339,8 @@ const VOZ: Page = Page {
         ]),
         sec("Câmera", &[
             Lede("Começa desligada. Nada é gravado; o que a câmera vê fica no computador."),
+            row("Câmera liberada", "Desligue para cortar a câmera em todo o Orion, na hora, mesmo com os recursos abaixo ligados", Switch("cam.allowed", true)),
+            Status("cam.luz", "Sem leitura da câmera agora."),
             row("Presença", "Reconhece quando você chega ou sai", Switch("cam.presence", false)),
             row("Onde eu deixei", "Lembra onde ficaram objetos que você mostrou", Switch("cam.objects", false)),
             row("Rosto", "Face ID para entrar e aprovar. Pede câmera e presença ligadas.", Btns(&[("face.enroll", "Cadastrar", Normal), ("face.delete", "Apagar", Normal)])),
@@ -696,7 +698,7 @@ mod tests {
                 }
             }
         }
-        for k in ["mcp.lista", "voz.estado", "sys.atalhos", "sys.atualizacao", "sys.backup"] {
+        for k in ["mcp.lista", "voz.estado", "cam.luz", "sys.atalhos", "sys.atualizacao", "sys.backup"] {
             assert!(pages().flat_map(|p| p.sections.iter().flat_map(|s| s.items.iter())).any(|i| matches!(i, Status(x, _) if *x == k)), "{k} sem lugar");
         }
     }

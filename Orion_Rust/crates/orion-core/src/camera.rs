@@ -3,7 +3,11 @@
 //!
 //! Abre o dispositivo, lê um quadro e fecha na hora. A imagem crua nunca vai para o disco nem para o
 //! banco; tudo fica em memória e morre ao fim da chamada.
+//!
+//! Toda abertura da webcam passa por aqui e pede `camera_privacy::begin_use` antes de ligar o sensor
+//! (F18.06): com a chave geral cortada, nada liga, e a luz da câmera sabe quando ela está ligada.
 
+use crate::camera_privacy::{begin_use, camera_allowed, UseGuard, UseKind, CUT_MESSAGE};
 use crate::util::{env_limpo, rodar, which, ErroProcesso};
 use nokhwa::pixel_format::RgbFormat;
 use nokhwa::utils::{CameraFormat, CameraIndex, FrameFormat, RequestedFormat, RequestedFormatType};
@@ -129,6 +133,8 @@ impl CameraStream {
         if !(0..=16).contains(&device) {
             return Err(CameraError("índice de câmera inválido".into()));
         }
+        // F18.06: a luz acende antes de o driver abrir e só apaga quando o fio solta a câmera
+        let in_use: UseGuard = begin_use(UseKind::Stream)?;
         let latest = Arc::new(Mutex::new(None));
         let error = Arc::new(Mutex::new(None));
         let stop = Arc::new(AtomicBool::new(false));
@@ -137,6 +143,7 @@ impl CameraStream {
         let thread = std::thread::Builder::new()
             .name("orion-camera".into())
             .spawn(move || {
+                let _in_use = in_use;
                 let mut camera = match open_camera_at_size(device,max_w,max_h).and_then(|mut c| {
                     c.open_stream().map_err(|e| CameraError(format!("falha ao abrir stream da webcam: {e}")))?;
                     Ok(c)
@@ -152,6 +159,12 @@ impl CameraStream {
                 let mut last_decode: Option<Instant> = None;
                 let mut failures = 0u32;
                 while !p.load(Ordering::Relaxed) {
+                    // F18.06: a chave geral corta no próximo quadro, e o último quadro some da memória
+                    if !camera_allowed() {
+                        u.lock().take();
+                        *e.lock() = Some(CUT_MESSAGE.into());
+                        break;
+                    }
                     // `frame()` bloqueia até o próximo quadro do driver (~33 ms a 30 fps)
                     let raw_frame = match camera.frame() {
                         Ok(f) => {
@@ -172,6 +185,9 @@ impl CameraStream {
                         continue;
                     }
                     last_decode = Some(Instant::now());
+                    if !camera_allowed() {
+                        continue;
+                    }
                     if let Ok(rgb) = raw_frame.decode_image::<RgbFormat>() {
                         seq += 1;
                         *u.lock() = Some(Arc::new(GrayFrame::from_rgb_sized(rgb, seq, keep_rgb, max_w, max_h)));
@@ -233,6 +249,7 @@ pub fn capturar_nokhwa(dispositivo: i32) -> Result<Vec<u8>, CameraError> {
     if !(0..=16).contains(&dispositivo) {
         return Err(CameraError("índice de câmera inválido".into()));
     }
+    let _in_use = begin_use(UseKind::Photo)?;
     let mut camera = open_camera(dispositivo)?;
 
     camera
@@ -289,13 +306,25 @@ pub fn foto_jpeg(dispositivo: i32, timeout_s: f64) -> Result<Vec<u8>, CameraErro
     if !(0..=16).contains(&dispositivo) {
         return Err(CameraError("índice de câmera inválido".into()));
     }
+    // F18.06: a foto só sai se a chave geral continuar liberada até o fim da captura
+    let foto = foto_jpeg_sem_chave(dispositivo, timeout_s)?;
+    if !camera_allowed() {
+        drop(foto);
+        return Err(CameraError(CUT_MESSAGE.into()));
+    }
+    Ok(foto)
+}
+
+fn foto_jpeg_sem_chave(dispositivo: i32, timeout_s: f64) -> Result<Vec<u8>, CameraError> {
     // Tenta primeiro captura nativa com nokhwa
     match capturar_nokhwa(dispositivo) {
         Ok(bytes) => return Ok(bytes),
+        Err(e) if !camera_allowed() => return Err(e),
         Err(e) => {
             tracing::debug!("Captura nativa nokhwa indisponível ({e}); tentando ffmpeg");
         }
     }
+    let _in_use = begin_use(UseKind::Photo)?;
 
     let argv = argv_ffmpeg(dispositivo).ok_or_else(|| CameraError("sem captura de câmera neste sistema".into()))?;
     let r = rodar(&argv, None, Duration::from_secs_f64(timeout_s), Some(env_limpo())).map_err(|e| match e {
@@ -329,6 +358,20 @@ mod tests {
     fn indice_invalido_recusa_sem_abrir() {
         assert!(foto_jpeg(-1, 1.0).is_err());
         assert!(foto_jpeg(99, 1.0).is_err());
+    }
+
+    #[test]
+    fn chave_cortada_recusa_foto_e_video_sem_ligar_o_sensor() {
+        let _vez = crate::camera_privacy::TEST_LOCK.lock();
+        crate::camera_privacy::set_camera_allowed(false).unwrap();
+        let foto = foto_jpeg(0, 1.0).unwrap_err();
+        let video = CameraStream::open(0, Duration::from_millis(50)).err().expect("vídeo recusado");
+        let nativa = capturar_nokhwa(0).unwrap_err();
+        crate::camera_privacy::set_camera_allowed(true).unwrap();
+        for e in [foto, video, nativa] {
+            assert_eq!(e.0, CUT_MESSAGE);
+        }
+        assert!(!crate::camera_privacy::status().in_use, "nada ficou aberto");
     }
 
     #[test]
