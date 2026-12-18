@@ -1,0 +1,327 @@
+# Orion — Melhorias e Roadmap Pós-v1 (v1.1 a v2.0+)
+
+> **Documento Canônico de Melhorias Pós-v1.** Reúne, consolida e detalha o planejamento arquitetural, as especificações técnicas, os checklists e os passos detalhados de implementação para todas as funcionalidades pós-lançamento da v1 do Orion (Marcos M2 a M9 / Fases F11 a F27).
+>
+> **Origens consolidadas:** `ORION_PLANO_IMPLEMENTACAO.md` (F11–F27), `ORION_PLANEJAMENTO_ARQUITETURA.md` (seções de efeitos visuais, grafo 3D e integrações avançadas) e `ORION_REFERENCIAS_PESQUISA.md` (catálogo de referências técnicas, crates e modelos do Hugging Face).
+> **Documentos estruturais complementares:** [ORION.md](../ORION.md) (estado canônico), [ARQUITETURA.md](../ARQUITETURA.md) (arquitetura e contratos), [REGRAS.md](../REGRAS.md) (políticas imutáveis de segurança), [ORION_LEGADO.md](https://github.com/antoniossalomao/Orion/blob/165c9166b066f2bb539d985f58c7d14919913e19/Memorias%20Do%20Projeto/ORION_LEGADO.md) (histórico de referência) e [ORION_MELHORIAS_PRE_V1.md](../roadmap/v1.md) (fundações e lançamento v1).
+>
+> **Convenção de Status:**
+> - `[x]` **Concluído / Prototipado com Sucesso:** funcionalidade ou backend adiantado implementado no código.
+> - `[~]` **Parcial / Backend Entregue:** componentes estruturais ou de banco presentes, mas dependentes da interface nativa, de hardware especializado ou de serviços externos reais.
+> - `[ ]` **Pendente no Roadmap:** especificado, com arquitetura mapeada, aguardando início após a conclusão e estabilização da v1.
+
+> **Situação em 18/12/2026.** M2 está no código (F11 sem a extensão do VS Code, F12 sem as regras declarativas de Downloads, F13 inteira), assim como M5 (F16 e F17), a memória da tela (F20.02 a F20.04) e as utilidades de documentos (F25.02, F25.03, F25.06), pelos PRs #253 a #269. Quase tudo isso espera o aceite no Windows, e por isso a maioria dos itens está em `[~]`. Duas escolhas mudaram o plano do M5: o grafo usa o WebGPU da WebView2, não o crate `wgpu`, porque a janela é Dioxus; e a física usa uma grade com hash, não Barnes-Hut, porque a repulsão do grafo tem corte curto. Resumo por marco em [ORION.md](../ORION.md#marcos).
+
+---
+
+## 1. Visão Geral dos Marcos Pós-v1 (M2 a M9)
+
+A evolução pós-v1 transforma o Orion de um assistente de desktop focado em produtividade local para um centro de operações pessoal e proativo, unindo computador, ambiente físico, canais remotos e automelhoria contínua.
+
+```
+M1 (v1 Base) ──► M2 (Trabalho & Código: F11-F13)
+             ──► M3 (Canais Remotos: F14 Telegram & WoL)
+             ──► M4 (Voz Nativa & Áudio: F15)
+             ──► M5 (Visualização Espacial: F16 Grafo 3D & F17 Efeitos wgpu)
+             ──► M6 (Percepção Física: F18 Câmera & Visão Contínua)
+             ──► M7 (Ecossistema: F19 MCP Avançado, WASM & Extensões)
+             ──► M8 (Integrações de Vida: F20-F25 Memória de Tela, Web, Casa, Finanças, Estudo)
+             ──► M9 (Fechamento: F26 Automelhoria & F27 Release 2.0 / Portabilidade macOS)
+```
+
+| Marco | Fases | Foco Principal | Saída Esperada |
+|---|---|---|---|
+| **M2** | F11 a F13 | Trabalho, Ferramentas de Código e Controle | Terminal ConPTY nativo, visualizador de diff em bloco, agendador em linguagem natural e orçamento integrado de CLIs oficiais. *No código desde 16 e 17/12/2026, menos F11.07 e F12.05; falta o aceite no Windows.* |
+| **M3** | F14 | Canal Remoto Telegram e Acesso Externo | Controle remoto seguro do PC pelo Telegram, aprovações fora de banda no celular e acionamento por Wake-on-LAN. |
+| **M4** | F15 | Voz Completa e Sentidos Acústicos | Detecção contínua da palavra de ativação "Orion", Silero VAD, cancelamento de eco acústico (AEC3), barge-in suave e podcast matinal. |
+| **M5** | F16 e F17 | Grafo 3D da Memória e Shaders | Visualização tridimensional da memória via `wgpu` e compute shaders (Barnes-Hut), efeitos de bloom e blur de vidro em WGSL. *Feito em 17/12/2026 com WebGPU da WebView2 e física por grade com hash; falta o aceite no Windows.* |
+| **M6** | F18 | Câmera, Presença e Visão Espacial | Detecção em tempo real via YOLO ONNX local, biometria facial clássica Haar/LBPH, rastreamento "Onde deixei meus objetos?". |
+| **M7** | F19 | Extensões, WASM e Plataforma MCP | Sandboxing de plugins via Wasmtime Component Model, suporte completo ao protocolo MCP, interface gráfica para MCP Apps e conector Claude Code. |
+| **M8** | F20 a F25 | Sentidos de Sistema, Web, Casa e Vida | Memória visual de tela com OCR Windows Media, pesquisa web autônoma profunda, integração residencial Alexa/Home Assistant, finanças OFX/CSV e motor de estudo FSRS. |
+| **M9** | F26 e F27 | Automelhoria, Auditoria e Multiplataforma | Fila de automelhoria autônoma do Orion, auditoria final de segurança estrita e portabilidade para macOS. |
+
+---
+
+## 2. Checklist Detalhado das Fases Pós-v1 (F11 a F27)
+
+### F11: Ferramentas Avançadas de Código e Terminal (Marco M2)
+- [~] **F11.01** Ferramentas de shell, Git e processos já portadas em `orion-core/src/tools/`.
+- [~] **F11.02** Terminal ao vivo no painel do chat (aba Terminal › Abrir PowerShell ao vivo): PowerShell num pseudo-console ConPTY (`orion-term`, `portable-pty`), tela ANSI com cores, cursor, rolagem e tamanho que acompanha o painel (`vt100`, `orion-main/src/term.rs`), teclas e colar (Ctrl+V) indo direto ao shell. Abrir pede confirmação na janela (dispensada sob a autorização persistente); recusado com pasta bloqueada; pânico e Ferramentas do computador desligadas fecham na hora; fechar a janela fecha o shell. Regra nova no REGRAS.md em PR separado. Testes de pty no Linux; **falta o aceite no Windows** (`dir`, `cargo --version`, `npm init` respondendo no meio, cores, redimensionar).
+- [~] **F11.03** Visualizador de diferenças de código (*diff viewer*) com navegação por blocos modificados e botões de aceite parcial. Feito na aba Diff do painel do chat (`orion-core/src/blocos.rs`, rota `POST /approvals/:id/decide-blocks`, `orion-main/src/extras.rs`); compila e passa no Linux, falta o aceite no WebView2 do Windows.
+- [~] **F11.04** Painel de navegação na árvore de arquivos do projeto com filtro dinâmico de `.gitignore`. **16/12/2026:** a aba Arquivos do painel do chat pede `arvore {conv,open,q,ignored}` e o núcleo (`orion-server/src/file_tree.rs`, crate `ignore`) relê a cada pedido o `.gitignore` do projeto, os de subpastas, o `.git/info/exclude`, a exclusão global do Git e os `.ignore`; sem `.gitignore` nem repositório, esconde só pastas geradas (`target`, `node_modules`, `.venv`, `__pycache__`, `dist`). `.git` e links simbólicos nunca aparecem e nenhum arquivo é aberto (só nomes). Pastas começam fechadas e cada uma abre sem limite de profundidade (teto de 2000 itens); o filtro busca pelo caminho em todo o projeto (até 300 resultados, com as pastas até eles); "Ignorados" mostra, esmaecido, o que o `.gitignore` esconde; ↻ lê a pasta de novo. Testes no Linux; falta o aceite na janela do Windows.
+- [~] **F11.05** Integração bidirecional com GitHub: listagem de pull requests, visualização de status de CI e comentários em linhas de código. *16/12/2026:* aba GitHub no painel do chat (`orion-core/src/github.rs`, `orion-server/src/rotas/github.rs`, `orion-main/src/github.rs`): PRs abertos do `origin` do projeto com CI, checks, diff numerado e conversas por linha; comentário novo por clique na linha e resposta, só com token (D06). Testes contra servidor local; falta o aceite no Windows com o GitHub real. Não é ferramenta do modelo; dar ao agente a leitura de PRs exige registrar a classe no REGRAS.md em PR separado.
+- [~] **F11.06** Revisão cruzada assistida: o Orion gera relatórios de segurança e boas práticas antes de cada commit. Feito em 16/12/2026: `orion-core/src/commit_review.rs` revisa localmente, sem rede e sem modelo, o diff que o commit leva (preparado; rastreado com `-a` ou caminhos; com arquivos novos quando o mesmo comando roda `git add`). Achados em três níveis: crítico (segredo, `.env`, chave, `orion.db`), alto (SQL interpolado, TLS desligado, shell com texto, `eval`, HTML sem escapar, `unsafe` sem `SAFETY`, `todo!`, conflito, arquivo grande) e aviso (`unwrap`, `panic!`, `dbg!`, `#[allow]`, `console.log`, TODO, `http://`). O relatório nunca repete o segredo nem mostra linha de arquivo sensível. `executar_comando` com `git commit` revisa antes: o resultado vai no cartão de aprovação (chat e página Aprovações) e, com autorização persistente, achado crítico força o cartão. `consultar_git_projeto` ganhou a operação `revisao` (mesma classe de leitura, mesma raiz segura). Falta: aceite no Windows; commit feito fora do Orion (VS Code, terminal) não passa pela revisão, um hook `pre-commit` fica para depois; revisão por modelo (enviar o diff a um provedor) não entrou.
+- [ ] **F11.07** Extensão leve para VS Code conectada ao núcleo via stdio/loopback seguro.
+
+---
+
+### F12: Rotinas em Segundo Plano, Automações e Nuvem (Marco M2)
+- [~] **F12.01** Motores de agendamento e automação já portados em `orion-core/src/jobs.rs` e `rotinas.rs`.
+- [~] **F12.02** Integração com CLIs em nuvem (Claude Code, OpenAI Codex) via subprocessos em `orion-core/src/nuvem.rs`.
+- [x] **F12.03** Parser de agendamento em linguagem natural ("toda terça às 14h", "em 45 minutos"). *17/12/2026:* `agenda_frase::interpretar` passou a entender dias da semana: "toda terça às 14h", "terças e quintas às 18h30", "de segunda a sexta às 8h", "dias úteis às 7h30", "todo fim de semana às 10h" (repetem) e "sexta às 18h", "quarta que vem às 15h", "terça da semana que vem às 10h" (uma vez). Os dias moram no próprio horário do agendamento diário (`14:00 ter,qui`, `orion_store::ops::dividir_horario`), sem mudar o tipo nem a tabela; `next_run` pula os outros dias e a prévia das 3 próximas mostra as datas. Mês ("todo dia 5", "todo mês") e "semana que vem" sem dia continuam erro claro. Falta o aceite no Windows pelo chat.
+- [x] **F12.04** Fila resiliente de tarefas em segundo plano (`/tarefas-bg`) com retentativas exponenciais e persistência contra quedas de energia. *17/12/2026:* esquema v26 (`background_tasks.attempts`, `retry_at`) e `PRAGMA synchronous=FULL` fixado no banco. Tarefa que falha por provedor ou rede volta à fila com espera de 1, 4 e 16 min (`MAX_TENTATIVAS` = 4 execuções); estouro de passos ou de tempo não repete. Tarefa que estava rodando quando o Orion fechou ou caiu recomeça do início ao abrir (antes ficava `interrompida`); é seguro porque ela só lê (REGRAS.md: tarefa em segundo plano só lê e propõe). Sem tentativa sobrando, fica `interrompida`. O aviso final diz quantas tentativas foram. Verificado no Linux com gateway fora do ar e banco reaberto; falta o aceite no Windows (desligar o PC no meio de uma tarefa).
+- [ ] **F12.05** Rotina de organização inteligente da pasta Downloads: categorização por tipo e regras declarativas em `regras_downloads.yaml`.
+- [~] **F12.06** Monitor de eventos do sistema: observador de pastas locais com gatilhos automáticos para rotinas concedidas. *17/12/2026:* gatilho `{tipo: pasta, valor: "~/Downloads"}` nas rotinas (`orion-core/src/rotinas.rs`, `VigiaPastas`; laço em `orion-server/src/estado.rs::vigia_de_pastas`). A cada 15 s lê só nome, tamanho e data dos arquivos soltos da pasta (sem subpasta, sem link, sem abrir arquivo; ignora ocultos, `~$` e downloads em andamento). A primeira leitura só tira a foto; depois, quando a pasta muda e fica 10 s parada, roda a rotina concedida com origem `pasta`, no máximo uma vez por minuto (o que mudar no meio entra no disparo seguinte). Nada da pasta vira argumento: os passos são os do arquivo. Executor confere concessão, pânico e não perturbe (que segura este gatilho, como horário e palmas). Pasta bloqueada nas Configurações, sumida, link ou com mais de 5000 arquivos não é vigiada e avisa uma vez. O aviso diz só contagens ("2 novos, 1 removido"). Conferido no Linux com teste descartável (pausa da ADR 0007); **falta o aceite no Windows**. Não feito: subpastas e eventos do sistema além de pastas.
+- [~] **F12.07** Briefing matinal proativo às 07:00 com resumo de compromissos da agenda, pendências e previsão climática local. *17/12/2026:* o briefing (agenda Google, atrasados, lembretes, agendamentos e tarefas) já existia; ligar o interruptor agora sugere 07:00 (antes 07:30). Entrou a previsão do tempo, opt-in: `ORION_BRIEFING_WEATHER` (Configurações › Conectores e automações › Tempo no briefing) consulta o Open-Meteo para `ORION_WEATHER_CITY` (padrão Marília) e escreve "Agora 24 °C, parcialmente nublado · Máxima 31 °C, mínima 18 °C · Chance de chuva: 40%" a partir dos números e do código do tempo, sem modelo. Vale no briefing dos trabalhos, no `/briefing` do Telegram e no passo `briefing` das rotinas; pânico deixa de fora. Sem resposta em 10 s, a seção some e o resto sai. **Falta o aceite no Windows** (rede real; o ambiente da nuvem não alcança o Open-Meteo).
+
+---
+
+### F13: Orçamento e Telemetria de Uso das Assinaturas Oficiais (Marco M2)
+- [x] **F13.01** Tabela SQLite e lógica de cálculo de orçamentos em `orion-ai/src/budget.rs`.
+- [~] **F13.02** Leitura e reconciliação oficial do consumo de tokens através das CLIs instaladas (`claude /usage`, `codex /status`). *17/12/2026:* `orion-ai/src/cli_usage.rs`. Claude: a delegação roda `claude -p` com `--output-format stream-json --verbose` e guarda os `rate_limit_event` (fração da janela de 5 h ou da semana e quando renova); a resposta sai do evento `result`. Codex: lê o fim do `rollout-*.jsonl` mais recente em `~/.codex/sessions` (o mesmo retrato do `/status`), a cada minuto no máximo e depois de cada delegação; `ORION_CLI_USAGE_LOGS=0` desliga. Só números são guardados (`budget:oficial`); `auth.json` nunca é aberto. Sem leitura, a tela volta à estimativa em chamadas. Falta o aceite no Windows com as duas assinaturas reais.
+- [~] **F13.03** Notificação preventiva ao atingir 80% e 90% da cota semanal estipulada para qualquer provedor. *17/12/2026:* `Budget::alerts`, chamado pelos avisos de cota a cada 5 min (`Custos::alertas`, tipo `cota`): um aviso por nível por janela, com a leitura oficial ou, sem ela, a estimativa local. Só avisa; o uso oficial não bloqueia nada.
+- [x] **F13.04** Preempção inteligente de tarefas pesadas: tarefas de segundo plano cedem recursos automaticamente caso o usuário inicie uma conversa interativa. Feito em 17/12/2026 (`orion-core/src/preempcao.rs`): todo turno interativo (chat, voz, palavra de ativação, Telegram, canvas) passa por `Agent::run_interativo` e mantém a conversa "em andamento" até 2 min depois do último turno. Nesse período a fila de tarefas em segundo plano não começa nada novo, as que rodam ficam `pausada` no fim do passo atual (nunca no meio da resposta do modelo nem de uma ferramenta) e voltam a `rodando` sozinhas; o tempo parado não conta no teto de minutos. A pesquisa noturna espera antes de cada assunto e de cada passo (o "rodar agora" não espera) e o resumo das conversas pelo modelo local pula a rodada. Compilado no Linux; **sem testes novos** (pausa de 21/10/2026); falta o aceite no Windows.
+- [~] **F13.05** Projeção preditiva de esgotamento de cotas com recomendação de troca dinâmica de modelo. *17/12/2026:* ritmo médio desde o começo da janela (`cli_usage::forecast`, a partir de 1 h de janela): "acaba qui 19/12 14:00" ou "dura até renovar" na tela Uso e no aviso; com 90% ou fim antes de renovar, o aviso sugere a outra assinatura com mais folga (ou o modelo local). Só sugere: a troca continua sendo de quem escolhe a CLI.
+
+---
+
+### F14: Telegram e Controle Remoto Seguro (Marco M3)
+- [~] **F14.01** Cliente Telegram baseado em HTTP assíncrono em `orion-core/src/channels/telegram.rs` com lista de IDs restrita (default-deny).
+- [~] **F14.02** Envio e recebimento de mensagens de texto, comandos, fotos da câmera e áudio de resposta via voz edge-tts.
+- [~] **F14.03** Cartões de aprovação fora de banda com botões *Aprovar* e *Negar* no Telegram.
+- [ ] **F14.04** PIN numérico de segurança obrigatório para comandos críticos emitidos pelo Telegram.
+- [ ] **F14.05** Protocolo de Wake-on-LAN (WoL) para ligar o computador remotamente através de sinal de rede enviado via rede local / Tailscale.
+- [ ] **F14.06** Fila de mensagens bidirecional com tratamento para momentos em que o PC anfitrião estiver em modo de suspensão.
+
+---
+
+### F15: Voz Nativa, Wake Word e Processamento de Áudio (Marco M4)
+- [~] **F15.01** Captura e reprodução de áudio de baixa latência em `orion-voice` utilizando `cpal` e reamostragem em tempo real para mono 16 kHz.
+- [~] **F15.02** Detector heurístico de duas palmas (`ClapDetector`) com janela configurada entre 150 ms e 700 ms.
+- [~] **F15.03** Cancelamento de eco acústico (AEC3) e barge-in ativado por voz: interrupção suave do TTS ao detectar fala do usuário.
+- [~] **F15.04** Transcrição local offline com `whisper-rs` (whisper.cpp) com suporte a CPU e GPU Vulkan.
+- [ ] **F15.05** Integração de VAD neural via `silero-vad` (ONNX) para segmentação perfeita de voz sem cortes em ambientes ruidosos.
+- [ ] **F15.06** Treinamento e homologação do modelo acústico definitivo para a palavra de ativação "Orion", alcançando recall > 95% e falsos positivos < 0,5/hora.
+- [ ] **F15.07** Mini barra de voz flutuante (*HUD*) com animação de onda sonora espectral reativa ao microfone.
+- [ ] **F15.08** Overlay transparente de legendas em tempo real sobre a tela para traduções ao vivo ou reuniões.
+- [ ] **F15.09** Geração do briefing diário em formato de podcast em áudio (síntese TTS encadeada com vinheta instrumental).
+
+---
+
+### F16: Grafo 3D da Memória em wgpu (Marco M5)
+- [~] **F16.01** Grafo 2D orgânico multiescala em canvas implementado e estabilizado em `orion-app/src/graph.rs`. *Desde 03/11/2026 o grafo é 3D em CPU (canvas): profundidade por nó, câmera orbital (arrastar), pan (botão direito ou Shift), zoom na roda, perspectiva, estrelas com brilho e névoas por tipo; forma de esfera com contorno e círculos-guia visíveis, simulação de forças 3D ao vivo (repulsão, puxão e distância dos links, força central, fronteira esférica; painel "Forças" com sliders e arrastar nota puxa as vizinhas), núcleo luminoso e órbita lenta (velocidade cai com a distância) que respeita "reduzir movimento". O wgpu (F16.02) segue pendente. Visto só em captura headless Linux; falta ver na janela do Windows e medir o desempenho.*
+- [~] **F16.02** Pipeline de renderização 3D nativa sobre `wgpu` com suporte a câmera orbital, rotação, zoom suave e iluminação espacial. *Desde 17/12/2026 o grafo da Memória usa a placa de vídeo pelo WebGPU da WebView2 (mesma API e mesma WGSL do wgpu; a janela é Dioxus, então o crate `wgpu` pediria uma janela nativa por cima da WebView): `orion-inicio/assets/memoria_gpu.js` projeta nós e arestas com a câmera orbital no vertex shader e desenha as estrelas (brilho, disco, miolo, cruz e anel) no fragment shader, com MSAA 4x; a "iluminação" é a mesma profundidade do canvas (brilho e tom caem com a distância), sem luz nova. O canvas 2D fica por cima só com os rótulos. Reserva: sem WebGPU, com adaptador por software, com erro de validação, posição inválida ou dispositivo perdido, o grafo volta sozinho ao canvas 2D (`memoria.js`); Ajustes do grafo tem "Usar a placa de vídeo" para desligar. Visto só em Chrome sem tela com SwiftShader (Linux); falta ver na WebView2 do Windows.*
+- [~] **F16.03** Simulação de física de nós em GPU via Compute Shader implementando o algoritmo de árvore Barnes-Hut. *As forças rodam em compute shaders (grade com hash e contagem, soma de prefixo, repulsão nas 27 células vizinhas, molas pela lista de vizinhos, esfera e amortecimento), com as mesmas contas do processador. Desvio: não é Barnes-Hut. A repulsão do Orion tem corte de uma célula (110 unidades) e não tem campo distante, que é o que o Barnes-Hut aproxima; a grade é exata para esse corte e O(n). As posições voltam ao processador (leitura assíncrona) para rótulos, clique e enquadramento. Barnes-Hut só faz sentido se um dia entrar repulsão de longo alcance.*
+- [~] **F16.04** Capacidade de renderização com desempenho estável a 60 fps em grafos massivos contendo de 1.000 a 10.000 nós e arestas. *Medido só o lado do processador: com 10.000 notas e ~20.000 ligações o quadro custa ~6 ms de JavaScript (~9 ms com zoom alto e muitos rótulos) num contêiner Linux, contra ~29 ms no canvas 2D. O fps real depende da placa e não foi medido. Para medir no Windows: `cargo run -p orion-inicio -- --tela=memoria --nos=10000` (grafo sintético; `--grafo=cpu` compara com o processador) e abrir Ajustes do grafo, que mostra onde desenha, quadros/s e ms por quadro. No processador, o aquecimento inicial passou a ter teto de 2 s (com 10 mil notas travava ~45 s).*
+- [~] **F16.05** Visualização em linha do tempo tridimensional (*Timeline 3D*) mostrando a evolução temporal das memórias e conexões do vault. *Desde 17/12/2026, no grafo atual (`orion-inicio/assets/memoria.js`, canvas): barras com as notas de cada dia acima da régua de data, play que faz o vault crescer dia a dia (régua inteira em ~12 s), anel fino nas notas que nasceram no dia da alça e "+N neste dia"; sem nenhuma data, a régua some. A versão em wgpu fica com a F16.02. Visto só no Linux (JS simulado em Node); falta ver na janela do Windows.*
+- [~] **F16.06** Filtros dinâmicos por tipos de nós (Projetos, Fatos, Pessoas, Conceitos, Decisões) com isolamento instantâneo de agrupamentos (*clusters*). *Desde 17/12/2026, sobre os 7 tipos que o grafo já usa (Projeto a Relatório; o grafo do núcleo mapeia fatos, tópicos e conversas neles): cada chip mostra quantas notas o tipo tem até a data da régua, tipo sem nota no vault some dos chips e da legenda, e um clique na legenda isola o tipo e enquadra ("Só Pesquisas" volta aos filtros de antes). Tipos próprios de Pessoas e Decisões não existem nos dados; ficam para quando o núcleo os mandar. Falta ver na janela do Windows.*
+
+---
+
+### F17: Efeitos Visuais Avançados e Shaders (Marco M5)
+- [~] **F17.01** Céu estrelado procedural com dispersão luminosa calculado em CPU em `orion-sky`.
+- [~] **F17.02** Shaders em WGSL dedicados para pós-processamento gráfico: efeito bloom de alta qualidade nos nós e estrelas. *(17/12/2026: nós do grafo da Memória, WebGPU na WebView2, padrão Sutil; estrelas do céu ficam como estão; sem aceite no Windows)*
+- [~] **F17.03** Efeito de desfoque de vidro (*acrylic / frosted glass*) em tempo real sob painéis flutuantes e menus. *(17/12/2026: `backdrop-filter` em todos os menus e painéis flutuantes; sem aceite no Windows)*
+- [~] **F17.04** Escalonador dinâmico de qualidade visual: redução automática de efeitos para economizar bateria ao desconectar da tomada. *(17/12/2026: modo Automático; sem aceite num notebook)*
+
+---
+
+### F18: Percepção Visual, Câmera e Visão Espacial (Marco M6)
+- [~] **F18.01** Captura de vídeo nativa via `nokhwa` através da Media Foundation do Windows em `orion-core/src/tools/camera.rs`.
+- [~] **F18.02** Reconhecimento facial clássico local utilizando cascatas de Haar para detecção e histogramas LBPH para identificação do dono.
+- [ ] **F18.03** Runtime de inferência YOLO ONNX conectado de ponta a ponta para identificação contínua de objetos e pessoas em quadros de vídeo.
+- [ ] **F18.04** Recurso "Onde eu deixei?": registro histórico de avistamentos de chaves, celular, fones e carteira com timestamp e último local visto.
+- [ ] **F18.05** Detecção de presença física: o Orion cumprimenta ao sentar à mesa e pausa notificações/esconde a tela ao se ausentar.
+- [ ] **F18.06** Painel de controle de privacidade com lâmpada virtual indicadora do status da webcam e chave física lógica de corte.
+
+---
+
+### F19: Plataforma de Extensões, WASM e MCP Avançado (Marco M7)
+- [x] **F19.01** Servidor e cliente MCP proprietários via JSON-RPC em `orion-mcp`.
+- [x] **F19.02** Banco de dados com credenciais de leitura com hash, validade, permissões e limitação de taxa (F19.13, F19.14).
+- [ ] **F19.03** Sandboxing de plugins utilizando Wasmtime e WebAssembly Component Model (WIT) para execução de código com isolamento rígido de memória.
+- [ ] **F19.04** Interface gráfica para *MCP Apps*: renderização segura de interfaces web interativas enviadas por servidores MCP.
+- [ ] **F19.05** Tela "Conectores e Extensões" com catálogo curado de servidores MCP (GitHub, Slack, PostgreSQL, Notion, Linear).
+- [ ] **F19.06** Registro oficial do Orion como servidor de contexto para ferramentas externas (Claude Code, Zed, Cursor).
+- [ ] **F19.07** Extensão de navegador para captura com um clique de páginas e seleção de texto diretamente para o vault.
+
+---
+
+### F20: Memória de Tela, OCR e Inteligência de Trabalho (Marco M8)
+- [~] **F20.01** Captura pontual de tela via `xcap` ou APIs nativas do Windows em `orion-core/src/tools/vision.rs`.
+- [x] **F20.02** Pipeline de captura contínua e silenciosa da tela (1 quadro a cada 5 segundos) com descarte automático de telas bloqueadas ou janelas privadas. *(17/12/2026: 5 s por padrão e mínimo 5 s, num laço próprio do `jobs.rs`; sem tecla nem mouse desde o quadro anterior, o quadro é pulado; no Windows, tela bloqueada, título, programa e captura são chamadas diretas (`tela_windows.rs`), sem PowerShell, e a imagem fica só na memória; pixels iguais não passam pelo OCR; tela bloqueada, janela sem título, lista de exclusão e janelas privadas (InPrivate, anônima, navegação privativa) ficam fora; texto 95% igual ao anterior é descartado. Falta o teste no Windows real, inclusive o uso de CPU.)*
+- [x] **F20.03** Motor de OCR nativo do Windows (`Windows.Media.Ocr`) processando localmente sem enviar imagens para fora. *(17/12/2026: `orion-core/src/tela_windows.rs`, idiomas do perfil do Windows, tela grande lida em blocos do tamanho máximo do motor; sem pacote de idioma cai no tesseract. Falta o teste no Windows real.)*
+- [x] **F20.04** Banco de dados criptografado de memória de tela permitindo busca por texto visto no monitor ("qual era aquele gráfico que vi na segunda-feira?"). *(17/12/2026: `screen_log` com FTS5 fica no `orion.db`, cifrado pelo SQLCipher no build de release; o chat busca por `buscar_tela`. Falta o teste no Windows real.)*
+- [ ] **F20.05** Recurso "Click to Do": clicar sobre qualquer texto ou imagem na tela para acionar ações inteligentes contextuais.
+- [ ] **F20.06** Detecção automática de reuniões ativas (Google Meet, Teams, Zoom) com sugestão de gravação e geração de ata.
+
+---
+
+### F21: Web Avançada e Pesquisa Autônoma Profunda (Marco M8)
+- [x] **F21.01** Leitura de páginas em Rust via Readability (`dom_smoothie` + `htmd`) e navegador headless CDP (`chromiumoxide`).
+- [ ] **F21.02** Modo de Pesquisa Profunda (*Deep Research*): o Orion navega por múltiplos links de forma autônoma, sintetiza fontes e elabora dossiês temáticos em Markdown.
+- [ ] **F21.03** Visualização em tempo real do navegador guiado com painel de progresso da navegação e tomada de notas.
+- [ ] **F21.04** Monitores periódicos de páginas web para detecção de alterações (preços, editais, atualizações de documentação).
+
+---
+
+### F22: Ecossistema Multi-Dispositivo, Rede e Automação Residencial (Marco M8)
+- [ ] **F22.01** Sincronização segura entre múltiplos computadores do usuário através de rede de malha privada (Tailscale) com criptografia ponta a ponta.
+- [ ] **F22.02** Integração com Home Assistant para controle de iluminação, tomadas e sensores do escritório.
+- [ ] **F22.03** Habilidade de interação por voz com Amazon Alexa (via skill privada vinculada ao gateway do Orion).
+- [ ] **F22.04** Integração com Apple Shortcuts e atalhos rápidos de celular.
+- [ ] **F22.05** Integração com Microsoft Phone Link para notificações e respostas a SMS pelo desktop.
+
+---
+
+### F23: Gestão de Vida Pessoal, Google e Finanças Locais (Marco M8)
+- [~] **F23.01** Modelos de dados e rotas backend de finanças em `orion-core/src/vida.rs` (tabelas `transactions`, `bills`, `price_watch`).
+- [ ] **F23.02** Importação e conciliação automática de extratos bancários em formato OFX e CSV com categorização local via modelo embarcado.
+- [ ] **F23.03** Sincronização oficial com Google Calendar via OAuth2 para gestão da agenda diária.
+- [ ] **F23.04** Monitor de preços inteligente: rastreamento de produtos com avisos em caso de queda de preço histórica.
+- [ ] **F23.05** Diário reflexivo noturno e cápsula do tempo guardados no vault com análise semântica de humor.
+
+---
+
+### F24: Estudo, Conhecimento e Motor de Repetição Espaçada (Marco M8)
+- [ ] **F24.01** Implementação do algoritmo FSRS (Free Spaced Repetition Scheduler) para memorização otimizada.
+- [ ] **F24.02** Modo Tutor Socrático no chat: o Orion realiza perguntas para fixação de conteúdos a partir das notas do usuário.
+- [ ] **F24.03** Geração automática de cartões de estudo (*flashcards*) a partir de arquivos PDF ou notas de pesquisa.
+- [ ] **F24.04** Mapeamento automático de lacunas de conhecimento e sugestão de novos tópicos de estudo.
+
+---
+
+### F25: Utilidades do Sistema, Mídia e Manipulação de Documentos (Marco M8)
+- [~] **F25.01** Extração de texto de documentos PDF já integrada na v1.
+- [x] **F25.02** Ferramenta nativa de compressão e otimização de arquivos PDF sem uso de utilitários externos. Feito em 17/12/2026 (F25.06): `orion-core/src/pdf_compacto.rs` (lopdf) regrava imagens grandes como JPEG 70, reduz as que passam de 2000 px, comprime fluxos soltos, tira objetos sem uso e grava com fluxos de objetos; só grava se ficar menor, nunca sobrescreve e recusa PDF com senha. Falta o aceite no Windows com PDFs reais.
+- [x] **F25.03** Conversor de formatos de imagem e documentos (`.docx` para `.pdf`, `.png` para `.webp`). Feito em 17/12/2026 (F25.06): imagem é nativa; documento usa o LibreOffice quando há e, sem ele, o Orion converte o texto (txt, md, csv, docx, xlsx, pdf para txt, html, docx, pdf, pptx, csv e xlsx) e avisa que o layout não vem. No chat, a ferramenta `converter_arquivo` (classe escrita, pasta de destino conferida pela política). Falta o aceite no Windows.
+- [x] **F25.06** Documentos e utilitários: Word, Excel e PowerPoint pelo `gerar_documento` (PowerPoint no PR #223) e o conversor acima (17/12/2026).
+- [ ] **F25.04** Integração oficial com o cliente desktop do Spotify para controle de reprodução e trilha de foco.
+- [ ] **F25.05** Modo de Alto Desempenho / Jogos: suspensão automática de todas as rotinas em segundo plano e liberação de memória RAM ao iniciar jogos.
+
+---
+
+### F26: Motor de Automelhoria Contínua (Marco M9)
+- [ ] **F26.01** Fila autônoma de sugestões de melhoria arquitetural e correção de pequenos bugs identificados pelo próprio uso.
+- [ ] **F26.02** Criação automatizada de branches e Pull Requests pelo Orion com execução de suíte de testes locais.
+- [ ] **F26.03** Interrupção obrigatória de qualquer processo de automelhoria caso o usuário necessite dos recursos da máquina.
+- [ ] **F26.04** Auditoria contínua de dependências e sugestão de refatorações de segurança.
+
+---
+
+### F27: Auditoria Final, Documentação e Release 2.0 (Marco M9)
+- [ ] **F27.01** Auditoria completa e independente de segurança cobrindo todas as classes de risco do `orion-policy`.
+- [ ] **F27.02** Validação de operação 100% offline do sistema sem envio de nenhum byte para fora do computador.
+- [ ] **F27.03** Medição rigorosa de latência e consumo de hardware frente aos limites ideais de produto.
+- [ ] **F27.04** Empacotamento oficial da versão 2.0 e elaboração das instruções de migração definitiva.
+- [ ] **F27.05** Portabilidade e compilação para macOS com geração de instalador `.dmg` assinado e notarizado.
+
+---
+
+## 3. Especificação Passo a Passo para as Principais Implementações Pós-v1
+
+---
+
+### Implementação A: Terminal ConPTY Integrado no Painel (F11.02)
+- **Crates e Dependências:** `windows::Win32::System::Console`, `iced_term` ou `portable-pty`.
+- **Arquitetura Técnica:**
+  1. No Windows, criar um pseudo-console chamando `CreatePseudoConsole` com dimensões calculadas a partir da área do painel lateral da interface.
+  2. Inicializar um processo filho (`powershell.exe` ou `cmd.exe`) associando seus handles de entrada e saída aos pipes do pseudo-console.
+  3. No crate `orion-app`, instanciar o widget de terminal que consome o fluxo de bytes ANSI emitido pelo processo filho e o converte em glifos renderizados com a fonte `Geist Mono`.
+  4. Redimensionamento: ao redimensionar a barra lateral, chamar `ResizePseudoConsole` para sincronizar as colunas e linhas do terminal sem quebra de layout.
+- **Critério de Aceite:**
+  - Clicar na aba "Terminal" do chat; um prompt do PowerShell deve surgir, responder a comandos (`dir`, `cargo --version`) e exibir cores ANSI sem travar o app.
+
+---
+
+### Implementação B: Grafo 3D em wgpu com Compute Shader Barnes-Hut (F16.02, F16.03)
+- **Crates e Dependências:** `wgpu 24.x`, `bytemuck`, `glam` (álgebra linear de vetores).
+- **Arquitetura Técnica:**
+  1. *Estruturas em Memória GPU:* Criar buffers de armazenamento (*Storage Buffers*) contendo as posições dos nós (`vec3<f32>`), velocidades (`vec3<f32>`) e massa de grau.
+  2. *Compute Shader Barnes-Hut:* Em `shaders/barnes_hut.wgsl`, implementar dois passos:
+     - Passo 1: Construção paralela do Octree tridimensional a partir das posições dos nós.
+     - Passo 2: Cálculo das forças de repulsão eletrostática e atração de mola por grau, aplicando o avanço temporal com amortecimento Euler-Verlet.
+  3. *Pipeline de Renderização:* Desenhar nós como esferas instanciadas e arestas como linhas conectadas por coordenadas de nós atualizadas pelo compute shader.
+  4. *Interação:* Implementar raycasting do cursor do mouse em coordenadas 3D para destacar o nó sob o cursor e abrir seu painel de detalhes no vault.
+- **Critério de Aceite:**
+  - Abrir a visualização 3D da Memória com 3.000 nós e 10.000 arestas; a taxa de quadros deve se manter estável a 60 fps em hardware gráfico dedicado.
+
+---
+
+### Implementação C: VAD Neural Silero e Palavra de Ativação "Orion" Final (F15.05, F15.06)
+- **Crates e Dependências:** `ort 2.x` (ONNX Runtime nativo com aceleração DirectML/CPU), `cpal`, `rubato`.
+- **Arquitetura Técnica:**
+  1. *Segmentação Acústica Silero VAD:* Carregar o modelo pré-quantizado `silero_vad.onnx`. Para cada bloco de 512 amostras de áudio (32 ms a 16 kHz), realizar inferência rápida (< 2 ms) para obter a probabilidade de fala humana. Se a probabilidade for > 0,65 por 3 blocos consecutivos, acionar o estado de fala ativa.
+  2. *Wake Word "Orion":* Encaminhar o áudio de fala ativa para o buffer circular do `openWakeWord` com o modelo treinado definitivo. Se a pontuação passar do limiar de 0,75, disparar o sinal `Msg::WakeWordDetected`.
+  3. *Transição para o Chat:* O app abre imediatamente a interface ou o HUD flutuante, emite um som suave de confirmação e inicia a gravação do comando até que o Silero detecte 800 ms de silêncio contínuo, enviando para o Whisper.
+- **Critério de Aceite:**
+  - Com música tocando em volume ambiente na sala, pronunciar pausadamente "Orion"; o assistente deve acender a interface sem disparar em palavras foneticamente próximas como "avião" ou "união".
+
+---
+
+### Implementação D: Visão Contínua com YOLO ONNX e Localização de Objetos (F18.03, F18.04)
+- **Crates e Dependências:** `nokhwa`, `image`, `ort` (ONNX Runtime), `rusqlite`.
+- **Arquitetura Técnica:**
+  1. *Captura Otimizada:* O serviço de vigia acorda a cada 10 segundos, captura 1 quadro da webcam em resolução 640×480 e desliga o sensor imediatamente para não manter a luz da câmera acesa continuamente.
+  2. *Inferência YOLO:* Passar o tensor normalizado para o modelo `yolo11n.onnx` local. Aplicar Non-Maximum Suppression (NMS) e extrair caixas delimitadoras e classes de interesse: `cell phone`, `keys`, `wallet`, `cup`, `backpack`.
+  3. *Persistência Espacial:* Gravar na tabela `object_sightings`:
+     ```sql
+     INSERT INTO object_sightings (objeto, confianca, x, y, largura, altura, timestamp)
+     VALUES (?, ?, ?, ?, ?, ?, ?);
+     ```
+  4. *Consulta em Linguagem Natural:* Ao perguntar no chat "Onde deixei meu celular?", o agente consulta a tabela de avistamentos e responde: *"Seu celular foi visto pela última vez sobre a mesa, à direita, há 22 minutos (às 15:40)."*
+- **Critério de Aceite:**
+  - Colocar a carteira em frente à câmera e tirá-la 5 minutos depois; ao perguntar "onde está minha carteira?", o Orion deve indicar com precisão o último horário registrado.
+
+---
+
+### Implementação E: Sandboxing de Plugins com Wasmtime Component Model (F19.03)
+- **Crates e Dependências:** `wasmtime 28.x`, `wit-bindgen`.
+- **Arquitetura Técnica:**
+  1. *Contrato de Interface (WIT):* Definir o arquivo `orion-plugin.wit` especificando as funções exportadas pelo plugin (`executar`, `informar_metadados`) e as importadas do host (`ler_configuracao_especifica`, `log_mascarado`).
+  2. *Instanciação Segura:* Carregar o binário `.wasm` do plugin dentro de uma instância isolada do Wasmtime com limites de consumo de combustível (*fuel metering*) e teto de memória estrito (máximo 64 MB por plugin).
+  3. *Barreira de Rede e Sistema:* Nenhum plugin WASM tem acesso a arquivos do computador, portas de rede ou variáveis de ambiente a menos que uma concessão explícita tenha sido concedida pelo Antônio via diálogo de permissões.
+- **Critério de Aceite:**
+  - Instalar um plugin de exemplo em WASM que tente abrir um socket de rede ou ler o disco; a execução é rejeitada com erro de sandbox sem afetar o processo principal do Orion.
+
+---
+
+### Implementação F: Memória de Tela Contínua com OCR Nativo (F20.02, F20.03, F20.04)
+- **Crates e Dependências:** `windows::Graphics::Imaging`, `windows::Media::Ocr`, `orion-store`.
+- **Arquitetura Técnica:**
+  1. *Captura Periódica:* Em segundo plano, acionar `xcap` para capturar a área do monitor a cada 5 segundos se houver movimento do mouse ou teclado.
+  2. *OCR Local do Windows:* Converter o bitmap em um `SoftwareBitmap` e chamar `OcrEngine::TryCreateFromUserProfileLanguages()` seguido de `RecognizeAsync()`.
+  3. *Deduplicação:* Se o texto extraído tiver mais de 95% de similaridade de Levenshtein com o quadro anterior, descartar para não inchar o banco.
+  4. *Indexação no SQLite:* Salvar na tabela virtual FTS5 `screen_memory_fts`:
+     ```sql
+     INSERT INTO screen_memory_fts (texto, titulo_janela, processo, timestamp)
+     VALUES (?, ?, ?, ?);
+     ```
+- **Critério de Aceite:**
+  - Abrir um documento técnico no navegador e fechar em seguida. Perguntar no chat: "Qual era o valor da constante que aparecia no PDF?"; o Orion localiza o texto indexado da tela e informa o contexto exato.
+
+---
+
+### Implementação G: Motor de Repetição Espaçada FSRS e Estudo (F24.01, F24.03)
+- **Crates e Dependências:** `fsrs` (implementação pura em Rust do algoritmo FSRS v5).
+- **Arquitetura Técnica:**
+  1. *Modelagem no SQLite:* Criar tabelas `flashcards` e `card_reviews` armazenando estabilidade (*stability*), dificuldade (*difficulty*), repetições e data de agendamento calculado pelo FSRS.
+  2. *Extração Automática de Cartões:* O agente lê uma nota de estudo do vault (`03 Recursos/Conceitos/`) e gera pares de pergunta e resposta contextualizados com wikilinks.
+  3. *Interface de Estudo:* Na aba Conhecimento > Estudo, apresentar o card, permitir virar e registrar a nota de avaliação do usuário (1: Esqueci, 2: Difícil, 3: Bom, 4: Fácil).
+- **Critério de Aceite:**
+  - Responder a uma rodada de revisão de 10 cartões; os próximos prazos de revisão devem ser calculados matematicamente conforme as curvas de esquecimento do FSRS.
+
+---
+
+## 4. Matriz de Pesquisa Técnica, Modelos e Crates Candidatos
+
+Consolidada a partir de `ORION_REFERENCIAS_PESQUISA.md` e dos dossiês de arquitetura:
+
+| Domínio Técnico | Crate / Tecnologia Recomendada | Alternativa Avaliada | Motivo da Escolha Técnica |
+|---|---|---|---|
+| **Renderizador 3D** | `wgpu 24.x` | `three-d`, `kiss3d` | Rust puro, semântica moderna WebGPU, suporte a compute shaders em Direct3D 12 e Vulkan. |
+| **Terminal Emulado** | `iced_term` + ConPTY Win32 | `portable-pty` | Integração direta com os widgets do iced sem pontes de threads complexas. |
+| **VAD Acústico** | `silero-vad` (ONNX via `ort`) | VAD por energia | Robustez absoluta contra ruídos de teclado, respiração e trânsito; baixíssimo consumo de CPU. |
+| **Extensões Sandboxed** | `Wasmtime` (Component Model) | `wasmer`, Lua | Padrão industrial, suporte completo a WebAssembly System Interface (WASI) e segurança verificada. |
+| **Motor de Busca Local** | `sqlite-vec` + FTS5 SQLite | Qdrant, LanceDB | Mantém a filosofia de processo único (`orion.exe`) sem servidores auxiliares consumindo portas e RAM. |
+| **Navegação Web Guiada** | `chromiumoxide` (CDP direto) | `thirtyfour` (WebDriver) | Dispensa o download de drivers separados (`chromedriver`), comunica-se diretamente com o Edge instalado. |
+| **Repetição Espaçada** | `fsrs-rs` | SM-2 clássico (Anki) | Algoritmo moderno baseado em aprendizado de máquina com retenção de longo prazo superior em até 30%. |
+
+---
+
+## 5. Diretrizes para Início das Fases Pós-v1
+
+1. **Estabilidade Primeiro:** Nenhuma funcionalidade descrita neste documento (M2 a M9) deve ter seu desenvolvimento acelerado antes que todos os 12 testes de homologação da v1 em [ORION_MELHORIAS_PRE_V1.md](../roadmap/v1.md) estejam 100% aprovados e validados no computador do Antônio.
+2. **Prioridade Imediata Pós-v1:** Ao concluir a v1, a sequência inicial obrigatória será:
+   - **F25.06 (Documentos e Utilitários)** seguido imediatamente por **F20 (Memória de Tela)** e **F11 (Ferramentas de Código e Terminal)**.
+3. **Respeito aos Princípios Imutáveis:** Qualquer ferramenta nova adicionada nestas fases deve ter sua classe de risco registrada em [REGRAS.md](../REGRAS.md) antes de qualquer linha de código de execução ser escrita.

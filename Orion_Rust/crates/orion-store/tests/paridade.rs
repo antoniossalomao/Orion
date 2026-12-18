@@ -164,8 +164,8 @@ fn strip_frontmatter_remove_so_o_cabecalho() {
 }
 
 // ── test_vectors.py ─────────────────────────────────────────────────────────
-fn linhas(vs: Vec<Vec<f32>>) -> impl Fn() -> Vec<(i64, Vec<u8>)> {
-    move || vs.iter().enumerate().map(|(i, v)| (i as i64 + 1, para_blob(v))).collect()
+fn linhas(vs: Vec<Vec<f32>>) -> impl Fn() -> Option<Vec<(i64, Vec<u8>)>> {
+    move || Some(vs.iter().enumerate().map(|(i, v)| (i as i64 + 1, para_blob(v))).collect())
 }
 
 #[test]
@@ -187,7 +187,7 @@ fn k_menor_que_o_total_devolve_so_os_melhores() {
 #[test]
 fn indice_vazio_e_dimensao_diferente() {
     let mut idx = VectorIndex::default();
-    assert!(idx.topk("fact", &[1., 0.], 5, Vec::new).is_empty());
+    assert!(idx.topk("fact", &[1., 0.], 5, || Some(Vec::new())).is_empty());
     assert!(idx.topk("chunk", &[1., 0.], 5, linhas(vec![vec![1., 0., 0.]])).is_empty());
 }
 
@@ -229,7 +229,7 @@ fn desempenho_com_dezenas_de_milhares_de_trechos() {
         (estado >> 11) as f32 / (1u64 << 53) as f32 - 0.5
     };
     let base: Vec<Vec<f32>> = (0..30_000).map(|_| (0..384).map(|_| rnd()).collect()).collect();
-    let carregar = || base.iter().enumerate().map(|(i, v)| (i as i64, para_blob(v))).collect::<Vec<_>>();
+    let carregar = || Some(base.iter().enumerate().map(|(i, v)| (i as i64, para_blob(v))).collect::<Vec<_>>());
     let mut idx = VectorIndex::default();
     idx.topk("chunk", &base[7], 5, carregar); // carga fria
     let t = std::time::Instant::now();

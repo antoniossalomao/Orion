@@ -5,7 +5,7 @@
 .ghp { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 99px; font-size: 11px; color: var(--ink2); background: rgba(255,255,255,.04); }
 .ghp i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .ghp.ok { color: var(--ok); background: rgba(116,207,174,.1); } .ghp.bad { color: var(--danger); background: rgba(240,124,136,.1); }
-.ghp.run { color: var(--acc); background: rgba(91,159,170,.12); } .ghp.run i { animation: ghpulse 1.4s ease-in-out infinite; }
+.ghp.run { color: var(--acc); background: var(--acc-soft); } .ghp.run i { animation: ghpulse 1.4s ease-in-out infinite; }
 .ghp.none { color: var(--mute); } .ghp.cur { color: var(--acc); background: transparent; border: 1px solid var(--acc-line); }
 @keyframes ghpulse { 50% { opacity: .3; } }
 .ghpr { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 11px; border: 1px solid rgba(255,255,255,.06); background: rgba(255,255,255,.02); cursor: pointer; transition: border-color .15s, background .15s; }
@@ -21,7 +21,7 @@
 .ghd { overflow-x: auto; font: 400 11px/1.65 var(--mono); } .ghd::-webkit-scrollbar { height: 5px; } .ghd::-webkit-scrollbar-thumb { background: rgba(255,255,255,.09); border-radius: 5px; }
 .ghl { display: flex; min-width: max-content; color: var(--ink2); cursor: pointer; } .ghl:hover { background: rgba(255,255,255,.035); }
 .ghl.add { color: #86d9b9; background: rgba(116,207,174,.07); } .ghl.del { color: #f2909b; background: rgba(240,124,136,.08); }
-.ghl.hunk { color: var(--mute); background: rgba(91,159,170,.06); cursor: default; } .ghl.on { box-shadow: inset 2px 0 0 var(--acc); }
+.ghl.hunk { color: var(--mute); background: rgba(74,140,153,.06); cursor: default; } .ghl.on { box-shadow: inset 2px 0 0 var(--acc); }
 .ghl .gn { flex: none; width: 34px; padding-right: 6px; text-align: right; color: #4a4f57; user-select: none; } .ghl .gt { padding: 0 10px 0 4px; white-space: pre; }
 .ghconv { margin: 4px 8px 6px; padding: 8px 10px; border-radius: 9px; border: 1px solid rgba(255,255,255,.07); background: var(--raise, #15171b); font-family: var(--font); display: flex; flex-direction: column; gap: 8px; }
 .ghm { display: flex; flex-direction: column; gap: 3px; } .ghmh { display: flex; gap: 8px; align-items: baseline; font-size: 11.5px; } .ghmh b { font-weight: 500; color: var(--ink); } .ghmh span { color: var(--mute); font-size: 11px; }
@@ -34,3 +34,4 @@
 /* seis abas cabem nos 320 px do painel; se a fonte do sistema for mais larga, a faixa rola */
 .xtabs { gap: 0; padding: 0 6px; overflow-x: auto; scrollbar-width: none; } .xtabs::-webkit-scrollbar { display: none; }
 .xtab { flex: none; padding: 0 5px 12px; font-size: 11.5px; }
+.ghmeta { display: flex; gap: 10px; min-width: 0; } .ghmeta .ghbr { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ghmeta .ghwhen { flex: none; font-variant-numeric: tabular-nums; }

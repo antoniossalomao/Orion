@@ -347,7 +347,7 @@ pub fn Approvals(link: Link, en: bool, on_open_conv: EventHandler<(String, Strin
                                         div { class: "wk-fields", for (k, v) in a.fields.iter() { p { key: "{k}", span { class: "wk-mute wk-mono", "{k}: " } span { class: "wk-mono", "{v}" } } } }
                                     }
                                     div { class: "wk-acts",
-                                        button { class: "wk-btn", onclick: move |_| da(id_a.clone(), true), {tr(en, "Aprovar", "Approve")} }
+                                        button { class: "wk-btn wk-primary", onclick: move |_| da(id_a.clone(), true), {tr(en, "Aprovar", "Approve")} }
                                         button { class: "wk-btn", onclick: move |_| dn(id_n.clone(), false), {tr(en, "Negar", "Deny")} }
                                         if !cid.is_empty() { button { class: "wk-btn wk-ghost", onclick: move |_| on_open_conv.call((cid.clone(), ctitle.clone())), {tr(en, "Abrir conversa", "Open chat")} } }
                                     }

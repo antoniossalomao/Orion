@@ -4,8 +4,10 @@
 
 ## Leia primeiro
 
-1. [ORION.md](docs/ORION.md): estado de cada etapa, pendências do Antônio, plano Rust e decisões.
-2. [ARQUITETURA.md](docs/ARQUITETURA.md): módulos, dados e saídas para fora do computador.
+1. [ORION.md](docs/ORION.md): onde o projeto está, marcos e próximos passos.
+2. [REGRAS.md](docs/REGRAS.md): princípios que o código impõe.
+3. [ARQUITETURA.md](docs/ARQUITETURA.md): processos, crates, dados e saídas para fora do computador.
+4. [Índice da documentação](docs/README.md): roadmap, decisões, guias e histórico.
 
 ## Trabalho no código
 
@@ -22,10 +24,14 @@
 
 ## Documentação
 
-- `ORION.md` é a única fonte do estado. Ao concluir uma mudança relevante, atualize a etapa e, se for decisão, registre-a com data no registro de decisões.
+- `docs/ORION.md` é o resumo do estado: tabela de marcos, o que falta para a V1 e próximos passos. Mantenha-o curto.
+- O estado item por item fica no roadmap: `docs/roadmap/v1.md` (F00 a F10) e `docs/roadmap/pos-v1.md` (F11 a F27). Ao concluir um item, marque-o lá com a data e o que falta; se o estado de um marco mudou, ajuste a tabela do `ORION.md`.
+- Decisão vai para `docs/decisoes/registro.md`, com data. Decisão de arquitetura vira uma ADR nova em `docs/decisoes/` (veja o README da pasta).
 - `ARQUITETURA.md` muda quando um módulo muda de papel ou quando entra uma saída nova para fora do computador.
-- `REGRAS.md` muda quando entra ou sai um princípio. Cada princípio cita onde é imposto e o teste que o prova.
+- `REGRAS.md` muda quando entra ou sai um princípio, sempre num PR separado que o Antônio aprova. Cada princípio cita onde é imposto e o teste que o prova.
 - `CHANGELOG.md` recebe, em `[Não lançado]`, cada mudança que o usuário percebe; ao publicar, a seção vira a versão nova.
+- Relatos longos do que foi feito vão para `docs/historico/diario.md`, no topo. A pasta `docs/historico/` guarda registros antigos e não descreve o estado atual.
+- Guias de uso e de desenvolvimento ficam em `docs/guias/`.
 - `ORION_LEGADO.md` é referência histórica no Git (commit 165c916).
 - Não crie novo arquivo `.md` de documentação sem pedido do Antônio.
 

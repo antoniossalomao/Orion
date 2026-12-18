@@ -506,11 +506,11 @@ pub fn Panel(ex: Extras, link: Link, en: bool, active: Signal<Option<String>>) -
                                 onclick: move |_| { let n = *tree_rev.peek(); tree_rev.set(n.wrapping_add(1)); }, "↻" }
                         }
                         if ft.no_project {
-                            div { class: "xs pad", {tr(en, "Esta conversa não está num projeto com pasta.", "This chat isn't in a project with a folder.")} }
+                            div { class: "xs xnone", {tr(en, "Esta conversa não está num projeto com pasta.", "This chat isn't in a project with a folder.")} }
                         } else if shown_nodes.is_empty() && searching {
-                            div { class: "xs pad", {tr(en, "Nenhum arquivo com esse nome.", "No file with that name.")} }
+                            div { class: "xs xnone", {tr(en, "Nenhum arquivo com esse nome.", "No file with that name.")} }
                         } else if shown_nodes.is_empty() {
-                            div { class: "xs pad", {tr(en, "Pasta vazia.", "Empty folder.")} }
+                            div { class: "xs xnone", {tr(en, "Pasta vazia.", "Empty folder.")} }
                         }
                         div { class: "tree", role: "tree",
                             for n in shown_nodes.iter() {
@@ -724,7 +724,7 @@ pub fn Panel(ex: Extras, link: Link, en: bool, active: Signal<Option<String>>) -
                     Tab::Github => rsx! { crate::github::GithubTab { link: l_gh.clone(), en, active } },
                     Tab::Artifacts => rsx! {
                         if d.artifacts.is_empty() {
-                            p { class: "xs pad", {tr(en, "Nenhum artefato nesta conversa.", "No artifacts in this chat.")} }
+                            p { class: "xs xnone", {tr(en, "Nenhum artefato nesta conversa.", "No artifacts in this chat.")} }
                         }
                         for a in d.artifacts.iter() { Row { key: "{a}", icon: "file", text: a.clone(), mono: true } }
                     },

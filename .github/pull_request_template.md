@@ -5,7 +5,7 @@
 <!-- O que foi rodado ou conferido; diga também o que NÃO foi. Testes e CI estão pausados (ADR 0007). -->
 
 ## Documentação
-- [ ] `Memorias Do Projeto/ORION.md` e a auditoria de pendências refletem a mudança
+- [ ] O roadmap (`docs/roadmap/`), o resumo em `docs/ORION.md` e o `CHANGELOG.md` refletem a mudança
 - [ ] Espelho no vault atualizado
 
 ## Riscos e pendências

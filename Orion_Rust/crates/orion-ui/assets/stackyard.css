@@ -32,7 +32,8 @@
 .ov-seg[data-sy-pill] { --pill: rgba(255,255,255,.08); }
 .mz-tabs[data-sy-pill] { --pill: var(--raise); --pill-sh: inset 0 0 0 1px var(--line2); --pr: 9px; }
 /* abas sublinhadas do painel de contexto: o traço desliza por baixo */
-.xtabs[data-sy-pill]::before { top: auto; bottom: -1px; height: 1.5px; border-radius: 2px; background: var(--ink2); }
+/* bottom 0, não -1px: desde a aba GitHub a faixa rola (overflow-x) e cortava o traço que ficava 1 px abaixo */
+.xtabs[data-sy-pill]::before { top: auto; bottom: 0; height: 1.5px; border-radius: 2px; background: var(--acc); }
 @media (prefers-reduced-motion: reduce) { [data-sy-pill]::before { transition: none !important; } }
 
 /* ---- borda-luz: um ponto de luz percorre a borda do composer enquanto o Orion responde ---- */
