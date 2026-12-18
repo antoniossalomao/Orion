@@ -645,21 +645,29 @@ pub async fn gasto_por_modelo(texto: &str, gateway: Option<&Arc<dyn Completer>>)
     Some(json!({"cents": cents, "category": categoria_de(&desc), "description": desc}))
 }
 
+/// Itens que a linha do tempo mostra, das fontes juntas.
+const LINHA_MAX: usize = 1000;
+
 /// E10.8: linha do tempo (leitura local, respeita a retenção de cada fonte).
 pub fn linha_do_tempo(memory: &Store, de: f64, ate: f64, vault: Option<&Path>, repos: &[PathBuf]) -> R<Vec<Value>> {
     let mut itens: Vec<Value> = vec![];
-    let mut junta = |sql: &str, tipo: &str, texto: &dyn Fn(&Map<String, Value>) -> String| -> R<()> {
-        for r in memory.query(sql, &[&de, &ate])? {
+    // Cada fonte já sai do SQLite só com os seus LINHA_MAX mais recentes e o texto cortado em 160 caracteres:
+    // a memória da tela grava a cada 5 s, e ler a semana inteira com o texto todo para depois ficar com
+    // 1000 itens levava mais de 1 s e centenas de MB. Os 1000 mais recentes de todas as fontes estão sempre
+    // entre os 1000 mais recentes de cada uma, então o resultado é o mesmo.
+    let mut junta = |select: &str, onde: &str, tipo: &str, texto: &dyn Fn(&Map<String, Value>) -> String| -> R<()> {
+        let sql = format!("SELECT {select} {onde} ORDER BY ts DESC LIMIT {LINHA_MAX}");
+        for r in memory.query(&sql, &[&de, &ate])? {
             itens.push(json!({"ts": r["ts"].as_f64().unwrap_or(0.0), "tipo": tipo, "texto": texto(&r).chars().take(160).collect::<String>()}));
         }
         Ok(())
     };
-    junta("SELECT created_at AS ts, text FROM messages WHERE role='user' AND created_at BETWEEN ? AND ?", "conversa", &|r| s(r, "text").into())?;
-    junta("SELECT ts, description || ' — R$ ' || printf('%.2f', cents/100.0) AS text FROM transactions WHERE ts BETWEEN ? AND ?", "gasto", &|r| s(r, "text").into())?;
-    junta("SELECT ts, title FROM screen_log WHERE ts BETWEEN ? AND ?", "tela", &|r| if s(r, "title").is_empty() { "janela".into() } else { s(r, "title").into() })?;
-    junta("SELECT ts, text FROM clipboard_log WHERE ts BETWEEN ? AND ?", "area", &|r| s(r, "text").into())?;
-    junta("SELECT created_at AS ts, title AS text FROM reminders WHERE kind='capsula' AND created_at BETWEEN ? AND ?", "capsula", &|r| s(r, "text").into())?;
-    junta("SELECT indexed_at AS ts, title AS text FROM documents WHERE indexed_at BETWEEN ? AND ?", "documento", &|r| s(r, "text").into())?;
+    junta("created_at AS ts, substr(text, 1, 160) AS text", "FROM messages WHERE role='user' AND created_at BETWEEN ? AND ?", "conversa", &|r| s(r, "text").into())?;
+    junta("ts, substr(description || ' — R$ ' || printf('%.2f', cents/100.0), 1, 160) AS text", "FROM transactions WHERE ts BETWEEN ? AND ?", "gasto", &|r| s(r, "text").into())?;
+    junta("ts, substr(title, 1, 160) AS title", "FROM screen_log WHERE ts BETWEEN ? AND ?", "tela", &|r| if s(r, "title").is_empty() { "janela".into() } else { s(r, "title").into() })?;
+    junta("ts, substr(text, 1, 160) AS text", "FROM clipboard_log WHERE ts BETWEEN ? AND ?", "area", &|r| s(r, "text").into())?;
+    junta("created_at AS ts, substr(title, 1, 160) AS text", "FROM reminders WHERE kind='capsula' AND created_at BETWEEN ? AND ?", "capsula", &|r| s(r, "text").into())?;
+    junta("indexed_at AS ts, substr(title, 1, 160) AS text", "FROM documents WHERE indexed_at BETWEEN ? AND ?", "documento", &|r| s(r, "text").into())?;
     let (d0, d1) = (dia_de(de), dia_de(ate));
     let dias: Vec<NaiveDate> = (0..=(d1 - d0).num_days().max(0)).map(|k| d0 + Dur::days(k)).collect();
     if let Some(v) = vault {
@@ -676,7 +684,7 @@ pub fn linha_do_tempo(memory: &Store, de: f64, ate: f64, vault: Option<&Path>, r
         }
     }
     itens.sort_by(|a, b| b["ts"].as_f64().partial_cmp(&a["ts"].as_f64()).unwrap_or(std::cmp::Ordering::Equal));
-    itens.truncate(1000);
+    itens.truncate(LINHA_MAX);
     Ok(itens)
 }
 
