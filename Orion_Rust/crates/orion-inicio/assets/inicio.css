@@ -89,7 +89,7 @@ html, body { background: #05060a; }
 .det { position: absolute; top: 4px; right: 22px; width: 300px; max-height: calc(100% - 90px); overflow-y: auto; padding: 18px 18px 16px; border: 1px solid rgba(255,255,255,.08); border-radius: 16px;
   background: rgba(8,10,15,.78); backdrop-filter: blur(10px); box-shadow: 0 24px 60px -24px #000; animation: rise .3s var(--ease) both; }
 .det::-webkit-scrollbar { width: 5px; } .det::-webkit-scrollbar-thumb { background: var(--line2); border-radius: 5px; }
-.det .tp { display: flex; align-items: center; gap: 8px; font: 500 10.5px var(--font); letter-spacing: .14em; text-transform: uppercase; color: var(--mute); }
+.det .tp { display: flex; align-items: center; gap: 8px; font: 500 11.5px var(--font); letter-spacing: .01em; color: var(--mute); }
 .det .tp i { width: 7px; height: 7px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c); }
 .det .tp button { margin-left: auto; color: var(--mute); } .det .tp button:hover { color: var(--ink); }
 .det h2 { margin-top: 10px; font: 400 18px/1.3 var(--display); color: #f0f2f5; user-select: text; }
@@ -97,7 +97,7 @@ html, body { background: #05060a; }
 .det dt { color: var(--mute); } .det dd { color: var(--ink2); overflow-wrap: anywhere; }
 .det .acts { display: flex; gap: 8px; margin-top: 14px; }
 .det .acts .btn { padding: 7px 14px; font-size: 12.5px; }
-.det h3 { margin-top: 16px; font: 500 10.5px var(--font); letter-spacing: .14em; text-transform: uppercase; color: var(--mute); }
+.det h3 { margin-top: 16px; font: 500 11.5px var(--font); letter-spacing: .01em; color: var(--mute); }
 .nbs { margin-top: 6px; }
 .nbs button { width: 100%; display: flex; align-items: center; gap: 9px; padding: 6px 4px; text-align: left; font-size: 12.5px; color: var(--ink2); border-radius: 6px; transition: background .15s, color .15s; }
 .nbs button:hover { background: rgba(255,255,255,.04); color: var(--ink); }

@@ -484,7 +484,7 @@ fn StepAccount(st: Signal<Form>) -> Element {
     let en = f.language == "en";
     let off = !idle(&f);
     rsx! {
-        Head { n: 1, topic: tr(en, "CONTA", "ACCOUNT"), title: tr(en, "Sua conta", "Your account"), lead: tr(en, "Fica só neste computador.", "Stays only on this computer.") }
+        Head { n: 1, topic: tr(en, "Conta", "Account"), title: tr(en, "Sua conta", "Your account"), lead: tr(en, "Fica só neste computador.", "Stays only on this computer.") }
         TextField { label: tr(en, "Usuário", "Username"), value: f.user.clone(), placeholder: "seu_usuario", secret: false, disabled: off,
             on_input: move |v| st.write().input(Field::User, v) }
         TextField { label: tr(en, "Como devo chamar você?", "What should I call you?"), value: f.name.clone(), placeholder: tr(en, "Seu nome", "Your name"), secret: false, disabled: off,
@@ -512,7 +512,7 @@ fn StepSecurity(st: Signal<Form>) -> Element {
         tr(en, "Esta versão não inclui cifra; desmarque para continuar.", "This build has no encryption; turn it off to continue.").to_string()
     };
     rsx! {
-        Head { n: 2, topic: tr(en, "SEGURANÇA", "SECURITY"), title: tr(en, "Segurança", "Security"), lead: tr(en, "Uma senha abre sua conta e seus dados.", "One password opens your account and data.") }
+        Head { n: 2, topic: tr(en, "Segurança", "Security"), title: tr(en, "Segurança", "Security"), lead: tr(en, "Uma senha abre sua conta e seus dados.", "One password opens your account and data.") }
         div { class: "two",
             TextField { label: tr(en, "Senha", "Password"), value: f.password.clone(), placeholder: tr(en, "12 caracteres ou mais", "12 characters or more"), secret: true, disabled: off,
                 on_input: move |v| st.write().input(Field::Password, v) }
@@ -542,7 +542,7 @@ fn StepNotes(st: Signal<Form>, link: Link) -> Element {
     let off = !idle(&f);
     let l3 = link.clone();
     rsx! {
-        Head { n: 3, topic: tr(en, "NOTAS", "NOTES"), title: tr(en, "Notas e projetos", "Notes and projects"), lead: tr(en, "Tudo opcional.", "All optional.") }
+        Head { n: 3, topic: tr(en, "Notas", "Notes"), title: tr(en, "Notas e projetos", "Notes and projects"), lead: tr(en, "Tudo opcional.", "All optional.") }
         PathField { label: tr(en, "Vault (segundo cérebro)", "Vault (second brain)"), value: f.vault.clone(), placeholder: tr(en, "Pasta do vault", "Vault folder"), note: "", disabled: off,
             choose_label: tr(en, "Escolher", "Choose"),
             on_input: move |v| st.write().input(Field::Vault, v), on_choose: move |_| choose(st, Field::Vault, "vault") }
@@ -567,7 +567,7 @@ fn StepKeys(st: Signal<Form>, link: Link) -> Element {
     let en = f.language == "en";
     let off = !idle(&f);
     rsx! {
-        Head { n: 4, topic: tr(en, "CHAVES", "KEYS"), title: tr(en, "Chaves de IA", "AI keys"), lead: tr(en, "Só as que você já usa. O resto fica para depois.", "Only the ones you already use. The rest can wait.") }
+        Head { n: 4, topic: tr(en, "Chaves", "Keys"), title: tr(en, "Chaves de IA", "AI keys"), lead: tr(en, "Só as que você já usa. O resto fica para depois.", "Only the ones you already use. The rest can wait.") }
         div { class: "keys",
             for &(id, name, key, url) in PROVIDERS {
                 {
@@ -667,7 +667,7 @@ fn StepImport(st: Signal<Form>, link: Link) -> Element {
     let sources: Vec<(String, String)> = ["Claude", "Codex", "ChatGPT"].iter().map(|s| (s.to_string(), s.to_string())).collect();
     let detected: Vec<(usize, String)> = f.detected.iter().enumerate().map(|(i, d)| (i, format!("{} · {}", d["source"].as_str().unwrap_or(""), d["kind"].as_str().unwrap_or("")))).collect();
     rsx! {
-        Head { n: 6, topic: tr(en, "IMPORTAÇÃO", "IMPORT"), title: tr(en, "Ferramentas e importação", "Tools and import"), lead: tr(en, "Você escolhe uma vez; pode mudar depois nas Configurações.", "Choose once; change it later in Settings.") }
+        Head { n: 6, topic: tr(en, "Importação", "Import"), title: tr(en, "Ferramentas e importação", "Tools and import"), lead: tr(en, "Você escolhe uma vez; pode mudar depois nas Configurações.", "Choose once; change it later in Settings.") }
         div { class: "opts",
             Toggle { title: tr(en, "Autorizar todas as ferramentas sem confirmar cada ação", "Authorize all tools without confirming each action"),
                 sub: tr(en, "Abre apps, executa comandos, lê e altera arquivos e usa a web, inclusive após ler conteúdo externo. Vale neste computador até você desligar em Configurações › Ferramentas.", "Opens apps, runs commands, reads and changes files and uses the web, even after reading external content. Applies on this computer until you turn it off in Settings › Tools."),
@@ -675,7 +675,7 @@ fn StepImport(st: Signal<Form>, link: Link) -> Element {
                 toggle: move |_| { let v = st.read().authorize_tools; st.write().authorize_tools = !v; } }
         }
         p { class: "hint", {tr(en, "Não ativa voz, câmera, captura contínua nem integrações sem configuração. Pânico e registros de ações continuam ativos.", "Does not turn on voice, camera, continuous capture or unconfigured integrations. Panic and action logs stay on.")} }
-        p { class: "eyebrow sub", {tr(en, "IMPORTAR", "IMPORT")} }
+        p { class: "eyebrow sub", {tr(en, "Importar", "Import")} }
         p { class: "lead", {tr(en, "Traga o que já existe. Nada é executado nem ativado.", "Bring what already exists. Nothing runs or turns on.")} }
         div { class: "fld",
             Chips { options: kinds, current: f.import_kind.clone(), disabled: off, pick: move |v: String| st.write().input(Field::ImportKind, v) }
@@ -732,7 +732,7 @@ fn StepDone(st: Signal<Form>, link: Link) -> Element {
     let english = en;
     let l = link.clone();
     rsx! {
-        p { class: "eyebrow", {tr(en, "PRONTO", "DONE")} }
+        p { class: "eyebrow", {tr(en, "Pronto", "Done")} }
         h1 { {tr(en, "Tudo pronto", "All set")} }
         p { class: "lead", {tr(en, "Guarde seu código de recuperação.", "Keep your recovery code.")} }
         div { class: "code", "{code}" }
