@@ -1,0 +1,40 @@
+# Configuração
+
+> O que vale das Configurações, do `.env` e das variáveis de ambiente: provedores, voz, modelo local, orçamento e 2FA.
+
+## Onde fica cada escolha
+
+As escolhas feitas em **Configurações** prevalecem e a maioria vale na hora; chaves vão para o cofre do Windows. O `.env` (exemplos em `.env.example` e `Orion_Rust/.env.example`) serve para o que não tem tela. 
+
+## Variáveis principais
+
+| Variável | Uso |
+|---|---|
+| `ORION_PROVEDORES` | Provedores de modelo em ordem de prioridade (Gemini, Groq, OpenRouter, NVIDIA, Z.ai, Bedrock, Cohere, Cloudflare, Hugging Face, Ollama nuvem, Vercel, Pollinations, SiliconFlow, LLM7, OVHcloud, Kilo, AionLabs, Gonka, OpenCode ou outro com `url`; chaves em `ORION_KEY_<ID>`, veja `.env.example`) |
+| `ORION_GATEWAY_URL`, `ORION_GATEWAY_MODEL`, `ORION_GATEWAY_API_KEY` | Endpoint avulso compatível com a API da OpenAI (opcional) |
+| `ORION_DATA_DIR` | Onde fica o `orion.db` (padrão: pasta de dados do usuário no sistema) |
+| `ORION_ADMIN_TOKEN` | Credencial de máquina (16+ caracteres) para scripts e a ponte de desktop |
+| `ORION_HOST`, `ORION_PORT`, `ORION_ALLOWED_HOSTS` | Só para `orion serve`: `127.0.0.1` por padrão; acesso de fora (ex.: Tailscale) só com login |
+| `ORION_EMBED_API_KEY`, `ORION_EMBED_MODEL`, `ORION_EMBED_DIM` | Embeddings pela API gratuita do Gemini. Sem chave, a busca é só por palavra-chave |
+| `ORION_TELEGRAM_TOKEN`, `ORION_TELEGRAM_ALLOWED_USERS` | Canal do celular. Sem lista de IDs, o canal não sobe |
+| `ORION_TRANSCRIBE_API_KEY` | Transcrição pelo Whisper do Groq (reserva do Whisper local) |
+| `ORION_DESKTOP_TOOLS`, `ORION_WEB_TOOLS` | Opt-ins legados; a escolha salva em Configurações prevalece. Padrão: desligados |
+| `ORION_MCP_CONFIG`, `ORION_MCP_ENABLED` | `mcp.json` com os servidores MCP (exemplo em `mcp.example.json`) |
+| `ORION_VAULT_DIR` | Vault do Obsidian, reindexado de hora em hora (vazio: não indexa) |
+| `ORION_JOBS_ENABLED`, `ORION_CONSOLIDATE` | Jobs em segundo plano (lembretes, backup, consolidação) |
+
+## Voz
+
+O ditado usa um modelo Whisper local (`ORION_LOCAL_STT_MODEL`, instalado pelo instalador ou pela tela de modelos) e a GPU com `ORION_LOCAL_STT_GPU=true`. A palavra "Orion" e as duas palmas são sempre locais. O instalador as liga; num build sem instalador começam desligadas (`ORION_WAKE_ENABLED` / `ORION_CLAP_ENABLED`). Configurações › Voz e câmera liga e desliga cada uma. O motor padrão usa o Whisper base quantizado (~60 MB) atrás de um VAD por energia e aceita variações como "Órion". Palmas só abrem a janela e respeitam pausa, pânico, não perturbe e teto por hora; nos primeiros dois segundos o microfone calibra o ruído. A voz do Orion é o Gemini TTS (Charon, tom calmo), com chave própria em Configurações › Voz e câmera e teto mensal `ORION_VOICE_TTS_BUDGET_USD` (padrão 10); sem chave ou sem crédito, o Orion avisa que a voz está indisponível. `ORION_VOICE_TTS_ENGINE=edge` volta ao Edge TTS. Com `ORION_VOICE_BARGE_IN=true`, falar interrompe o TTS (o AEC3 cancela o eco).
+
+## Modelo local
+
+O LLM GGUF roda no `orion-llama.exe`, na GPU, só como reserva e sem ferramentas. Por padrão carrega quando usado e descarrega ao terminar; em Configurações › Modelos › "Manter carregado" ele fica na memória por 5, 15 ou 30 minutos (`ORION_LOCAL_MODEL_KEEP_MIN`), sempre dentro do teto de 30% da RAM. `orion local-test --model "C:\Orion\Modelos\modelo.gguf" --gpu` diagnostica um modelo instalado. A configuração do instalador pode ser substituída por `ORION_LOCAL_MODEL_PATH`, `ORION_LOCAL_MODEL_GPU`, `ORION_LOCAL_STT_MODEL` e `ORION_LOCAL_STT_GPU`.
+
+## Orçamento
+
+É uma estimativa em chamadas, com limites por provedor; não representa o uso oficial das assinaturas. Há reserva de 5% e teto de 20% por tarefa, e reiniciar o app não zera o gasto. `ORION_WEEKLY_BUDGETS` aceita um objeto por ID, por exemplo `{"cli:codex":{"weekly_calls":100,"reset_at":1792368000,"five_hour_calls":20}}`. Os IDs das APIs são `gateway:<id do provedor>`; os das CLIs, `cli:claude`, `cli:codex` e `cli:gemini`.
+
+## 2FA
+
+Com o bot e os IDs permitidos configurados e `ORION_TELEGRAM_2FA=true`, a janela pede o código recebido no Telegram depois da senha. Sem Telegram disponível, o login com 2FA fica bloqueado.
