@@ -5,7 +5,10 @@ use windows_sys::Win32::System::JobObjects::*;
 
 pub struct MemoryJob(#[allow(dead_code)] OwnedHandle);
 impl MemoryJob {
-    pub fn attach(child: RawHandle, bytes: u64) -> anyhow::Result<Self> {
+    /// # Safety
+    /// `child` precisa ser o handle de um processo vivo, válido durante a chamada (por exemplo, o
+    /// `raw_handle()` de um `Child` que ainda não foi esperado nem largado).
+    pub unsafe fn attach(child: RawHandle, bytes: u64) -> anyhow::Result<Self> {
         unsafe {
             let handle = CreateJobObjectW(std::ptr::null(), std::ptr::null());
             ensure!(!handle.is_null(), "não foi possível criar o limite de memória");
