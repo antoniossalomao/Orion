@@ -39,6 +39,7 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 - **Voz ao vivo sem brilho pulsando:** o orbe da pílula de voz deixa de piscar um halo verde ao falar e petróleo ao gravar; o estado continua nos anéis e na borda.
 - **Orion abre sem esperar os servidores MCP:** a janela aparece antes de os servidores do `mcp.json` terminarem de subir (um `npx` baixando o pacote segurava a abertura por segundos, e um servidor travado, por até 50 s). As ferramentas deles entram na conversa assim que ficam prontas.
 - **Executável menor:** o `orion.exe` encolhe cerca de 5% com a otimização completa na hora de ligar o programa.
+- **Reranker local muito mais rápido, e só com os recursos de visão:** o reranker local da memória (opt-in) passa a rodar no ONNX Runtime que vem com os recursos de visão: as mesmas notas, cerca de 40 vezes mais rápido. Sem os recursos de visão instalados, ele fica desligado e a busca segue sem reordenar. A detecção de objetos da câmera também passa a exigir os recursos de visão (antes havia uma reserva lenta na CPU).
 
 ## [0.1.0] — 2026-12-12 · V1
 

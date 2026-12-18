@@ -161,7 +161,6 @@ pub struct Detector {
 
 enum ObjectBackend {
     Ort(ort::session::Session, crate::vision_runtime::Accel, HashMap<usize, String>),
-    Tract(Arc<tract_onnx::prelude::TypedRunnableModel>),
 }
 
 impl Detector {
@@ -187,24 +186,16 @@ impl Detector {
         }
     }
 
-    /// Carga única fora da thread da interface; preserva o modelo escolhido pela pessoa.
+    /// Carga única fora da thread da interface; preserva o modelo escolhido pela pessoa. Roda só no ONNX
+    /// Runtime dos recursos de visão: sem ele, a detecção avisa que falta instalar (antes caía no Tract na CPU).
     pub fn warm(&self) -> anyhow::Result<()> {
-        use tract_onnx::prelude::*;
         let mut guard=self.model.lock();
         if guard.is_none() {
             let path=self.modelo_path.as_ref().ok_or_else(||anyhow::anyhow!("instale os recursos de visão ou configure o modelo de objetos ONNX"))?;
-            match crate::vision_runtime::session(path) {
-                Ok((session, accel)) => {
-                    let mut meta = HashMap::new();
-                    if let Some(names) = session.metadata().ok().and_then(|m| m.custom("names")) { meta.insert("names".into(), names); }
-                    *guard=Some(ObjectBackend::Ort(session, accel, nomes_do_modelo(&meta)));
-                }
-                Err(e) => {
-                    tracing::info!("objetos: ONNX Runtime indisponível ({e}); usando Tract/CPU");
-                    crate::vision_runtime::verify_model(path).map_err(anyhow::Error::msg)?;
-                    *guard=Some(ObjectBackend::Tract(tract_onnx::onnx().model_for_path(path)?.with_input_fact(0,f32::fact([1,3,ENTRADA as usize,ENTRADA as usize]).into())?.into_optimized()?.into_runnable()?));
-                }
-            }
+            let (session, accel) = crate::vision_runtime::session(path).map_err(|e| anyhow::anyhow!("detecção de objetos precisa dos recursos de visão (ONNX Runtime): {e}"))?;
+            let mut meta = HashMap::new();
+            if let Some(names) = session.metadata().ok().and_then(|m| m.custom("names")) { meta.insert("names".into(), names); }
+            *guard=Some(ObjectBackend::Ort(session, accel, nomes_do_modelo(&meta)));
         }
         Ok(())
     }
@@ -230,7 +221,6 @@ impl Detector {
     }
 
     fn detect_rgb_inner(&self, image: &image::RgbImage) -> anyhow::Result<Vec<Deteccao>> {
-        use tract_onnx::prelude::*;
         anyhow::ensure!(image.width() > 0 && image.height() > 0, "quadro de objetos vazio");
         self.warm()?;
         let yolox = self.modelo_path.as_ref().and_then(|p| p.file_name()).is_some_and(|n| n == OBJECT_MODEL);
@@ -250,12 +240,6 @@ impl Detector {
                 let output = session.run(ort::inputs![tensor])?;
                 let (shape, values) = output[0].try_extract_tensor::<f32>()?;
                 (shape.iter().map(|&v| v as usize).collect::<Vec<_>>(), values.to_vec(), names.clone())
-            }
-            ObjectBackend::Tract(model) => {
-                let input = tract_ndarray::Array4::from_shape_vec((1,3,INPUT_SIDE,INPUT_SIDE),input)?;
-                let output=model.run(tvec!(Tensor::from(input).into()))?;
-                let out=output[0].to_plain_array_view::<f32>()?;
-                (out.shape().to_vec(), out.iter().copied().collect(), nomes_do_modelo(&HashMap::new()))
             }
         };
         drop(guard);
