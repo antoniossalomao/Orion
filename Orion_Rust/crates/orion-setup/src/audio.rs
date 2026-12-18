@@ -188,8 +188,7 @@ impl AmbientSynth {
         let pad_swell = (chord_pos * std::f32::consts::PI).sin().powf(0.65);
         let chord_freqs = PAD_CHORDS[chord_idx];
         let mut pad_mix = 0.0_f32;
-        for i in 0..4 {
-            let f = chord_freqs[i];
+        for (i, &f) in chord_freqs.iter().enumerate().take(4) {
             let p1 = self.pad_phases[i];
             let p2 = self.shimmer_phases[i];
             // Fundamental + quinta/oitava muito sutil com leve detune (chorus espacial)

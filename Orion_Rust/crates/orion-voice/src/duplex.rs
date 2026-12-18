@@ -126,7 +126,7 @@ impl Playback {
             .default_output_device()
             .ok_or_else(|| anyhow!("saída de áudio ausente"))?;
         let supported = device.default_output_config()?;
-        let config: cpal::StreamConfig = supported.clone().into();
+        let config: cpal::StreamConfig = supported.into();
         let done = Arc::new(AtomicBool::new(false));
         let stopped = Arc::new(AtomicBool::new(false));
         let failed = Arc::new(AtomicBool::new(false));
@@ -249,6 +249,15 @@ pub fn play_interruptible(mp3: &[u8], device: &str, delay_ms: i32, noise_thresho
     Ok(None)
 }
 
+/// Reprodução explícita sem abrir o microfone; pânico e parada interrompem o áudio.
+pub fn play_audio(bytes:&[u8],abort:&(dyn Fn()->bool+Sync))->anyhow::Result<()>{
+    if abort(){return Ok(());}
+    let playback=Playback::start(decode_mp3(bytes)?,Arc::new(Mutex::new(VecDeque::new())))?;
+    let start=Instant::now();
+    while !playback.done.load(Ordering::SeqCst) && !playback.failed.load(Ordering::SeqCst) && start.elapsed()<Duration::from_secs(75) && !abort(){std::thread::sleep(Duration::from_millis(20));}
+    ensure!(!playback.failed.load(Ordering::SeqCst),"falha na saída de áudio");Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -264,13 +273,4 @@ mod tests {
             }
         }
     }
-}
-
-/// Reprodução explícita sem abrir o microfone; pânico e parada interrompem o áudio.
-pub fn play_audio(bytes:&[u8],abort:&(dyn Fn()->bool+Sync))->anyhow::Result<()>{
-    if abort(){return Ok(());}
-    let playback=Playback::start(decode_mp3(bytes)?,Arc::new(Mutex::new(VecDeque::new())))?;
-    let start=Instant::now();
-    while !playback.done.load(Ordering::SeqCst) && !playback.failed.load(Ordering::SeqCst) && start.elapsed()<Duration::from_secs(75) && !abort(){std::thread::sleep(Duration::from_millis(20));}
-    ensure!(!playback.failed.load(Ordering::SeqCst),"falha na saída de áudio");Ok(())
 }

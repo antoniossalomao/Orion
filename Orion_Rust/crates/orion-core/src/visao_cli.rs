@@ -136,15 +136,19 @@ pub fn describe_ordenado(
                 return Ok((texto, format!("cli:{item}")));
             }
             erros.push(format!("{item}: indisponível"));
-        } else if item == "vision" && vision.is_some() {
-            match vision.unwrap().describe(dados, mime, pergunta) {
-                Ok(t) => return Ok((t, "vision".into())),
-                Err(e) => erros.push(format!("vision: {e}")),
+        } else if item == "vision" {
+            if let Some(v) = vision {
+                match v.describe(dados, mime, pergunta) {
+                    Ok(t) => return Ok((t, "vision".into())),
+                    Err(e) => erros.push(format!("vision: {e}")),
+                }
             }
-        } else if item == "local" && local.is_some() {
-            match local.unwrap().describe(dados, mime, pergunta) {
-                Ok(t) => return Ok((t, "local".into())),
-                Err(e) => erros.push(format!("local: {e}")),
+        } else if item == "local" {
+            if let Some(l) = local {
+                match l.describe(dados, mime, pergunta) {
+                    Ok(t) => return Ok((t, "local".into())),
+                    Err(e) => erros.push(format!("local: {e}")),
+                }
             }
         }
     }

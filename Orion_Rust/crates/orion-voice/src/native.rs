@@ -36,7 +36,7 @@ impl Microphone {
         }
         .ok_or_else(|| anyhow!("microfone não encontrado"))?;
         let supported = device.default_input_config()?;
-        let config: cpal::StreamConfig = supported.clone().into();
+        let config: cpal::StreamConfig = supported.into();
         // Teto de ~1 s (32 quadros): absorve a inferência do detector sem cortar o áudio. Com 4 quadros
         // (128 ms) qualquer inferência mais lenta que o tempo real descartava quadros no meio da fala.
         let (tx, frames) = sync_channel(32);

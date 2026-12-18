@@ -179,7 +179,7 @@ pub fn SettingsPane(init: Value, link: Link, page: Option<String>, on_escape: Ev
             if let Some(t) = toast() { div { class: "toast", "{t}" } }
             if let Some((name, label)) = confirm() {
                 div { class: "veil", onclick: move |_| confirm.set(None),
-                    div { class: "dlg", onclick: move |e| e.stop_propagation(),
+                    div { class: "dlg", role: "dialog", aria_modal: "true", onclick: move |e| e.stop_propagation(),
                         h2 { "{label}?" }
                         p { class: "note", "Esta ação não pode ser desfeita." }
                         div { class: "acts",
@@ -191,7 +191,7 @@ pub fn SettingsPane(init: Value, link: Link, page: Option<String>, on_escape: Ev
             }
             if let Some((name, a)) = asking() {
                 div { class: "veil", onclick: move |_| { asking.set(None); form.write().clear(); },
-                    div { class: "dlg", onclick: move |e| e.stop_propagation(),
+                    div { class: "dlg", role: "dialog", aria_modal: "true", onclick: move |e| e.stop_propagation(),
                         h2 { "{a.title}" }
                         p { class: "note", "{a.note}" }
                         for f in a.fields.iter() {
@@ -220,7 +220,7 @@ pub fn SettingsPane(init: Value, link: Link, page: Option<String>, on_escape: Ev
             }
             if let Some(pk) = picking() {
                 div { class: "veil", onclick: move |_| picking.set(None),
-                    div { class: "dlg", onclick: move |e| e.stop_propagation(),
+                    div { class: "dlg", role: "dialog", aria_modal: "true", onclick: move |e| e.stop_propagation(),
                         h2 { "{pk.title}" }
                         if pk.items.is_empty() { p { class: "note", "Nada para escolher agora." } }
                         for it in pk.items.iter() {

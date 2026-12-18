@@ -77,7 +77,7 @@ fn luhn(s: &str) -> bool {
         return false;
     }
     let soma: u32 = d.iter().rev().enumerate().map(|(i, x)| if i % 2 == 1 { let y = x * 2; if y > 9 { y - 9 } else { y } } else { *x }).sum();
-    soma % 10 == 0
+    soma.is_multiple_of(10)
 }
 
 /// Mascara dados pessoais num texto de log: e-mail, CPF e CNPJ (com dígitos verificadores),

@@ -4,9 +4,9 @@ pub fn available() -> bool {
     #[cfg(windows)]
     {
         use windows::Security::Credentials::UI::{UserConsentVerifier, UserConsentVerifierAvailability};
-        return UserConsentVerifier::CheckAvailabilityAsync()
+        UserConsentVerifier::CheckAvailabilityAsync()
             .and_then(|op| op.get())
-            .is_ok_and(|v| v == UserConsentVerifierAvailability::Available);
+            .is_ok_and(|v| v == UserConsentVerifierAvailability::Available)
     }
     #[cfg(not(windows))]
     {
@@ -36,11 +36,11 @@ pub fn verify() -> Result<(), String> {
                 .and_then(|op| op.get())
                 .map_err(|_| "Não foi possível abrir o Windows Hello.".to_string())?,
         };
-        return if result == UserConsentVerificationResult::Verified {
+        if result == UserConsentVerificationResult::Verified {
             Ok(())
         } else {
             Err("Windows Hello cancelado ou não verificado. Use sua senha.".into())
-        };
+        }
     }
     #[cfg(not(windows))]
     {

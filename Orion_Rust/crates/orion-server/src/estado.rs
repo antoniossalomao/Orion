@@ -464,7 +464,7 @@ fn voz_local(settings: &Settings) -> Option<Arc<dyn orion_core::voice::Speaker>>
             return Some(windows);
         }
         let edge: Arc<dyn orion_core::voice::Speaker> = Arc::new(orion_core::voice::EdgeSpeaker::new(&settings.voice_tts_voice, 30.0));
-        return Some(Arc::new(SpeakerComReserva { primario: edge, reserva: windows }));
+        Some(Arc::new(SpeakerComReserva { primario: edge, reserva: windows }))
     }
     #[cfg(not(windows))]
     Some(Arc::new(orion_core::voice::EdgeSpeaker::new(&settings.voice_tts_voice, 30.0)))

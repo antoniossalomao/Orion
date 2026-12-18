@@ -684,7 +684,7 @@ pub fn barras_memoria(total: u64, partes: &[(String, u64)]) -> Value {
     Value::Array(
         partes
             .iter()
-            .map(|(nome, b)| json!({"label": nome, "pct": if total == 0 { 0 } else { (b * 100 / total).min(100) }, "detail": mb(*b)}))
+            .map(|(nome, b)| json!({"label": nome, "pct": (b * 100).checked_div(total).unwrap_or(0).min(100), "detail": mb(*b)}))
             .collect(),
     )
 }

@@ -114,7 +114,9 @@ fn load_session(path: &Path, cpu_only: bool) -> Result<(ort::session::Session, A
         ort::session::Session::builder(env).map_err(|e| e.to_string())?
             .with_intra_threads(2).map_err(|e| e.to_string())
     };
+    // o erro grande é o `ort::Error<SessionBuilder>` da biblioteca, convertido em texto logo abaixo
     #[cfg(windows)]
+    #[allow(clippy::result_large_err)]
     if !cpu_only {
         let accelerated = builder()?.with_memory_pattern(false)
             .and_then(|b| b.with_parallel_execution(false))
