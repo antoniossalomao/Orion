@@ -39,6 +39,7 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 - **Voz ao vivo sem brilho pulsando:** o orbe da pílula de voz deixa de piscar um halo verde ao falar e petróleo ao gravar; o estado continua nos anéis e na borda.
 - **Orion abre sem esperar os servidores MCP:** a janela aparece antes de os servidores do `mcp.json` terminarem de subir (um `npx` baixando o pacote segurava a abertura por segundos, e um servidor travado, por até 50 s). As ferramentas deles entram na conversa assim que ficam prontas.
 - **Executável menor:** o `orion.exe` encolhe cerca de 5% com a otimização completa na hora de ligar o programa.
+- **Rótulos em caixa normal:** os rótulos de seção ("Seu PC", "Projetos", "Configurações", etapas do instalador e do primeiro uso, seções das Configurações e do Maestro) deixam a caixa alta espaçada e passam a caixa normal, um pouco maiores. A palavra ORION e a assinatura "por OBELYX" continuam como marca.
 
 ## [0.1.0] — 2026-12-12 · V1
 

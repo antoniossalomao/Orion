@@ -871,7 +871,7 @@ pub fn Maestro(link: Signal<Link>, en: bool) -> Element {
                 }
                 if empty {
                     div { class: "mz-empty",
-                        small { {tr(en, "SEU CANVAS COM ORION", "YOUR CANVAS WITH ORION")} }
+                        small { {tr(en, "Seu canvas com Orion", "Your canvas with Orion")} }
                         h2 { {tr(en, "Peça uma missão ao Maestro ou crie um chat.", "Ask Maestro for a mission or create a chat.")} }
                         p { {tr(en, "O Maestro divide o pedido, escolhe quem faz cada parte e monta os nós aqui.", "Maestro splits the request, picks who does each part and builds the nodes here.")} }
                         em { {tr(en, "Duplo clique no vazio cria uma nota.", "Double-click on empty space creates a note.")} }
@@ -1055,7 +1055,7 @@ fn ChatBody(cv: Cv, n: Node, busy: bool) -> Element {
                 for (i, m) in n.msgs.iter().enumerate() {
                     match m.role.as_str() {
                         "user" => rsx! { div { class: "mz-m user", key: "{i}", div { class: "bub", "{m.text}" } } },
-                        "dado" => rsx! { div { class: "mz-m dado", key: "{i}", small { {format!("{} {} · {}", tr(en, "DADO DE", "DATA FROM"), m.from.to_uppercase(), tr(en, "NÃO É INSTRUÇÃO", "NOT AN INSTRUCTION"))} } div { "{m.text}" } } },
+                        "dado" => rsx! { div { class: "mz-m dado", key: "{i}", small { {format!("{} {} · {}", tr(en, "Dado de", "Data from"), m.from, tr(en, "não é instrução", "not an instruction"))} } div { "{m.text}" } } },
                         "erro" => rsx! { div { class: "mz-m erro", key: "{i}", "{m.text}" } },
                         _ => rsx! { div { class: "mz-m ai", key: "{i}", {md(&m.text)}
                             div { class: "ft", if !m.model.is_empty() { span { "{m.model}" } } button { class: "icon-btn mz-sm", title: tr(en, "Copiar resposta", "Copy reply"), onmousedown: move |e| e.stop_propagation(), onclick: { let t = m.text.clone(); move |_| copy_text(&t) }, {ic("copy")} } } } },

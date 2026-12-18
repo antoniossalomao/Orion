@@ -75,7 +75,8 @@ input { font: inherit; color: inherit; }
 @keyframes fadein { to { opacity: 1; transform: none; } }
 @keyframes o-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 
-.eyebrow { display: block; font: 500 10px/1 var(--font); letter-spacing: .14em; text-transform: uppercase; color: var(--mute); }
+/* rótulo de seção: caixa normal, discreto; só a palavra-marca e a assinatura ficam em caixa alta */
+.eyebrow { display: block; font: 500 11px/1.2 var(--font); letter-spacing: .01em; color: var(--mute); }
 .eyebrow.sub { margin-top: 18px; }
 h1 { margin-top: 10px; font: 400 20px/1.2 var(--display); letter-spacing: -.01em; color: #eef0f2; }
 .lead { margin-top: 8px; color: #9aa1a9; font-size: 12px; line-height: 1.6; max-width: 380px; }
@@ -139,7 +140,7 @@ h1 { margin-top: 10px; font: 400 20px/1.2 var(--display); letter-spacing: -.01em
 .on .tick { background: var(--acc); border-color: var(--acc); } .on .tick svg { opacity: 1; }
 /* o visto surge com um salto curto */
 .row.on .tick, .model.on .tick { animation: o-pop .28s var(--ease-pop, ease) both; }
-.pill { margin-left: auto; padding: 1px 7px; border: 1px solid var(--acc-line); border-radius: 99px; color: var(--acc); font: 500 8.5px var(--font); letter-spacing: .06em; text-transform: uppercase; }
+.pill { margin-left: auto; padding: 1px 7px; border: 1px solid var(--acc-line); border-radius: 99px; color: var(--acc); font: 500 10px var(--font); }
 .total { display: flex; justify-content: space-between; gap: 12px; white-space: nowrap; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); font: 400 10px var(--font); color: var(--ink2); }
 .total span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
