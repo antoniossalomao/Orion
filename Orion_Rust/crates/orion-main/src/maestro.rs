@@ -743,10 +743,11 @@ pub fn Maestro(link: Signal<Link>, en: bool) -> Element {
                         {ic(match k { "chat" => "chat", "nota" => "note", other => other })} span { class: "mz-lbl", "{lbl}" } }
                 }
                 div { class: "mz-grow" }
-                div { class: "mz-menu",
+                // Esc fecha o menu do Maestro aberto e devolve o foco ao botão (keyboard.js)
+                div { class: "mz-menu", onkeydown: move |e| if e.key() == Key::Escape && *cv.menu.peek() { e.stop_propagation(); cv.menu.set(false); },
                     button { class: "btn ghost sm", onclick: move |_| { let o = *cv.menu.peek(); cv.menu.set(!o); }, {ic("bolt")} "{tr(en, \"Maestro\", \"Maestro\")}: {maestro_name} " {ic("chevD")} }
                     if *cv.menu.read() {
-                        div { class: "mz-pop",
+                        div { class: "mz-pop", role: "menu",
                             for (id, nome) in AGENTS {
                                 button { class: if id == maestro { "mz-opt on" } else { "mz-opt" }, key: "{id}", onclick: move |_| { cv.maestro.set(id.to_string()); cv.menu.set(false); cv.notify("maestro_agente", json!({"agent": id})); }, "{nome}" }
                             }

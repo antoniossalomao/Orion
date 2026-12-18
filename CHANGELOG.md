@@ -40,6 +40,7 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 - **Orion abre sem esperar os servidores MCP:** a janela aparece antes de os servidores do `mcp.json` terminarem de subir (um `npx` baixando o pacote segurava a abertura por segundos, e um servidor travado, por até 50 s). As ferramentas deles entram na conversa assim que ficam prontas.
 - **Executável menor:** o `orion.exe` encolhe cerca de 5% com a otimização completa na hora de ligar o programa.
 - **Rótulos em caixa normal:** os rótulos de seção ("Seu PC", "Projetos", "Configurações", etapas do instalador e do primeiro uso, seções das Configurações e do Maestro) deixam a caixa alta espaçada e passam a caixa normal, um pouco maiores. A palavra ORION e a assinatura "por OBELYX" continuam como marca.
+- **Teclado em menus e diálogos:** ao abrir um menu ou diálogo (seletor de modelo, menu da conversa e da conta, Maestro, editor, conflito do vault, diálogos das Configurações), o foco entra nele; Tab circula só dentro dele, as setas, Home e End andam pelos itens do menu e, ao fechar com Esc, o foco volta ao botão que o abriu. Esc também fecha o menu do Maestro. Campos de texto em foco ganham um halo suave além da borda.
 
 ## [0.1.0] — 2026-12-12 · V1
 
