@@ -17,7 +17,7 @@ const CFG_FILE: &str = "janela-config.json";
 
 pub struct Janela {
     pub(crate) api: Api,
-    dados: PathBuf,
+    pub(crate) dados: PathBuf,
     /// Leitura de Face ID em andamento (para cancelar sem a interface repetir o id).
     face: parking_lot::Mutex<Option<String>>,
     /// Conversa nova da interface (`novo-N`) → id real criado pelo núcleo.
@@ -50,7 +50,7 @@ impl Janela {
         *self.eventos.lock() = tx;
     }
 
-    fn avisar(&self, ev: Value) {
+    pub(crate) fn avisar(&self, ev: Value) {
         if let Some(tx) = self.eventos.lock().as_ref() {
             let _ = tx.send(ev);
         }

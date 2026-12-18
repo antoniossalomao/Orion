@@ -13,6 +13,7 @@ pub mod briefing;
 pub mod calendar;
 pub mod calendar_events;
 pub mod camera;
+pub mod desk_presence;
 pub mod dbkey;
 pub mod dbopen;
 pub mod logcrypt;

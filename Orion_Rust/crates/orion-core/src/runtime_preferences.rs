@@ -32,6 +32,7 @@ preferences! {
     voice_live_enabled: bool, voice_live_max_min: u32,
     vision_tools: bool, camera: bool, camera_device: u32, camera_watch: bool,
     presence_enabled: bool, presence_bt: String, presence_away_min: u32, presence_lock: bool,
+    presence_camera: bool, presence_camera_away_s: u32,
     object_model: Option<PathBuf>, face_model: Option<PathBuf>,
     subtitles: bool, subtitle_model: Option<PathBuf>, subtitle_device: String,
     screen_memory: bool, screen_interval_s: u64, screen_retention_days: i64,
@@ -123,6 +124,12 @@ impl RuntimePreferences {
                 1.0,
                 240.0,
                 "presence_away_min",
+            ),
+            (
+                self.presence_camera_away_s as f64,
+                30.0,
+                3600.0,
+                "presence_camera_away_s",
             ),
             (
                 self.screen_interval_s as f64,

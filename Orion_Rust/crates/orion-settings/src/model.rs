@@ -330,7 +330,7 @@ const CONECTORES: Page = Page {
 const VOZ: Page = Page {
     id: "voz",
     label: "Voz e câmera",
-    keywords: "palavra orion palmas idioma estilo mini barra presença onde eu deixei rosto face id objetos charon crédito",
+    keywords: "palavra orion palmas idioma estilo mini barra presença mesa cumprimentar onde eu deixei rosto face id objetos charon crédito",
     sections: &[
         sec("Voz", &[
             row("Palavra Orion", "Acorda o Orion por voz, reconhecida no computador", Switch("voice.wake", false)),
@@ -340,6 +340,7 @@ const VOZ: Page = Page {
         sec("Câmera", &[
             Lede("Começa desligada. Nada é gravado; o que a câmera vê fica no computador."),
             row("Presença", "Reconhece quando você chega ou sai", Switch("cam.presence", false)),
+            row("Presença na mesa", "Cumprimenta quando você senta; esconde o Orion e segura os avisos quando você sai", Switch("cam.desk", false)),
             row("Onde eu deixei", "Lembra onde ficaram objetos que você mostrou", Switch("cam.objects", false)),
             row("Rosto", "Face ID para entrar e aprovar. Pede câmera e presença ligadas.", Btns(&[("face.enroll", "Cadastrar", Normal), ("face.delete", "Apagar", Normal)])),
         ]),
