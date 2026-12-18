@@ -6,7 +6,7 @@ use crate::camera::{foto_jpeg, CameraError};
 use crate::screen_memory::ocr_tesseract;
 use crate::util::{env_limpo, expanduser, rodar, which};
 use crate::visao_cli::describe_ordenado;
-use crate::visao_local::{Avistamentos, Detector};
+use crate::visao_local::{candidatos, quando_em_palavras, resposta_onde, zona_em_palavras, Avistamentos, Detector};
 use orion_ai::vision::{mime, Vision, VisionError, MAX_IMAGEM};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -146,30 +146,42 @@ pub fn camera_tools(
         ));
     }
     if let Some(av) = avistamentos {
+        let det = detector.clone();
         ferramentas.push(Tool::sync(
             "onde_vi",
-            "Consulta quando um objeto (chaves, carteira, celular, mochila, óculos...) foi visto pela última vez pela câmera. Só devolve o rótulo e a hora — nunca guarda foto.",
-            json!({"type": "object", "properties": {"objeto": {"type": "string", "description": "nome do objeto (ex.: chaves, carteira, celular; vazio lista os últimos)"}}}),
+            "\"Onde eu deixei?\": diz quando e em que parte do quadro da câmera um objeto (chaves, carteira, celular, fones, mochila, óculos...) foi visto pela última vez. Use para perguntas como \"onde deixei minhas chaves?\". Lê só o registro local (rótulo, hora e zona); nunca guarda nem tira foto.",
+            json!({"type": "object", "properties": {"objeto": {"type": "string", "description": "nome do objeto (ex.: chaves, carteira, celular, fones; vazio lista os últimos)"}}}),
             move |a: Args| {
                 let obj_nome = a.s_or("objeto", "");
                 let obj_nome = obj_nome.trim();
+                let agora = (av.memory.clock())();
                 if obj_nome.is_empty() {
                     let itens: Vec<Value> = av
                         .recentes(15)
                         .into_iter()
-                        .map(|r| json!({"objeto": r["label"], "ultima_vez": hora_humana(r["seen_at"].as_f64().unwrap_or(0.0)), "vezes": r["vezes"]}))
+                        .map(|r| json!({"objeto": r["label"], "ultima_vez": hora_humana(r["seen_at"].as_f64().unwrap_or(0.0)), "quando": quando_em_palavras(r["seen_at"].as_f64().unwrap_or(0.0), agora), "vezes": r["vezes"]}))
                         .collect();
                     return Ok(json!({"ok": true, "recentes": itens}));
                 }
                 let Some(achado) = av.ultimo(obj_nome) else {
-                    return Ok(json!({"ok": true, "encontrado": false, "mensagem": format!("Não tenho registro de '{obj_nome}'.")}));
+                    // o modelo padrão (COCO) não tem chaves, carteira nem fones: diga isso em vez de "não vi"
+                    let reconhece = det.as_ref().filter(|d| d.disponivel()).and_then(|d| d.class_names()).map(|nomes| candidatos(obj_nome).iter().any(|c| nomes.contains(c)));
+                    let mensagem = match reconhece {
+                        Some(false) => format!("O modelo de objetos instalado não reconhece '{obj_nome}'; com ele, a câmera nunca vai registrar esse objeto."),
+                        _ => format!("Não tenho registro de '{obj_nome}' nos últimos 7 dias."),
+                    };
+                    return Ok(json!({"ok": true, "encontrado": false, "modelo_reconhece": reconhece, "mensagem": mensagem}));
                 };
+                let visto = achado["seen_at"].as_f64().unwrap_or(0.0);
                 Ok(json!({
                     "ok": true,
                     "encontrado": true,
                     "objeto": achado["label"],
-                    "ultima_vez": hora_humana(achado["seen_at"].as_f64().unwrap_or(0.0)),
+                    "ultima_vez": hora_humana(visto),
+                    "quando": quando_em_palavras(visto, agora),
+                    "onde": zona_em_palavras(achado["x"].as_i64().unwrap_or(0), achado["y"].as_i64().unwrap_or(0)),
                     "confianca": ((achado["confidence"].as_f64().unwrap_or(0.0)) * 100.0).round() / 100.0,
+                    "resposta": resposta_onde(obj_nome, &achado, agora),
                 }))
             },
         ));
