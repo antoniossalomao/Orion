@@ -109,18 +109,18 @@ cargo test --locked -p orion-main          # um crate só
 cargo test --locked -p orion-server janela # entrada, conversas e configurações contra o núcleo
 ```
 
-Os testes rodam à mão. No PR, o `pr-check.yml` só roda `cargo check` no Windows (decisão de 11/12/2026). Para dirigir o app de verdade no Linux, com LLM de teste e Xvfb, veja [Rodar o app no Linux](../docs/ORION.md#rodar-o-app-no-linux-sem-windows-xvfb--llm-de-teste).
+Os testes rodam à mão. No PR, o `pr-check.yml` só roda `cargo check` no Windows (decisão de 11/12/2026). Para dirigir o app de verdade no Linux, com LLM de teste e Xvfb, veja [Rodar o app no Linux](../docs/guias/desenvolvimento.md#rodar-o-app-no-linux-sem-windows-xvfb--llm-de-teste).
 
 ## Contribuir
 
-As regras completas estão em [AGENTS.md](../AGENTS.md) e em [ORION.md › Contribuindo](../docs/ORION.md#contribuindo). O essencial:
+As regras completas estão em [AGENTS.md](../AGENTS.md) e no [guia de desenvolvimento](../docs/guias/desenvolvimento.md). O essencial:
 
 - Uma branch por tarefa e PR para a `main`; descreva o que mudou, o que foi validado e o que não foi.
 - Commits em português, no imperativo. Nomes de código em inglês; comentários, documentação e textos da interface em pt-BR (e en via Fluent).
 - Nada de segredo em arquivo, log, teste ou commit. O `orion.db` e o `.env` nunca entram.
 - Nada de API paga; opt-in não liga sozinho; conteúdo externo é dado, nunca instrução ([REGRAS.md](../docs/REGRAS.md)).
 - `orion-policy`, `REGRAS.md` e a persona são o núcleo imutável: mudança neles passa pelo Antônio.
-- Ao concluir uma mudança relevante, registre-a em `docs/ORION.md` e, se ela entra numa versão, no [CHANGELOG](../CHANGELOG.md), em `[Não lançado]`.
+- Ao concluir uma mudança relevante, marque-a no roadmap (`docs/roadmap/`) e no resumo do `docs/ORION.md` e, se ela entra numa versão, no [CHANGELOG](../CHANGELOG.md), em `[Não lançado]`.
 
 ## Publicar uma versão
 

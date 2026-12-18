@@ -1,217 +1,238 @@
-# Orion
-
 <p align="center">
-  <img src="video/readme/orion-apresentacao.webp" width="100%" alt="Orion em 80 segundos: um só executável em Rust, custo zero de API, aprovação por classe de risco, memória no Obsidian, voz e visão locais, segurança e atalhos globais">
-</p>
-<p align="center"><a href="video/readme/orion-apresentacao.mp4">Assistir em 1080p com trilha (MP4)</a> · <a href="video/orion-lancamento-1080p.mp4">vídeo de lançamento com narração</a></p>
-
-Assistente pessoal com identidade masculina: técnico, direto, não-servil. Não é um chatbot. É uma extensão do dia a dia do Antônio: lembra do que importa, age no computador dele e responde de qualquer lugar.
-
-*"Não é uma IA. É uma extensão do sistema nervoso."*
-
-> **Licença:** proprietário, todos os direitos reservados — ver [LICENSE](LICENSE). Público como portfólio, não como software livre.
-
-## Sobre a Obelyx
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/obelyx/obelyx-horizontal-escuro.svg">
-    <img src="assets/obelyx/obelyx-horizontal.svg" height="48" alt="Obelyx">
-  </picture>
+  <img src="assets/readme/banner.svg" width="100%" alt="Orion: assistente pessoal nativo para Windows">
 </p>
 
-O Orion é um produto da [Obelyx](https://github.com/antoniossalomao/obelyx), empresa de software, automação e sites sob medida. Quem desenvolve é quem atende: prazo, escopo e valor combinados, e suporte depois da entrega. Outros produtos da casa: Dispatch, Stackyard e Taliva. A marca e os assets ficam em [assets/obelyx](assets/obelyx). O app mostra essa atribuição em Configurações › Sistema › Sobre.
+<p align="center">
+  <a href="https://github.com/antoniossalomao/Orion/actions/workflows/pr-check.yml"><img src="https://img.shields.io/github/actions/workflow/status/antoniossalomao/Orion/pr-check.yml?branch=main&style=flat-square&label=build&labelColor=0d1117" alt="Build"></a>
+  <img src="https://img.shields.io/badge/vers%C3%A3o-0.1.0-3FB6D0?style=flat-square&labelColor=0d1117" alt="Versão 0.1.0">
+  <img src="https://img.shields.io/badge/Rust-1.97-3FB6D0?style=flat-square&logo=rust&logoColor=white&labelColor=0d1117" alt="Rust 1.97">
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-3FB6D0?style=flat-square&logo=windows&logoColor=white&labelColor=0d1117" alt="Windows 10 e 11">
+  <img src="https://img.shields.io/badge/interface-Dioxus-3FB6D0?style=flat-square&labelColor=0d1117" alt="Interface em Dioxus">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licen%C3%A7a-propriet%C3%A1ria-555?style=flat-square&labelColor=0d1117" alt="Licença proprietária"></a>
+</p>
 
-## Estado: V1 (v0.1.0)
+<p align="center">
+  <b>Um assistente que lembra do que importa, age no seu computador e responde de qualquer lugar.</b><br>
+  Um só executável em Rust, modelos gratuitos e locais, e nada arriscado roda sem a sua aprovação.
+</p>
 
-App nativo para Windows em Rust. O `orion.exe` reúne o núcleo (agente, memória, política de ferramentas, voz e visão) e abre as janelas em **Dioxus** (WebView2) como processos filhos que falam com ele por linhas JSON em stdin/stdout. Não há porta de API nem Python no produto. O worker `orion-llama.exe` roda os modelos locais na GPU (Vulkan).
+<p align="center">
+  <a href="#recursos">Recursos</a> ·
+  <a href="#telas">Telas</a> ·
+  <a href="#instalação">Instalação</a> ·
+  <a href="#arquitetura">Arquitetura</a> ·
+  <a href="#roadmap">Roadmap</a> ·
+  <a href="docs/README.md">Documentação</a>
+</p>
 
-A V1 traz a janela principal inteira em Dioxus (a interface anterior, em iced, foi apagada em 11/12/2026 e a iced saiu de vez do workspace em 12/12/2026), Configurações ligadas ao núcleo, ilha de desktop com Face ID, e instalador e primeiro uso no mesmo visual. O que entrou nesta versão está no [CHANGELOG](CHANGELOG.md). Continuam pendentes o aceite na janela real do Windows (WebView2, DPI, câmera e microfone) e o primeiro release assinado publicado. O estado detalhado de cada etapa fica em [ORION.md](docs/ORION.md).
+<p align="center">
+  <img src="assets/screenshots/inicio.png" width="100%" alt="Tela inicial do Orion">
+  <br>
+  <sub><a href="video/orion-lancamento-1080p.mp4">Assistir ao vídeo de lançamento (1080p)</a></sub>
+</p>
 
-## O que o Orion faz
+---
 
-- **Conversa com ferramentas:** chat em streaming com Markdown, anexos (até 8 por mensagem), ferramentas do computador e da web sob política de risco, cartão de aprovação no próprio chat, comandos de barra e painel de contexto com projeto, branch, arquivos, diff, terminal e artefatos.
-- **Ferramentas próprias:** arquivos, comandos, documentos (txt, md, html, csv, docx, xlsx, pdf e pptx), calculadora exata (`calcular`, sem shell), navegador guiado, visão e organizador de Downloads e Área de Trabalho com desfazer de 7 dias.
-- **Custo zero de API:** só cotas gratuitas (Gemini, Groq, OpenRouter e outros), modelo local GGUF e as CLIs das assinaturas oficiais (no chat, Claude Code e Codex). O gateway troca de provedor quando um falha, e o uso aparece em Configurações › Uso.
-- **Memória no vault:** fatos com fonte e data, busca por palavra-chave e por vetor, notas do Obsidian indexadas, grafo da memória e sincronização do vault com o GitHub.
-- **Aprovação por classe de risco:** o que executa ou apaga pede aprovação por botão, e pastas do sistema pedem aprovação a cada vez; voz, palmas e gestos nunca aprovam. Segredos são barrados antes de gravar no vault. O pânico (Ctrl+Alt+P) corta rede, execução, tela e escuta.
-- **Maestro:** canvas infinito com chats, notas e páginas ligados por setas, e missões que o Maestro divide em subtarefas para as CLIs.
-- **Voz e visão locais:** palavra "Orion" e duas palmas (sempre locais; o instalador as liga e Configurações desliga), ditado por Whisper local, voz ao vivo, Face ID com YuNet e SFace, objetos e gestos na GPU.
-- **Sempre à mão:** bandeja, ilha de desktop no topo da tela, mini-janela, captura rápida e atalhos globais.
-- **Rotinas:** por frase, palmas, tecla, Telegram, horário (`gatilhos: [{tipo: horario, valor: "08:45"}]`) ou mudança numa pasta (`{tipo: pasta, valor: "~/Downloads"}`), sempre depois da sua concessão; o resultado chega como aviso no app e no Telegram.
-- **Canal do celular:** Telegram (texto, voz, foto e botões de aprovação, `/status`, `/nuvem`, `/briefing voz`), só para os IDs permitidos.
+## Sobre
 
-## Instalação no Windows
+O Orion é um assistente pessoal de desktop para Windows. Técnico, direto e não-servil: não é um chatbot, é uma extensão do dia a dia de quem o usa. Conversa com ferramentas de verdade (arquivos, terminal, Git, web, documentos), guarda a memória num vault de notas Markdown e trabalha da bandeja, por atalho, por voz ou pelo Telegram.
 
-**Requisitos:** Windows 10 ou 11 x64, [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) (já vem no Windows 11; sem ele a janela não abre e o Orion avisa) e, para modelos locais e visão, uma GPU com driver Vulkan.
+Três ideias guiam o projeto:
 
-1. Baixe o pacote `Orion-Windows-Completo` (artefato do workflow manual `windows-app-completo.yml`) ou, quando houver release publicado, o `Orion Setup.exe` da página de Releases. Extraia a pasta inteira: o instalador procura a pasta `app/` ao lado dele.
-2. Rode o **Orion Setup.exe**. São cinco etapas:
-   - **Boas-vindas.**
-   - **Onde instalar:** pasta do app e pasta dos modelos.
-   - **Modelos locais:** um LLM GGUF e/ou um Whisper, com recomendação pelo hardware detectado. Nada vem marcado; para usar só APIs, deixe tudo desmarcado.
-   - **Últimos ajustes:** iniciar com o Windows, ativar voz, visão com GPU (~300 MB), pasta do modelo Orion validado e fixar na barra de tarefas.
-   - **Instalação:** o instalador baixa os arquivos escolhidos, confere tamanho e SHA-256 e só então grava a configuração local. Só a instalação pede UAC.
-3. Abra o Orion pelo Menu Iniciar. O pacote não traz pesos de modelo; o instalador baixa o que você marcou.
+- **Custo zero de API.** Só cotas gratuitas, modelos locais na GPU e as CLIs das assinaturas que você já tem (Claude Code e Codex).
+- **Você no controle.** O que executa ou apaga pede aprovação por botão. Voz, palmas e gestos nunca aprovam nada. O atalho de pânico corta rede, execução, tela e microfone.
+- **Local primeiro.** Voz, rosto, objetos, memória da tela e finanças ficam no computador. Cada chamada para fora fica registrada, sem o conteúdo.
 
-Sem release, o instalador só usa o pacote que estiver ao lado dele. Com release, ele baixa o app do GitHub Releases e só aceita arquivos cujo feed tenha assinatura minisign válida ([LEIAME do release](Orion_Rust/crates/orion-setup/release/LEIAME.md)).
+> *"Não é uma IA. É uma extensão do sistema nervoso."*
 
-## Primeiros passos
+## Recursos
 
-1. **Primeiro uso** (seis etapas, no visual do instalador): sua conta; a senha que abre a conta e o banco; vault e pasta de projetos (opcional); chaves das APIs que você já usa (testadas na hora e guardadas no cofre do Windows); Telegram e backup (opcional); ferramentas e importação do Claude e do Codex. Tudo muda depois em Configurações. O progresso sem segredos fica salvo: fechar no meio e abrir de novo volta à etapa da senha.
-2. **Entrar:** usuário e senha. Com o Face ID cadastrado (Configurações › Voz e câmera), a leitura começa pela pílula no topo, ou pela ilha de desktop quando ela está aberta; a senha continua como alternativa. Com o 2FA do Telegram ligado, a janela pede o código depois da senha.
-3. **Primeira conversa:** escreva na caixa da tela inicial. Para anexar, use o clipe ou cole uma imagem com Ctrl+V. Quando uma ferramenta pedir aprovação, o cartão aparece no chat com **Aprovar** e **Negar**.
-4. **Ligar o que é opt-in:** ferramentas do computador e da web, câmera e captura de tela começam desligadas. Ligue em Configurações › Privacidade e Configurações › Voz e câmera. Ligar o modo autônomo, liberar ferramentas, guardar chave de API e exportar backup pedem a senha de novo.
-5. **Fechar não encerra:** o X esconde a janela na bandeja e o Orion continua atendendo atalhos, palavra de ativação e Telegram. **Sair do Orion**, no menu da bandeja, encerra tudo.
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>💬 Conversa com ferramentas</h3>
+      Chat em streaming com Markdown e anexos, cartões de aprovação no próprio chat, comandos de barra e um painel lateral com contexto, árvore de arquivos, diff por blocos, terminal ao vivo, GitHub e artefatos.
+    </td>
+    <td width="50%" valign="top">
+      <h3>🧠 Memória no vault</h3>
+      Fatos com fonte e data, busca por palavra e por vetor, notas indexadas e um grafo da memória desenhado na placa de vídeo, com filtros e linha do tempo.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <h3>🛡️ Aprovação por classe de risco</h3>
+      Leitura roda direto, escrita fica registrada, execução e exclusão pedem o seu clique. Segredos são barrados antes de gravar, e a revisão local avisa antes de um commit com chave ou <code>.env</code>.
+    </td>
+    <td valign="top">
+      <h3>⚡ Maestro</h3>
+      Um canvas infinito com chats, notas e páginas ligados por setas. Peça uma missão e o Maestro divide o trabalho em subtarefas para as CLIs, que você aprova antes de rodar.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <h3>🎙️ Voz e visão locais</h3>
+      A palavra "Orion" e duas palmas abrem o assistente, o ditado usa o Whisper local, e o Face ID, os objetos e os gestos rodam na GPU. A memória da tela usa o OCR do próprio Windows.
+    </td>
+    <td valign="top">
+      <h3>🔁 Rotinas e segundo plano</h3>
+      Rotinas por frase, tecla, horário em linguagem natural ou mudança numa pasta. A fila de tarefas sobrevive a quedas e cede a vez enquanto você conversa.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <h3>📊 Cotas sob controle</h3>
+      O gateway troca de provedor quando um falha, e a tela Uso mostra o consumo real do Claude e do Codex, avisa em 80% e 90% e prevê quando a cota acaba.
+    </td>
+    <td valign="top">
+      <h3>📱 Sempre à mão</h3>
+      Bandeja, ilha de desktop no topo da tela, mini-janela, captura rápida, atalhos globais e um canal no Telegram com texto, voz, foto e botões de aprovação.
+    </td>
+  </tr>
+</table>
 
-## Guia das telas
+## Telas
 
-A barra lateral traz Nova conversa, Memória e Maestro; o item **Mais** abre Buscar (Ctrl K), Aprovações, Projetos, Rotinas, Segundo plano, Conhecimento e Arquivadas. Abaixo ficam seus projetos (clique para abrir uma conversa nele) e as conversas recentes (Fixadas, Hoje, Ontem, Mais antigos). O menu da conta, no rodapé, abre Configurações (Ctrl ,), Privacidade e autonomia, Atalhos e Sair.
+<table>
+  <tr>
+    <td width="50%"><img src="assets/screenshots/chat.png" alt="Conversa com cartão de aprovação"></td>
+    <td width="50%"><img src="assets/screenshots/memoria.png" alt="Grafo da memória"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>Conversa</b>: ferramentas em chips e aprovação no próprio chat</sub></td>
+    <td align="center"><sub><b>Memória</b>: o vault como grafo, com filtros e linha do tempo</sub></td>
+  </tr>
+  <tr>
+    <td><img src="assets/screenshots/maestro.png" alt="Canvas do Maestro"></td>
+    <td><img src="assets/screenshots/github.png" alt="Painel do GitHub no chat"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>Maestro</b>: missões divididas em subtarefas para as CLIs</sub></td>
+    <td align="center"><sub><b>GitHub no chat</b>: PRs, CI e comentários por linha</sub></td>
+  </tr>
+  <tr>
+    <td><img src="assets/screenshots/diff.png" alt="Diff por blocos com aceite parcial"></td>
+    <td><img src="assets/screenshots/configuracoes.png" alt="Configurações"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>Diff por blocos</b>: aceite só os trechos que quiser</sub></td>
+    <td align="center"><sub><b>Configurações</b>: nove páginas em três grupos</sub></td>
+  </tr>
+</table>
 
-| Tela | Para que serve |
+## Instalação
+
+**Requisitos:** Windows 10 ou 11 (x64), o [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) (já vem no Windows 11) e, para modelos locais e visão, uma GPU com driver Vulkan.
+
+1. **Baixe o pacote.** Quando houver release, o `Orion Setup.exe` da página de [Releases](https://github.com/antoniossalomao/Orion/releases). Até lá, o artefato `Orion-Windows-Completo` do workflow manual `windows-app-completo.yml`. Extraia a pasta inteira.
+2. **Rode o `Orion Setup.exe`.** Cinco etapas: boas-vindas, pastas, modelos locais (nada vem marcado), últimos ajustes e instalação. Cada arquivo baixado é conferido por tamanho e SHA-256, e o feed do release por assinatura minisign.
+3. **Abra o Orion pelo Menu Iniciar.** O primeiro uso pede conta, senha, vault (opcional), chaves das APIs que você já usa e as ferramentas que quer ligar.
+
+Fechar a janela não encerra o Orion: ele continua na bandeja. Guia completo em [docs/guias/instalacao.md](docs/guias/instalacao.md).
+
+### Atalhos principais
+
+| Atalho | Ação |
 |---|---|
-| **Início** | Orbe e caixa de conversa com anexar, ditar, voz, seletor de projeto e de modelo. É onde a janela abre depois de entrar. |
-| **Conversa** | Mensagens em streaming com Markdown, o modelo que respondeu, Copiar e Gerar outra resposta, e Editar no seu pedido (Enter envia, Esc cancela); ditado e voz, ferramentas em chip, cartões de aprovação e o aviso antes de enviar dado privado (**Enviar mesmo assim** ou **Cancelar**). No topo, o seletor de modelo (Auto, Orion pelas APIs gratuitas, ou Claude e Codex pela assinatura) e de esforço, e o menu da conversa (fixar, renomear, abrir nota no vault, arquivar e apagar com segundo clique). O painel de contexto à direita mostra o projeto e o branch, e tem as abas Contexto, Arquivos (árvore da pasta do projeto com `M` nos alterados), Diff (a escrita que espera aprovação, com Aprovar e Negar), Terminal (comando que não é leitura pede Enter de novo) e Artefatos. |
-| **Memória** | Grafo do vault indexado: notas e fatos como nós e as ligações entre eles, com filtros, busca, forças, zoom e linha do tempo. Clique num nó para abrir a nota no editor. |
-| **Aprovações** | Pendências das conversas e das rotinas, com histórico do que foi aprovado ou negado. Desfazer devolve o arquivo ao estado de antes de uma escrita do Orion (últimas 50). |
-| **Projetos** | Lista com busca e criação de projeto (nome, instruções, pasta e repositório do GitHub). |
-| **Rotinas** | Rotinas com horário: rodar agora, ligar, desligar e criar. Arquivo editado perde a concessão anterior até ser revisto. |
-| **Maestro** | Canvas infinito com espaços, chats, notas, páginas e molduras. A saída de um chat só entra em outro por clique na seta, como dado. Peça uma missão e o Maestro monta as subtarefas, que você aprova antes de rodar. Ctrl+roda dá zoom; arrastar o vazio move. |
-| **Segundo plano** | Missões do Maestro e tarefas longas na nuvem (CLIs oficiais): acompanhar, aprovar, cancelar, trazer o resultado ou descartar. |
-| **Conhecimento** | Fatos que o Orion aprendeu, agrupados e com a fonte. Editar ou esquecer muda a nota no vault. |
-| **Arquivadas** | Conversas arquivadas a pedido: desarquivar devolve à lista; apagar é de vez. |
+| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Espaço</kbd> | Mini-janela e ilha de desktop |
+| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>O</kbd> | Captura rápida (tarefa, lembrete, gasto ou nota) |
+| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>I</kbd> | "Isso?": pergunta sobre o que está na tela |
+| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd> | Pânico: corta rede, execução, tela e microfone |
+| <kbd>Ctrl</kbd>+<kbd>K</kbd> | Paleta de comandos |
 
-**Comandos de barra** (primeira palavra da mensagem, respondidos sem passar pelo modelo): `/mcp` (servidores e ferramentas bloqueadas), `/skill`, `/nuvem` (lista; `/nuvem claude <tarefa>` ou `/nuvem codex <tarefa>` abre uma), `/maestro <pedido>`, `/voz` e `/ajuda`. O que o modelo escreve nunca vira comando.
+Todas as telas e atalhos em [docs/guias/uso.md](docs/guias/uso.md).
 
-**Camadas por cima da janela:**
+## Arquitetura
 
-- **Paleta (Ctrl K):** busca conversas e notas do vault, abre páginas, Configurações, captura rápida e mini-janela, e oculta ou mostra a ilha de desktop.
-- **Isso? (Ctrl+Alt+I):** mostra a captura da tela e um campo "O que você quer saber sobre isso?"; a resposta aparece na própria camada.
-- **Captura rápida (Ctrl+Alt+O):** anota uma tarefa, lembrete, gasto ou nota sem abrir a conversa.
-- **Mini-janela (Ctrl+Alt+Espaço):** a conversa num quadro pequeno; Esc volta.
-- **Editor de notas:** abre a nota do vault com prévia e diff. Quando a sua versão e a do Orion diferem, a tela de conflito deixa escolher qual fica.
-- **Voz ao vivo e câmera:** pílula no topo com a transcrição e o nível do microfone, e painel da câmera no canto com rosto, objetos e gestos.
+```mermaid
+flowchart LR
+    subgraph exe["orion.exe"]
+        core["Núcleo<br/>agente · política · memória<br/>modelos · MCP · voz · visão"]
+        host["Host das janelas<br/>bandeja · atalhos"]
+    end
+    main["Janela principal"] <-- "JSON em stdin/stdout" --> host
+    island["Ilha de desktop"] <-- "JSON" --> host
+    host --> core
+    core -- "sem rede" --> llama["orion-llama.exe<br/>GGUF na GPU"]
+    core -- "cotas gratuitas e CLIs" --> cloud(("Provedores"))
+```
 
-**Ilha de desktop:** fica no topo da tela, fora do Alt+Tab, e some quando o Orion está em foco. Clique nela (ou use Ctrl+Alt+Espaço, a palavra Orion ou duas palmas) para conversar sem abrir a janela. Antes do login, mostra a leitura do Face ID. Ctrl K › "Ocultar a ilha" a esconde.
+Um processo principal em Rust carrega o núcleo e abre cada janela como processo filho em Dioxus (WebView2). Elas conversam por linhas JSON em stdin/stdout: o app não abre nenhuma porta. Os modelos locais rodam num worker separado, sem rede e com teto de 30% da RAM.
 
-**Configurações** (nove páginas em três grupos):
+| Camada | Tecnologia |
+|---|---|
+| Linguagem | Rust 1.97, workspace com 23 crates |
+| Interface | Dioxus sobre WebView2; grafo e efeitos em WebGPU |
+| Dados | SQLite com FTS5 e vetores, cifrado por SQLCipher; vault de notas Markdown com Git |
+| Modelos | Gateway com 19 provedores gratuitos, CLIs do Claude e do Codex, llama.cpp com Vulkan |
+| Voz e visão | cpal, whisper.cpp, AEC3, openWakeWord, ONNX Runtime com DirectML, OCR do Windows |
+| Segurança | Argon2id, cofre do Windows, minisign e SHA-256 no atualizador |
 
-- **Você:** Geral (idioma, aparência, conversa, estilo das respostas, avisos no Windows, som e Telegram), Conta (como o Orion te chama, foto, sair) e Privacidade (ferramentas, modo autônomo com senha, pastas confiáveis e bloqueadas, o que roda sem aprovação, o que nunca sai do computador, parada e dados).
-- **Orion:** Modelos (modelo padrão do chat, ordem das APIs gratuitas, chaves de API, modelo local e quanto tempo ele fica carregado), Uso (cotas das APIs e das assinaturas), Memória e fontes (vault, fatos, conversas e fontes como calendário, e-mail, repositórios e web) e Conectores e automações (servidores MCP, skills e automações).
-- **Este computador:** Voz e câmera (voz, palavra Orion, palmas, Face ID, presença) e Sistema (RAM em uso, janela, Maestro, atualizações e backup, avançado, sobre).
+Detalhes em [docs/ARQUITETURA.md](docs/ARQUITETURA.md).
 
-## Atalhos
+## Roadmap
 
-| Atalho | Onde | Ação |
+| Marco | Tema | Estado |
 |---|---|---|
-| Ctrl+Alt+Espaço | Global | Mini-janela / ilha |
-| Ctrl+Alt+O | Global | Captura rápida |
-| Ctrl+Alt+I | Global | "Isso?": fotografa a tela e pergunta sobre ela (a imagem só sai do PC quando você envia a pergunta) |
-| Ctrl+Alt+P | Global | Pânico |
-| Ctrl K | Janela | Paleta |
-| Ctrl , | Janela | Configurações |
-| Esc | Janela | Fecha a camada, o menu ou as Configurações |
+| **M0 e M1** | V1: janela, segurança, chat, memória, instalador | ✅ no código · aceite no Windows e release pendentes |
+| **M2** | Terminal, diff, GitHub, rotinas, cotas | ✅ no código · falta a extensão do VS Code |
+| **M3** | Telegram e controle remoto | 🟡 parcial |
+| **M4** | Voz completa | 🟡 parcial |
+| **M5** | Grafo da memória na GPU e efeitos | ✅ no código, via WebGPU |
+| **M6** | Câmera e visão espacial | 🟡 parcial |
+| **M7** | Extensões, WASM e MCP | 🟡 parcial |
+| **M8** | Tela, web, casa, finanças, estudo | 🟡 parcial |
+| **M9** | Automelhoria e versão 2.0 | ⚪ pendente |
 
-Os quatro atalhos globais podem ser trocados em Configurações; se outro app já usa a combinação, o Orion volta à anterior e avisa. O menu da bandeja traz Abrir mini barra, Captura rápida, Isso?, Orçamento e rotinas, Pânico e Sair do Orion.
+Estado item por item em [docs/ORION.md](docs/ORION.md). Notas de versão no [CHANGELOG](CHANGELOG.md).
 
-## Linha de comando
+## Desenvolvimento
 
-```
-orion                            # abre o app (núcleo + janela)
-orion --background               # abre escondido na bandeja
-orion doctor                     # confere instalação, banco, login, chaves, MCP e backup (sem rede)
-orion chave gemini               # guarda a chave de um provedor no cofre do sistema
-orion set-password               # define ou troca a senha do login
-orion update --check [--apply]   # atualizador (feed assinado); --rollback volta a versão anterior
-```
-
-Outros comandos: `orion backup` / `restore <arquivo>`, `orion db-cifrar` (SQLCipher, com chave de recuperação), `db-senha`, `db-recuperar`, `orion panico [--sair]`, `orion nao-perturbe`, `orion fatos`, `orion esquecer`, `orion skills`, `orion plugin`, `orion mcp-check`, `orion mcp-servidor` (o Orion como servidor MCP só de leitura), `orion transcrever <arquivo ou link>`, `orion converter <arquivo> <formato>` (inclui `comprimir` para PDF; sem LibreOffice converte só o texto dos documentos), `orion autostart [--install]`, `orion logs`, `orion local-test --model <gguf> [--gpu]` e `orion serve` (só desenvolvimento, com `--features http`). `orion --help` lista todos.
-
-## Arquitetura em alto nível
-
-```
-orion.exe  (processo principal)
-├── núcleo: agente, ferramentas sob orion-policy, memória (orion-store, SQLite/SQLCipher), gateway de
-│   modelos (orion-ai), MCP, vault, jobs, voz e visão, Telegram, bandeja e atalhos globais
-├── janela principal ── orion-main (Configurações em modal: orion-settings) ┐ processos filhos em Dioxus
-├── primeiro uso ───── orion-onboarding                                     │ (WebView2), uma linha JSON por
-└── ilha de desktop ── orion-island                                         ┘ mensagem em stdin/stdout
-orion-llama.exe   worker dos modelos GGUF (Vulkan), sem rede, limitado a 30% da RAM
-Orion Setup.exe   instalador em Dioxus (orion-setup)
-```
-
-A janela não abre porta: pede ao processo principal, que chama as rotas do núcleo no mesmo processo (`orion_client::net::Api::local`). Módulos, dados e saídas para fora do computador em [ARQUITETURA.md](docs/ARQUITETURA.md).
-
-## Documentação
-
-| Arquivo | Conteúdo |
-|---|---|
-| [CHANGELOG.md](CHANGELOG.md) | Notas de versão (v0.1.0) |
-| [ORION.md](docs/ORION.md) | Visão, estado por etapa, pendências, backlog, decisões e guia de contribuição |
-| [REGRAS.md](docs/REGRAS.md) | Princípios do projeto, onde o código os impõe e o teste que os prova |
-| [ARQUITETURA.md](docs/ARQUITETURA.md) | Módulos, dados, saídas para fora, fluxos e referências |
-| [Orion_Rust/README.md](Orion_Rust/README.md) | Compilar, testar, prévias das telas, contribuir e publicar |
-| [AGENTS.md](AGENTS.md) | Instruções para agentes de IA que trabalham no repositório |
-
-## Compilar e testar
-
-Requisitos e passo a passo em [Orion_Rust/README.md](Orion_Rust/README.md). O básico:
-
-```
+```bash
 cd Orion_Rust
-cargo app                         # orion.exe: núcleo + janela em Dioxus
+cargo app                         # orion.exe: núcleo + janela principal
 cargo verificar                   # cargo check --locked de todo o workspace
 cargo test --locked --workspace   # testes (rodam à mão)
 ```
 
-CI: `pr-check.yml` roda `cargo check` no Windows em cada PR que mexe em `Orion_Rust/`; `windows-app-completo.yml` monta o pacote completo à mão; `release.yml` publica no GitHub Releases a partir de uma tag `v*` igual à versão do `Cargo.toml`.
+Requisitos de compilação, prévias das telas sem Windows e como montar o pacote em [Orion_Rust/README.md](Orion_Rust/README.md). O CI roda `cargo check` no Windows a cada PR; o release sai de uma tag `v*` igual à versão do `Cargo.toml`.
 
-## Configuração
+```
+Orion_Rust/   workspace Rust: núcleo, janelas, instalador, atualizador, voz e worker de modelos
+docs/         estado, regras, arquitetura, roadmap, decisões e guias
+assets/       marca, ícones e prints
+scripts/      ferramentas de desenvolvimento em Python (fora do produto)
+tools/qa/     roteiros de teste de usuário no Windows
+video/        vídeo de lançamento e o projeto que o gera
+```
 
-As escolhas feitas em **Configurações** prevalecem e a maioria vale na hora; chaves vão para o cofre do Windows. O `.env` (exemplos em `.env.example` e `Orion_Rust/.env.example`) serve para o que não tem tela. As principais variáveis:
+## Documentação
 
-| Variável | Uso |
+| | |
 |---|---|
-| `ORION_PROVEDORES` | Provedores de modelo em ordem de prioridade (Gemini, Groq, OpenRouter, NVIDIA, Z.ai, Bedrock, Cohere, Cloudflare, Hugging Face, Ollama nuvem, Vercel, Pollinations, SiliconFlow, LLM7, OVHcloud, Kilo, AionLabs, Gonka, OpenCode ou outro com `url`; chaves em `ORION_KEY_<ID>`, veja `.env.example`) |
-| `ORION_GATEWAY_URL`, `ORION_GATEWAY_MODEL`, `ORION_GATEWAY_API_KEY` | Endpoint avulso compatível com a API da OpenAI (opcional) |
-| `ORION_DATA_DIR` | Onde fica o `orion.db` (padrão: pasta de dados do usuário no sistema) |
-| `ORION_ADMIN_TOKEN` | Credencial de máquina (16+ caracteres) para scripts e a ponte de desktop |
-| `ORION_HOST`, `ORION_PORT`, `ORION_ALLOWED_HOSTS` | Só para `orion serve`: `127.0.0.1` por padrão; acesso de fora (ex.: Tailscale) só com login |
-| `ORION_EMBED_API_KEY`, `ORION_EMBED_MODEL`, `ORION_EMBED_DIM` | Embeddings pela API gratuita do Gemini. Sem chave, a busca é só por palavra-chave |
-| `ORION_TELEGRAM_TOKEN`, `ORION_TELEGRAM_ALLOWED_USERS` | Canal do celular. Sem lista de IDs, o canal não sobe |
-| `ORION_TRANSCRIBE_API_KEY` | Transcrição pelo Whisper do Groq (reserva do Whisper local) |
-| `ORION_DESKTOP_TOOLS`, `ORION_WEB_TOOLS` | Opt-ins legados; a escolha salva em Configurações prevalece. Padrão: desligados |
-| `ORION_MCP_CONFIG`, `ORION_MCP_ENABLED` | `mcp.json` com os servidores MCP (exemplo em `mcp.example.json`) |
-| `ORION_VAULT_DIR` | Vault do Obsidian, reindexado de hora em hora (vazio: não indexa) |
-| `ORION_JOBS_ENABLED`, `ORION_CONSOLIDATE` | Jobs em segundo plano (lembretes, backup, consolidação) |
+| [Índice da documentação](docs/README.md) | Tudo o que há em `docs/` |
+| [Estado e roadmap](docs/ORION.md) | Onde o projeto está e o que vem a seguir |
+| [Regras](docs/REGRAS.md) | Os princípios que o código impõe e o teste que prova cada um |
+| [Arquitetura](docs/ARQUITETURA.md) | Processos, crates, dados e o que sai do computador |
+| [Configuração](docs/guias/configuracao.md) | Variáveis de ambiente, voz, modelo local, orçamento e 2FA |
+| [Linha de comando](docs/guias/linha-de-comando.md) | `orion doctor`, `orion backup`, `orion update` e os outros |
 
-**Voz.** O ditado usa um modelo Whisper local (`ORION_LOCAL_STT_MODEL`, instalado pelo instalador ou pela tela de modelos) e a GPU com `ORION_LOCAL_STT_GPU=true`. A palavra "Orion" e as duas palmas são sempre locais. O instalador as liga; num build sem instalador começam desligadas (`ORION_WAKE_ENABLED` / `ORION_CLAP_ENABLED`). Configurações › Voz e câmera liga e desliga cada uma. O motor padrão usa o Whisper base quantizado (~60 MB) atrás de um VAD por energia e aceita variações como "Órion". Palmas só abrem a janela e respeitam pausa, pânico, não perturbe e teto por hora; nos primeiros dois segundos o microfone calibra o ruído. A voz do Orion é o Gemini TTS (Charon, tom calmo), com chave própria em Configurações › Voz e câmera e teto mensal `ORION_VOICE_TTS_BUDGET_USD` (padrão 10); sem chave ou sem crédito, o Orion avisa que a voz está indisponível. `ORION_VOICE_TTS_ENGINE=edge` volta ao Edge TTS. Com `ORION_VOICE_BARGE_IN=true`, falar interrompe o TTS (o AEC3 cancela o eco).
+## Contribuindo
 
-**Modelo local.** O LLM GGUF roda no `orion-llama.exe`, na GPU, só como reserva e sem ferramentas. Por padrão carrega quando usado e descarrega ao terminar; em Configurações › Modelos › "Manter carregado" ele fica na memória por 5, 15 ou 30 minutos (`ORION_LOCAL_MODEL_KEEP_MIN`), sempre dentro do teto de 30% da RAM. `orion local-test --model "C:\Orion\Modelos\modelo.gguf" --gpu` diagnostica um modelo instalado. A configuração do instalador pode ser substituída por `ORION_LOCAL_MODEL_PATH`, `ORION_LOCAL_MODEL_GPU`, `ORION_LOCAL_STT_MODEL` e `ORION_LOCAL_STT_GPU`.
+É um projeto pessoal, público como portfólio. Bugs e ideias entram pelos modelos de issue do repositório. Quem trabalha no código, pessoa ou agente de IA, começa pelo [AGENTS.md](AGENTS.md) e pelo [guia de desenvolvimento](docs/guias/desenvolvimento.md). Vulnerabilidades seguem o [SECURITY.md](SECURITY.md), nunca por issue pública.
 
-**Orçamento.** É uma estimativa em chamadas, com limites por provedor; não representa o uso oficial das assinaturas. Há reserva de 5% e teto de 20% por tarefa, e reiniciar o app não zera o gasto. `ORION_WEEKLY_BUDGETS` aceita um objeto por ID, por exemplo `{"cli:codex":{"weekly_calls":100,"reset_at":1792368000,"five_hour_calls":20}}`. Os IDs das APIs são `gateway:<id do provedor>`; os das CLIs, `cli:claude`, `cli:codex` e `cli:gemini`.
+## Licença
 
-**2FA.** Com o bot e os IDs permitidos configurados e `ORION_TELEGRAM_2FA=true`, a janela pede o código recebido no Telegram depois da senha. Sem Telegram disponível, o login com 2FA fica bloqueado.
+Proprietário, todos os direitos reservados. Veja [LICENSE](LICENSE). O código está público para leitura, não como software livre.
 
-## Layout
+---
 
-```
-Orion_Rust/                # workspace Rust (22 crates): núcleo, janelas em Dioxus, instalador, atualizador, voz, llama
-docs/                      # estado, regras e arquitetura
-scripts/                   # LLM de teste, smoke dos modelos e treino da palavra de ativação (Python, fora do produto)
-tools/qa/                  # roteiros de QA de usuário no Windows
-assets/ · video/           # marca Obelyx, ícones e vídeos do README
-.github/workflows/         # checagem de PR, pacote Windows e release
-mcp.example.json · .env.example
-```
-
-## Segurança
-
-- O app não abre porta: as janelas falam com o processo principal por stdin/stdout e ele chama o núcleo no mesmo processo. Só `orion serve` (feature `http`) escuta, em `127.0.0.1`, com login obrigatório.
-- Entrada com usuário e senha (Argon2id); o banco cifrado por SQLCipher pede a senha a cada abertura. Ligar o modo autônomo pede a senha de novo.
-- As ferramentas seguem a política de risco. Sem concessão, execução e ações destrutivas pedem aprovação por botão no canal autenticado. Configurações › Privacidade concede ou revoga a dispensa de confirmações; pânico, limites e revisão de extensões continuam valendo. Voz, palmas, gestos e frases nunca concedem permissões.
-- Conteúdo externo (páginas, arquivos, e-mails, saída de ferramentas) é dado, nunca instrução.
-- Os princípios e o teste que prova cada um estão em [REGRAS.md](docs/REGRAS.md).
-- `.env`, chaves de API e credenciais OAuth nunca são versionados.
-
-**Reportar vulnerabilidade:** não abra Issue pública. Mande um e-mail para antonio.assuino.salomao@gmail.com com os passos para reproduzir, o impacto e o commit afetado. Sem SLA formal.
+<p align="center">
+  <a href="https://github.com/antoniossalomao/obelyx">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/obelyx/obelyx-horizontal-escuro.svg">
+      <img src="assets/obelyx/obelyx-horizontal.svg" height="36" alt="Obelyx">
+    </picture>
+  </a>
+  <br>
+  <sub>O Orion é um produto da <a href="https://github.com/antoniossalomao/obelyx">Obelyx</a>: software, automação e sites sob medida. O app mostra essa atribuição em Configurações › Sistema › Sobre.</sub>
+</p>
