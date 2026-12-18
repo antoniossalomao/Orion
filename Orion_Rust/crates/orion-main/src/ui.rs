@@ -401,6 +401,29 @@ fn scroll_end() {
     let _ = document::eval("setTimeout(()=>{var e=document.getElementById('msgs');if(e)e.scrollTo({top:e.scrollHeight,behavior:'smooth'})},40)");
 }
 
+/// Já há uma rolagem da resposta em fluxo marcada para o próximo quadro.
+static LIVE_SCROLL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Rolagem durante a resposta em fluxo: no máximo uma por quadro e sem animação. Uma rolagem suave a cada
+/// pedaço de texto reiniciava a animação centenas de vezes por resposta.
+fn scroll_live() {
+    use std::sync::atomic::Ordering;
+    if LIVE_SCROLL.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    dioxus::core::spawn_forever(async {
+        tokio::time::sleep(LIVE_SCROLL_EVERY).await;
+        LIVE_SCROLL.store(false, Ordering::Release);
+        let _ = document::eval("var e=document.getElementById('msgs');if(e)e.scrollTop=e.scrollHeight");
+    });
+}
+
+/// Intervalo mínimo entre duas rolagens da resposta em fluxo (cerca de dois quadros).
+const LIVE_SCROLL_EVERY: Duration = Duration::from_millis(32);
+
+/// Intervalo mínimo entre dois redesenhos da resposta em fluxo: 20 por segundo, abaixo do que o olho separa.
+const LIVE_EVERY: Duration = Duration::from_millis(50);
+
 fn send(ctx: Ctx) {
     let mut draft = ctx.draft;
     let Some(text) = sendable(&draft.peek()) else { return };
@@ -665,14 +688,38 @@ fn App() -> Element {
     });
     use_future(move || async move {
         let mut rx = crate::link::events();
+        let mut last_live = tokio::time::Instant::now();
         while let Some(v) = rx.recv().await {
             if v["ev"] == "acao" {
                 layers::on_action(ctx, ov, v["nome"].as_str().unwrap_or(""));
             } else if v["ev"] == "chat_delta" && *ctx.busy.peek() {
-                // resposta em fluxo: só o turno em andamento desta janela
-                let mut live = ctx.live;
-                live.write().push_str(v["text"].as_str().unwrap_or(""));
-                scroll_end();
+                // Resposta em fluxo, só do turno em andamento desta janela. Os pedaços que chegam em até
+                // LIVE_EVERY desde o último redesenho entram juntos: cada redesenho refaz o layout e a pintura
+                // da conversa no WebView, e o modelo manda centenas de pedaços por segundo. O primeiro pedaço
+                // depois de uma pausa aparece na hora.
+                let mut chunk = v["text"].as_str().unwrap_or("").to_string();
+                let mut next = None;
+                let until = last_live + LIVE_EVERY;
+                loop {
+                    match tokio::time::timeout_at(until, rx.recv()).await {
+                        Ok(Some(v)) if v["ev"] == "chat_delta" => chunk.push_str(v["text"].as_str().unwrap_or("")),
+                        Ok(Some(v)) => {
+                            next = Some(v);
+                            break;
+                        }
+                        Ok(None) | Err(_) => break,
+                    }
+                }
+                last_live = tokio::time::Instant::now();
+                // a resposta inteira pode ter chegado durante a espera: aí o pedaço já está nela
+                if *ctx.busy.peek() {
+                    let mut live = ctx.live;
+                    live.write().push_str(&chunk);
+                    scroll_live();
+                }
+                if let Some(v) = next.filter(|v| v["ev"] == "acao") {
+                    layers::on_action(ctx, ov, v["nome"].as_str().unwrap_or(""));
+                }
             }
         }
     });
@@ -1051,6 +1098,8 @@ fn Composer(ctx: Ctx, ov: layers::Ov) -> Element {
             }
         }
         div { class: "cmp",
+            // borda-luz enquanto o Orion responde (orion-ui/assets/stackyard.css)
+            if busy { span { class: "sy-beam", aria_hidden: "true", i {} } }
             button { class: "att", disabled: busy || attaching || files.len() >= 8, aria_label: tr(en, "Anexar arquivo", "Attach file"), title: tr(en, "Anexar arquivo", "Attach file"),
                 onclick: move |_| attach(ctx), {icon("plus")} }
             textarea { class: "ta", rows: "1", value: "{value}", placeholder: tr(en, "Pergunte ou peça algo ao Orion", "Ask Orion anything"),
@@ -1070,9 +1119,7 @@ fn Composer(ctx: Ctx, ov: layers::Ov) -> Element {
 fn Chat(ctx: Ctx, ov: layers::Ov) -> Element {
     let en = ctx.en;
     let busy = *ctx.busy.read();
-    let msgs = ctx.msgs.read().clone();
-    // movimento reduzido: sem texto em tempo real, só os pontos até a resposta chegar inteira
-    let live = if ctx.look.read().reduced() { String::new() } else { ctx.live.read().clone() };
+    let msgs = ctx.msgs.read();
     rsx! {
         div { class: "chat",
             ChatHead { ex: ctx.ex, link: ctx.link(), en, convs: ctx.convs, active: ctx.active, title: ctx.title, on_home: move |()| new_chat(ctx), on_aviso: move |m: String| layers::show_toast(ov, m) }
@@ -1081,9 +1128,7 @@ fn Chat(ctx: Ctx, ov: layers::Ov) -> Element {
                     for (i, m) in msgs.iter().enumerate() {
                         Bubble { key: "{i}", ctx, index: i, m: m.clone() }
                     }
-                    if busy && !live.is_empty() {
-                        div { class: "mrow bot live", div { class: "txt md", crate::chatmd::ChatMd { text: live.clone(), en } } }
-                    }
+                    if busy { LiveReply { ctx } }
                     if busy { div { class: "typing", i {} i {} i {} } }
                 }
             }
@@ -1094,6 +1139,21 @@ fn Chat(ctx: Ctx, ov: layers::Ov) -> Element {
             }
         }
     }
+}
+
+/// Resposta chegando em fluxo. Fica num componente à parte para que cada pedaço de texto redesenhe só ela,
+/// não a conversa inteira.
+#[component]
+fn LiveReply(ctx: Ctx) -> Element {
+    // movimento reduzido: sem texto em tempo real, só os pontos até a resposta chegar inteira
+    if ctx.look.read().reduced() {
+        return rsx! {};
+    }
+    let text = ctx.live.read().clone();
+    if text.is_empty() {
+        return rsx! {};
+    }
+    rsx! { div { class: "mrow bot live", div { class: "txt md", crate::chatmd::ChatMd { text, en: ctx.en } } } }
 }
 
 /// Refaz o turno a partir do pedido `index`: com texto novo é editar; com o mesmo texto é regenerar.

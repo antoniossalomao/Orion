@@ -36,14 +36,19 @@
 .xtabs[data-sy-pill]::before { top: auto; bottom: 0; height: 1.5px; border-radius: 2px; background: var(--acc); }
 @media (prefers-reduced-motion: reduce) { [data-sy-pill]::before { transition: none !important; } }
 
-/* ---- borda-luz: um ponto de luz percorre a borda do composer enquanto o Orion responde ---- */
-@property --sy-ang { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+/* ---- borda-luz: um ponto de luz percorre a borda do composer enquanto o Orion responde ----
+   O anel (máscara de 1 px) fica parado e só o quadrado com o gradiente cônico gira por dentro. Girar com
+   `transform` fica no compositor; animar o ângulo do gradiente (`@property`) refazia estilo e pintura do
+   composer, com o desfoque de fundo, a cada quadro, durante toda a resposta. */
 .cmp:has(.go.stop) { position: relative; border-color: transparent; }
-.cmp:has(.go.stop)::before { content: ""; position: absolute; inset: -1px; padding: 1px; border-radius: inherit; pointer-events: none;
-  background: conic-gradient(from var(--sy-ang), transparent 0 72%, rgba(110,180,193,.6) 88%, transparent 100%), rgba(255,255,255,.08);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; animation: sy-beam 2.6s linear infinite; }
-@keyframes sy-beam { to { --sy-ang: 360deg; } }
-@media (prefers-reduced-motion: reduce) { .cmp:has(.go.stop)::before { animation: none; background: rgba(255,255,255,.2); } }
+.cmp > .sy-beam { position: absolute; inset: -1px; padding: 1px; border-radius: inherit; pointer-events: none; overflow: hidden;
+  background: rgba(255,255,255,.08);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+.cmp > .sy-beam > i { position: absolute; left: 50%; top: 50%; width: 120%; aspect-ratio: 1; translate: -50% -50%;
+  background: conic-gradient(transparent 0 72%, rgba(110,180,193,.6) 88%, transparent 100%);
+  will-change: transform; animation: sy-beam 2.6s linear infinite; }
+@keyframes sy-beam { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .cmp > .sy-beam { background: rgba(255,255,255,.2); } .cmp > .sy-beam > i { display: none; } }
 
 /* ---- palavras-por-mascara: a saudação do início sobe palavra por palavra ---- */
 .home h1 .w { display: inline-block; animation: sy-word .7s var(--ease-out, ease) both; animation-delay: calc(.08s + var(--i, 0) * .07s); }
