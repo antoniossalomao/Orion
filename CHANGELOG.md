@@ -29,6 +29,7 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 - **Visual dos painéis novos alinhado ao resto do app:** no painel do chat, a aba ativa volta a ter o traço (agora no azul petróleo), "Aprovar tudo" e "Publicar comentário" ficam iguais ao Aprovar do chat, listas vazias aparecem num quadro discreto e o terminal ao vivo perde o anel de foco grosso. Os avisos trocam o âmbar por uma terracota apagada (o amarelo do terminal também), Configurações › Uso pinta a barra a partir de 80%, Aprovações destaca o Aprovar e a contagem de notas da Memória não some mais à direita.
 - **Instalador e primeiro uso mais limpos:** as pastas da etapa "Onde instalar" deixam de aparecer dentro de uma segunda moldura; tamanhos e porcentagens usam a fonte mono; somem os brilhos coloridos dos pontos de estado, do modelo escolhido, da barra de instalação e da palavra ORION.
 - **Configurações com números alinhados:** os valores das barras de Uso e Sistema usam algarismos de largura fixa, para as colunas não dançarem; CSS das Configurações e do primeiro uso sem regras repetidas.
+- **Início mais calmo:** a borda do campo de mensagem deixa de ter gradiente petróleo→índigo e brilho, e só acende no acento ao focar; some a mancha índigo animada atrás da esfera (fica uma luz parada do acento) e o reflexo que corria sem parar pelo seu nome.
 
 ## [0.1.0] — 2026-12-12 · V1
 
