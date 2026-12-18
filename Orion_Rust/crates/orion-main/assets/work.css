@@ -18,12 +18,12 @@
 .wk-btn.wk-primary { background: #45b6cc; border-color: transparent; color: #04151a; font-weight: 500; padding: 8px 17px; }
 .wk-btn.wk-primary:hover:not(:disabled) { background: #5cc2d6; }
 .wk-chip { display: inline-flex; align-items: center; gap: 5px; margin-left: 8px; padding: 1px 9px; border-radius: 99px; font: 400 11.5px/1.7 var(--font); color: var(--ink2); background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.06); }
-.wk-chip.ok { color: var(--ok); background: rgba(116,207,174,.1); border-color: transparent; } .wk-chip.warn { color: var(--warn); background: rgba(230,178,92,.1); border-color: transparent; }
-.wk-chip.err { color: var(--danger); background: rgba(240,124,136,.1); border-color: transparent; } .wk-chip.info { color: #5fb3c4; background: rgba(74,140,153,.12); border-color: transparent; }
+.wk-chip.ok { color: var(--ok); background: rgba(116,207,174,.1); border-color: transparent; } .wk-chip.warn { color: var(--warn); background: rgba(201,138,110,.1); border-color: transparent; }
+.wk-chip.err { color: var(--danger); background: rgba(240,124,136,.1); border-color: transparent; } .wk-chip.info { color: #6aa9b5; background: rgba(74,140,153,.12); border-color: transparent; }
 /* Aprovações */
 .wk-cards { display: flex; flex-direction: column; gap: 10px; }
 .wk-card { padding: 14px 20px 16px; border: 1px solid var(--line2); border-radius: 14px; background: var(--raise); display: flex; flex-direction: column; gap: 10px; }
-.wk-qh { display: flex; align-items: center; gap: 10px; } .wk-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 3px rgba(230,178,92,.14); }
+.wk-qh { display: flex; align-items: center; gap: 10px; } .wk-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 3px rgba(201,138,110,.14); }
 .wk-qtext { font-size: 14.5px; line-height: 1.5; color: var(--ink); } .wk-qtext code, .wk-fields code { font: 400 12.5px var(--mono); padding: 1px 5px; border-radius: 5px; background: rgba(255,255,255,.05); }
 .wk-qscope { font-size: 13px; color: var(--mute); } .wk-qscope .wk-mono { font-size: 12.5px; }
 .wk-fields { display: flex; flex-direction: column; gap: 6px; font-size: 13px; user-select: text; }
@@ -92,3 +92,8 @@
 .wk-btn.wk-primary:hover:not(:disabled) { background: #579ead; }
 .wk-card, .wk-form { background: #15181c; border-color: rgba(255,255,255,.07); box-shadow: 0 10px 26px -18px rgba(0,0,0,.9); }
 .wk-card:hover, .wk-proj:hover { background: #181b20; border-color: rgba(255,255,255,.13); }
+
+/* consistência (18/12/2026): Aprovar é o botão principal, como no cartão do chat; o histórico das rotinas
+   fica em pontos menores e menos saturados */
+.wk-acts .wk-btn.wk-primary { padding: 6px 14px; }
+.wk-runs { gap: 3px; } .wk-runs i { width: 6px; height: 6px; border-radius: 2px; opacity: .8; } .wk-runs i.f { opacity: 1; }

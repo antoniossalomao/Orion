@@ -291,7 +291,7 @@ fn ItemView(
                 for (n, b) in bars.into_iter().enumerate() {
                     div { class: "bar-row", key: "{n}",
                         span { class: "bl", "{b.label}" }
-                        div { class: if b.pct >= 100 { "meter full" } else { "meter" }, i { style: "width:{b.pct}%" } }
+                        div { class: if b.pct >= 100 { "meter full" } else if b.pct >= 80 { "meter hot" } else { "meter" }, i { style: "width:{b.pct}%" } }
                         span { class: "bd", "{b.detail}" }
                     }
                 }

@@ -47,10 +47,10 @@
 .xbtn { align-self: flex-start; display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 8px; border: 1px solid rgba(255,255,255,.09); font-size: 12px; color: var(--ink);
   transition: background .15s, border-color .15s; } .xbtn:hover { background: rgba(255,255,255,.05); border-color: rgba(255,255,255,.16); }
 .xbtn .gi, .xbtn .gi svg { width: 13px; height: 13px; }
-.xbtn.primary { background: linear-gradient(180deg, #5b9faa, #437f8c); border-color: transparent; color: var(--acc-ink); font-weight: 500; }
+.xbtn.primary { background: var(--acc); border-color: transparent; color: #fff; font-weight: 500; } .xbtn.primary:hover:not(:disabled) { background: #579ead; border-color: transparent; }
 .tree { display: flex; flex-direction: column; padding: 2px 0 6px; }
 .xt { display: flex; align-items: center; gap: 4px; padding: 3px 4px; font: 400 12px var(--mono); color: var(--ink2); border-radius: 6px; } .xt.dir { cursor: pointer; } .xt.dir:hover { background: rgba(255,255,255,.04); }
-.xt .ar { width: 14px; flex: none; color: var(--mute); font-size: 9px; } .xt .xnm.mod { color: var(--warn); } .xt .mk { margin-left: 8px; color: var(--warn); font-size: 11px; }
+.xt .ar { width: 14px; flex: none; color: var(--mute); font-size: 9px; } .xt .xnm.mod { color: var(--ink); } .xt .mk { margin-left: 8px; color: var(--acc); font-size: 11px; }
 .xt span:not(.ar):not(.mk) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .xt.ign { opacity: .42; } .xt .nm.hit { color: var(--ink); box-shadow: inset 0 -1px 0 var(--acc-line); }
 .ftools { display: flex; align-items: center; gap: 6px; flex: none; }
@@ -61,12 +61,12 @@
 .ftog:hover { color: var(--ink); background: rgba(255,255,255,.04); } .ftog.on { color: var(--acc); border-color: var(--acc-line); }
 .fnote { display: flex; flex-direction: column; gap: 2px; padding: 0 4px; } .fnote .cut { color: var(--ink2); }
 .gh { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.xpill { padding: 2px 9px; border-radius: 99px; border: 1px solid rgba(255,255,255,.1); font-size: 11.5px; color: var(--ink2); } .xpill.ok { color: var(--ok); border-color: transparent; background: rgba(116,207,174,.12); } .xpill.bad { color: var(--danger); }
+.xpill { padding: 2px 9px; border-radius: 99px; border: 1px solid rgba(255,255,255,.1); font-size: 11.5px; color: var(--ink2); } .xpill.ok { color: var(--ok); border-color: transparent; background: rgba(116,207,174,.1); } .xpill.bad { color: var(--danger); border-color: transparent; background: rgba(240,124,136,.1); }
 .diff { border-radius: 10px; overflow: hidden; border: 1px solid rgba(255,255,255,.05); font: 400 11.5px/1.7 var(--mono); }
 .df { padding: 4px 12px; color: var(--ink2); background: rgba(255,255,255,.03); }
 .dl { padding: 0 12px; white-space: pre; overflow: hidden; text-overflow: ellipsis; color: var(--ink2); } .dl.add { color: #86d9b9; background: rgba(116,207,174,.08); } .dl.del { color: #f2909b; background: rgba(240,124,136,.09); }
 .dact { display: flex; gap: 8px; align-items: center; }
-.term { flex: 1; min-height: 0; display: flex; flex-direction: column; border-radius: 10px; border: 1px solid rgba(255,255,255,.06); overflow: hidden; background: rgba(0,0,0,.2); }
+.term { flex: 1; min-height: 0; display: flex; flex-direction: column; border-radius: 10px; border: 1px solid rgba(255,255,255,.06); overflow: hidden; background: #0b0d10; }
 .tout { flex: 1; min-height: 160px; overflow-y: auto; padding: 10px 12px; font: 400 11.5px/1.7 var(--mono); color: var(--ink2); white-space: pre-wrap; user-select: text; }
 .tin { display: flex; gap: 8px; padding: 8px 12px; border-top: 1px solid rgba(255,255,255,.06); font: 400 11.5px var(--mono); } .tin span { color: var(--acc); }
 .tin input { flex: 1; border: 0; outline: 0; background: none; color: var(--ink); font: inherit; user-select: text; }
@@ -109,18 +109,25 @@
 .dbh .sp { flex: 1; } .dbh .p { color: #86d9b9; } .dbh .m { color: #f2909b; }
 .seg { display: inline-flex; border: 1px solid rgba(255,255,255,.09); border-radius: 7px; overflow: hidden; }
 .seg button { padding: 2px 9px; font-size: 11px; color: var(--mute); transition: background .15s, color .15s; } .seg button:hover { color: var(--ink); }
-.seg button.on { color: var(--ink); background: rgba(91,159,170,.18); } .seg button.on.no { background: rgba(240,124,136,.12); color: #f2909b; }
+.seg button.on { color: var(--ink); background: rgba(74,140,153,.18); } .seg button.on.no { background: rgba(240,124,136,.12); color: #f2909b; }
 
 /* terminal ao vivo (PowerShell no ConPTY, F11.02) */
 .xp.wide { width: 600px; }
 .vbar { display: flex; align-items: center; gap: 8px; flex: none; min-width: 0; } .vbar .sp { flex: 1; } .vbar .xs { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.vdot { width: 7px; height: 7px; border-radius: 99px; background: var(--acc); box-shadow: 0 0 0 3px rgba(91,159,170,.16); flex: none; }
-.vconf { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,.08); background: rgba(255,255,255,.02); }
+.vdot { width: 7px; height: 7px; border-radius: 99px; background: var(--acc); box-shadow: 0 0 0 3px var(--acc-soft); flex: none; }
+.vconf { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,.06); background: rgba(255,255,255,.02); }
 .vconf p { line-height: 1.5; }
-.verr { font-size: 11.5px; color: var(--danger); line-height: 1.5; } .vfim { line-height: 1.5; }
+.verr { margin: 0; padding: 9px 11px; border-radius: 9px; font-size: 12px; color: var(--danger); line-height: 1.5; background: rgba(240,124,136,.07); } .vfim { line-height: 1.5; }
 .vt { flex: 1; min-height: 220px; overflow: hidden; padding: 8px 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,.06); background: #0b0d10; outline: 0;
   font: 400 12px/17px var(--mono); font-variant-ligatures: none; color: #c9d1d9; white-space: pre; user-select: text; cursor: text; }
-.vt:focus { border-color: rgba(91,159,170,.5); }
+.vt:focus { border-color: var(--acc-line); } .vt:focus-visible { box-shadow: none; }
 .vl { height: 17px; overflow: hidden; }
 .vc { background: #c9d1d9; color: #0b0d10; }
 .vt:not(:focus) .vc { background: none; color: inherit; outline: 1px solid rgba(201,209,217,.55); outline-offset: -1px; }
+
+/* ======== consistência das telas novas (automelhoria, 18/12/2026): mesmos tamanhos, mesmo acento e estados
+   vazios iguais em todo o painel. Sem cor nova e sem amarelo. ======== */
+/* filtro de arquivos: campo, Ignorados e atualizar com a mesma altura */
+.ftools > * { height: 30px; } .ftools .ftog, .ftools .xbtn { display: inline-flex; align-items: center; padding-top: 0; padding-bottom: 0; }
+/* vazio do painel: quadro tracejado discreto, como o das páginas (Aprovações, Projetos e Rotinas) */
+.xnone { margin: 2px 0; padding: 20px 14px; text-align: center; line-height: 1.5; border: 1px dashed rgba(255,255,255,.08); border-radius: 12px; }
