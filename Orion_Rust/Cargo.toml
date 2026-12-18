@@ -85,7 +85,9 @@ minisign-verify = "0.2"
 minisign = "0.7"
 
 [profile.release]
-lto = "thin"
+# LTO completo: executável 5% menor que com "thin" (Linux: 75,7 para 71,9 MB), abertura igual; o build
+# de release do zero leva mais (18 para 26 min numa máquina de 4 núcleos). Só o release paga.
+lto = "fat"
 codegen-units = 1
 strip = true
 
