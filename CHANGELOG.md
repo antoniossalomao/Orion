@@ -33,6 +33,7 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 - **Conversa longa abre mais rápido:** o histórico de uma conversa com milhares de mensagens carrega cerca de 10 vezes mais rápido (5 mil mensagens: de 100 ms para 10 ms por página).
 - **Janela mais leve enquanto o Orion responde:** a luz que percorre a borda do campo de mensagem gira de um jeito que a placa de vídeo cuida sozinha, sem redesenhar a janela a cada quadro, e a resposta em fluxo é atualizada no máximo 20 vezes por segundo, juntando os pedaços que chegam juntos. O visual é o mesmo.
 - **Linha do tempo abre na hora:** com a memória da tela ligada, a linha do tempo da semana carrega em uma fração de segundo (100 mil leituras da tela: de 1,3 s para 0,05 s) e o Orion não sobe mais de memória ao abri-la.
+- **Busca de conversas rápida com palavras comuns:** procurar uma palavra que aparece em muitas mensagens deixou de levar segundos (termo em 60 mil mensagens: de 4,5 s para 0,14 s).
 
 ## [0.1.0] — 2026-12-12 · V1
 
