@@ -68,9 +68,13 @@ pub fn erro<T>(status: u16, detail: impl Into<String>) -> ApiResult<T> {
     Err(ApiError::new(status, detail))
 }
 
-/// Confere com regex um campo de entrada (o `pattern` do pydantic).
-pub fn conferir(valor: &str, padrao: &str, campo: &str) -> ApiResult<()> {
-    if regex::Regex::new(padrao).map(|r| r.is_match(valor)).unwrap_or(false) {
+/// Confere com regex um campo de entrada (o `pattern` do pydantic). Cada padrão é compilado uma vez
+/// e guardado: antes cada requisição recompilava a regex.
+pub fn conferir(valor: &str, padrao: &'static str, campo: &str) -> ApiResult<()> {
+    static CACHE: std::sync::LazyLock<parking_lot::Mutex<std::collections::HashMap<&'static str, Option<regex::Regex>>>> =
+        std::sync::LazyLock::new(Default::default);
+    let re = CACHE.lock().entry(padrao).or_insert_with(|| regex::Regex::new(padrao).ok()).clone();
+    if re.is_some_and(|r| r.is_match(valor)) {
         Ok(())
     } else {
         erro(422, format!("{campo}: valor inválido"))
