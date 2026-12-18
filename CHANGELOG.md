@@ -31,6 +31,7 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 - **Configurações com números alinhados:** os valores das barras de Uso e Sistema usam algarismos de largura fixa, para as colunas não dançarem; CSS das Configurações e do primeiro uso sem regras repetidas.
 - **Início mais calmo:** a borda do campo de mensagem deixa de ter gradiente petróleo→índigo e brilho, e só acende no acento ao focar; some a mancha índigo animada atrás da esfera (fica uma luz parada do acento) e o reflexo que corria sem parar pelo seu nome.
 - **Conversa longa abre mais rápido:** o histórico de uma conversa com milhares de mensagens carrega cerca de 10 vezes mais rápido (5 mil mensagens: de 100 ms para 10 ms por página).
+- **Sem âmbar no Segundo plano:** o cartão de tarefa que espera você tinha a borda amarelada que tinha sobrado; agora usa a terracota dos avisos.
 
 ## [0.1.0] — 2026-12-12 · V1
 
