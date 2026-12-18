@@ -466,7 +466,7 @@ pub fn GithubTab(link: Link, en: bool, active: Signal<Option<String>>) -> Elemen
                         p { class: "xs", {tr(en, "Nenhum PR aberto a partir do branch atual", "No open PR from the current branch")} " ({l.branch})." }
                     }
                     if l.prs.is_empty() {
-                        p { class: "xs pad", {tr(en, "Nenhum pull request aberto.", "No open pull requests.")} }
+                        p { class: "xs xnone", {tr(en, "Nenhum pull request aberto.", "No open pull requests.")} }
                     }
                     for p in l.prs.iter() {
                         {
@@ -479,7 +479,7 @@ pub fn GithubTab(link: Link, en: bool, active: Signal<Option<String>>) -> Elemen
                                         if p.rascunho { span { class: "ghp none", i {} {tr(en, "rascunho", "draft")} } }
                                         if Some(p.n) == atual { span { class: "ghp cur", i {} {tr(en, "deste branch", "this branch")} } }
                                     }
-                                    div { class: "xs", "{p.autor} · {p.head} → {p.base} · {p.quando}" }
+                                    div { class: "xs ghmeta", span { class: "ghbr", "{p.autor} · {p.head} → {p.base}" } span { class: "ghwhen", "{p.quando}" } }
                                 }
                             }
                         }

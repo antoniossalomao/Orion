@@ -1,85 +1,50 @@
-# Orion — arquitetura
+# Arquitetura do Orion
 
-> Produto: app nativo Rust de um só executável (`orion.exe`, com o núcleo no processo principal e as janelas em Dioxus/WebView2 como processos filhos ligados por stdin/stdout, sem porta e sem Python). O pacote Python `orion/` e seus testes foram removidos em 20/10/2026 e permanecem no histórico do Git. Os dados pessoais do legado ainda precisam de exportação e verificação antes do descarte do PC. O worker `orion-llama.exe` fica separado; o navegador usa CDP em loopback efêmero, sem servidor HTTP do app. Princípios e onde cada um é imposto: [REGRAS.md](REGRAS.md). Estado e plano canônico: [ORION.md](ORION.md). Melhorias pré-lançamento v1: [ORION_MELHORIAS_PRE_V1.md](ORION.md#melhorias-pre-v1). Roadmap pós-v1: [ORION_MELHORIAS_POS_V1.md](ORION.md#melhorias-pos-v1). Como rodar: [README](../README.md). Detalhes do legado: [ORION_LEGADO.md](https://github.com/antoniossalomao/Orion/blob/165c9166b066f2bb539d985f58c7d14919913e19/Memorias%20Do%20Projeto/ORION_LEGADO.md).
+> Como o Orion é montado: processos, crates, dados, o que sai do computador e os fluxos principais. Estado de cada fase: [ORION.md](ORION.md). Princípios: [REGRAS.md](REGRAS.md). Compilar e testar: [Orion_Rust/README.md](../Orion_Rust/README.md). Histórico da migração: [historico/arquitetura-antiga.md](historico/arquitetura-antiga.md). Pesquisas e modelos: [referencias.md](referencias.md).
 
-## 1. Referência histórica: pacote `orion/` (Python, removido do repositório em 20/10/2026; consulte o Git)
+## Sumário
 
-**Referência histórica (o produto é Rust).** Um processo FastAPI em `127.0.0.1`, com política de ferramentas, memória em SQLite e canais (navegador, Telegram, ponte de desktop).
+1. [Visão geral](#visão-geral)
+2. [Interface](#interface)
+3. [Crates](#crates)
+4. [Detalhes por subsistema](#detalhes-por-subsistema)
+5. [Dados](#dados)
+6. [Saídas para fora do computador](#saídas-para-fora-do-computador)
+7. [Fluxos](#fluxos)
 
-| Área | Módulos | O que faz |
-|---|---|---|
-| Entrada e API | `app.py`, `config.py`, `__main__.py`, `log.py`, `secrets.py`, `doctor.py` | Rotas, WebSocket, configuração (opt-ins e limites), CLI `orion ...`, logs sem segredo, cofre do SO, diagnóstico |
-| Acesso | `auth.py`, `netguard.py` | Senha (PBKDF2), sessão opaca, tokens de dispositivo; barreira de rede para URLs que vêm do modelo |
-| Modelos | `gateway.py`, `provedores.py`, `router.py`, `costs.py`, `saidas.py`, `delegate.py`, `persona.py` | Chat em streaming com fallback e quarentena; provedores diretos; roteamento por tipo de tarefa; cota gratuita; registro de saídas; CLIs delegadas (`claude`, `codex`, `gemini`); identidade versionada |
-| Agente | `agent.py`, `memory/compact.py` | Loop próprio, ferramentas sob política, marcação de conteúdo externo; resumo local de conversas longas |
-| Política | `policy/` (`classes.py`, `engine.py`, `paths.py`, `shell.py`, `approvals.py`, `audit.py`) | Classes de risco, aprovações fora de banda, caminhos protegidos, shell com lista positiva, audit |
-| Memória | `memory/` (`store.py`, `ops.py`, `consolidate.py`, `sleep.py`, `importer.py`, `embedders.py`, `rerank.py`, `eval.py`), `grafo.py`, `fact_routes.py`, `grafo_routes.py` | SQLite com FTS5 e vetores em numpy, fusão RRF; fatos com fonte e data; consolidação, ciclo de sono, importação, reranker desligado, grafo |
-| Ferramentas | `tools/` (`desktop.py`, `system_tools.py`, `documents.py`, `processes.py`, `media.py`, `vision.py`, `web.py`) | Arquivos, comandos, documentos, processos, mídia, janelas, visão, web, todos sob política |
-| Extensões | `skills.py`, `plugins.py`, `extensions/` (`catalogo.py`, `importar.py`, `host.py`, `bundled/`), `mcp_client.py`, `mcp_servidor.py`, `mcp_indice.py` | Skills em texto, plugins com concessão por hash, catálogo local e remoto, cliente e servidor MCP |
-| Canais | `channels/telegram.py`, `ponte/`, `painel.py` | Telegram (texto, voz, foto, botões); ponte de desktop (teclas, captura rápida, colar o aprovado); painel de leitura |
-| Voz e sentidos | `voice.py`, `wake.py` (palavra de ativação e `ClapDetector`), `transcribe.py`, `vision.py`, `screen_memory.py`, `capture.py` | Voz por clique e ao vivo; palavra de ativação e palmas (detecção local); transcrição; OCR local da tela; captura rápida |
-| Visão e presença (E11) | `camera.py`, `visao_cli.py`, `visao_local.py`, `rosto.py`, `presenca.py`, `vigia.py`, `legenda.py`, `tools/camera.py` | Foto sob pedido, visão pelas assinaturas ou local (YOLO ONNX, rótulos sem imagem), rosto local do dono, presença (pausa e cumprimento; bloqueio só confirmado) e legenda ao vivo (Vosk) |
-| Vida pessoal (E10) | `vida.py`, `vida_routes.py` | Finanças locais (gastos, contas, preço), cápsula do tempo, linha do tempo, diário, revisão semanal, escudo de foco, estado pela voz, sonhos e cenários |
-| Rotina e segundo plano | `jobs.py`, `briefing.py`, `agenda.py`, `rotinas.py`, `downloads.py`, `automacao.py`, `tarefas_bg.py`, `research/night.py`, `historicos.py`, `modos.py`, `media_transcribe.py`, `autostart.py` | Lembretes, agendamentos, consolidação, backup; briefing; agenda; rotinas e regras de Downloads concedidas; pesquisa noturna; pânico e não perturbe |
+## Visão geral
 
-A ordem de leitura do código, para quem entra agora: `app.py` (rotas), `policy/engine.py` (decisões), `agent.py` (turno), `memory/store.py` (dados).
+Um só executável em Rust, sem porta aberta e sem Python no produto. O `orion.exe` é o processo principal: carrega o núcleo (agente, política, memória, voz, visão, canais) e abre cada janela como um processo filho em Dioxus (WebView2), que conversa com ele por uma linha JSON por mensagem em stdin/stdout.
 
-## 2. Dados
+```mermaid
+flowchart LR
+    subgraph exe["orion.exe (processo principal)"]
+        core["Núcleo<br/>agente · orion-policy · memória<br/>gateway de modelos · MCP · vault<br/>voz · visão · Telegram · rotinas"]
+        host["Host das janelas<br/>bandeja · atalhos globais"]
+    end
+    main["orion-main<br/>janela principal"] <-- "JSON em stdin/stdout" --> host
+    onb["orion-onboarding<br/>primeiro uso"] <-- "JSON" --> host
+    isl["orion-island<br/>ilha de desktop"] <-- "JSON" --> host
+    host --> core
+    core -- "stdin/stdout, sem rede" --> llama["orion-llama.exe<br/>modelos GGUF (Vulkan)"]
+    core -- "cotas gratuitas e CLIs oficiais" --> nuvem(("Provedores"))
+    setup["Orion Setup.exe<br/>orion-setup"] -. "instala e atualiza" .-> exe
+```
 
-| Onde | O que guarda |
-|---|---|
-| `orion.db` (SQLite, pasta de dados do usuário ou `ORION_DATA_DIR`) | Sessões e mensagens; fatos; documentos e trechos com FTS5 e vetores; arestas do grafo; lembretes, prompts e usuários; `audit` (esquema v3, poda de 90 dias); `external_calls` (esquema v11, sem conteúdo); resumos de sessão; `screen_log` |
-| `auth.db` | Senha em hash, sessões e tokens de dispositivo. Fica **fora** do backup |
-| `orion.db`, tabelas de vida e visão (esquema v23) | `transactions`, `bills`, `price_watch` (finanças, só local); `object_sightings` (rótulos de objetos, 7 dias, sem imagem); `faces` (vetores cifrados, chave no cofre) |
-| `<dados>/backups/` | Backup diário da memória, mantém 7 (`ORION_BACKUP_DIR` aponta para iCloud ou OneDrive) |
-| `<dados>/` (pastas) | `mcp.json`, `plugins/`, `catalogo/`, `rotinas/`, `regras_downloads.yaml`, `capturas/`, `imagens/` |
-| Vault do Obsidian (`ORION_VAULT_DIR`) | Indexado de hora em hora. Escrita só em `00 Inbox`, na pasta de captura, em `03 Recursos/Orion/Memória/` (notas de conversa, diário `ORION_VAULT_DIARIO` e relatório "Você fez", sem sobrescrever) e na nota raiz de projeto `01 Projetos/<Nome>/<Nome>.md` (criada com o projeto, nunca sobrescrita) |
-| `<dados>/projetos/` | Clones de repositórios públicos do GitHub feitos ao criar projeto com `git_url` |
+```
+orion.exe  (processo principal)
+├── núcleo: agente, ferramentas sob orion-policy, memória (orion-store, SQLite/SQLCipher), gateway de
+│   modelos (orion-ai), MCP, vault, jobs, voz e visão, Telegram, bandeja e atalhos globais
+├── janela principal ── orion-main (Configurações em modal: orion-settings) ┐ processos filhos em Dioxus
+├── primeiro uso ───── orion-onboarding                                     │ (WebView2), uma linha JSON por
+└── ilha de desktop ── orion-island                                         ┘ mensagem em stdin/stdout
+orion-llama.exe   worker dos modelos GGUF (Vulkan), sem rede, limitado a 30% da RAM
+Orion Setup.exe   instalador em Dioxus (orion-setup)
+```
 
-## 3. Saídas para fora do computador
+A janela não abre porta: pede ao processo principal, que chama as rotas do núcleo no mesmo processo (`orion_client::net::Api::local`). A tabela de qual janela fala com qual parte do núcleo está em [Orion_Rust/README.md](../Orion_Rust/README.md#como-as-janelas-falam-com-o-núcleo).
 
-Toda chamada a um destino de fora grava uma linha em `external_calls` (sem o conteúdo). Os provedores gratuitos estão listados em `orion/costs.py`.
-
-| Destino | Para quê | Condição |
-|---|---|---|
-| Provedores de modelo (Gemini, Groq, OpenRouter, NVIDIA, Z.ai, Amazon Bedrock, Cohere, Cloudflare Workers AI, Hugging Face, Ollama nuvem, Vercel AI Gateway, Pollinations, SiliconFlow, LLM7, OVHcloud, Kilo Code, AionLabs, Gonka, OpenCode Zen ou endpoint com `url`) | Chat | Ordem em `ORION_PROVEDORES`; cota gratuita; chave com `orion chave <id>` |
-| Groq (Whisper) | Transcrição de voz e de mídia | Python: `ORION_TRANSCRIBE_API_KEY`; Rust: exige também `ORION_TRANSCRIBE_GROQ_FALLBACK=true` |
-| Gemini | Embeddings (`gemini-embedding-001`), visão, voz ao vivo, pesquisa com Google Search | Chave do Google AI Studio; voz ao vivo é opt-in |
-| ElevenLabs | Voz (`ORION_VOICE_TTS_ENGINE=elevenlabs`) e transcrição | Chave `ORION_KEY_ELEVENLABS`; transcrição exige o opt-in de áudio |
-| Deepgram, AssemblyAI, Gladia | Transcrição (`ORION_TRANSCRIBE_PROVIDER`) | Chave `ORION_KEY_<ID>`; exige `ORION_TRANSCRIBE_GROQ_FALLBACK=true` |
-| Jina, Voyage, Cohere | Embeddings (`ORION_EMBED_PROVIDER`) e rerank da memória (`ORION_RERANK_PROVIDER`) | Chave `ORION_KEY_<ID>`; rerank é opt-in |
-| Stability, Pollinations | Imagem (`ORION_IMAGE_PROVIDER`) | Chave `ORION_KEY_<ID>`; só no pedido de imagem |
-| Brave Search | `pesquisar_internet` | Opt-in (`ORION_WEB_TOOLS`) |
-| Open-Meteo (geocoding e previsão) | Tempo de hoje no briefing matinal (F12.07, `orion-core/src/briefing.rs`): sai só o nome da cidade (`ORION_WEATHER_CITY`); voltam números e o código do tempo, escritos pelo próprio Orion | Opt-in (`ORION_BRIEFING_WEATHER`, Configurações › Conectores e automações › Tempo no briefing); fora no pânico; cada uso vai ao registro de saídas |
-| github.com | Clone raso de repositório público ao criar projeto com `git_url` (sem credencial, sem hooks) | Pedido seu na criação do projeto; bloqueado no pânico |
-| api.github.com (F11.05) | Aba GitHub do painel do chat: PRs abertos, CI, arquivos alterados e comentários por linha do repositório `origin` do projeto; publica comentário e resposta que você escreveu (`orion-core/src/github.rs`, rotas `/github/prs…`) | Só ao abrir a aba ou clicar em Publicar; token `ORION_GITHUB_TOKEN` do cofre (D06), sem token só lê repositório público e não comenta; bloqueado no pânico; o que volta só aparece na tela, nunca entra no prompt |
-| Microsoft (edge-tts) | Fala das respostas | Corte com `ORION_VOICE_SPEAK=false`; só o texto da resposta sai |
-| Telegram | Canal do celular | Token e IDs permitidos; default-deny |
-| Servidores MCP (Google Workspace, navegador, outros) | Ferramentas externas | Conforme `mcp.json`; classe de risco do arquivo |
-| CLIs delegadas (`claude -p`, `codex exec`, `gemini -p`) | Tarefa pesada, com as assinaturas oficiais; também o Maestro (plano pelo agente escolhido em Configurações > Terminais, subtarefas por esforço) e os chats do canvas (Claude ou Codex, pasta temporária vazia, sem ferramentas) | Tempo-limite, pasta de trabalho definida, contador diário; no Maestro, plano com CLI só roda depois do botão Aprovar |
-| Modelo local embarcado (`orion-llama.exe`) ou Ollama opcional | Reserva, sem ferramentas e sem saída de dados | `ORION_LOCAL_MODEL_PATH` para GGUF instalado; legado `ORION_LOCAL_MODEL`/loopback |
-| Hugging Face (pesos) | Instalar GGUF, Whisper e modelos de visão | Só seleção explícita no orion-setup; catálogo com revisão, tamanho e SHA-256 fixados |
-| NuGet da Microsoft | ONNX Runtime DirectML e DirectML do motor de visão | Só seleção explícita no instalador; versão, tamanho e SHA-256 fixados |
-| Gateway de visão e CLIs de assinatura (`ORION_VISION_ORDER`) | Foto da câmera (`ver_camera`, `/camera`) e quadros da voz ao vivo, quando ligados | `ORION_CAMERA=true`; `ver_camera` sempre confirma; cada uso vai ao registro de saídas |
-| Pesquisa na web (Brave ou Google, conforme o provedor) | Só o nome do produto cadastrado no monitor de preço | Opt-in (`ORION_WEB_TOOLS`) e cota gratuita; o preço que volta é guardado |
-
-Não saem do computador: finanças, rosto, rótulos de objetos, presença, detecção local e legenda ao vivo.
-
-## 4. Fluxos
-
-- **Mensagem.** Canal (Telegram, navegador, voz) → login → contexto (persona, fatos, memória relevante, histórico, e resumo se a conversa for longa) → agente chama o modelo com as ferramentas → cada pedido passa pela política: leitura roda direto, escrita roda e fica no audit, execução e destrutiva pedem aprovação no próprio canal → resposta em streaming → gravação. Consolidação e resumos rodam depois, em job.
-- **Aprovação.** Cartão no canal, com botão. Vale por 10 minutos, uso único, e só para os argumentos exatos. Voz e frase nunca aprovam.
-- **Voz.** Transcrição (Groq) → texto mostrado antes da resposta → turno comum, com memória, política e audit. A palavra de ativação e as palmas só abrem o microfone ou a janela, e a detecção é local.
-- **Conteúdo externo.** Marcado como dado. Depois de lido, a sessão pede confirmação para escrita, execução e rede com destino escolhido pelo modelo.
-- **Câmera.** Só com pedido seu (`ver_camera`, `/camera`, a paleta ou o botão da voz ao vivo). A foto vai ao modelo de visão, é descartada logo depois e cada uso fica registrado. Vigília e presença são locais: só rótulo, sem imagem, e a tela só é bloqueada com a sua confirmação.
-
-## 5. Código preservado durante a migração
-
-O backend `Orion_Ollama/`, os serviços em `bin/startup/`, os motores de voz antigos e a distribuição PyInstaller foram removidos. O histórico e as instruções antigas continuam no Git e em [ORION_LEGADO.md](https://github.com/antoniossalomao/Orion/blob/165c9166b066f2bb539d985f58c7d14919913e19/Memorias%20Do%20Projeto/ORION_LEGADO.md).
-
-O front HTML/CSS/JS antigo (`Orion_Core/Front_end_Orion/`) e a rota `/ui` foram **removidos em 21/10/2026** (a interface passou a ser o `orion-app` em iced, que por sua vez foi substituído pela janela em Dioxus em 11/12/2026); o histórico fica no Git. O Python de referência (`orion/`, `tests/`, `pyproject.toml`, `uv.lock`) foi removido em 20/10/2026 e fica no histórico do Git. O sidecar (`orion-sidecar`, `Orion_Rust/python/`) foi removido em 20/10/2026: leitura de páginas e navegador guiado são Rust. Scripts de treino/avaliação de voz, benchmark, fixtures MCP e edge-tts ainda usam Python, fora do produto.
-
-## 6. Interface
+## Interface
 
 - **Agora (11/12/2026):** a interface é a janela em Dioxus (`orion-main`, processo filho do `orion.exe`), que fala por linhas JSON em stdin/stdout (`orion_ui::ipc`); o núcleo atende no mesmo processo do `orion.exe` por `orion_client::net::Api::local`, sem socket. A janela em iced (`orion-app`) foi apagada; sem o WebView2 o Orion avisa e encerra. Bandeja e atalhos globais vêm de `orion-platform`.
 - **Senha da janela:** a janela chama o núcleo com o token de admin gerado a cada abertura, dentro do processo. A tela de senha só protege a janela quando o banco está cifrado (SQLCipher trancado); sem cifra, a janela abre direto. Decisão do Antônio em 11/12/2026: fica assim.
@@ -91,11 +56,11 @@ A tela Vida (E10) e a legenda ao vivo (E11) existiam no front antigo, removido e
 
 **Ilha do desktop (atualizada em 11/12/2026):** a ilha é o processo filho `orion-island` (`ORION_ILHA_UI`), aberto por `orion-server/src/ilha.rs` e alimentado por eventos de sessão e contexto. Estados: desktop, cápsula sobre outro app e conversa expandida, com o mesmo compositor e as mesmas ações do chat. Com a ilha aberta, o Face ID da entrada aparece nela (`{"ev":"face"}`) e ela some com o Orion em foco; Ctrl K › "Ocultar a ilha" guarda a escolha em `ilha.json`. `orion-platform::janela` consulta apenas a classe Win32 em primeiro plano e aplica recorte, posição e estilo passivo/interativo no HWND da ilha. Não há captura de conteúdo, persistência de títulos nem saída de rede nova. Voz e palmas seguem os opt-ins; a ilha some antes do login (exceto a leitura do Face ID) e na sessão bloqueada. Primeira versão (18/11/2026) em iced, dentro do `orion-app`; aceite físico no Windows pendente.
 
-## 7. Destino em Rust
+## Crates
 
 O alvo está atingido na estrutura: núcleo, API e UI em Rust, um executável, sem servidor HTTP no uso normal e sem Python no produto. Falta prova no Windows real e as fases F08–F27 do plano.
 
-| Crate existente | Papel real no PR | Limite atual |
+| Crate | Papel | O que falta |
 |---|---|---|
 | `orion-policy` | Classes, aprovações, audit, shell, caminhos e PII | 25 testes portados; `engine` e `injecao_invariantes` ainda sem teste Rust |
 | `orion-store` | SQLite, FTS5, vetores e backup; schema v24 no PR #55 (preferências/referências, feedback, fixadas, prompts e arquivamento seletivo) | SQLCipher por feature; restauração e dados reais ainda exigem aceite |
@@ -108,7 +73,6 @@ O alvo está atingido na estrutura: núcleo, API e UI em Rust, um executável, s
 | `orion-voice` | cpal, energia, palmas, oww-rs, Whisper, AEC3/playback | Sem Silero; wake word final/hardware pendentes |
 | `orion-local` | Catálogo, downloads, protocolo, bundle wake e Job Object | Modelos de visão e gerenciador completo ainda pendentes |
 | `orion-llama` | Worker llama-cpp-2 (Vulkan) separado | Vulkan ainda sem build final validado; CPU real comprovada no CI |
-
 | `orion-vault` | Detecção/parser/scanner/busca em cache/Git e API explícita | Sem gravação automática, comparação de conflitos no chat ou índice incremental local completo |
 | `orion-client` | Cliente `Api` (HTTP ou local), i18n Fluent pt-BR/en, atalhos, preferências da janela, seletores nativos e folha de recuperação; sem biblioteca de interface | Substitui as partes do `orion-app` (iced, apagado em 11/12/2026) que o núcleo usava |
 | `orion-ui` | Base visual e protocolo JSON (`ipc`) das janelas em Dioxus | — |
@@ -122,7 +86,7 @@ O alvo está atingido na estrutura: núcleo, API e UI em Rust, um executável, s
 | `orion-updater` | Feed minisign + SHA-256, `baixar_release`, `.bak`, rollback (`orion update`) | Falta chave, feed publicado e rollback automático |
 | `orion-testkit` | HTTP/embedder/relógio de teste | Somente dev-dependency |
 
-**Ainda não existem como crates:** grafo wgpu (o tema compartilhado é o `orion-ui` e o i18n Fluent fica no `orion-client`), evals, sync e WASM. Telegram usa cliente HTTP próprio no core, sem teloxide, e o MCP também é próprio (sem rmcp), por decisão. Fases e bloqueios completos estão em [ORION.md](ORION.md), seção Auditoria consolidada do PR #30.
+**Ainda não existem como crates:** grafo wgpu (o tema compartilhado é o `orion-ui` e o i18n Fluent fica no `orion-client`), evals, sync e WASM. Telegram usa cliente HTTP próprio no core, sem teloxide, e o MCP também é próprio (sem rmcp), por decisão. O estado de cada fase fica em [ORION.md](ORION.md).
 
 **Implementado em `Orion_Rust/` (PR #30, atualizado em 12/12/2026):** `orion.exe` monta o núcleo no processo (`orion-server/src/appmode.rs`, `Router::oneshot`) e abre a janela principal em Dioxus como filho (`orion_main::host`), atendida por `orion-server/src/janela*.rs`; `--background` fica escondido na bandeja (autostart opt-in) e a instância é única (`orion.lock` + `orion.mostrar`). `orion-platform` mantém bandeja e atalhos no laço de eventos da UI Windows. Fechar a janela esconde; Sair encerra núcleo e escuta. O atualizador é o subcomando `orion update`.
 
@@ -145,6 +109,10 @@ O Git usa índices temporários e plumbing (`hash-object --no-filters`, `update-
 **Distribuição/validação:** o instalador (`orion-setup`) baixa `latest.json` (+ `.minisig`; `latest-cpu/vulkan.json` seguem como cópias para instalações antigas) e `orion.exe`/`orion-llama.exe` do GitHub Releases, conferindo minisign e SHA-256 (`orion_updater::baixar_release`); sem rede, usa a pasta `app` ao lado do setup. Release por tag `v*` em `.github/workflows/release.yml`. Falta o par de chaves e o primeiro release (você). CPU e GGUF passaram no CI; o build Vulkan passou no run `39097948560`, sem prova de GPU. A UI do céu produz RGBA na CPU (`sky.rs`), sem renderer shader compartilhado. Nada disso foi provado num Windows real nem contra as metas de desempenho.
 
 Equivalências de plataforma (Windows | macOS): início automático (registro ou Task Scheduler | LaunchAgent); bandeja (`tray-icon`); teclas globais (`global-hotkey`); área de transferência (`arboard`); notificação (toast | `notify-rust`); cofre (Credential Manager | Keychain); captura de tela (`windows-capture` ou `xcap` | `xcap` ou ScreenCaptureKit); OCR (`Windows.Media.Ocr` | Vision); microfone (`cpal`). Permissões do macOS (Acessibilidade, Gravação de Tela, Microfone) exigem onboarding próprio.
+
+## Detalhes por subsistema
+
+Notas por área, com a data em que foram escritas. Onde citam a janela em iced, vale o mesmo comportamento na janela em Dioxus, que a substituiu em 11/12/2026.
 
 ### Visão local com GPU (02/11/2026)
 
@@ -204,70 +172,6 @@ Backup `*.orion-backup`: envelope ChaCha20-Poly1305 com chave mestra embrulhada 
 
 Importadores trabalham sobre arquivos selecionados e hashes conferidos; MCPs ficam desligados, skills/plugins inativos. Históricos geram trechos/resumos locais e nunca são enviados automaticamente a modelos.
 
-## 8. Referências
-
-### 8.1 Onde estão as pesquisas (no vault, `03 Recursos/Pesquisa Técnica/`)
-
-- **Orion - matriz de portabilidade para Rust:** módulo a módulo, com classes F (fácil), M (médio), D (difícil) e X (sem equivalente).
-- **Repositórios de referência para o Orion em Rust (2026-10-14):** 19 repositórios, com bibliotecas candidatas e referências de arquitetura.
-- **Pesquisa ampla de projetos e bibliotecas em Rust para o Orion (2026-10-14):** organizada por módulo.
-- **Pesquisa ampla II - links de referência em Rust para o Orion (2026-10-14):** mais de 150 links.
-- **Pesquisa ampla III - Hugging Face para o Orion (2026-10-14):** 23 páginas verificadas quanto à licença e ao idioma; cerca de 100 links.
-
-### 8.2 Candidatos em Rust, por área
-
-| Área | Candidatos | Observação |
-|---|---|---|
-| UI | iced (escolhido em 14/10/2026; trocado por Dioxus em 10–11/12/2026), Slint (plano B), egui (referência) | egui descartado para a UI final; PhotoCraft e EffectCraft mostram que egui sustenta app grande com GPU |
-| Grafo | wgpu | Canvas nativo |
-| Memória | rusqlite com FTS5; cel-memory-sqlite (sqlite-vec e FTS) | sqlite-vec não carrega no Python do macOS; validar antes |
-| Embeddings e rerank | fastembed-rs (BGE-M3 denso, esparso e ColBERT, via `ort`) | Comparar com o Python na mesma base |
-| Palavra de ativação | oww-rs (openWakeWord em tract) | Modelo oficial é não comercial (ver 8.3) |
-| VAD | silero (ONNX) | MIT nos espelhos |
-| STT | whisper-rs (whisper.cpp) | Pesos ggml, não GGUF |
-| Áudio | cpal, rubato (reamostragem para 16 kHz) | |
-| Provedores | rust-genai, rig | Licença do rig a confirmar |
-| MCP | rmcp (SDK oficial) | |
-| Telegram | teloxide | |
-| Plataforma | tray-icon, global-hotkey, arboard, notify-rust (mac), windows (toast), keyring | |
-| Captura e automação de janelas | xcap, windows-capture, uiautomation, winocr | |
-| Documentos | pdf-extract, rust_xlsxwriter, calamine | |
-| Código de referência | huggingface/candle (Safetensors, GGUF, GGML), mistral.rs (Candle, API compatível com OpenAI e Anthropic) | kalosm, rust-bert e oxidized-transformers citados, sem análise |
-
-### 8.3 Modelos no Hugging Face (verificados quanto à licença, salvo indicação)
-
-Esta tabela é uma pesquisa de candidatos, não uma lista de modelos instalados. O catálogo distribuído está em `orion-local/src/catalog.json`; o candidato Orion sintético e um smoke GGUF CPU já existem. WER e velocidade dos demais modelos continuam sendo números dos autores, sem validação no notebook.
-
-| Área | Modelo | Licença | Nota |
-|---|---|---|---|
-| STT PT-BR | `nvidia/parakeet-tdt-0.6b-v3` | CC-BY-4.0 | Português incluído, com treino em PT europeu; detecta o idioma; GGUF só via NeMo-Speech.cpp |
-| STT em Rust | `ggerganov/whisper.cpp` (ggml, large-v3-turbo) | MIT | Para `whisper-rs` |
-| STT streaming PT-BR | `ottema/nemotron-3.5-asr-ptbr` | OpenMDW-1.1 | Chunks de 80 ms a 1,12 s; WER normalizado CORAA 20,96 (Whisper large-v3: 25,15) |
-| TTS PT-BR | `hexgrad/Kokoro-82M` (vozes `pf_dora`, `pm_alex`, `pm_santa`) | Apache-2.0 | ONNX só por terceiros |
-| TTS com clonagem | `ResembleAI/Chatterbox-Multilingual-pt-br` | MIT | Clonar só a própria voz ou de quem autorizou |
-| TTS leve | `edwixx/rapido-tts` | Apache-2.0 | 21M parâmetros, uma voz, pesos PyTorch |
-| TTS Piper | `rhasspy/piper-voices`, voz `pt_BR-faber` | MIT (repo); dados CC0 | Biblioteca Piper é GPL (busca) |
-| Palavra de ativação | `davidscripka/openwakeword` | **CC-BY-NC-SA-4.0** | Não comercial; a página liga a licença a datasets de termos restritivos |
-| VAD | `TEN-framework/ten-vad` | Apache-2.0 com condições extras | ONNX, bibliotecas C e WASM; entrada em 16 kHz |
-| VAD (espelhos do Silero) | `deepghs/silero-vad-onnx`, `mijuanlo/silero-vad-onnx` | MIT | Upstream do snakers4 não aberto |
-| Palmas | `andrelgomes/yamnet-onnx` (classe 58, `Clapping`) | Apache-2.0 | Janela de cerca de 1 s (de memória); só confirma uma janela |
-| Teste de palmas | `ashraq/esc50` (classe `clapping`) | CC BY-NC | Só teste local |
-| Embeddings | `BAAI/bge-m3` | MIT | Mais de 100 idiomas; 8192 tokens; denso, esparso e multi-vetor |
-| Embeddings (alternativa) | `Qwen/Qwen3-Embedding-0.6B` | Apache-2.0 (tag) | O cartão GGUF usa "proprietary" nos destaques: conferir |
-| Embeddings não comerciais | `jinaai/jina-embeddings-v3` | CC-BY-NC-4.0 | Fora se houver distribuição |
-| OCR | `ibm-granite/granite-docling-258M` | Apache-2.0 | Saídas DocTags, Markdown e HTML |
-| OCR pesado | `PaddlePaddle/PaddleOCR-VL` | Apache-2.0 (busca) | 0,9B; relato de crash em CPU |
-| LLM local | `HuggingFaceTB/SmolLM3-3B` | Apache-2.0 | Português entre as seis línguas nativas |
-| LLM em português | `TucanoBR/Tucano-2b4` | Apache-2.0 (busca) | |
-| PII antes da nuvem | `jugaadsrl/gliner2-privacy-filter-PII-multi-onnx` | Apache-2.0 | 7 idiomas, incluindo PT; ONNX |
-| Tela (GUI) | `microsoft/OmniParser-v2.0` | AGPL-3.0 no detector padrão; MIT em `icon_detect_v3` e `icon_caption` | Para evitar AGPL, usar o caminho v3 |
-| NER | `urchade/gliner_multi-v2.1` | Apache-2.0 | Sem ONNX oficial na página |
-
-**Licença-alvo decidida (D07): uso pessoal (`LicenseRef-Proprietario`).** Sendo de uso pessoal estrito, os itens não comerciais de pesquisa não bloqueiam a operação local. Em caso de eventual distribuição pública futura, saem: openWakeWord oficial, ESC-50, Jina v3, OmniParser com o detector padrão e modelos de pesquisa acadêmica.
-
-
-Atualização R1 (23/10/2026): o gateway limita conexão, primeira saída e inatividade separadamente, sem abortar streams ativos por duração total. Diagnósticos distinguem cabeçalhos, primeira saída e interrupção; logs incluem somente contagens e duração. Gemini rápido usa esforço baixo; a camada pesada mantém o padrão do modelo.
-
 ### Configurações e recursos nativos (27/10/2026)
 
 `orion-core/runtime_preferences.rs` valida preferências sem segredos em `runtime-preferences.json`; `orion-server/rotas/resources.rs` expõe leitura/gravação autenticada, automações com revisão, backup e ações explícitas de tela/rosto/terminal. As Configurações em Dioxus ligam esses controles pelo `orion-server/src/janela_cfg.rs` (antes, `orion-app/resources.rs`). `appmode` prepara novo núcleo e substitui jobs/escutas no processo, preservando o estado antigo se a preparação falhar; não abre porta para isso.
@@ -277,3 +181,52 @@ Atualização R1 (23/10/2026): o gateway limita conexão, primeira saída e inat
 `orion-store/sources.rs` persiste Fontes no banco e filtra recuperação; o agente filtra as ferramentas relacionadas. `orion-server/native_resources.rs` mantém captura/voz em RAM, com identidade por sessão, parada e limites. Ao vivo chama o gateway sem ferramentas e memória; a transcrição por clique volta ao compositor. A fala Windows usa System.Speech local se edge-tts não estiver instalado. Legendas Windows usam cpal e Whisper internos. Tract/tokenizers executam YOLOv8 e reranker locais na CPU, sem download automático de pesos. n8n foi removido do registro e da configuração.
 
 Na recarga do núcleo, as conexões MCP revisadas são reconstruídas com a mesma configuração, e as revisões ativas de plugins são transportadas apenas em memória. A ativação confere de novo bundle, hash, capacidades e escopo; revogar remove a revisão dessa sessão. A abertura normal do app conserva o fluxo de concessão anterior. A recarga também preserva gateway, classificador de conteúdo externo, diário e limite do compactador aplicados pela recarga da main.
+
+## Dados
+
+| Onde | O que guarda |
+|---|---|
+| `orion.db` (SQLite, pasta de dados do usuário ou `ORION_DATA_DIR`) | Sessões e mensagens; fatos; documentos e trechos com FTS5 e vetores; arestas do grafo; lembretes, prompts e usuários; `audit` (esquema v3, poda de 90 dias); `external_calls` (esquema v11, sem conteúdo); resumos de sessão; `screen_log` |
+| `auth.db` | Senha em hash, sessões e tokens de dispositivo. Fica **fora** do backup |
+| `orion.db`, tabelas de vida e visão (esquema v23) | `transactions`, `bills`, `price_watch` (finanças, só local); `object_sightings` (rótulos de objetos, 7 dias, sem imagem); `faces` (vetores cifrados, chave no cofre) |
+| `<dados>/backups/` | Backup diário da memória, mantém 7 (`ORION_BACKUP_DIR` aponta para iCloud ou OneDrive) |
+| `<dados>/` (pastas) | `mcp.json`, `plugins/`, `catalogo/`, `rotinas/`, `regras_downloads.yaml`, `capturas/`, `imagens/` |
+| Vault do Obsidian (`ORION_VAULT_DIR`) | Indexado de hora em hora. Escrita só em `00 Inbox`, na pasta de captura, em `03 Recursos/Orion/Memória/` (notas de conversa, diário `ORION_VAULT_DIARIO` e relatório "Você fez", sem sobrescrever) e na nota raiz de projeto `01 Projetos/<Nome>/<Nome>.md` (criada com o projeto, nunca sobrescrita) |
+| `<dados>/projetos/` | Clones de repositórios públicos do GitHub feitos ao criar projeto com `git_url` |
+
+## Saídas para fora do computador
+
+Toda chamada a um destino de fora grava uma linha em `external_calls` (sem o conteúdo). Os provedores ficam em `orion-ai/src/provedores.rs`.
+
+| Destino | Para quê | Condição |
+|---|---|---|
+| Provedores de modelo (Gemini, Groq, OpenRouter, NVIDIA, Z.ai, Amazon Bedrock, Cohere, Cloudflare Workers AI, Hugging Face, Ollama nuvem, Vercel AI Gateway, Pollinations, SiliconFlow, LLM7, OVHcloud, Kilo Code, AionLabs, Gonka, OpenCode Zen ou endpoint com `url`) | Chat | Ordem em `ORION_PROVEDORES`; cota gratuita; chave com `orion chave <id>` |
+| Groq (Whisper) | Transcrição de voz e de mídia | Python: `ORION_TRANSCRIBE_API_KEY`; Rust: exige também `ORION_TRANSCRIBE_GROQ_FALLBACK=true` |
+| Gemini | Embeddings (`gemini-embedding-001`), visão, voz ao vivo, pesquisa com Google Search | Chave do Google AI Studio; voz ao vivo é opt-in |
+| ElevenLabs | Voz (`ORION_VOICE_TTS_ENGINE=elevenlabs`) e transcrição | Chave `ORION_KEY_ELEVENLABS`; transcrição exige o opt-in de áudio |
+| Deepgram, AssemblyAI, Gladia | Transcrição (`ORION_TRANSCRIBE_PROVIDER`) | Chave `ORION_KEY_<ID>`; exige `ORION_TRANSCRIBE_GROQ_FALLBACK=true` |
+| Jina, Voyage, Cohere | Embeddings (`ORION_EMBED_PROVIDER`) e rerank da memória (`ORION_RERANK_PROVIDER`) | Chave `ORION_KEY_<ID>`; rerank é opt-in |
+| Stability, Pollinations | Imagem (`ORION_IMAGE_PROVIDER`) | Chave `ORION_KEY_<ID>`; só no pedido de imagem |
+| Brave Search | `pesquisar_internet` | Opt-in (`ORION_WEB_TOOLS`) |
+| Open-Meteo (geocoding e previsão) | Tempo de hoje no briefing matinal (F12.07, `orion-core/src/briefing.rs`): sai só o nome da cidade (`ORION_WEATHER_CITY`); voltam números e o código do tempo, escritos pelo próprio Orion | Opt-in (`ORION_BRIEFING_WEATHER`, Configurações › Conectores e automações › Tempo no briefing); fora no pânico; cada uso vai ao registro de saídas |
+| github.com | Clone raso de repositório público ao criar projeto com `git_url` (sem credencial, sem hooks) | Pedido seu na criação do projeto; bloqueado no pânico |
+| api.github.com (F11.05) | Aba GitHub do painel do chat: PRs abertos, CI, arquivos alterados e comentários por linha do repositório `origin` do projeto; publica comentário e resposta que você escreveu (`orion-core/src/github.rs`, rotas `/github/prs…`) | Só ao abrir a aba ou clicar em Publicar; token `ORION_GITHUB_TOKEN` do cofre (D06), sem token só lê repositório público e não comenta; bloqueado no pânico; o que volta só aparece na tela, nunca entra no prompt |
+| Microsoft (edge-tts) | Fala das respostas | Corte com `ORION_VOICE_SPEAK=false`; só o texto da resposta sai |
+| Telegram | Canal do celular | Token e IDs permitidos; default-deny |
+| Servidores MCP (Google Workspace, navegador, outros) | Ferramentas externas | Conforme `mcp.json`; classe de risco do arquivo |
+| CLIs delegadas (`claude -p`, `codex exec`, `gemini -p`) | Tarefa pesada, com as assinaturas oficiais; também o Maestro (plano pelo agente escolhido em Configurações > Terminais, subtarefas por esforço) e os chats do canvas (Claude ou Codex, pasta temporária vazia, sem ferramentas) | Tempo-limite, pasta de trabalho definida, contador diário; no Maestro, plano com CLI só roda depois do botão Aprovar |
+| Modelo local embarcado (`orion-llama.exe`) ou Ollama opcional | Reserva, sem ferramentas e sem saída de dados | `ORION_LOCAL_MODEL_PATH` para GGUF instalado; legado `ORION_LOCAL_MODEL`/loopback |
+| Hugging Face (pesos) | Instalar GGUF, Whisper e modelos de visão | Só seleção explícita no orion-setup; catálogo com revisão, tamanho e SHA-256 fixados |
+| NuGet da Microsoft | ONNX Runtime DirectML e DirectML do motor de visão | Só seleção explícita no instalador; versão, tamanho e SHA-256 fixados |
+| Gateway de visão e CLIs de assinatura (`ORION_VISION_ORDER`) | Foto da câmera (`ver_camera`, `/camera`) e quadros da voz ao vivo, quando ligados | `ORION_CAMERA=true`; `ver_camera` sempre confirma; cada uso vai ao registro de saídas |
+| Pesquisa na web (Brave ou Google, conforme o provedor) | Só o nome do produto cadastrado no monitor de preço | Opt-in (`ORION_WEB_TOOLS`) e cota gratuita; o preço que volta é guardado |
+
+Não saem do computador: finanças, rosto, rótulos de objetos, presença, detecção local e legenda ao vivo.
+
+## Fluxos
+
+- **Mensagem.** Canal (Telegram, navegador, voz) → login → contexto (persona, fatos, memória relevante, histórico, e resumo se a conversa for longa) → agente chama o modelo com as ferramentas → cada pedido passa pela política: leitura roda direto, escrita roda e fica no audit, execução e destrutiva pedem aprovação no próprio canal → resposta em streaming → gravação. Consolidação e resumos rodam depois, em job.
+- **Aprovação.** Cartão no canal, com botão. Vale por 10 minutos, uso único, e só para os argumentos exatos. Voz e frase nunca aprovam.
+- **Voz.** Transcrição (Groq) → texto mostrado antes da resposta → turno comum, com memória, política e audit. A palavra de ativação e as palmas só abrem o microfone ou a janela, e a detecção é local.
+- **Conteúdo externo.** Marcado como dado. Depois de lido, a sessão pede confirmação para escrita, execução e rede com destino escolhido pelo modelo.
+- **Câmera.** Só com pedido seu (`ver_camera`, `/camera`, a paleta ou o botão da voz ao vivo). A foto vai ao modelo de visão, é descartada logo depois e cada uso fica registrado. Vigília e presença são locais: só rótulo, sem imagem, e a tela só é bloqueada com a sua confirmação.

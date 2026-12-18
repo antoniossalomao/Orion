@@ -25,7 +25,9 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 
 ### Mudado
 
-- **Instalador e primeiro uso mais limpos:** as pastas da etapa "Onde instalar" deixam de aparecer dentro de uma segunda moldura; tamanhos e porcentagens usam a fonte mono; somem os brilhos coloridos dos pontos de estado, do modelo escolhido e da barra de instalação. Aviso deixa de ser amarelo e passa a cinza claro, com o motivo escrito ao lado.
+- **Documentação refeita:** README novo, com recursos, telas, instalação, arquitetura e roadmap; a pasta `docs/` ganhou índice, guias (instalação, uso, configuração, linha de comando, desenvolvimento), roadmap, decisões (uma ADR por arquivo) e histórico. O `ORION.md` voltou a ser um resumo do estado atual, e a `ARQUITETURA.md` começa pelo que existe hoje.
+- **Visual dos painéis novos alinhado ao resto do app:** no painel do chat, a aba ativa volta a ter o traço (agora no azul petróleo), "Aprovar tudo" e "Publicar comentário" ficam iguais ao Aprovar do chat, listas vazias aparecem num quadro discreto e o terminal ao vivo perde o anel de foco grosso. Os avisos trocam o âmbar por uma terracota apagada (o amarelo do terminal também), Configurações › Uso pinta a barra a partir de 80%, Aprovações destaca o Aprovar e a contagem de notas da Memória não some mais à direita.
+- **Instalador e primeiro uso mais limpos:** as pastas da etapa "Onde instalar" deixam de aparecer dentro de uma segunda moldura; tamanhos e porcentagens usam a fonte mono; somem os brilhos coloridos dos pontos de estado, do modelo escolhido, da barra de instalação e da palavra ORION.
 
 ## [0.1.0] — 2026-12-12 · V1
 
@@ -142,7 +144,7 @@ Primeira versão usável no Windows: um executável em Rust (`orion.exe`) com o 
 
 ## Antes da 0.1.0
 
-O Orion começou em Python (outubro de 2026) e foi reescrito em Rust a partir do PR #30 (outubro a novembro de 2026): núcleo, memória em SQLite, política de ferramentas, MCP, voz, visão, instalador e atualizador. O histórico completo está nos PRs #1 a #137 e no registro de decisões de [ORION.md](docs/ORION.md#decisões).
+O Orion começou em Python (outubro de 2026) e foi reescrito em Rust a partir do PR #30 (outubro a novembro de 2026): núcleo, memória em SQLite, política de ferramentas, MCP, voz, visão, instalador e atualizador. O histórico completo está nos PRs #1 a #137 e no registro de decisões de [ORION.md](docs/decisoes/registro.md).
 
 [Não lançado]: https://github.com/antoniossalomao/Orion/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/antoniossalomao/Orion/releases/tag/v0.1.0

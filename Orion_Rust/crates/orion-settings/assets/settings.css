@@ -63,7 +63,7 @@
 
 .badge { padding: 2px 9px; border-radius: 99px; border: 1px solid rgba(255,255,255,.1); font-size: 10.5px; color: var(--ink2); white-space: nowrap; }
 .badge.ok { color: var(--ok); border-color: rgba(116,207,174,.3); }
-.badge.warn { color: var(--warn); border-color: rgba(230,178,92,.3); }
+.badge.warn { color: var(--warn); border-color: rgba(201,138,110,.3); }
 
 /* o interruptor do instalador (.sw) fica sem texto: botão com a mesma aparência */
 button.sw { padding: 0; }
@@ -75,6 +75,7 @@ button.sw { padding: 0; }
 .bl { font-size: 12.5px; } .bd { font-size: 11px; color: var(--mute); text-align: right; white-space: nowrap; }
 .meter { height: 3px; border-radius: 3px; background: rgba(255,255,255,.07); overflow: hidden; }
 .meter i { display: block; height: 100%; border-radius: 3px; background: var(--ink2); }
+.meter.hot i { background: var(--warn); }
 .meter.full i { background: var(--danger); }
 
 .stat { display: flex; align-items: baseline; gap: 10px; padding: 4px 0 10px; }

@@ -124,7 +124,7 @@ html, body, #main { height: 100%; }
 .tool { display: flex; align-items: center; gap: 9px; font-size: 11.5px; color: var(--mute); min-width: 0; }
 .tool .dot { width: 5px; height: 5px; box-shadow: none; opacity: .8; } .tool .dot.run { background: var(--acc); animation: pulse 1.2s infinite; }
 .tn { color: var(--ink2); flex: none; } .td { font: 400 10.5px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.appr { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 14px; padding: 12px 14px; border: 1px solid rgba(230,178,92,.28); border-radius: 12px; background: rgba(230,178,92,.045); }
+.appr { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 14px; padding: 12px 14px; border: 1px solid rgba(201,138,110,.28); border-radius: 12px; background: rgba(201,138,110,.045); }
 .at { min-width: 0; display: flex; flex-direction: column; gap: 2px; } .at b { font: 500 12.5px var(--font); } .at small { font: 400 10.5px var(--mono); color: var(--mute); overflow: hidden; text-overflow: ellipsis; }
 .ab { display: flex; gap: 4px; flex: none; }
 .res { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; } .res .gi, .res .gi svg { width: 13px; height: 13px; }
@@ -198,7 +198,7 @@ button:focus-visible, [role="menuitem"]:focus-visible { outline: 2px solid var(-
 
 /* ---- chat: mensagens novas sobem, aprovação pendente pulsa a borda uma vez ---- */
 .appr { animation: appr-in .6s var(--ease-out, var(--ease)) both; }
-@keyframes appr-in { 0% { opacity: 0; transform: translateY(6px); box-shadow: 0 0 0 0 rgba(230,178,92,0); } 60% { opacity: 1; transform: none; box-shadow: 0 0 0 4px rgba(230,178,92,.1); } 100% { box-shadow: 0 0 0 0 rgba(230,178,92,0); } }
+@keyframes appr-in { 0% { opacity: 0; transform: translateY(6px); box-shadow: 0 0 0 0 rgba(201,138,110,0); } 60% { opacity: 1; transform: none; box-shadow: 0 0 0 4px rgba(201,138,110,.1); } 100% { box-shadow: 0 0 0 0 rgba(201,138,110,0); } }
 .go:not(:disabled):hover { box-shadow: 0 8px 20px -8px rgba(74,140,153,.85); }
 .bub { transition: background .2s, border-color .2s; } .mrow.user:hover .bub { border-color: rgba(255,255,255,.09); }
 /* foco: fica só o anel da camada comum (orion-ui/motion.css), sem contorno dobrado */
@@ -339,3 +339,9 @@ button:focus-visible, [role="menuitem"]:focus-visible { outline: none; }
 .rev-p { font: 400 10.5px var(--mono); color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
 .rev-x { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rev-more { font-size: 10.5px; color: var(--mute); padding-left: 15px; }
+
+/* Memória (18/12/2026): a faixa de filtros só rolava de lado e a contagem sumia à direita. Chips um pouco mais
+   compactos e, se ainda não couber, a faixa quebra em duas linhas em vez de esconder a contagem */
+.content .mem .top { flex-wrap: wrap; overflow: visible; row-gap: 6px; }
+.content .mem .top .flt { height: 30px; padding: 0 10px; font-size: 12.5px; gap: 6px; }
+.content .mem .search { height: 34px; }
