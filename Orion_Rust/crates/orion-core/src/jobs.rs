@@ -870,8 +870,9 @@ impl JobRunner {
         let principal = async {
             loop {
                 tokio::time::sleep(std::time::Duration::from_secs_f64(tick_s)).await;
-                let rel = self.tick().await;
+                let rel = rodada_protegida(self.tick()).await;
                 if !rel.erros.is_empty() {
+                    *self.ultimos_erros.lock() = rel.erros.clone();
                     tracing::warn!("jobs com erro: {}", rel.erros.join("; "));
                 }
             }
@@ -886,5 +887,30 @@ impl JobRunner {
             }
         };
         tokio::join!(principal, tela);
+    }
+}
+
+/// Uma rodada que entra em pânico (consolidação, sono, pesquisa: partes assíncronas fora do
+/// `spawn_blocking`) vira erro no relatório em vez de matar o laço: sem isto, lembretes e
+/// agendamentos paravam em silêncio até reabrir o Orion.
+async fn rodada_protegida(rodada: impl std::future::Future<Output = TickReport>) -> TickReport {
+    use futures::FutureExt;
+    std::panic::AssertUnwindSafe(rodada).catch_unwind().await.unwrap_or_else(|p| {
+        let motivo = p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_default();
+        tracing::error!("rodada dos jobs entrou em pânico: {motivo}");
+        TickReport { erros: vec!["rodada interrompida por uma falha interna; a próxima segue normal".into()], ..Default::default() }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn rodada_em_panico_vira_erro_e_o_laco_segue() {
+        let rel = rodada_protegida(async { panic!("falha interna") }).await;
+        assert_eq!(rel.erros.len(), 1);
+        let ok = rodada_protegida(async { TickReport { lembretes: 2, ..Default::default() } }).await;
+        assert!(ok.erros.is_empty() && ok.lembretes == 2);
     }
 }
