@@ -49,4 +49,4 @@ jobs:
           key: pr-check
           cache-on-failure: true
       - name: cargo clippy
-        run: cargo clippy --locked --workspace --all-targets --keep-going
+        run: cargo clippy --locked --workspace --all-targets --keep-going -- -D warnings

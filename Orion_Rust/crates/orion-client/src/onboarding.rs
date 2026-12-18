@@ -147,12 +147,12 @@ pub fn confirm(text: &str) -> bool {
         use std::os::windows::process::CommandExt;
         let text = text.replace('\'', "''");
         let script = format!("Add-Type -AssemblyName System.Windows.Forms; $r=[System.Windows.Forms.MessageBox]::Show('{text}','Orion','YesNo','Warning'); [Console]::Write($r)");
-        return system_command("powershell.exe")
+        system_command("powershell.exe")
             .creation_flags(0x08000000)
             .args(["-NoProfile", "-STA", "-Command", &script])
             .output()
             .map(|o| o.status.success() && String::from_utf8_lossy(&o.stdout).trim() == "Yes")
-            .unwrap_or(false);
+            .unwrap_or(false)
     }
     #[cfg(not(windows))]
     {
