@@ -42,6 +42,8 @@ pub struct PrItem {
     pub head: String,
     pub sha: String,
     pub base: String,
+    /// PR de fork: o branch de mesmo nome não é o do projeto.
+    pub fork: bool,
     pub rascunho: bool,
     pub quando: String,
     pub url: String,
@@ -58,6 +60,7 @@ impl PrItem {
             head: s(v, "head"),
             sha: s(v, "sha"),
             base: s(v, "base"),
+            fork: v["fork"].as_bool().unwrap_or(false),
             rascunho: v["rascunho"].as_bool().unwrap_or(false),
             quando: data_curta(&s(v, "atualizado")),
             url: s(v, "url"),
@@ -88,7 +91,7 @@ impl Lista {
 
     /// PR aberto a partir do branch atual do projeto.
     pub fn do_branch(&self) -> Option<&PrItem> {
-        (!self.branch.is_empty()).then(|| self.prs.iter().find(|p| p.head == self.branch)).flatten()
+        (!self.branch.is_empty()).then(|| self.prs.iter().find(|p| p.head == self.branch && !p.fork)).flatten()
     }
 }
 
@@ -286,6 +289,11 @@ pub fn GithubTab(link: Link, en: bool, active: Signal<Option<String>>) -> Elemen
         let _ = active.read();
         aberto.set(None);
         alvo.set(None);
+    });
+    // outro PR (ou a lista): o erro de um comentário anterior não fica na tela
+    use_effect(move || {
+        let _ = aberto.read();
+        aviso.set(String::new());
     });
 
     let l_abrir = link.clone();
