@@ -272,12 +272,13 @@ impl Store {
             let (pred, (p, inc)) = clause(coluna);
             let ids = {
                 let c = self.conn();
-                let carregar = || -> Vec<(i64, Vec<u8>)> {
+                // erro na leitura não vira índice vazio guardado: a próxima busca tenta de novo
+                let carregar = || -> Option<Vec<(i64, Vec<u8>)>> {
                     let sql = format!("SELECT v.ref_id,v.embedding FROM vectors v{join} WHERE v.kind=? AND {pred}");
-                    let Ok(mut st) = c.prepare(&sql) else { return vec![] };
-                    st.query_map(params![kind.as_str(), p, inc], |r| Ok((r.get(0)?, r.get(1)?)))
-                        .map(|rows| rows.filter_map(|r| r.ok()).collect())
-                        .unwrap_or_default()
+                    let lido = c.prepare(&sql).and_then(|mut st| {
+                        st.query_map(params![kind.as_str(), p, inc], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()
+                    });
+                    lido.map_err(|e| tracing::warn!("vetores de {} não carregaram: {e}", kind.as_str())).ok()
                 };
                 self.index.lock().topk(&cache_key, &consulta, amplo, carregar)
             };
