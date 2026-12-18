@@ -496,6 +496,15 @@ fn iniciar_fundo(st: &estado::Estado) -> Option<tokio::task::JoinHandle<()>> {
     if let Some(e) = &st.escuta {
         e.start();
     }
+    if let Some(ex) = &st.executor_rotinas {
+        let mut lacos = st.rotinas_fundo.lock();
+        for h in lacos.drain(..) { h.abort(); }
+        lacos.push(estado::relogio_de_rotinas(st.rotinas.clone(), ex.clone(), st.ops.clone()));
+        lacos.push(estado::vigia_de_pastas(st.rotinas.clone(), ex.clone(), st.ops.clone()));
+    }
+    if let Some(tb) = &st.tarefas_bg {
+        tb.retomar_fila();
+    }
     if let Some(j) = st.jobs.clone() {
         let handle=tokio::spawn(j.run_forever(st.settings.jobs_tick_s));
         if let Some(old)=st.background_jobs.lock().replace(handle) { old.abort(); }
@@ -508,6 +517,10 @@ async fn encerrar_fundo(st: &estado::Estado, tarefa_telegram: Option<tokio::task
     if let Some(stop)=st.caption_stop.lock().take(){stop();}
     if let Some(task)=st.background_jobs.lock().take() { task.abort(); }
     if let Some(task)=st.vault_sync_task.lock().take() { task.abort(); }
+    for task in st.rotinas_fundo.lock().drain(..) { task.abort(); }
+    if let Some(tb) = &st.tarefas_bg {
+        tb.encerrar();
+    }
     if let Some(e) = &st.escuta {
         e.stop();
     }
