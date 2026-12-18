@@ -384,11 +384,21 @@ impl TelegramChannel {
     // ── laço principal ────────────────────────────────────────────────────
     /// Roda até ser cancelado. Token inválido encerra (nada a tentar de novo).
     pub async fn run(self: Arc<Self>) {
-        let eu = match self.api("getMe", json!({})).await {
-            Ok(e) => e,
-            Err(e) => {
-                tracing::error!("telegram não iniciou: {e}");
-                return;
+        // sem rede na abertura (Windows recém-ligado, Wi-Fi ainda conectando) o canal tenta de novo com
+        // espera crescente em vez de ficar fora até reabrir o Orion; só o token recusado encerra
+        let mut espera = 2.0f64;
+        let eu = loop {
+            match self.api("getMe", json!({})).await {
+                Ok(e) => break e,
+                Err(e) if e.codigo == Some(401) => {
+                    tracing::error!("telegram não iniciou: token recusado; canal encerrado");
+                    return;
+                }
+                Err(e) => {
+                    tracing::warn!("telegram ainda não iniciou: {e}; nova tentativa em {espera:.0}s");
+                    tokio::time::sleep(Duration::from_secs_f64(espera)).await;
+                    espera = (espera * 2.0).min(60.0);
+                }
             }
         };
         tracing::info!("telegram: bot @{}, {} usuário(s) permitido(s)", eu["username"].as_str().unwrap_or("?"), self.allowed.len());
