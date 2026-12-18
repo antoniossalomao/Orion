@@ -686,6 +686,8 @@ pub fn revisar(pasta: &Path, escopo: Escopo, pode_ler: &dyn Fn(&Path) -> bool) -
         notas.push("O comando roda git add antes do commit: a revisão incluiu alterações ainda não preparadas e arquivos novos.".into());
     }
 
+    // conjunto: com uma pasta grande sem .gitignore (node_modules), procurar numa lista era quadrático
+    let novos_set: BTreeSet<&str> = novos.iter().map(String::as_str).collect();
     for arq in &arquivos {
         if let Some((sev, regra, msg)) = arquivo_sensivel(arq) {
             c.add(sev, "seguranca", regra, arq, None, msg, None);
@@ -693,7 +695,7 @@ pub fn revisar(pasta: &Path, escopo: Escopo, pode_ler: &dyn Fn(&Path) -> bool) -
         let tamanho = std::fs::symlink_metadata(raiz.join(arq)).map(|m| m.len()).unwrap_or(0);
         if tamanho > ARQUIVO_GRANDE {
             c.add(Severidade::Alto, "qualidade", "arquivo_grande", arq, None, &format!("arquivo de {:.1} MB; considere Git LFS", tamanho as f64 / 1_048_576.0), None);
-        } else if (binarios.contains(arq) || novos.contains(arq)) && binario_compilado(arq) {
+        } else if binario_compilado(arq) && (binarios.contains(arq) || novos_set.contains(arq.as_str())) {
             c.add(Severidade::Aviso, "qualidade", "binario", arq, None, "binário compilado ou compactado no commit", None);
         }
     }

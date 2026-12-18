@@ -26,6 +26,9 @@ const MAX_CI_LISTA: usize = 10;
 /// Arquivos do diff mostrados por PR e linhas por arquivo.
 const MAX_ARQUIVOS: usize = 100;
 const MAX_LINHAS: usize = 1500;
+/// Linhas de diff no PR inteiro: 100 arquivos de 1500 linhas viravam 150 mil linhas na tela e cada tecla
+/// no comentário redesenhava tudo.
+const MAX_LINHAS_PR: usize = 6000;
 /// Corpo do PR e do comentário mostrados na tela.
 const MAX_CORPO: usize = 6000;
 /// Comentário novo: o GitHub aceita mais, o painel não precisa.
@@ -151,6 +154,9 @@ pub struct Pr {
     pub head: String,
     pub sha: String,
     pub base: String,
+    /// O branch do PR mora noutro repositório (fork, ou o fork já apagado): o `head` com o mesmo nome
+    /// do seu branch (quase sempre `main`) não é o seu.
+    pub fork: bool,
     pub rascunho: bool,
     pub atualizado: String,
     pub url: String,
@@ -293,6 +299,10 @@ pub fn pr_de(v: &Value) -> Pr {
         head: s(&v["head"], "ref"),
         sha: s(&v["head"], "sha"),
         base: s(&v["base"], "ref"),
+        fork: {
+            let (h, b) = (s(&v["head"]["repo"], "full_name"), s(&v["base"]["repo"], "full_name"));
+            h.is_empty() || !h.eq_ignore_ascii_case(&b)
+        },
         rascunho: v["draft"].as_bool().unwrap_or(false),
         atualizado: s(v, "updated_at"),
         url: url_github(v, "html_url"),
@@ -398,8 +408,16 @@ pub fn arquivos_de(v: &Value) -> Vec<Arquivo> {
         .map(|a| {
             a.iter()
                 .take(MAX_ARQUIVOS)
-                .map(|f| {
-                    let (linhas, cortado) = f["patch"].as_str().map(linhas_do_patch).unwrap_or((vec![], true));
+                .scan(MAX_LINHAS_PR, |resta, f| {
+                    let (mut linhas, mut cortado) = f["patch"].as_str().map(linhas_do_patch).unwrap_or((vec![], true));
+                    if linhas.len() > *resta {
+                        linhas.truncate(*resta);
+                        cortado = true;
+                    }
+                    *resta -= linhas.len();
+                    Some((f, linhas, cortado))
+                })
+                .map(|(f, linhas, cortado)| {
                     Arquivo {
                         caminho: s(f, "filename"),
                         estado: s(f, "status"),
@@ -531,7 +549,7 @@ impl Github {
     pub async fn prs(&self, repo: &Repo, branch: &str) -> Result<Vec<Pr>, GhError> {
         let v = self.get(&format!("{}/pulls?state=open&sort=updated&direction=desc&per_page={MAX_PRS}", Self::raiz(repo)), "github_prs").await?;
         let mut prs: Vec<Pr> = v.as_array().map(|a| a.iter().map(pr_de).collect()).unwrap_or_default();
-        let ler: Vec<usize> = prs.iter().enumerate().filter(|(i, p)| (self.autenticado() && *i < MAX_CI_LISTA) || (!branch.is_empty() && p.head == branch)).map(|(i, _)| i).collect();
+        let ler: Vec<usize> = prs.iter().enumerate().filter(|(i, p)| (self.autenticado() && *i < MAX_CI_LISTA) || (!branch.is_empty() && p.head == branch && !p.fork)).map(|(i, _)| i).collect();
         let cis = futures::future::join_all(ler.iter().map(|&i| self.ci(repo, &prs[i].sha))).await;
         for (i, c) in ler.into_iter().zip(cis) {
             prs[i].ci = c.map(|c| c.estado).unwrap_or_default();
