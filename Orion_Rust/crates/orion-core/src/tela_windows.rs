@@ -4,14 +4,14 @@
 //! Com captura a cada 5 segundos, abrir um PowerShell por pergunta (tela bloqueada, título, programa,
 //! captura) levaria mais que o próprio intervalo. Aqui tudo é chamada direta ao Windows:
 //!
-//! - a tela é copiada para a memória (GDI) e lida pelo `Windows.Media.Ocr` do próprio sistema. A
+//! - a janela em foco é copiada para a memória (GDI) e lida pelo `Windows.Media.Ocr` do próprio sistema. A
 //!   imagem nunca vai para o disco nem para fora: vive só neste processo, durante a leitura;
 //! - se os pixels não mudaram desde o último quadro, o OCR nem roda (guarda-se só um resumo numérico
 //!   dos pixels, nunca a imagem);
 //! - o motor usa os idiomas do perfil do Windows; sem pacote de idioma de OCR, quem chama cai no
 //!   tesseract;
-//! - telas maiores que o limite do motor (`OcrEngine::MaxImageDimension`), como dois monitores lado a
-//!   lado, são lidas em blocos desse tamanho, sem reduzir, para o texto pequeno continuar legível.
+//! - telas maiores que o limite do motor (`OcrEngine::MaxImageDimension`), como uma janela esticada em
+//!   dois monitores, são lidas em blocos desse tamanho, sem reduzir, para o texto pequeno continuar legível.
 //!
 //! Fora do Windows, tudo devolve "não sei" (`None` ou `Quadro::Indisponivel`) e quem chama usa os
 //! comandos do sistema.
@@ -32,7 +32,7 @@ pub enum Quadro {
     Indisponivel,
 }
 
-/// Copia a tela inteira para a memória e lê o texto. `anterior` guarda o resumo dos pixels do último
+/// Copia a janela em foco para a memória e lê o texto. `anterior` guarda o resumo dos pixels do último
 /// quadro para pular o OCR quando nada mudou.
 pub fn ler_tela(anterior: &Mutex<u64>) -> Quadro {
     #[cfg(windows)]
@@ -133,7 +133,7 @@ mod imp {
         Security::Cryptography::CryptographicBuffer,
         Storage::{FileAccessMode, StorageFile},
         Win32::{
-            Foundation::CloseHandle,
+            Foundation::{CloseHandle, RECT},
             Graphics::Gdi::{
                 BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CAPTUREBLT, DIB_RGB_COLORS,
                 SRCCOPY,
@@ -144,9 +144,10 @@ mod imp {
                 WinRT::{RoInitialize, RO_INIT_MULTITHREADED},
             },
             UI::{
+                HiDpi::{SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2},
                 Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO},
                 WindowsAndMessaging::{
-                    GetForegroundWindow, GetSystemMetrics, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+                    GetForegroundWindow, GetSystemMetrics, GetWindowRect, IsIconic, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
                     SM_YVIRTUALSCREEN,
                 },
             },
@@ -224,11 +225,36 @@ mod imp {
         unsafe { GetLastInputInfo(&mut info) }.as_bool().then_some(info.dwTime)
     }
 
-    /// Pixels da tela inteira (todos os monitores) em BGRA, com alfa opaco.
+    /// Pixels só da janela em foco (recortada pela área dos monitores) em BGRA, com alfa opaco.
+    ///
+    /// As exclusões (lista, janela privada, programa) olham a janela em foco: copiar a tela inteira
+    /// levaria ao OCR o cofre de senhas ou a aba InPrivate aberta no outro monitor (REGRAS.md: memória
+    /// da tela: só texto, local e com opt-in).
     fn copiar_tela() -> Option<(Vec<u8>, u32, u32)> {
         unsafe {
-            let (x, y) = (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN));
-            let (largura, altura) = (GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN));
+            // pixels físicos: o processo não declara DPI e, com escala de 125% ou 150%, a cópia saía
+            // cortada (só o canto de cima à esquerda)
+            let antes = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+            let r = copiar_janela_em_foco();
+            if !antes.is_invalid() {
+                SetThreadDpiAwarenessContext(antes);
+            }
+            r
+        }
+    }
+
+    unsafe fn copiar_janela_em_foco() -> Option<(Vec<u8>, u32, u32)> {
+        unsafe {
+            let janela = GetForegroundWindow();
+            if janela.0.is_null() || IsIconic(janela).as_bool() {
+                return None;
+            }
+            let mut r = RECT::default();
+            GetWindowRect(janela, &mut r).ok()?;
+            let (vx, vy) = (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN));
+            let (vl, va) = (GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN));
+            let (x, y) = (r.left.max(vx), r.top.max(vy));
+            let (largura, altura) = (r.right.min(vx + vl) - x, r.bottom.min(vy + va) - y);
             if largura <= 0 || altura <= 0 {
                 return None;
             }

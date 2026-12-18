@@ -106,6 +106,8 @@ pub struct TarefasBg {
     acordar: Mutex<Option<f64>>,
     /// Já há quem espere a conversa esfriar para drenar a fila (F13.04); nunca mais de um.
     esperando_conversa: std::sync::atomic::AtomicBool,
+    /// Núcleo encerrado (reconfigurar, sair): despertares que ainda chegarem não começam nada.
+    fechada: std::sync::atomic::AtomicBool,
 }
 
 fn linha(r: &serde_json::Map<String, Value>) -> Value {
@@ -119,7 +121,7 @@ fn linha(r: &serde_json::Map<String, Value>) -> Value {
 
 impl TarefasBg {
     pub fn new(memory: Arc<Store>, ops: Arc<Operations>, agent: Arc<Agent>, custos: Option<Arc<Custos>>, modos: Option<Arc<Modos>>) -> Self {
-        TarefasBg { memory, ops, agent, custos, modos, tarefas: Mutex::new(HashMap::new()), drenagem: Mutex::new(()), decisoes: Mutex::new(()), acordar: Mutex::new(None), esperando_conversa: std::sync::atomic::AtomicBool::new(false) }
+        TarefasBg { memory, ops, agent, custos, modos, tarefas: Mutex::new(HashMap::new()), drenagem: Mutex::new(()), decisoes: Mutex::new(()), acordar: Mutex::new(None), esperando_conversa: std::sync::atomic::AtomicBool::new(false), fechada: std::sync::atomic::AtomicBool::new(false) }
     }
 
     pub fn criar(self: &Arc<Self>, objetivo: &str, max_passos: i64, max_min: i64) -> Result<Value, TarefaBgError> {
@@ -180,7 +182,9 @@ impl TarefasBg {
         let alvo = self.memory.now() + segundos;
         {
             let mut a = self.acordar.lock();
-            if a.is_some_and(|t| t <= alvo + 1.0) {
+            // um despertar marcado no passado (relógio do Windows voltou, PC saiu da suspensão) não
+            // conta: sem isso ele segurava todas as retentativas até reiniciar
+            if a.is_some_and(|t| t > self.memory.now() && t <= alvo + 1.0) {
                 return;
             }
             *a = Some(alvo);
@@ -190,7 +194,7 @@ impl TarefasBg {
             tokio::time::sleep(std::time::Duration::from_secs_f64(segundos)).await;
             {
                 let mut a = me.acordar.lock();
-                if a.is_some_and(|t| t <= me.memory.now() + 1.0) {
+                if *a == Some(alvo) {
                     *a = None;
                 }
             }
@@ -226,6 +230,9 @@ impl TarefasBg {
     /// Começa as tarefas da fila enquanto houver vaga, a mais antiga primeiro. Uma drenagem por vez
     /// (a vaga é conferida e ocupada sob a mesma trava) e nada sai em modo pânico.
     fn proxima(self: &Arc<Self>) {
+        if self.fechada.load(std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
         let _drenando = self.drenagem.lock();
         while self.rodando() < MAX_PARALELAS {
             // pânico ou cota em 90% seguram a fila; tenta de novo mais tarde (a cota vira o dia)
@@ -445,6 +452,7 @@ impl TarefasBg {
     }
 
     pub fn encerrar(&self) {
+        self.fechada.store(true, std::sync::atomic::Ordering::SeqCst);
         for t in self.tarefas.lock().values() {
             t.abort();
         }

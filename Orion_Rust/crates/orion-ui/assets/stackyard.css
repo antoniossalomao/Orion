@@ -49,8 +49,4 @@
 .home h1 .w { display: inline-block; animation: sy-word .7s var(--ease-out, ease) both; animation-delay: calc(.08s + var(--i, 0) * .07s); }
 .home h1 .w.sp { margin-right: .24em; }
 @keyframes sy-word { from { opacity: 0; transform: translateY(.45em); clip-path: inset(0 0 100% 0); filter: blur(4px); } to { opacity: 1; transform: none; clip-path: inset(0 0 -20% 0); filter: none; } }
-/* texto-gradiente: um reflexo lento passa pelo nome */
-.home h1 i.w { background: linear-gradient(90deg, var(--ink2) 0%, #f0f2f5 25%, var(--ink2) 50%, #f0f2f5 75%, var(--ink2) 100%) 0 0 / 200% 100%;
-  -webkit-background-clip: text; background-clip: text; color: transparent; animation: sy-word .7s var(--ease-out, ease) both, sy-grad 9s linear 1s infinite; animation-delay: calc(.08s + var(--i, 0) * .07s), 1s; }
-@keyframes sy-grad { to { background-position: -200% 0; } }
-@media (prefers-reduced-motion: reduce) { .home h1 .w, .home h1 i.w { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .home h1 .w { animation: none; } }

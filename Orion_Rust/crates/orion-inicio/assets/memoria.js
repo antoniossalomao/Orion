@@ -240,7 +240,7 @@
     // ---- laço ----
     var last = 0;
     function frame(t) {
-      if (!canvas.isConnected) return;
+      if (!canvas.isConnected) { fechar(); return; }
       var dt = Math.min(0.05, (t - last) / 1000 || 0.016); last = t;
       if (canvas.clientWidth !== W || canvas.clientHeight !== H || dpr !== (window.devicePixelRatio || 1)) resize();
       var wantF = S.sel >= 0 || S.hov >= 0 ? 1 : 0; if (wantF) S.lastF = S.sel >= 0 ? S.sel : S.hov;
@@ -291,11 +291,11 @@
     function pos(e) { var r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
     canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     canvas.addEventListener('mousedown', function (e) { var p = pos(e); S.drag = { x: p[0], y: p[1], pan: e.shiftKey || e.button === 2, moved: false }; S.spin = false; });
-    window.addEventListener('mouseup', function (e) {
+    function onUp(e) {
       var d = S.drag; S.drag = null; if (!d) return;
       if (!d.moved) { var p = pos(e), h = pick(p[0], p[1]); S.sel = h === S.sel ? -1 : h; if (S.sel < 0) S.local = null; emitSel(); stats(); S.dirty = true; }
-    });
-    window.addEventListener('mousemove', function (e) {
+    }
+    function onMove(e) {
       var p = pos(e);
       if (S.drag) {
         var dx = p[0] - S.drag.x, dy = p[1] - S.drag.y; if (Math.abs(dx) + Math.abs(dy) > 3) S.drag.moved = true;
@@ -304,7 +304,17 @@
       }
       if (p[0] < 0 || p[1] < 0 || p[0] > W || p[1] > H) return;
       var h = pick(p[0], p[1]); if (h !== S.hov) { S.hov = h; canvas.style.cursor = h >= 0 ? 'pointer' : 'grab'; S.dirty = true; }
-    });
+    }
+    window.addEventListener('mouseup', onUp);
+    window.addEventListener('mousemove', onMove);
+    // a página saiu: solta a placa de vídeo e os ouvintes da janela (sem isso cada visita à Memória deixava
+    // um dispositivo WebGPU vivo)
+    function fechar() {
+      window.removeEventListener('mouseup', onUp);
+      window.removeEventListener('mousemove', onMove);
+      gpuTry++; gpuDead = true;
+      var g = gpu; gpu = null; if (g) g.destroy();
+    }
     canvas.addEventListener('wheel', function (e) {
       e.preventDefault(); var p = pos(e), f = Math.exp(-e.deltaY * 0.0014), nk = Math.max(0.2, Math.min(6, S.k * f)), r = nk / S.k;
       S.px = (p[0] - W / 2) * (1 - r) + S.px * r; S.py = (p[1] - H / 2) * (1 - r) + S.py * r; S.k = nk; S.spin = false; S.dirty = true;
@@ -342,12 +352,14 @@
       gpuDead = true; if (window.console) console.warn('[grafo] voltando ao processador:', why);
       var g = gpu; gpu = null; if (g) g.destroy(); S.dirty = true; if (S.perf) emitPerf(performance.now());
     }
+    var gpuTry = 0; // cada abertura tem um número: só a mais nova pode virar a placa em uso
     function tryGpu(warm) {
-      var snap = nodes.map(function (n) { return [n.x, n.y, n.z]; }), alpha0 = S.alpha;
+      var snap = nodes.map(function (n) { return [n.x, n.y, n.z]; }), alpha0 = S.alpha, id = ++gpuTry, mine = null;
       gpuDead = false;
       return OrionMemoriaGpu.create(canvas, { nodes: nodes, links: links, adj: adj, gfac: gfac }, lost).then(function (g) {
-        if (gpuDead || !OrionMemoriaGpu.wanted()) { g.destroy(); throw new Error(gpuDead ? 'perdida ao abrir' : 'desligada enquanto abria'); }
-        gpu = g;
+        // ligar, desligar e ligar rápido abria duas: a mais velha ficava viva, com um quadro parado por baixo
+        if (gpuDead || id !== gpuTry || gpu || !canvas.isConnected || !OrionMemoriaGpu.wanted()) { g.destroy(); throw new Error(gpuDead ? 'perdida ao abrir' : 'desligada enquanto abria'); }
+        gpu = mine = g;
         if (!warm) return;
         // mesmo aquecimento do processador, num só envio por bloco
         var total = reduce ? 320 : 240, batch = [];
@@ -356,7 +368,7 @@
         return g.sync().then(function () { if (gpu !== g) throw new Error('perdida no aquecimento'); fit(); if (S.sel >= 0) centre(S.sel); });
       }).catch(function (e) {
         if (window.console) console.warn('[grafo] sem placa de vídeo, desenhando no processador:', e && e.message || e);
-        if (gpu) { gpu.destroy(); gpu = null; }
+        if (mine) { if (gpu === mine) gpu = null; mine.destroy(); }
         if (warm) { nodes.forEach(function (n, i) { n.x = snap[i][0]; n.y = snap[i][1]; n.z = snap[i][2]; }); S.alpha = alpha0; warmCpu(); }
       });
     }
@@ -364,6 +376,7 @@
       if (!window.OrionMemoriaGpu) return;
       OrionMemoriaGpu.setWanted(on);
       // desligar troca na hora: o processador segue das últimas posições lidas (no máximo alguns quadros atrás)
+      if (!on) gpuTry++; // abertura pendente não vale mais
       if (!on && gpu) { var g = gpu; gpu = null; g.destroy(); S.dirty = true; if (S.perf) emitPerf(performance.now()); }
       else if (on && !gpu) tryGpu(false).then(function () { S.dirty = true; if (S.perf) emitPerf(performance.now()); });
     }

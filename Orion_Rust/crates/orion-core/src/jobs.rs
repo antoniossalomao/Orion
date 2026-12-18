@@ -133,6 +133,9 @@ pub struct JobRunner {
     weekly_ai: Option<Arc<dyn Completer>>,
     sleep: Option<Arc<crate::memory::sleep::SleepCycle>>,
     research: Option<Arc<crate::research::NightResearch>>,
+    /// Pesquisa noturna em andamento: roda fora do tick (ela cede à conversa e pode levar horas) e é
+    /// cancelada quando o laço dos trabalhos acaba.
+    pesquisa_em_curso: Mutex<Option<tokio::task::AbortHandle>>,
     screen: Option<Arc<crate::screen_memory::ScreenMemory>>,
     /// `run_forever` roda a memória da tela no próprio laço (5 s não cabem no tick de 30 s).
     tela_em_laco: std::sync::atomic::AtomicBool,
@@ -185,6 +188,7 @@ impl JobRunner {
             weekly_ai: None,
             sleep: None,
             research: None,
+            pesquisa_em_curso: Mutex::new(None),
             screen: None,
             tela_em_laco: std::sync::atomic::AtomicBool::new(false),
             vida: None,
@@ -358,8 +362,14 @@ impl JobRunner {
             }
         }
         if let Some(p) = self.research.clone().filter(|p| p.devida()) {
-            if self.pode(&mut rel, "a pesquisa noturna", &["gateway", "gemini"]) {
-                rel.pesquisa = p.run(true).await;
+            let livre = self.pesquisa_em_curso.lock().as_ref().is_none_or(|h| h.is_finished());
+            if livre && self.pode(&mut rel, "a pesquisa noturna", &["gateway", "gemini"]) {
+                // fora do tick: a rodada cede à conversa (F13.04) e não pode segurar lembretes e agendamentos
+                let h = tokio::spawn(async move {
+                    let _ = p.run(true).await;
+                });
+                *self.pesquisa_em_curso.lock() = Some(h.abort_handle());
+                rel.pesquisa = Some("iniciada".into());
             }
         }
         *self.ultima_rodada.lock() = Some(self.agora());
@@ -844,6 +854,16 @@ impl JobRunner {
     /// Laço do lifespan: primeira rodada depois de `tick_s` (a subida não espera job). A memória da
     /// tela tem laço próprio, conferido a cada segundo, para o intervalo de 5 s valer de verdade.
     pub async fn run_forever(self: Arc<Self>, tick_s: f64) {
+        // laço cancelado (reconfigurar, sair): a pesquisa que ele começou para junto
+        struct Cancela(Arc<JobRunner>);
+        impl Drop for Cancela {
+            fn drop(&mut self) {
+                if let Some(h) = self.0.pesquisa_em_curso.lock().take() {
+                    h.abort();
+                }
+            }
+        }
+        let _cancela = Cancela(self.clone());
         if self.screen.is_some() {
             self.tela_em_laco.store(true, std::sync::atomic::Ordering::Release);
         }

@@ -31,6 +31,10 @@ static DIA_SEMANA: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"\b{D
 /// Intervalo de dias: "de segunda a sexta", "de quarta à sexta", "segunda até sábado".
 /// "todo dia 5": dia do mês, que ainda não existe (sem isso viraria todo dia).
 static TODO_DIA_N: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\btodo(?:s os)? dias?\s+\d{1,2}\s+(?:às|as|ás|de cada|do m[eê]s)\b|\bdia\s+\d{1,2}\s+de cada m[eê]s").unwrap());
+/// Exceção de dias: "exceto domingo", "menos aos sábados", "fora fim de semana".
+static EXCECAO: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(r"\b(?:exceto|menos|salvo|tirando|fora)\s+(?:(?:n?[oa]s?|aos?)\s+)?(?:{DIA}|dias? [uú]teis|dia [uú]til|fim de semana|fins de semana|finais? de semana)")).unwrap()
+});
 static FAIXA: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"\b(?:de\s+)?{DIA}\s+(?:a|à|até|ate)\s+{DIA}\b")).unwrap());
 /// Parte de uma duração: "1 hora", "30 minutos", "2 dias" (soma todas: "1 hora e 30 minutos").
 static PARTE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(\d{1,4})\s*(minutos?|min|horas?|h|dias?)\b").unwrap());
@@ -153,6 +157,24 @@ pub fn interpretar(frase: &str, agora: f64) -> Result<Quando, String> {
     }
     // F12.03: dias da semana. Repete com "toda/todo", plural ("terças"), faixa ou dias úteis;
     // sem isso, um dia só é a próxima vez que ele chega ("sexta às 18h").
+    // "todo dia às 8h exceto domingo": os dias depois da exceção saem dos de antes (sem isso a frase
+    // virava "só domingo", o contrário do pedido)
+    if let Some(m) = EXCECAO.find(f) {
+        let (antes, depois) = f.split_at(m.start());
+        let (base, _) = dias_citados(antes);
+        let todo_dia = ["todo dia", "todos os dias", "diariamente", "toda manhã", "toda noite", "toda tarde"].iter().any(|d| antes.contains(d));
+        if base.is_empty() && !todo_dia {
+            return Err("não entendi os dias: use 'todo dia às 8h exceto domingo' ou 'de segunda a sexta'".into());
+        }
+        let base: Vec<u32> = if base.is_empty() { (1..=7).collect() } else { base };
+        let (tirar, _) = dias_citados(depois);
+        let dias: Vec<u32> = base.into_iter().filter(|d| !tirar.contains(d)).collect();
+        if dias.is_empty() {
+            return Err("a exceção tirou todos os dias".into());
+        }
+        let h = hora(f)?.ok_or("diga o horário: ex. 'todo dia às 8h exceto domingo'")?;
+        return Ok(Quando::Diario(orion_store::ops::horario_com_dias(&h.format("%H:%M").to_string(), &dias)));
+    }
     let (dias, plural) = dias_citados(f);
     let repete = plural || ["toda", "todo", "todas", "todos", "semanal"].iter().any(|d| f.contains(d));
     if !dias.is_empty() && repete {

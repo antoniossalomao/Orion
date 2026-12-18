@@ -630,6 +630,9 @@ pub fn Maestro(link: Signal<Link>, en: bool) -> Element {
             if !preview {
                 cv.measure();
                 cv.fit_all();
+                // o que foi aplicado por último e o toque local de então: resposta igual sem toque novo
+                // não regrava os sinais, senão o canvas inteiro redesenha a cada 2 s sem mudança
+                let mut ultimo = (v, *cv.touched.peek());
                 // o servidor atualiza as missões do Maestro; só aplica quando nada está sendo arrastado
                 loop {
                     tokio::time::sleep(Duration::from_secs(2)).await;
@@ -639,8 +642,9 @@ pub fn Maestro(link: Signal<Link>, en: bool) -> Element {
                     let before = *cv.touched.peek();
                     if let Ok(v) = l.call("canvas_carregar", Value::Null).await {
                         // mudança local durante a leitura: a resposta já nasceu velha
-                        if !v.is_null() && *cv.touched.peek() == before {
+                        if !v.is_null() && *cv.touched.peek() == before && (v != ultimo.0 || before != ultimo.1) {
                             cv.apply(&v);
+                            ultimo = (v, before);
                         }
                     }
                 }

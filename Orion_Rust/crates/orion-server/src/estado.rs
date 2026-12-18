@@ -31,6 +31,8 @@ pub struct AppState {
     pub background_jobs: parking_lot::Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// Rotina de sincronização do vault; encerrada junto com o núcleo.
     pub vault_sync_task: parking_lot::Mutex<Option<tokio::task::JoinHandle<()>>>,
+    /// Laços do relógio e da vigia de pastas das rotinas; param em `encerrar_fundo`.
+    pub rotinas_fundo: parking_lot::Mutex<Vec<tokio::task::JoinHandle<()>>>,
     pub runtime_preferences: parking_lot::Mutex<orion_core::runtime_preferences::RuntimePreferences>,
     pub settings: Settings,
     pub tool_permissions: parking_lot::Mutex<orion_core::tool_permissions::ToolPermissions>,
@@ -976,12 +978,9 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
             let cl = clima_briefing.clone();
             ex.briefing = Some(Arc::new(move || orion_core::briefing::build_briefing(&o, orion_core::util::agora(), &nome, None, cl.as_deref())));
             let tb = orion_core::tarefas_bg::TarefasBg::new(memory.clone(), ops.clone(), a.clone(), Some(custos.clone()), Some(modos.clone()));
-            let tb = Arc::new(tb);
-            tb.retomar_fila();
-            let ex = Arc::new(ex);
-            relogio_de_rotinas(rotinas.clone(), ex.clone(), ops.clone());
-            vigia_de_pastas(rotinas.clone(), ex.clone(), ops.clone());
-            (Some(ex), Some(tb))
+            // a fila retoma e os laços das rotinas sobem em `iniciar_fundo`, depois que o núcleo antigo
+            // (reconfigurar) já parou: senão dois núcleos rodam a mesma tarefa e a mesma rotina
+            (Some(Arc::new(ex)), Some(Arc::new(tb)))
         }
         None => (None, None),
     };
@@ -1293,6 +1292,7 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
     Ok(Arc::new(AppState {
         background_jobs: Default::default(),
         vault_sync_task: parking_lot::Mutex::new(vault_sync_task),
+        rotinas_fundo: Default::default(),
         runtime_preferences: parking_lot::Mutex::new(runtime_preferences),
         audio:Arc::new(crate::native_resources::Audio::default()),
         caption_stop:Default::default(),
@@ -1524,7 +1524,7 @@ mod tests {
 /// Gatilho `horario` das rotinas (F12.11): a cada minuto novo, roda as concedidas daquele HH:MM.
 /// O executor confere concessão, pânico e não perturbe (REGRAS.md: automação sua vale pelo arquivo
 /// concedido; pânico é corte; não perturbe só segura).
-fn relogio_de_rotinas(rotinas: Arc<orion_core::rotinas::RotinaStore>, ex: Arc<orion_core::rotinas::Executor>, ops: Arc<orion_store::ops::Operations>) {
+pub(crate) fn relogio_de_rotinas(rotinas: Arc<orion_core::rotinas::RotinaStore>, ex: Arc<orion_core::rotinas::Executor>, ops: Arc<orion_store::ops::Operations>) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut ultimo = String::new();
         loop {
@@ -1547,13 +1547,13 @@ fn relogio_de_rotinas(rotinas: Arc<orion_core::rotinas::RotinaStore>, ex: Arc<or
             }
             tokio::time::sleep(std::time::Duration::from_secs(20)).await;
         }
-    });
+    })
 }
 
 /// Gatilho `pasta` das rotinas (F12.06): a cada 15 s confere as pastas vigiadas; quando uma muda e
 /// assenta, roda a rotina concedida. Só contagens chegam ao aviso; nome de arquivo não vira argumento
 /// (REGRAS.md: automação sua vale pelo arquivo concedido; pânico é corte; não perturbe só segura).
-fn vigia_de_pastas(rotinas: Arc<orion_core::rotinas::RotinaStore>, ex: Arc<orion_core::rotinas::Executor>, ops: Arc<orion_store::ops::Operations>) {
+pub(crate) fn vigia_de_pastas(rotinas: Arc<orion_core::rotinas::RotinaStore>, ex: Arc<orion_core::rotinas::Executor>, ops: Arc<orion_store::ops::Operations>) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let vigia = Arc::new(orion_core::rotinas::VigiaPastas::new());
         loop {
@@ -1580,7 +1580,7 @@ fn vigia_de_pastas(rotinas: Arc<orion_core::rotinas::RotinaStore>, ex: Arc<orion
                 }
             }
         }
-    });
+    })
 }
 
 /// Texto do aviso de uma rotina que rodou porque a pasta mudou.

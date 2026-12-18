@@ -300,7 +300,9 @@ impl Budget {
         let mut out = vec![];
         for l in &levels {
             let Some(nivel) = ALERT_LEVELS.iter().copied().find(|n| l.percent >= *n as f64) else { continue };
-            let marca = |n: i64| format!("cota:semana:{}:{}:{n}:{}", l.provider, l.kind, l.reset);
+            // a hora da renovação, não o segundo: o Codex que grava `resets_in_seconds` dá um `reset` que varia
+            // 1 ou 2 s de uma leitura para outra, e o aviso repetia a cada sessão nova acima de 80%
+            let marca = |n: i64| format!("cota:semana:{}:{}:{n}:{}", l.provider, l.kind, (l.reset + 1800).div_euclid(3600) * 3600);
             // 90% já avisado vale pelo 80% também (leitura que oscila não repete o aviso)
             if ALERT_LEVELS.iter().filter(|n| **n >= nivel).any(|n| self.store.counter_get(&marca(*n)) != 0) {
                 continue;

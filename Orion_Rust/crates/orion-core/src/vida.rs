@@ -77,14 +77,23 @@ pub fn parse_valor(bruto: &str) -> R<i64> {
     Ok(cents)
 }
 
+/// Uma regex por categoria (`\b(?:p1|p2|...)\b`), compilada uma vez: antes eram dezenas de regex
+/// compiladas a cada gasto, e a importação de fatura chama isto por linha.
+static CATEGORIAS_RE: LazyLock<Vec<(&str, Regex)>> = LazyLock::new(|| {
+    CATEGORIAS
+        .iter()
+        .map(|(cat, palavras)| {
+            let alternativas: Vec<String> = palavras.iter().map(|p| regex::escape(&sem_acento(p))).collect();
+            (*cat, Regex::new(&format!(r"\b(?:{})\b", alternativas.join("|"))).expect("palavras fixas das categorias"))
+        })
+        .collect()
+});
+static ME_COBRA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bme (cobra|lembra|avisa)").unwrap());
+static PALAVRA_LONGA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\w{5,}").unwrap());
+
 pub fn categoria_de(texto: &str) -> String {
     let t = sem_acento(texto);
-    for (cat, palavras) in CATEGORIAS {
-        if palavras.iter().any(|p| Regex::new(&format!(r"\b{}\b", regex::escape(&sem_acento(p)))).map(|r| r.is_match(&t)).unwrap_or(false)) {
-            return cat.into();
-        }
-    }
-    "outros".into()
+    CATEGORIAS_RE.iter().find(|(_, re)| re.is_match(&t)).map_or_else(|| "outros".into(), |(cat, _)| (*cat).into())
 }
 
 /// "gastei 30 no mercado" → {cents, category, description}. Sem valor claro, `None`.
@@ -673,8 +682,7 @@ pub fn linha_do_tempo(memory: &Store, de: f64, ate: f64, vault: Option<&Path>, r
 
 /// Dois fatos sem palavra longa em comum (áreas distantes). Sem par assim, `None`.
 pub fn escolher_par(fatos: &[String], seed: Option<u64>) -> Option<(String, String)> {
-    let re = Regex::new(r"\w{5,}").unwrap();
-    let palavras: Vec<HashSet<String>> = fatos.iter().map(|f| re.find_iter(&sem_acento(f)).map(|m| m.as_str().to_string()).collect()).collect();
+    let palavras: Vec<HashSet<String>> = fatos.iter().map(|f| PALAVRA_LONGA.find_iter(&sem_acento(f)).map(|m| m.as_str().to_string()).collect()).collect();
     let pares: Vec<(usize, usize)> = (0..fatos.len()).flat_map(|a| ((a + 1)..fatos.len()).map(move |b| (a, b))).filter(|(a, b)| palavras[*a].is_disjoint(&palavras[*b])).collect();
     if pares.is_empty() {
         return None;
@@ -953,7 +961,7 @@ impl VidaCanal {
             return Some(format!("gasto lançado: {} em {}.", reais(g["cents"].as_i64()?), g["category"].as_str()?));
         }
         let dias = dias_da_capsula(t)?;
-        if Regex::new(r"\bme (cobra|lembra|avisa)").unwrap().is_match(&sem_acento(t)) {
+        if ME_COBRA.is_match(&sem_acento(t)) {
             let r = capsula(&self.memory, t, dias, t).ok()?;
             return Some(format!("cápsula guardada para {}.", r["quando"].as_str()?.chars().take(10).collect::<String>()));
         }
@@ -964,6 +972,16 @@ impl VidaCanal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn categoria_casa_palavra_inteira_sem_acento_e_na_ordem() {
+        assert_eq!(categoria_de("Açougue do bairro"), "mercado");
+        assert_eq!(categoria_de("corrida de 99"), "transporte");
+        assert_eq!(categoria_de("café com pão"), "alimentação");
+        assert_eq!(categoria_de("barraca"), "outros"); // "bar" só como palavra inteira
+        assert_eq!(categoria_de("uber até o restaurante"), "transporte"); // primeira categoria vence
+        assert_eq!(categoria_de(""), "outros");
+    }
 
     #[test]
     fn revisao_chega_ao_passo_5_e_fim_encerra() {
