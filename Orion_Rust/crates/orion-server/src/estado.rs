@@ -581,6 +581,33 @@ pub fn mcp_from_settings(settings: &Settings) -> Option<Arc<orion_core::mcp_clie
     }
 }
 
+/// Sobe os servidores MCP sem segurar a abertura e registra as ferramentas deles no agente quando ficam
+/// prontas: primeiro a política (risco vem do mcp.json, nunca do servidor), depois o registro. Até lá o
+/// modelo simplesmente não vê essas ferramentas.
+fn ligar_mcp(m: Arc<orion_core::mcp_client::McpManager>, agente: Arc<orion_core::agent::Agent>, policy: Arc<PolicyEngine>, indice_a_partir: usize) {
+    tokio::spawn(async move {
+        let ferramentas = m.start().await;
+        for spec in m.specs().into_values() {
+            let _ = policy.register_tool(spec, None);
+        }
+        let indice = Indice::new(&ferramentas, indice_a_partir); // só as de servidor MCP (E7.4)
+        {
+            let mut registro = agente.tools.write();
+            for t in ferramentas {
+                let nome = t.name.clone();
+                if let Err(e) = registro.register(t) {
+                    tracing::warn!("ferramenta MCP '{nome}' fora: {e}");
+                }
+            }
+            if indice.ativo() {
+                let _ = policy.register_tool(orion_core::mcp_indice::spec(), None);
+                let _ = registro.register(indice.tool());
+            }
+        }
+        *agente.indice.write() = Some(indice);
+    });
+}
+
 fn alguma_cli() -> bool {
     ["claude", "codex", "agy"].iter().any(|c| orion_ai::delegate::which(c).is_some())
 }
@@ -759,20 +786,9 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
             delegator = Some(Arc::new(Delegator::new(memory.clone(), orion_ai::delegate::default_agents(), 600.0, 20_000)));
         }
         let mut extra = vec![];
+        // Os servidores MCP sobem em segundo plano (ligar_mcp, depois do agente): um `npx` baixando o pacote
+        // ou um servidor travado segurava a abertura da janela por até 50 s.
         let mcp = mcp_from_settings(&settings);
-        let mut mcp_tools = vec![];
-        if let Some(m) = &mcp {
-            mcp_tools = m.start().await;
-            for spec in m.specs().into_values() {
-                let _ = policy.register_tool(spec, None);
-            }
-        }
-        let indice = Indice::new(&mcp_tools, settings.mcp_index_at); // só as de servidor MCP (E7.4)
-        extra.extend(mcp_tools);
-        if indice.ativo() {
-            let _ = policy.register_tool(orion_core::mcp_indice::spec(), None);
-            extra.push(indice.tool());
-        }
         if let Some(m) = mcp.as_ref().filter(|m| m.recursos_ativos()) {
             let _ = policy.register_tool(orion_core::mcp_client::spec_recurso(), None);
             extra.push(m.tool_recurso());
@@ -881,9 +897,11 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
                 crate::resumos::spawn_loop(memory.clone(), c.clone(), vault, settings.data_dir.join("imagens"), live.diary.clone(), modos.clone(), a.conversa.clone());
             }
         }
-        *a.indice.write() = Some(indice);
         agent = Some(Arc::new(a));
         if let Some(ag) = &agent { subagentes.ligar(ag); }
+        if let (Some(m), Some(ag)) = (&mcp, &agent) {
+            ligar_mcp(m.clone(), ag.clone(), policy.clone(), settings.mcp_index_at);
+        }
     }
     // Ao abrir o Orion, a pasta do vault é atualizada da main (só fast-forward). Falha vira aviso no log;
     // nunca impede o Orion de subir.
