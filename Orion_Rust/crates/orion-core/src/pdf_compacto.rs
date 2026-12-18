@@ -53,7 +53,9 @@ pub fn comprimir(origem: &Path, alvo: &Path) -> Result<Compactado, String> {
     let antes = bytes.len() as u64;
     let mut doc = Document::load_mem(&bytes).map_err(|_| "não consegui abrir esse PDF (arquivo danificado ou fora do padrão)".to_string())?;
     drop(bytes);
-    if doc.is_encrypted() || doc.trailer.has(b"Encrypt") {
+    // o lopdf abre sozinho PDF com senha de dono e senha de usuário vazia e tira o `/Encrypt` do trailer:
+    // só `was_encrypted` ainda sabe que ele era protegido (restrições de impressão e cópia)
+    if doc.was_encrypted() || doc.is_encrypted() || doc.trailer.has(b"Encrypt") {
         return Err("o PDF tem senha; não mexo em PDF protegido".into());
     }
     let ids: Vec<ObjectId> = doc.objects.iter().filter(|(_, o)| e_imagem(o)).map(|(id, _)| *id).collect();
