@@ -1,18 +1,20 @@
-/* Segundo plano, Conhecimento, Arquivadas (pg-, bg-, cn-) e Maestro (mz-) · mesmas medidas e cores do iced */
+/* Segundo plano, Conhecimento, Arquivadas (pg-, bg-, cn-) e Maestro (mz-).
+   Grafite com camadas e sombra suave (meio-termo de 12/12/2026); sem âmbar. */
 .warn { color: var(--warn); } .acc { color: var(--acc); } .bad { color: var(--danger); } .mute { color: var(--mute); } .dim { color: #4a4f57; } .ok { color: var(--ok); }
 .mono { font-family: var(--mono); }
 
-/* ---- página de lista: coluna de 800 px, título 32 px ---- */
+/* ---- página de lista: coluna de 800 px; título de 26 px igual em Projetos, Rotinas e Aprovações ---- */
 .pg { flex: 1; min-height: 0; overflow-y: auto; animation: rise .35s var(--ease) both; }
 .pg::-webkit-scrollbar { width: 6px; } .pg::-webkit-scrollbar-thumb { background: rgba(255,255,255,.09); border-radius: 6px; }
-.pg-in { max-width: 800px; margin: 0 auto; padding: 56px 20px 72px; }
+.pg-in { max-width: 800px; margin: 0 auto; padding: 44px 20px 72px; }
 .pg-head { display: flex; align-items: flex-end; gap: 14px; margin-bottom: 24px; }
-.pg-tt { flex: 1; min-width: 0; } .pg-tt h1 { font: 500 32px/1.1 var(--display); letter-spacing: -.01em; margin: 0 0 4px; }
-.pg-tt p { margin: 0; font-size: 14px; color: var(--mute); line-height: 1.45; }
+.pg-tt { flex: 1; min-width: 0; } .pg-tt h1 { font: 400 26px/1.2 var(--display); letter-spacing: -.01em; margin: 0 0 4px; }
+.pg-tt p { margin: 6px 0 0; font-size: 13.5px; color: var(--mute); line-height: 1.5; }
 .pg-head .btn { flex: none; font-size: 13px; padding: 7px 14px; display: inline-flex; align-items: center; } .pg-head .btn .gi { margin: 0 8px 0 0; }
-.pg-none { font-size: 14px; color: var(--mute); padding: 16px 4px; }
+/* lista vazia: quadro tracejado discreto */
+.pg-none { margin: 4px 0; padding: 26px 16px; text-align: center; font-size: 13px; color: var(--mute); border: 1px dashed rgba(255,255,255,.08); border-radius: 14px; animation: o-fade .3s var(--ease-out, var(--ease)) both; }
 .pg-rows { border-top: 1px solid var(--line); }
-.pg-li { display: flex; align-items: center; gap: 16px; padding: 12px 4px; border-bottom: 1px solid var(--line); }
+.pg-li { display: flex; align-items: center; gap: 16px; padding: 12px 4px; border-bottom: 1px solid var(--line); transition: background .18s; } .pg-li:hover { background: rgba(255,255,255,.018); }
 .pg-lx { flex: 1; min-width: 0; } .pg-lt { font-size: 14px; color: var(--ink); } .pg-ld { margin-top: 2px; font-size: 12.5px; color: var(--mute); }
 .pg-lr { display: flex; align-items: center; gap: 8px; flex: none; }
 .pg-spin { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,.14); border-top-color: var(--ink); animation: spin .8s linear infinite; }
@@ -21,8 +23,10 @@
 .bg-sec { padding: 8px 4px 10px; } .bg-sec h2, .bg-h2 { margin: 0; font: 500 15px var(--font); color: var(--ink); } .bg-h2 { padding: 8px 4px; margin-top: 6px; }
 .bg-sec p { margin: 4px 0 0; font-size: 12.5px; color: var(--mute); }
 .bg-cards { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
-.bg-card, .bg-list, .bg-empty { background: var(--raise); border: 1px solid var(--line); border-radius: 14px; }
-.bg-card { padding: 14px 12px 14px 10px; } .bg-card.wait { border-color: rgba(233,180,103,.35); }
+.bg-card, .bg-list, .bg-empty { background: #15181c; border: 1px solid rgba(255,255,255,.07); border-radius: 14px; box-shadow: 0 10px 26px -18px rgba(0,0,0,.9); }
+.bg-card { padding: 14px 12px 14px 10px; transition: border-color .2s; } .bg-card:hover { border-color: var(--line2); }
+/* esperando você: borda na terracota do aviso, sem âmbar */
+.bg-card.wait { border-color: rgba(201,138,110,.35); }
 .bg-top, .bg-row { display: flex; align-items: center; gap: 8px; }
 .bg-top { align-items: flex-start; }
 .bg-lead { flex: none; width: 16px; height: 20px; display: grid; place-items: center; }
@@ -52,7 +56,7 @@
 .mz { flex: 1; min-height: 0; display: flex; flex-direction: column; animation: rise .35s var(--ease) both; }
 .mz-bar { flex: none; display: flex; align-items: center; gap: 6px; padding: 12px 22px 8px; }
 .mz-tabs { display: flex; align-items: center; gap: 2px; }
-.mz-tab { padding: 6px 13px; border-radius: 9px; font-size: 12.5px; color: var(--ink2); border: 1px solid transparent; } .mz-tab:hover { background: rgba(255,255,255,.05); }
+.mz-tab { padding: 6px 13px; border-radius: 9px; font-size: 12.5px; color: var(--ink2); border: 1px solid transparent; transition: background .18s, color .18s, border-color .18s; } .mz-tab:hover { background: rgba(255,255,255,.05); }
 .mz-tab.on { color: var(--ink); background: var(--raise); border-color: var(--line2); }
 .mz-rn { width: 120px; padding: 5px 10px; font-size: 12.5px; }
 .mz-sm.icon-btn, .icon-btn.mz-sm { width: 26px; height: 26px; border-radius: 7px; } .mz-sm .gi, .mz-sm .gi svg { width: 14px; height: 14px; }
@@ -76,9 +80,12 @@
 .mz-ed { fill: none; stroke: #4a4f57; stroke-width: 1.5; } .mz-ed.on { stroke: var(--acc); stroke-width: 2; } .mz-ed.dash { stroke-dasharray: 5 4; }
 .mz-ed-hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; cursor: pointer; }
 .mz-edact { position: absolute; z-index: 5; display: flex; align-items: center; gap: 2px; padding: 3px; background: var(--raise); border: 1px solid var(--line2); border-radius: 12px; box-shadow: 0 10px 30px -12px #000; white-space: nowrap; cursor: default; }
-.mz-node { position: absolute; display: flex; flex-direction: column; background: #111316; border: 1px solid var(--line2); border-radius: 14px; box-shadow: 0 12px 30px -18px #000; cursor: default; user-select: text; }
-.mz-node.sel { border-color: var(--acc); box-shadow: 0 0 0 1px rgba(74,140,153,.5), 0 12px 30px -18px #000; }
-.mz-node.nota { background: #1c1a15; border-color: rgba(233,180,103,.4); } .mz-node.nota.sel { border-color: var(--acc); }
+.mz-node { position: absolute; display: flex; flex-direction: column; background: #15181c; border: 1px solid var(--line2); border-radius: 14px; box-shadow: 0 10px 26px -18px rgba(0,0,0,.9);
+  cursor: default; user-select: text; animation: o-pop .3s var(--ease-out, var(--ease)) both; transition: border-color .2s, box-shadow .25s; }
+.mz-node:not(.moldura):not(.sel):hover { border-color: #353a42; box-shadow: 0 16px 36px -18px #000; }
+.mz-node.sel { border-color: var(--acc-line); box-shadow: 0 0 0 1px rgba(74,140,153,.5), 0 12px 30px -18px #000; }
+/* nota: neutra, sem âmbar; selecionada fica só com a borda do acento */
+.mz-node.nota { background: #15181c; border-color: rgba(255,255,255,.12); box-shadow: 0 10px 26px -18px rgba(0,0,0,.9); } .mz-node.nota.sel { border-color: var(--acc-line); }
 .mz-node.moldura { background: transparent; border: 1px dashed var(--line2); box-shadow: none; } .mz-node.moldura .mz-nh { border: 0; }
 .mz-nh { flex: none; height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--line); font: 400 12px var(--mono); color: var(--ink2); cursor: grab; border-radius: 14px 14px 0 0; }
 .mz-node.moldura .mz-nh { height: 30px; color: var(--mute); text-transform: uppercase; letter-spacing: .04em; font-size: 11.5px; }
@@ -125,9 +132,9 @@
 .mz-hud, .mz-mini, .mz-ctx { position: absolute; z-index: 10; background: var(--raise); border: 1px solid var(--line2); box-shadow: 0 10px 30px -14px #000; }
 .mz-hud { left: 12px; bottom: 12px; display: flex; align-items: center; padding: 2px; border-radius: 12px; } .mz-hud .icon-btn { width: 30px; height: 30px; } .mz-hud .icon-btn:disabled { opacity: .35; }
 .mz-pct { width: 48px; height: 30px; border-radius: 8px; font: 400 12px var(--mono); color: var(--ink2); } .mz-pct:hover { background: rgba(255,255,255,.06); }
-.mz-mini { right: 12px; bottom: 12px; width: 150px; height: 100px; border-radius: 12px; overflow: hidden; }
-.mz-mini .r { position: absolute; border-radius: 1.5px; background: rgba(125,131,140,.55); } .mz-mini .r.sel { background: var(--acc); } .mz-mini .r.note { background: rgba(233,180,103,.55); } .mz-mini .r.frame { background: none; border: 1px dashed rgba(125,131,140,.5); }
-.mz-mini .view { position: absolute; border: 1px solid var(--acc); border-radius: 2px; background: rgba(74,140,153,.06); }
+.mz-mini { right: 12px; bottom: 12px; width: 150px; height: 100px; border-radius: 12px; overflow: hidden; background: #0c0d0f; border-color: rgba(255,255,255,.08); }
+.mz-mini .r { position: absolute; border-radius: 1.5px; background: rgba(125,131,140,.55); } .mz-mini .r.sel { background: var(--acc); } .mz-mini .r.note { background: rgba(169,174,182,.55); } .mz-mini .r.frame { background: none; border: 1px dashed rgba(125,131,140,.5); }
+.mz-mini .view { position: absolute; border: 1px solid var(--acc-line); border-radius: 2px; background: rgba(255,255,255,.03); }
 .mz-ctx { left: 50%; bottom: 14px; translate: -50% 0; display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 12px; font-size: 13px; cursor: default; } .mz-ctx b { font: 500 12.5px var(--font); color: var(--ink2); }
 .mz-ctx .btn, .mz-edact .btn { display: inline-flex; align-items: center; padding: 5px 12px; font-size: 12.5px; } .mz-ctx .btn .gi, .mz-edact .btn .gi { margin: 0 6px 0 0; }
 .mz-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; pointer-events: none; text-align: center; }
@@ -137,22 +144,10 @@
 .pg-rows > *, .bg-cards > * { animation: o-rise .34s var(--ease-out, var(--ease)) both; }
 .pg-rows > :nth-child(2), .bg-cards > :nth-child(2) { animation-delay: .04s; } .pg-rows > :nth-child(3), .bg-cards > :nth-child(3) { animation-delay: .08s; }
 .pg-rows > :nth-child(4), .bg-cards > :nth-child(4) { animation-delay: .12s; } .pg-rows > :nth-child(n+5), .bg-cards > :nth-child(n+5) { animation-delay: .16s; }
-.pg-li { transition: background .18s; } .pg-li:hover { background: rgba(255,255,255,.018); }
-.bg-card { transition: border-color .2s; } .bg-card:hover { border-color: var(--line2); }
-.pg-none { margin: 4px 0; padding: 26px 16px; text-align: center; font-size: 13px; border: 1px dashed rgba(255,255,255,.08); border-radius: 14px; animation: o-fade .3s var(--ease-out, var(--ease)) both; }
-.mz-tab { transition: background .18s, color .18s, border-color .18s; }
 /* Memória carregando: um anel discreto acima do texto */
 .mem-wait { animation: o-fade .3s var(--ease-out, var(--ease)) both; }
 .mem-wait.load::before { content: ""; justify-self: center; width: 18px; height: 18px; margin-bottom: 6px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,.12); border-top-color: var(--acc); animation: spin .9s linear infinite; }
-/* títulos de página iguais em todas as telas de lista (Projetos, Rotinas e Aprovações usam 26 px, peso 400) */
-.pg-in { padding-top: 44px; }
-.pg-tt h1 { font: 400 26px/1.2 var(--display); }
-.pg-tt p { font-size: 13.5px; line-height: 1.5; margin-top: 6px; }
-
-/* ---- Maestro: nós surgem em escala, reagem ao hover e o selecionado ganha halo ---- */
-.mz-node { animation: o-pop .3s var(--ease-out, var(--ease)) both; transition: border-color .2s, box-shadow .25s; }
-.mz-node:not(.moldura):not(.sel):hover { border-color: #353a42; box-shadow: 0 16px 36px -18px #000; }
-.mz-node.sel { box-shadow: 0 0 0 1px rgba(74,140,153,.5), 0 0 28px -8px rgba(74,140,153,.35), 0 12px 30px -18px #000; }
+/* ---- Maestro: toque nas abas e no adicionar ---- */
 .mz-tab:active, .mz-add:active { transform: scale(.97); }
 /* Conhecimento: editar e esquecer aparecem inteiros no hover ou no foco da linha */
 .pg-li .pg-lr .icon-btn { opacity: .45; transition: opacity .2s, background .2s, color .2s; }
@@ -170,25 +165,3 @@
 .content .mem .top .count { margin-left: auto; padding-left: 8px; }
 /* janela estreita: os botões de adicionar nó do Maestro ficam só com o ícone (o nome fica na dica) */
 @media (max-width: 1180px) { .mz-bar .mz-add .mz-lbl { display: none; } .mz-bar .btn.mz-add .gi { margin: 0; } .mz-bar .mz-add { padding: 6px 9px; } }
-
-/* direção sóbria: páginas de lista e Maestro em preto, cartões em cinza escuro */
-.pg { background: #000; }
-.bg-card, .bg-list, .bg-empty { background: #0c0d0f; border-color: rgba(255,255,255,.08); }
-.mz-node { background: #0c0d0f; }
-.mz-node.sel { box-shadow: 0 0 0 1px rgba(74,140,153,.5), 0 12px 30px -18px #000; }
-
-/* direção sóbria: nota do Maestro neutra, sem âmbar */
-.mz-node.nota { background: #0c0d0f; border-color: rgba(255,255,255,.12); }
-.mz-node.nota.sel { border-color: rgba(255,255,255,.4); }
-.mz-mini { background: #0c0d0f; border-color: rgba(255,255,255,.08); }
-.mz-mini .r.note { background: rgba(169,174,182,.55); }
-.mz-mini .r.sel { background: rgba(255,255,255,.7); }
-.mz-mini .view { border-color: rgba(255,255,255,.35); background: rgba(255,255,255,.03); }
-
-/* meio-termo: grafite com camadas e sombra suave */
-.pg { background: transparent; }
-.bg-card, .bg-list, .bg-empty { background: #15181c; border-color: rgba(255,255,255,.07); box-shadow: 0 10px 26px -18px rgba(0,0,0,.9); }
-.mz-node, .mz-node.nota { background: #15181c; box-shadow: 0 10px 26px -18px rgba(0,0,0,.9); }
-.mz-node.sel, .mz-node.nota.sel { border-color: var(--acc-line); }
-.mz-mini .r.sel { background: var(--acc); }
-.mz-mini .view { border-color: var(--acc-line); }
