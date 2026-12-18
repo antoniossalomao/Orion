@@ -23,6 +23,10 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 - **Fila de tarefas em segundo plano que aguenta queda de energia (F12.04):** se o PC desligar ou o Orion fechar no meio, a tarefa recomeça sozinha ao abrir. Se o provedor ou a rede falhar, ela tenta de novo em 1, 4 e 16 minutos antes de desistir, e o aviso final diz quantas tentativas foram.
 - **GitHub no painel do chat (F11.05):** aba GitHub com os pull requests abertos do repositório do projeto, o status de CI de cada um, os checks, o diff com número de linha e as conversas de revisão por linha. Clique numa linha para comentar e responda às conversas sem sair do Orion (com o token do GitHub guardado em Configurações). Links só abrem no github.com.
 
+### Mudado
+
+- **Instalador e primeiro uso mais limpos:** as pastas da etapa "Onde instalar" deixam de aparecer dentro de uma segunda moldura; tamanhos e porcentagens usam a fonte mono; somem os brilhos coloridos dos pontos de estado, do modelo escolhido e da barra de instalação. Aviso deixa de ser amarelo e passa a cinza claro, com o motivo escrito ao lado.
+
 ## [0.1.0] — 2026-12-12 · V1
 
 Primeira versão usável no Windows: um executável em Rust (`orion.exe`) com o núcleo e as janelas em Dioxus, sem porta de API e sem Python no produto.
