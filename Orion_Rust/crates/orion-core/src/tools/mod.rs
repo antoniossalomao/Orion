@@ -6,6 +6,7 @@ pub mod builtin;
 pub mod calc;
 pub mod camera;
 pub mod desktop;
+pub mod files_extra;
 pub mod documents;
 pub mod fs_tools;
 pub mod media;
