@@ -576,6 +576,37 @@ pub async fn camera_ver(_: Admin, State(st): State<Estado>, Json(c): Json<Camera
     })))
 }
 
+/// F18.06: chave geral e luz da câmera. `liberada` é a chave; `ligada` é a luz (webcam ligada agora);
+/// `usos` diz para quê (`photo`, `stream`). O modo pânico também corta a câmera nas rotas que a usam.
+fn camera_privacidade_json(st: &Estado) -> Value {
+    let c = orion_core::camera_privacy::status();
+    json!({"liberada": c.allowed, "ligada": c.in_use, "usos": c.uses, "panico": st.modos.panico()})
+}
+
+pub async fn camera_privacidade(_: Admin, State(st): State<Estado>) -> Json<Value> {
+    Json(camera_privacidade_json(&st))
+}
+
+#[derive(Deserialize)]
+pub struct CameraChave {
+    liberada: bool,
+}
+
+/// Liga ou corta a câmera para o Orion inteiro, na hora. Cortar também fecha o módulo de câmera aberto; o
+/// Face ID em andamento cai para a senha. Só pela interface com login: o modelo não tem ferramenta para isso.
+pub async fn camera_privacidade_definir(_: Admin, State(st): State<Estado>, Json(c): Json<CameraChave>) -> ApiResult<Json<Value>> {
+    let gravou = orion_core::camera_privacy::set_camera_allowed(c.liberada);
+    if !c.liberada {
+        crate::camera_module::close();
+    }
+    let mut r = camera_privacidade_json(&st);
+    if let Err(e) = gravou {
+        tracing::warn!("chave da câmera não foi gravada: {e}");
+        r["aviso"] = json!("Vale agora, mas não consegui guardar a escolha: ao reabrir o Orion, confira a chave de novo.");
+    }
+    Ok(Json(r))
+}
+
 #[derive(Deserialize, Default)]
 pub struct LegendaQ {
     #[serde(default)]

@@ -617,7 +617,7 @@ fn App() -> Element {
     });
     let user = init["user"].as_str().unwrap_or("").to_string();
     let scene = launch.scene.clone();
-    let main_scene = matches!(scene.as_str(), "home" | "chat" | "memoria" | "configuracoes" | "aprovacoes" | "projetos" | "rotinas" | "voz" | "camera" | "paleta" | "captura" | "mini" | "nuvem" | "conhecimento" | "arquivadas" | "maestro") || extras::is_chat_scene(&scene);
+    let main_scene = matches!(scene.as_str(), "home" | "chat" | "memoria" | "configuracoes" | "aprovacoes" | "projetos" | "rotinas" | "voz" | "camera" | "camera-luz" | "paleta" | "captura" | "mini" | "nuvem" | "conhecimento" | "arquivadas" | "maestro") || extras::is_chat_scene(&scene);
     let chat_scene = extras::is_chat_scene(&scene) || matches!(scene.as_str(), "paleta" | "mini");
     let ctx = Ctx {
         link: use_signal(|| launch.link.clone()),

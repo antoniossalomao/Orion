@@ -129,8 +129,10 @@ impl Link {
                 Ok("voz") => json!({"voice":{"status":"speaking","reply":"Claro, vamos começar pelo vault.","level":0.5}}),
                 Ok("camera") => {
                     let hand: Vec<Value> = orion_island::model::sample_frame(None, true).hand.unwrap_or_default().iter().map(|p| json!(p)).collect();
-                    json!({"camera":{"gesture":"OPEN PALM","frame":{"w":640,"h":480,"face":[0.36,0.2,0.28,0.5],"hand":hand,"cpu":2.0,"accel":"directml","infer_ms":4.0}}})
+                    json!({"camera":{"gesture":"OPEN PALM","frame":{"w":640,"h":480,"face":[0.36,0.2,0.28,0.5],"hand":hand,"cpu":2.0,"accel":"directml","infer_ms":4.0}},
+                        "camera_light":{"on":true,"allowed":true,"video":true}})
                 }
+                Ok("camera-luz") => json!({"voice":null,"camera":null,"camera_light":{"on":true,"allowed":true,"video":true}}),
                 _ => json!({"voice":null,"camera":null}),
             },
             "voz_gravar" => json!({"text": if arg["on"].as_bool().unwrap_or(false) { "" } else { "Texto ditado de exemplo." }}),
