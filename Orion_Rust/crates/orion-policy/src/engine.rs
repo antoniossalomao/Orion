@@ -294,7 +294,7 @@ impl PolicyEngine {
             }
         }
         // F02.23: pasta bloqueada nega leitura e escrita, antes de qualquer autorização persistente.
-        for arg in spec.path_arg.as_deref().into_iter().chain(spec.read_path_arg.as_deref()).chain((call.name == "delegar" || call.name == "iniciar_vigilancia_pasta").then_some("pasta")) {
+        for arg in spec.path_arg.as_deref().into_iter().chain(spec.read_path_arg.as_deref()).chain(Self::pasta_de_trabalho(call)) {
             if let Some(motivo) = self.path_guard.check_blocked(&call.arg_str(arg)) {
                 return Decision::new(Action::Deny, r, motivo);
             }
@@ -310,11 +310,14 @@ impl PolicyEngine {
         // Auto-modificação continua específica (REGRAS.md: núcleo imutável).
         let protected_write = spec.path_arg.as_deref().or_else(|| (call.name == "delegar").then_some("pasta")).filter(|_| risk != Risk::Read).is_some_and(|arg| {
             let target = crate::paths::norm(&call.arg_str(arg));
-            self.path_guard.protected_roots.iter().any(|root| {
-                let root = crate::paths::norm(&root.to_string_lossy());
-                Path::new(&target).starts_with(Path::new(&root))
-            })
-        });
+            // F27.01: gravar no `mcp.json`, nas permissões ou no banco muda o que o próprio Orion faz
+            let nome = Path::new(&target).file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+            crate::paths::ARQUIVOS_DO_ORION.contains(&nome.as_str())
+                || self.path_guard.protected_roots.iter().any(|root| {
+                    let root = crate::paths::norm(&root.to_string_lossy());
+                    Path::new(&target).starts_with(Path::new(&root))
+                })
+        }) || (shell_ativo && self.comando_toca_o_orion(&spec, call));
         // com pasta bloqueada, shell não roda sozinho nem com autorização persistente: o texto do comando
         // não prova que ele não toca nela (`cd`, variáveis), então você vê cada comando antes
         let shell_com_bloqueio = shell_ativo && !self.path_guard.blocked_roots.is_empty();
@@ -358,7 +361,7 @@ impl PolicyEngine {
     /// F02.23: o motivo da aprovação caso a caso quando a chamada cai numa pasta do sistema, pelo caminho
     /// (leitura ou gravação) ou pelo texto do comando de shell. `None` quando não cai.
     fn motivo_sistema(&self, spec: &ToolSpec, call: &ToolCall, shell_ativo: bool) -> Option<String> {
-        for arg in spec.read_path_arg.iter().chain(spec.path_arg.iter()) {
+        for arg in spec.read_path_arg.as_deref().into_iter().chain(spec.path_arg.as_deref()).chain(Self::pasta_de_trabalho(call)) {
             let caminho = call.arg_str(arg);
             if let Some(m) = self.path_guard.check_system(&caminho) {
                 return Some(crate::paths::with_resolved(m, &caminho));
@@ -373,6 +376,29 @@ impl PolicyEngine {
             .map(String::as_str)
             .chain(spec.shell_like.then_some(["nome", "texto", "teclas"]).into_iter().flatten())
             .find_map(|arg| self.path_guard.command_touches_system(&call.arg_texto(arg)))
+    }
+
+    /// Pasta de trabalho que a chamada escolhe (`cwd` do shell, do processo e da CLI delegada, ou a pasta
+    /// vigiada): vale como caminho para pasta bloqueada e pasta do sistema (F27.01).
+    fn pasta_de_trabalho(call: &ToolCall) -> Option<&'static str> {
+        let com_pasta = matches!(call.name.as_str(), "delegar" | "iniciar_vigilancia_pasta" | "executar_comando" | "iniciar_processo_bg");
+        (com_pasta && !call.arg_str("pasta").trim().is_empty()).then_some("pasta")
+    }
+
+    /// Comando de shell que cita o código do Orion ou um dos arquivos que mudam o que ele faz:
+    /// apagar ou reescrever pelo shell também é auto-modificação (F27.01).
+    fn comando_toca_o_orion(&self, spec: &ToolSpec, call: &ToolCall) -> bool {
+        spec.cmd_arg.iter().chain(spec.shell_args.iter()).map(String::as_str).chain(spec.shell_like.then_some(["nome", "texto", "teclas"]).into_iter().flatten()).any(|arg| {
+            let texto = call.arg_texto(arg).replace('\\', "/").to_lowercase();
+            if texto.trim().is_empty() {
+                return false;
+            }
+            crate::paths::ARQUIVOS_DO_ORION.iter().any(|n| texto.contains(n))
+                || self.path_guard.protected_roots.iter().any(|r| {
+                    let r = crate::paths::norm(&r.to_string_lossy()).replace('\\', "/").to_lowercase();
+                    !r.trim_end_matches('/').is_empty() && texto.contains(r.trim_end_matches('/'))
+                })
+        })
     }
 
     /// Ferramenta marcada como shell e chamada com algum dos argumentos que a tornam um shell.
@@ -393,6 +419,16 @@ impl PolicyEngine {
         }
         if spec.require_confirmation {
             return Some("ação externa exige confirmação para esta revisão".into());
+        }
+        // o caminho que a ferramenta LÊ passa pela regra de segredo qualquer que seja a classe:
+        // `converter_arquivo` é escrita, mas lê a origem (F27.01)
+        if risk != Risk::Read {
+            if let Some(m) = spec.read_path_arg.as_deref().and_then(|arg| {
+                let caminho = call.arg_str(arg);
+                self.path_guard.check_read(&caminho).map(|m| crate::paths::with_resolved(m, &caminho))
+            }) {
+                return Some(m);
+            }
         }
         let mut motivo: Option<String> = None;
         if risk == Risk::Exec {

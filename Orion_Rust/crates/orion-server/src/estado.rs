@@ -8,7 +8,7 @@ use orion_ai::secrets::get_secret;
 use orion_ai::ChatGateway;
 use orion_core::agent::{Agent, AgentConfig};
 use orion_core::auth::AuthService;
-use orion_core::config::{project_root, Settings};
+use orion_core::config::Settings;
 use orion_core::mcp_indice::Indice;
 use orion_core::memory::compact::Compactor;
 use orion_core::modos::Modos;
@@ -172,7 +172,7 @@ pub fn apply_tool_permissions(
 pub fn build_policy(settings: &Settings, ops: Option<Arc<Operations>>) -> PolicyEngine {
     // F10.23: Documentos, Downloads, Área de trabalho, a pasta dos projetos e as que você adicionou
     let safe = orion_policy::paths::trusted_roots(&settings.repos, &settings.extra_safe_roots);
-    let guard = PathGuard { protected_roots: vec![project_root()], safe_roots: safe, system_roots: orion_policy::paths::system_roots(), blocked_roots: settings.blocked_roots.clone() };
+    let guard = PathGuard { protected_roots: orion_core::config::raizes_protegidas(), safe_roots: safe, system_roots: orion_policy::paths::system_roots(), blocked_roots: settings.blocked_roots.clone() };
     let approvals = Arc::new(ApprovalStore::new(settings.approval_ttl_s, orion_policy::wall_clock()));
     PolicyEngine::new(guard).with_approvals(approvals).with_audit(Arc::new(move |evento| {
         tracing::info!(target: "orion.audit", "tool_decision {}", evento);

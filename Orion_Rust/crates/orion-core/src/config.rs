@@ -63,6 +63,19 @@ pub fn project_root() -> PathBuf {
     manifesto.ancestors().nth(3).map(Path::to_path_buf).unwrap_or(manifesto)
 }
 
+/// Pastas que nenhuma ferramenta grava sem a confirmação específica, nem com a autorização persistente
+/// (REGRAS.md: auto-modificação do código exige aprovação explícita): o repositório, quando o Orion roda
+/// dele, e a pasta do executável instalado (F27.01: no app instalado a raiz do repositório não existe).
+pub fn raizes_protegidas() -> Vec<PathBuf> {
+    let mut v = vec![project_root()];
+    if let Some(pasta) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
+        if !v.iter().any(|r| pasta.starts_with(r)) {
+            v.push(pasta);
+        }
+    }
+    v
+}
+
 #[derive(Debug, Clone)]
 pub struct Settings {
     pub host: String,

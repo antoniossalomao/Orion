@@ -65,7 +65,7 @@ pub fn posso_desligar(s: &Settings) -> anyhow::Result<i32> {
 
 fn guarda(s: &Settings) -> PathGuard {
     let safe = orion_policy::paths::trusted_roots(&s.repos, &s.extra_safe_roots);
-    PathGuard { protected_roots: vec![project_root()], safe_roots: safe, system_roots: orion_policy::paths::system_roots(), blocked_roots: s.blocked_roots.clone() }
+    PathGuard { protected_roots: orion_core::config::raizes_protegidas(), safe_roots: safe, system_roots: orion_policy::paths::system_roots(), blocked_roots: s.blocked_roots.clone() }
 }
 
 /// Organizador de Downloads com regras suas (E9.4).
