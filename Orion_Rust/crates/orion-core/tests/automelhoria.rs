@@ -1,4 +1,4 @@
-//! Automelhoria de inteligência (F26.05, ADR 0010) de ponta a ponta, num banco com uso simulado:
+//! Automelhoria de inteligência (F26.05, ADR 0012) de ponta a ponta, num banco com uso simulado:
 //! pedidos com `#pesado`/`#rapido`, respostas aprovadas e notas do vault usadas nas respostas.
 //! Mede antes e depois, confere que nenhum caso fixo piorou, que o histórico guarda a versão e que
 //! voltar ao padrão desfaz o ajuste. Roda sem rede e sem modelo.

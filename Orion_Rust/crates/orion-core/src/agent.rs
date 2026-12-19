@@ -601,7 +601,11 @@ impl Agent {
             let hits: Vec<Hit> = match &consulta {
                 Some(q) if orion_store::text::has_search_terms(q) => {
                     let (mem, q, k, esc) = (me.memory.clone(), q.clone(), me.cfg.memory_k, escopo.clone());
-                    tokio::task::spawn_blocking(move || orion_store::with_scope(esc, || mem.search(&q, k, &orion_store::search::Kind::ALL)))
+                    tokio::task::spawn_blocking(move || {
+                        // F26.01: o tempo da busca vira métrica da automelhoria (limite declarado aqui)
+                        let _m = crate::measure!("busca na memória do turno", 500);
+                        orion_store::with_scope(esc, || mem.search(&q, k, &orion_store::search::Kind::ALL))
+                    })
                         .await
                         .ok()
                         .and_then(|r| r.ok())
@@ -1071,6 +1075,12 @@ impl Agent {
     }
 
     async fn executar(&self, chamada: &ToolCall, ctx_arc: &Arc<Mutex<Context>>) -> String {
+        // F26.01: ferramenta que o modelo pediu e não existe vira evidência para a fila de automelhoria
+        // (só o nome; a fila sugere adicionar e nunca instala nada)
+        if self.tools.read().get(&chamada.name).is_none() {
+            let sessao = ctx_arc.lock().session_id.clone();
+            crate::self_improve::capture::missing_tool(&chamada.name, &sessao, file!(), line!());
+        }
         if !self.policy.tool_enabled(&chamada.name) || !self.source_allowed(&chamada.name) || self.cortada_pelo_panico(&chamada.name) {
             return error_with_guidance("ferramenta desligada ou modo pânico ativo".into());
         }

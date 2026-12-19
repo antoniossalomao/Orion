@@ -3,10 +3,12 @@
 
 pub mod audios;
 pub mod automacao;
+pub mod automelhoria;
 pub mod base;
 pub mod canvas;
 pub mod captura;
 pub mod conversa;
+pub mod dependencias;
 pub mod documentos;
 pub mod export;
 pub mod extensoes;
@@ -127,6 +129,16 @@ pub fn router(st: Estado) -> Router {
         .route("/aprendizado/rodar", post(aprendizado_rodar))
         .route("/aprendizado/voltar", post(aprendizado_voltar))
         .route("/aprendizado/ligado", axum::routing::put(aprendizado_ligar))
+        .route("/automelhoria", get(automelhoria::listar))
+        .route("/automelhoria/ligar", post(automelhoria::ligar))
+        .route("/automelhoria/prs", post(automelhoria::prs))
+        .route("/automelhoria/repo", post(automelhoria::repo))
+        .route("/automelhoria/pausar", post(automelhoria::pausar))
+        .route("/automelhoria/retomar", post(automelhoria::retomar))
+        .route("/automelhoria/varrer", post(automelhoria::varrer))
+        .route("/automelhoria/itens/:id", get(automelhoria::item))
+        .route("/automelhoria/itens/:id/descartar", post(automelhoria::descartar))
+        .route("/automelhoria/itens/:id/reabrir", post(automelhoria::reabrir))
         .route("/terminal/run", post(resources::terminal_run))
         .route("/terminal/vivo", post(trabalho::vivo_abrir))
         .route("/terminal/vivo/:id/escrever", post(trabalho::vivo_escrever))
@@ -153,6 +165,9 @@ pub fn router(st: Estado) -> Router {
         .route("/voz/ouvir", post(voz_ouvir))
         .route("/voz/estado", get(voice_status))
         .route("/vault/backup", post(vault_backup))
+        .route("/deps", get(dependencias::estado))
+        .route("/deps/verificar", post(dependencias::verificar))
+        .route("/deps/base", post(dependencias::atualizar_base))
         .route("/ws/voz", get(voz::ws_voz))
         .route("/ws/voice", get(voz::ws_voice))
         .route("/facts", get(fatos_listar))

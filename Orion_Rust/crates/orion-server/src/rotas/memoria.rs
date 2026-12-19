@@ -912,7 +912,7 @@ pub async fn vault_islands(_: Admin, State(st): State<Estado>) -> ApiResult<Json
     .map_err(anyhow::Error::from)?
 }
 
-// ── automelhoria de inteligência (F26.05, ADR 0010) ─────────────────────
+// ── automelhoria de inteligência (F26.05, ADR 0012) ─────────────────────
 
 /// Estado, versões e as últimas rodadas. Só números e nomes de parâmetro, nunca texto de conversa.
 pub async fn aprendizado_get(_: Admin, State(st): State<Estado>) -> ApiResult<Json<Value>> {

@@ -1,4 +1,4 @@
-//! Automelhoria de inteligência (F26.05, ADR 0010): o Orion ajusta sozinho o roteador por tipo de
+//! Automelhoria de inteligência (F26.05, ADR 0012): o Orion ajusta sozinho o roteador por tipo de
 //! tarefa e os pesos da busca da memória a partir do próprio uso, medido por uma avaliação local.
 //!
 //! O ciclo: relê os sinais do banco (👍/👎, pedido refeito ou editado, `#pesado`/`#rapido` escrito

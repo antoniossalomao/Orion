@@ -362,7 +362,7 @@ const LOGS: Item = row("Logs de depuração", "Arquivos de log detalhados para s
 const SISTEMA: Page = Page {
     id: "sistema",
     label: "Sistema",
-    keywords: "ram memória inicialização atalho bandeja atualizações backup drive pastas versão atalhos teclado comandos terminais maestro agentes sobre obelyx licença",
+    keywords: "ram memória inicialização atalho bandeja atualizações backup drive pastas versão atalhos teclado comandos terminais maestro agentes sobre obelyx licença dependências bibliotecas segurança falhas rustsec cargo",
     sections: &[
         sec("Memória RAM", &[Num("sys.ram", "em uso agora pelo Orion"), Bars("sys.ram.partes", "Sem leitura de memória neste momento.")]),
         sec("Janela", &[
@@ -377,6 +377,14 @@ const SISTEMA: Page = Page {
             Status("sys.atualizacao", "Sem informação de atualização."),
             Status("sys.backup", "Backup automático desligado."),
             row("Exportar", "Banco e configurações num arquivo criptografado, para trocar de PC", Btns(&[("export", "Exportar", Normal)])),
+        ]),
+        sec("Dependências", &[
+            Lede("O Orion confere as bibliotecas que usa contra a base pública de falhas do Rust (RustSec), guardada neste computador. Verificar não usa a internet; só atualizar a base baixa os avisos do GitHub."),
+            Status("deps.resumo", "Ainda não verificado."),
+            Status("deps.achados", "Nenhuma falha nem aviso aberto."),
+            row("Verificar agora", "Lê o Cargo.lock do código do Orion e a base local", Btns(&[("deps.verificar", "Verificar", Normal)])),
+            row("Atualizar a base", "Baixa só os avisos da RustSec, cerca de 3 MB", Btns(&[("deps.base", "Atualizar", Normal)])),
+            row("Atualizar a base toda semana", "Baixa de novo quando passar de 7 dias", Switch("deps.auto", false)),
         ]),
         sec("Avançado", &[
             row("Mostrar avançado", "Opções de suporte", Switch("sys.advanced", false)),

@@ -700,7 +700,7 @@ pub fn evolve_prompt(s: &Settings, rounds: usize, sim: bool) -> anyhow::Result<i
     Ok(0)
 }
 
-/// `orion inteligencia`: a automelhoria de inteligência pela linha de comando (F26.05, ADR 0010).
+/// `orion inteligencia`: a automelhoria de inteligência pela linha de comando (F26.05, ADR 0012).
 /// Usa o mesmo banco e o mesmo reranker do app; nada vai a modelo nem à rede.
 pub fn inteligencia(s: &Settings, acao: &str, versao: u32) -> anyhow::Result<i32> {
     let memory = std::sync::Arc::new(crate::estado::memory_from_settings(s)?);

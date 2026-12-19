@@ -40,7 +40,7 @@ pub struct Rota {
 }
 
 /// Pontos de cada sinal e o limiar da camada pesada. O padrão é o roteador escrito à mão; a
-/// automelhoria de inteligência (F26.05, ADR 0010) só troca estes números, dentro de `FAIXAS`,
+/// automelhoria de inteligência (F26.05, ADR 0012) só troca estes números, dentro de `FAIXAS`,
 /// quando a avaliação local melhora sem piorar nenhum caso.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]

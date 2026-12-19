@@ -53,7 +53,7 @@ impl Kind {
 }
 
 /// Pesos da fusão RRF por tipo e a constante do RRF. O padrão é o de sempre; a automelhoria de
-/// inteligência (F26.05, ADR 0010) só troca estes números, dentro de `FAIXAS_BUSCA`, quando a
+/// inteligência (F26.05, ADR 0012) só troca estes números, dentro de `FAIXAS_BUSCA`, quando a
 /// avaliação local melhora sem piorar nenhum caso. Fato antigo e esquecimento suave continuam por
 /// cima (REGRAS.md: o Orion não decide sozinho qual fato vale): o ajuste só reordena.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

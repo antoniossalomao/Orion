@@ -33,6 +33,8 @@ pub struct AppState {
     pub vault_sync_task: parking_lot::Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// Laços do relógio e da vigia de pastas das rotinas; param em `encerrar_fundo`.
     pub rotinas_fundo: parking_lot::Mutex<Vec<tokio::task::JoinHandle<()>>>,
+    /// F26.04: auditoria contínua das dependências do Orion (base RustSec local).
+    pub dependencias: Arc<orion_core::dependencias::Auditoria>,
     pub runtime_preferences: parking_lot::Mutex<orion_core::runtime_preferences::RuntimePreferences>,
     pub settings: Settings,
     pub tool_permissions: parking_lot::Mutex<orion_core::tool_permissions::ToolPermissions>,
@@ -93,6 +95,10 @@ pub struct AppState {
     pub rotinas: Arc<orion_core::rotinas::RotinaStore>,
     pub executor_rotinas: Option<Arc<orion_core::rotinas::Executor>>,
     pub tarefas_bg: Option<Arc<orion_core::tarefas_bg::TarefasBg>>,
+    /// Automelhoria (F26.01 e F26.03): fila de sugestões com evidência e pausa obrigatória. Opt-in.
+    pub automelhoria: Arc<orion_core::self_improve::scan::SelfImprove>,
+    /// F26.02: PRs de automelhoria abertos pelo Orion (chave "Abrir PRs" da página; nunca faz merge).
+    pub automelhoria_prs: Arc<orion_core::automelhoria_pr::agenda::AgendaPrs>,
     pub maestro: Option<Arc<orion_core::maestro::Maestro>>,
     /// Canvas do Maestro: espaços, nós e quem é o Maestro.
     pub canvas: Arc<orion_core::canvas::CanvasStore>,
@@ -792,7 +798,7 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         ))
     });
     let live = Arc::new(LiveConfig::from_settings(&settings));
-    // F26.05 (ADR 0010): a versão ativa dos parâmetros vale desde o primeiro turno
+    // F26.05 (ADR 0012): a versão ativa dos parâmetros vale desde o primeiro turno
     let aprendizado = Arc::new(orion_core::learning::Learner::new(memory.clone()));
     if !settings.self_tuning {
         let _ = aprendizado.set_ligado(false);
@@ -1031,6 +1037,14 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         }
         None => (None, None),
     };
+    // F26: a fila e a pausa sobem aqui; a coleta e a varredura, em `iniciar_fundo` (um núcleo por vez)
+    let automelhoria = orion_core::self_improve::scan::SelfImprove::new(
+        memory.clone(),
+        agent.as_ref().map(|a| a.conversa.clone()).unwrap_or_default(),
+        &settings.data_dir,
+        settings.self_improve_repo.clone(),
+    );
+    let automelhoria_prs = orion_core::automelhoria_pr::agenda::AgendaPrs::new(automelhoria.clone(), memory.clone(), settings.clone(), delegator.clone());
     // Maestro: o Sonnet planeja pela CLI da assinatura e o Orion executa (só lê e propõe)
     let canvas = Arc::new(orion_core::canvas::CanvasStore::open(&settings.data_dir));
     let maestro = agent.as_ref().map(|a| orion_core::maestro::Maestro::new(&settings.data_dir, delegator.clone(), a.clone(), ops.clone(), Some(modos.clone()), canvas.clone()));
@@ -1337,7 +1351,9 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         let p = painel.clone();
         *t.painel.lock() = Some(Arc::new(move || orion_core::painel::texto_do_painel(&p.montar())));
     }
+    let dependencias = orion_core::dependencias::Auditoria::new(memory.clone(), ops.clone(), settings.data_dir.clone(), settings.repos.clone());
     Ok(Arc::new(AppState {
+        dependencias,
         background_jobs: Default::default(),
         vault_sync_task: parking_lot::Mutex::new(vault_sync_task),
         rotinas_fundo: Default::default(),
@@ -1378,6 +1394,8 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         rotinas,
         executor_rotinas,
         tarefas_bg,
+        automelhoria,
+        automelhoria_prs,
         maestro,
         canvas,
         nuvem,
@@ -1628,6 +1646,35 @@ pub(crate) fn vigia_de_pastas(rotinas: Arc<orion_core::rotinas::RotinaStore>, ex
                     }
                 }
             }
+        }
+    })
+}
+
+/// F26.04: auditoria contínua das dependências. Espera a abertura assentar, e então a cada hora: com a opção
+/// semanal ligada e a base passada de uma semana, baixa a base de novo (nunca no pânico); verifica quando o
+/// `Cargo.lock` ou a base mudaram, ou uma vez por dia. Cede a vez enquanto você conversa (F13.04) e não roda
+/// no pânico. A verificação em si não usa rede.
+pub(crate) fn auditoria_de_dependencias(st: Estado) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(180)).await;
+        loop {
+            let conversando = st.agent.as_ref().is_some_and(|a| a.conversa.conversando());
+            if !st.modos.panico() && !conversando {
+                let auto = st.runtime_preferences.lock().deps_auto_update;
+                let aud = st.dependencias.clone();
+                if auto && aud.base_velha(chrono::Utc::now()) {
+                    let a = aud.clone();
+                    if let Ok(Err(e)) = tokio::task::spawn_blocking(move || a.atualizar_base()).await {
+                        tracing::warn!("base de dependências não atualizada: {e}");
+                    }
+                }
+                if aud.precisa_verificar(orion_core::util::agora()) {
+                    if let Ok(Err(e)) = tokio::task::spawn_blocking(move || aud.verificar()).await {
+                        tracing::info!("dependências não verificadas: {e}");
+                    }
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
         }
     })
 }

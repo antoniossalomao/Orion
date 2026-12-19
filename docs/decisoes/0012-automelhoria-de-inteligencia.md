@@ -1,4 +1,4 @@
-# ADR 0010 — Automelhoria de inteligência
+# ADR 0012 — Automelhoria de inteligência
 
 **Estado:** proposta (19/12/2026, F26.05; entra com o PR, sem merge até o Antônio aprovar)
 
