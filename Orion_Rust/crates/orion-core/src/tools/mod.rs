@@ -15,6 +15,7 @@ pub mod processes;
 pub mod system_tools;
 pub mod pptx;
 pub mod vision;
+pub mod media_extra;
 pub mod web;
 pub mod registry;
 

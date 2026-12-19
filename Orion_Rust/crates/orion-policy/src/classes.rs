@@ -173,6 +173,10 @@ pub fn default_tools() -> HashMap<String, ToolSpec> {
         t("gerar_documento", Write).path("path"),
         // grava um arquivo novo na pasta escolhida; programa fixo (ffmpeg, LibreOffice), argv sem texto do modelo (F25.06)
         t("converter_arquivo", Write).path("pasta_destino").read_path("path"),
+        // F25: PDF, imagem e mídia gravam arquivo novo na pasta escolhida; nunca sobrescrevem
+        t("editar_pdf", Write).path("destino").read_path("path"),
+        t("editar_imagem", Write).path("destino").read_path("path"),
+        t("editar_midia", Write).path("destino").read_path("path"),
         t("organizar_pasta", Write).path("path").organize(),
         t("escrever_clipboard", Write),
         t("salvar_memoria", Write),
@@ -199,6 +203,8 @@ pub fn default_tools() -> HashMap<String, ToolSpec> {
         t("controlar_janela", Exec).external(), // título de aba é texto de terceiros
         t("enviar_teclas", Exec).external().shell(&[]), // digitar num terminal é rodar comando
         t("explicar_tela", Exec).external(),    // envia a tela inteira ao modelo: confirma
+        // grava a tela em vídeo local (ffmpeg): confirma sempre; o arquivo não sai do computador (F25)
+        t("gravar_tela", Exec),
         // foto da webcam: confirma sempre (REGRAS.md: a câmera só liga por pedido seu)
         t("ver_camera", Exec).external(),
         t("preparar_imagem_flow", Exec), // abre o navegador; não gera nem baixa (E11.8)
@@ -226,6 +232,7 @@ pub fn default_rate_limits() -> HashMap<String, (u32, u64)> {
         ("navegador_agir", (30, 300)),
         ("enviar_teclas", (30, 60)),
         ("gerar_imagem", (5, 600)), // protege a cota gratuita do provedor
+        ("gravar_tela", (5, 600)),
         ("pesquisar_internet", (20, 300)),
     ]
     .into_iter()
