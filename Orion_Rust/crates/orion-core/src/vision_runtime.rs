@@ -30,6 +30,11 @@ pub fn runtime_dir() -> Option<PathBuf> {
         .or_else(|| dirs::data_local_dir().map(|d| d.join("Orion").join("runtime")))
 }
 
+/// Há ONNX Runtime para um modelo em `modelo`: na pasta dele ou na pasta dos recursos de visão.
+pub fn runtime_disponivel(modelo: &Path) -> bool {
+    modelo.parent().is_some_and(|d| d.join(ORT_LIB).is_file()) || runtime_dir().is_some_and(|d| d.join(ORT_LIB).is_file())
+}
+
 static ENV: OnceLock<ort::environment::Environment> = OnceLock::new();
 static INIT: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
@@ -94,15 +99,8 @@ fn load_session(path: &Path, cpu_only: bool) -> Result<(ort::session::Session, A
     // O SFace original declara pesos também como entradas. Removê-los dessa lista mantém os
     // pesos e operações idênticos e permite fusão de convoluções/BN pelo runtime, inclusive GPU.
     let optimized = if path.file_name().is_some_and(|n| n == "face_recognition_sface_2021dec.onnx") {
-        use prost::Message;
         let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-        let mut model = tract_onnx::pb::ModelProto::decode(bytes.as_slice()).map_err(|e| e.to_string())?;
-        if let Some(graph) = model.graph.as_mut() {
-            let constants: std::collections::HashSet<_> = graph.initializer.iter().map(|v| v.name.clone()).collect();
-            graph.input.retain(|v| !constants.contains(&v.name));
-        }
-        model.ir_version = model.ir_version.max(4);
-        Some(model.encode_to_vec())
+        Some(pb::sem_pesos_nas_entradas(&bytes)?)
     } else { None };
     let commit = |mut builder: ort::session::builder::SessionBuilder| {
         if let Some(bytes) = &optimized { builder.commit_from_memory(bytes) } else { builder.commit_from_file(path) }
@@ -137,4 +135,160 @@ fn load_session(path: &Path, cpu_only: bool) -> Result<(ort::session::Session, A
     }
     let _ = cpu_only;
     ready(builder()?).map(|s| (s, Accel::Cpu))
+}
+
+/// Edição mínima do protobuf ONNX, direto no formato binário (sem decodificar o modelo inteiro): tira das
+/// entradas do grafo as que são pesos (`initializer`) e sobe `ir_version` para no mínimo 4. O resto dos
+/// bytes passa intacto, na ordem original.
+pub(crate) mod pb {
+    // ModelProto: ir_version = 1, graph = 7. GraphProto: initializer = 5, input = 11.
+    // TensorProto.name = 8. ValueInfoProto.name = 1.
+    const MODEL_IR_VERSION: u64 = 1;
+    const MODEL_GRAPH: u64 = 7;
+    const GRAPH_INITIALIZER: u64 = 5;
+    const GRAPH_INPUT: u64 = 11;
+    const TENSOR_NAME: u64 = 8;
+    const VALUE_INFO_NAME: u64 = 1;
+
+    fn varint(b: &[u8], i: &mut usize) -> Result<u64, String> {
+        let mut v = 0u64;
+        for shift in (0..64).step_by(7) {
+            let byte = *b.get(*i).ok_or("protobuf truncado")?;
+            *i += 1;
+            v |= u64::from(byte & 0x7f) << shift;
+            if byte & 0x80 == 0 {
+                return Ok(v);
+            }
+        }
+        Err("varint inválido".into())
+    }
+
+    fn put_varint(out: &mut Vec<u8>, mut v: u64) {
+        while v >= 0x80 {
+            out.push((v as u8) | 0x80);
+            v >>= 7;
+        }
+        out.push(v as u8);
+    }
+
+    /// Um campo: (número, tipo, faixa do valor, faixa do campo inteiro).
+    struct Campo {
+        numero: u64,
+        tipo: u64,
+        valor: std::ops::Range<usize>,
+        inteiro: std::ops::Range<usize>,
+    }
+
+    fn campos(b: &[u8]) -> Result<Vec<Campo>, String> {
+        let mut i = 0;
+        let mut out = vec![];
+        while i < b.len() {
+            let ini = i;
+            let chave = varint(b, &mut i)?;
+            let (numero, tipo) = (chave >> 3, chave & 7);
+            let valor = match tipo {
+                0 => {
+                    let a = i;
+                    varint(b, &mut i)?;
+                    a..i
+                }
+                1 => i..i + 8,
+                2 => {
+                    let n = varint(b, &mut i)? as usize;
+                    i..i.checked_add(n).ok_or("tamanho inválido")?
+                }
+                5 => i..i + 4,
+                _ => return Err(format!("tipo de campo protobuf não suportado: {tipo}")),
+            };
+            if valor.end > b.len() {
+                return Err("protobuf truncado".into());
+            }
+            i = valor.end;
+            out.push(Campo { numero, tipo, valor, inteiro: ini..i });
+        }
+        Ok(out)
+    }
+
+    fn nome(b: &[u8], campo_nome: u64) -> Result<Option<Vec<u8>>, String> {
+        Ok(campos(b)?.into_iter().find(|c| c.numero == campo_nome && c.tipo == 2).map(|c| b[c.valor].to_vec()))
+    }
+
+    fn put_len(out: &mut Vec<u8>, numero: u64, dados: &[u8]) {
+        put_varint(out, numero << 3 | 2);
+        put_varint(out, dados.len() as u64);
+        out.extend_from_slice(dados);
+    }
+
+    fn grafo(b: &[u8]) -> Result<Vec<u8>, String> {
+        let todos = campos(b)?;
+        let mut pesos = std::collections::HashSet::new();
+        for c in todos.iter().filter(|c| c.numero == GRAPH_INITIALIZER && c.tipo == 2) {
+            if let Some(n) = nome(&b[c.valor.clone()], TENSOR_NAME)? {
+                pesos.insert(n);
+            }
+        }
+        let mut out = Vec::with_capacity(b.len());
+        for c in &todos {
+            if c.numero == GRAPH_INPUT && c.tipo == 2 && nome(&b[c.valor.clone()], VALUE_INFO_NAME)?.is_some_and(|n| pesos.contains(&n)) {
+                continue;
+            }
+            out.extend_from_slice(&b[c.inteiro.clone()]);
+        }
+        Ok(out)
+    }
+
+    pub fn sem_pesos_nas_entradas(b: &[u8]) -> Result<Vec<u8>, String> {
+        let mut out = Vec::with_capacity(b.len());
+        let mut tinha_versao = false;
+        for c in campos(b)? {
+            match (c.numero, c.tipo) {
+                (MODEL_IR_VERSION, 0) => {
+                    tinha_versao = true;
+                    let mut i = c.valor.start;
+                    put_varint(&mut out, MODEL_IR_VERSION << 3);
+                    put_varint(&mut out, varint(b, &mut i)?.max(4));
+                }
+                (MODEL_GRAPH, 2) => put_len(&mut out, MODEL_GRAPH, &grafo(&b[c.valor])?),
+                _ => out.extend_from_slice(&b[c.inteiro]),
+            }
+        }
+        if !tinha_versao {
+            put_varint(&mut out, MODEL_IR_VERSION << 3);
+            put_varint(&mut out, 4);
+        }
+        Ok(out)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::pb::sem_pesos_nas_entradas;
+
+    fn len(numero: u64, dados: &[u8]) -> Vec<u8> {
+        let mut v = vec![(numero << 3 | 2) as u8, dados.len() as u8];
+        v.extend_from_slice(dados);
+        v
+    }
+
+    #[test]
+    fn tira_pesos_das_entradas_e_sobe_a_versao() {
+        // grafo: entradas "x" e "w", peso "w"; o nó (campo 1) passa intacto
+        let entrada = |n: &str| len(11, &len(1, n.as_bytes()));
+        let mut grafo = len(1, b"no");
+        grafo.extend(len(5, &len(8, b"w")));
+        grafo.extend(entrada("x"));
+        grafo.extend(entrada("w"));
+        let mut modelo = vec![1 << 3, 3];
+        modelo.extend(len(7, &grafo));
+        let mut esperado_grafo = len(1, b"no");
+        esperado_grafo.extend(len(5, &len(8, b"w")));
+        esperado_grafo.extend(entrada("x"));
+        let mut esperado = vec![1 << 3, 4];
+        esperado.extend(len(7, &esperado_grafo));
+        assert_eq!(sem_pesos_nas_entradas(&modelo).unwrap(), esperado);
+    }
+
+    #[test]
+    fn protobuf_truncado_vira_erro() {
+        assert!(sem_pesos_nas_entradas(&[7 << 3 | 2, 50, 1]).is_err());
+    }
 }
