@@ -181,6 +181,9 @@ pub struct Settings {
     pub vault_dir: Option<PathBuf>,
     /// ORION_VAULT_DIARIO: grava o diário de cada conversa no vault, sem commit nem push. Opt-in.
     pub vault_diario: bool,
+    /// F26: repositório do Orion para a fila de automelhoria (`ORION_AUTOMELHORIA_REPO`); a página
+    /// Automelhoria grava outro no banco. A automelhoria em si começa desligada.
+    pub self_improve_repo: Option<PathBuf>,
     /// O Orion sincroniza o vault inteiro com o GitHub (pull, commit e push) sozinho.
     pub vault_sync: bool,
     /// ORION_INJECTION_GUARD: classificador de injeção de prompt no conteúdo externo (ligado por padrão).
@@ -193,12 +196,11 @@ pub struct Settings {
     pub briefing_weather: bool,
     pub briefing_calendar_email: String,
     pub briefing_calendar_tool: String,
-    /// F26.02 (ORION_AUTOMELHORIA_PRS): o Orion abre PRs de automelhoria sozinho (desligado por padrão).
+    /// F26.02 (ORION_AUTOMELHORIA_PRS): o Orion abre PRs de automelhoria sozinho (desligado por padrão; a
+    /// chave da página Automelhoria vale mais que esta).
     pub automelhoria_prs: bool,
     /// ORION_AUTOMELHORIA_AGENTE: CLI que escreve a mudança (`claude` ou `codex`).
     pub automelhoria_agente: String,
-    /// ORION_AUTOMELHORIA_REPO: repositório do Orion no GitHub (onde os PRs abrem).
-    pub automelhoria_repo: String,
     /// ORION_AUTOMELHORIA_MAX_PRS: PRs de automelhoria abertos ao mesmo tempo, no máximo.
     pub automelhoria_max_prs: u32,
     pub repos: Vec<PathBuf>,
@@ -599,6 +601,7 @@ impl Settings {
             subagents_max: e.num("subagents_max", 2usize, Some(1), Some(4))?,
             vault_dir: e.path_opt("vault_dir"),
             vault_diario: e.b("vault_diario", false)?,
+            self_improve_repo: e.path_opt("automelhoria_repo"),
             vault_sync: e.b("vault_sync", true)?,
             injection_guard: e.b("injection_guard", true)?,
             injection_model: e.path_opt("injection_model"),
@@ -615,7 +618,6 @@ impl Settings {
                 }
                 a
             },
-            automelhoria_repo: e.s("automelhoria_repo", crate::automelhoria_pr::REPO_PADRAO),
             automelhoria_max_prs: e.num("automelhoria_max_prs", 3u32, Some(1), Some(10))?,
             repos,
             clipboard_days: e.num("clipboard_days", 0u32, Some(0), Some(90))?,

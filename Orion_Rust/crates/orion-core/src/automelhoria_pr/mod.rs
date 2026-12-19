@@ -2,7 +2,7 @@
 //! prova que ela está certa e abre um pull request para você aprovar. **Nunca faz merge.**
 //!
 //! Precisão vem antes de volume: o item só vira PR se passar por todas as regras de [`regras`] e pela
-//! prova da categoria (desenho completo em `docs/decisoes/0010-automelhoria-prs.md`):
+//! prova da categoria (desenho completo em `docs/decisoes/0011-automelhoria-prs.md`):
 //!
 //! - código, backend, segurança, inteligência e ferramentas: teste novo que falha 2 de 2 vezes antes e
 //!   passa 3 de 3 depois, num commit separado da correção;
@@ -18,11 +18,13 @@
 //! O resultado (aberto, descartado com motivo, adiado ou interrompido) vai para a fila e para
 //! `<pasta>/execucoes.jsonl`, sem o texto do item.
 
+pub mod agenda;
 pub mod cargo_saida;
 pub mod diff;
 pub mod fonte;
 pub mod gerador;
 pub mod git;
+pub mod ponte;
 pub mod pr;
 pub mod processo;
 pub mod publicador;
@@ -194,12 +196,12 @@ pub trait Fila: Send + Sync {
 static UM_POR_VEZ: Mutex<()> = Mutex::new(());
 
 /// Monta o motor com as peças do Orion: CLI da configuração, GitHub com o token do cofre e a parada que
-/// a F26.03 (e a conversa, F13.04) entregar. Sem fotógrafo por enquanto: itens de front end são descartados.
-pub fn motor_do_orion(s: &crate::config::Settings, delegator: Arc<orion_ai::delegate::Delegator>, parar: Arc<dyn Interrupcao>, rt: tokio::runtime::Handle) -> Result<Motor, String> {
+/// a F26.03 entregar. Sem fotógrafo por enquanto: itens de front end são descartados.
+pub fn motor_do_orion(s: &crate::config::Settings, delegator: Arc<orion_ai::delegate::Delegator>, url_repo: &str, parar: Arc<dyn Interrupcao>, rt: tokio::runtime::Handle) -> Result<Motor, String> {
     let git = Git::achar().ok_or("git não encontrado no PATH")?;
-    let publicador = publicador::PublicadorGithub::novo(&s.automelhoria_repo, rt).ok_or("ORION_AUTOMELHORIA_REPO precisa ser um repositório do github.com")?;
-    let mut cfg = Config::padrao(s.data_dir.join("automelhoria"));
-    cfg.url_repo = s.automelhoria_repo.clone();
+    let publicador = publicador::PublicadorGithub::novo(url_repo, rt).ok_or("o repositório do Orion precisa estar no github.com")?;
+    let mut cfg = Config::padrao(s.data_dir.join("automelhoria").join("prs"));
+    cfg.url_repo = url_repo.to_string();
     cfg.max_prs_abertos = s.automelhoria_max_prs as usize;
     let g = gerador::GeradorCli { delegator, agente: s.automelhoria_agente.clone() };
     Ok(Motor::new(cfg, git, Arc::new(g), Arc::new(publicador), None, parar))

@@ -3,6 +3,7 @@
 
 pub mod audios;
 pub mod automacao;
+pub mod automelhoria;
 pub mod base;
 pub mod canvas;
 pub mod captura;
@@ -123,6 +124,16 @@ pub fn router(st: Estado) -> Router {
         .route("/config/runtime/padrao", get(resources::runtime_defaults))
         .route("/config/toml", get(resources::toml_get).put(resources::toml_save))
         .route("/config/sources", get(resources::sources_get).put(resources::sources_save))
+        .route("/automelhoria", get(automelhoria::listar))
+        .route("/automelhoria/ligar", post(automelhoria::ligar))
+        .route("/automelhoria/prs", post(automelhoria::prs))
+        .route("/automelhoria/repo", post(automelhoria::repo))
+        .route("/automelhoria/pausar", post(automelhoria::pausar))
+        .route("/automelhoria/retomar", post(automelhoria::retomar))
+        .route("/automelhoria/varrer", post(automelhoria::varrer))
+        .route("/automelhoria/itens/:id", get(automelhoria::item))
+        .route("/automelhoria/itens/:id/descartar", post(automelhoria::descartar))
+        .route("/automelhoria/itens/:id/reabrir", post(automelhoria::reabrir))
         .route("/terminal/run", post(resources::terminal_run))
         .route("/terminal/vivo", post(trabalho::vivo_abrir))
         .route("/terminal/vivo/:id/escrever", post(trabalho::vivo_escrever))

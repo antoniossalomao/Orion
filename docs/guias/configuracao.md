@@ -37,7 +37,7 @@ O LLM GGUF roda no `orion-llama.exe`, na GPU, só como reserva e sem ferramentas
 
 ## Automelhoria por PR (F26.02)
 
-Desligada por padrão. Com `ORION_AUTOMELHORIA_PRS=true`, o Orion transforma itens da fila de automelhoria em pull requests no repositório `ORION_AUTOMELHORIA_REPO` (padrão: o do Orion no GitHub), escritos pela CLI de `ORION_AUTOMELHORIA_AGENTE` (`claude` ou `codex`), com no máximo `ORION_AUTOMELHORIA_MAX_PRS` (padrão 3, de 1 a 10) esperando revisão. O push usa o login do Git deste computador; o PR usa o token do GitHub guardado em Configurações. Precisa de `git` e `cargo` no PATH. Clone, áreas isoladas, alvo do cargo e o registro `execucoes.jsonl` ficam em `<pasta de dados>/automelhoria`. Regras e provas em [ADR 0010](../decisoes/0010-automelhoria-prs.md).
+Desligada por padrão. O botão "Abrir PRs" da página Automelhoria liga e desliga (`ORION_AUTOMELHORIA_PRS=true` só muda o valor inicial). Com a automelhoria ligada e o computador livre, o Orion transforma sugestões da fila em pull requests no GitHub do repositório configurado na página (pelo `origin` dele), escritos pela CLI de `ORION_AUTOMELHORIA_AGENTE` (`claude` ou `codex`), com no máximo `ORION_AUTOMELHORIA_MAX_PRS` (padrão 3, de 1 a 10) esperando revisão. O push usa o login do Git deste computador; o PR usa o token do GitHub guardado em Configurações. Precisa de `git` e `cargo` no PATH. Clone, áreas isoladas, alvo do cargo e o registro `execucoes.jsonl` ficam em `<pasta de dados>/automelhoria/prs`. Regras e provas em [ADR 0011](../decisoes/0011-automelhoria-prs.md).
 
 ## 2FA
 

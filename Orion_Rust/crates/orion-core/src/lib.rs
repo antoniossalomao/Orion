@@ -62,6 +62,7 @@ pub mod persona;
 pub mod plugins_locais;
 pub mod ponte;
 pub mod preempcao;
+pub mod self_improve;
 pub mod presenca;
 pub mod projects;
 pub mod propostas;
