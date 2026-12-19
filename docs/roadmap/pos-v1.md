@@ -193,7 +193,7 @@ M1 (v1 Base) ──► M2 (Trabalho & Código: F11-F13)
 
 ### F26: Motor de Automelhoria Contínua (Marco M9)
 - [ ] **F26.01** Fila autônoma de sugestões de melhoria arquitetural e correção de pequenos bugs identificados pelo próprio uso.
-- [ ] **F26.02** Criação automatizada de branches e Pull Requests pelo Orion com execução de suíte de testes locais.
+- [~] **F26.02** Criação automatizada de branches e Pull Requests pelo Orion com execução de suíte de testes locais. Motor pronto (`orion-core/src/automelhoria_pr/`, [ADR 0010](../decisoes/0010-automelhoria-prs.md)): área isolada, teste antes da correção, prova por categoria, PR pela API sem merge. Falta ligar à fila da F26.01 e à pausa da F26.03, e o fotógrafo dos prints de front end.
 - [ ] **F26.03** Interrupção obrigatória de qualquer processo de automelhoria caso o usuário necessite dos recursos da máquina.
 - [ ] **F26.04** Auditoria contínua de dependências e sugestão de refatorações de segurança.
 

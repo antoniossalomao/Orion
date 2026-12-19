@@ -580,6 +580,21 @@ impl Github {
         Ok(comentario_de(&v))
     }
 
+    /// F26.02: PR novo de uma branch que a automelhoria acabou de enviar. Nunca faz merge; o PR espera
+    /// a sua revisão.
+    pub async fn abrir_pr(&self, repo: &Repo, titulo: &str, corpo: &str, head: &str, base: &str) -> Result<Pr, GhError> {
+        if !self.autenticado() {
+            return Err(GhError::SemToken);
+        }
+        let nome_ok = |b: &str| !b.is_empty() && b.len() <= 200 && b.chars().all(|c| c.is_ascii_alphanumeric() || "/-_.".contains(c)) && !b.contains("..");
+        if titulo.trim().is_empty() || titulo.chars().count() > 256 || corpo.chars().count() > 60_000 || !nome_ok(head) || !nome_ok(base) {
+            return Err(GhError::Invalido("PR com título, corpo ou branch fora do formato".into()));
+        }
+        let c = json!({"title": titulo, "body": corpo, "head": head, "base": base, "draft": false, "maintainer_can_modify": false});
+        let v = self.pedir(reqwest::Method::POST, &format!("{}/pulls", Self::raiz(repo)), Some(&c), "github_pr_novo").await?;
+        Ok(pr_de(&v))
+    }
+
     /// Resposta numa conversa que já existe.
     pub async fn responder(&self, repo: &Repo, numero: u64, conversa: u64, texto: &str) -> Result<Comentario, GhError> {
         validar_corpo(texto)?;

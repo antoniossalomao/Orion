@@ -35,6 +35,10 @@ O LLM GGUF roda no `orion-llama.exe`, na GPU, só como reserva e sem ferramentas
 
 É uma estimativa em chamadas, com limites por provedor; não representa o uso oficial das assinaturas. Há reserva de 5% e teto de 20% por tarefa, e reiniciar o app não zera o gasto. `ORION_WEEKLY_BUDGETS` aceita um objeto por ID, por exemplo `{"cli:codex":{"weekly_calls":100,"reset_at":1792368000,"five_hour_calls":20}}`. Os IDs das APIs são `gateway:<id do provedor>`; os das CLIs, `cli:claude`, `cli:codex` e `cli:gemini`.
 
+## Automelhoria por PR (F26.02)
+
+Desligada por padrão. Com `ORION_AUTOMELHORIA_PRS=true`, o Orion transforma itens da fila de automelhoria em pull requests no repositório `ORION_AUTOMELHORIA_REPO` (padrão: o do Orion no GitHub), escritos pela CLI de `ORION_AUTOMELHORIA_AGENTE` (`claude` ou `codex`), com no máximo `ORION_AUTOMELHORIA_MAX_PRS` (padrão 3, de 1 a 10) esperando revisão. O push usa o login do Git deste computador; o PR usa o token do GitHub guardado em Configurações. Precisa de `git` e `cargo` no PATH. Clone, áreas isoladas, alvo do cargo e o registro `execucoes.jsonl` ficam em `<pasta de dados>/automelhoria`. Regras e provas em [ADR 0010](../decisoes/0010-automelhoria-prs.md).
+
 ## 2FA
 
 Com o bot e os IDs permitidos configurados e `ORION_TELEGRAM_2FA=true`, a janela pede o código recebido no Telegram depois da senha. Sem Telegram disponível, o login com 2FA fica bloqueado.
