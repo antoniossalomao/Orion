@@ -131,26 +131,29 @@ pub fn default_tools() -> HashMap<String, ToolSpec> {
     let t = ToolSpec::new;
     let lista = vec![
         // leitura
-        t("ler_arquivo", Read).read_path("path"),
+        // arquivo baixado é conteúdo de terceiros como página e e-mail (F27.01)
+        t("ler_arquivo", Read).read_path("path").external(),
         t("listar_arquivos", Read).read_path("path"),
         t("ler_clipboard", Read).external(),
         t("analisar_clipboard_com_ia", Read).external(),
         t("ler_documento", Read).external().read_path("path"),
         t("resumir_documento", Read).external(),
-        t("transcrever_audio", Read).external().read_path("path"),
+        // o áudio vai ao provedor de transcrição: pergunta antes (REGRAS.md: transcrever mídia é comando seu)
+        t("transcrever_audio", Read).external().read_path("path").confirm(),
         t("traduzir_texto", Read),
         // conta por analisador próprio, sem shell nem eval (F25.07)
         t("calcular", Read),
         t("consultar_git", Read).read_path("repo_path").external(),
         t("buscar_memoria", Read),
         t("listar_numeros", Read),
-        t("status_processo_bg", Read),
+        t("status_processo_bg", Read).external(), // log do processo: saída de programa qualquer
         t("listar_processos_bg", Read),
         t("listar_vigilancias", Read),
         t("consultar_audit_log", Read),
         t("checar_saude_sistema", Read),
         t("checar_servicos_orion", Read),
-        t("analisar_imagem", Read).external().read_path("path"),
+        // a imagem vai ao provedor de visão: pergunta antes (REGRAS.md: tela e imagem só saem do computador com aval)
+        t("analisar_imagem", Read).external().read_path("path").confirm(),
         t("ler_texto_imagem", Read).external().read_path("path"),
         // rótulos com hora, sem imagem (REGRAS.md: a câmera só liga por pedido seu, e cada uso
         // fica registrado)
@@ -185,11 +188,12 @@ pub fn default_tools() -> HashMap<String, ToolSpec> {
         t("criar_rascunho_email", Write),
         t("criar_evento", Write),
         t("gerar_imagem", Write),
-        t("capturar_tela", Write), // deixa um arquivo no computador; não sai dele
+        // a captura vira entrada de analisar_imagem; REGRAS.md: captura de tela confirma sempre (F27.01)
+        t("capturar_tela", Exec),
         t("abrir_app", Exec).shell(&["argumentos"]),      // abre programa ou arquivo qualquer: confirma
         t("controlar_midia", Write),
         t("backup_memoria", Write),
-        t("iniciar_vigilancia_pasta", Write),
+        t("iniciar_vigilancia_pasta", Write).read_path("pasta"),
         t("parar_vigilancia_pasta", Write),
         t("criar_enxame", Write),
         t("consolidar_enxame", Write),

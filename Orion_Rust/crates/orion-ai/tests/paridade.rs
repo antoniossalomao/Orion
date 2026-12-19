@@ -679,6 +679,18 @@ fn ip_nao_publico_e_bloqueado_inclusive_tailscale_e_metadados() {
     }
 }
 
+/// F27.01: faixas IPv6 que carregam um IPv4 dentro (NAT64, 6to4) seguem a regra do IPv4 embutido;
+/// site-local e NAT64 de uso local nunca são públicas.
+#[test]
+fn ipv6_com_ipv4_embutido_segue_o_ipv4() {
+    for ip in ["64:ff9b::7f00:1", "64:ff9b::a9fe:a9fe", "64:ff9b::c0a8:1", "2002:7f00:1::1", "2002:a00:1::", "2002:c0a8:101::1", "fec0::1", "64:ff9b:1::5db8:d822"] {
+        assert!(!netguard::ip_publico(ip.parse().unwrap()), "{ip}");
+    }
+    for ip in ["64:ff9b::5db8:d822", "2002:5db8:d822::1"] {
+        assert!(netguard::ip_publico(ip.parse().unwrap()), "{ip}");
+    }
+}
+
 #[tokio::test]
 async fn ip_literal_privado_e_bloqueado_sem_dns() {
     for u in ["http://127.0.0.1:8000/chat", "http://[::1]/", "http://10.0.0.5/", "http://169.254.169.254/latest"] {
