@@ -10,6 +10,7 @@ pub mod fs_tools;
 pub mod media;
 pub mod navegador;
 pub mod ooxml;
+pub mod spotify;
 pub mod ops_tools;
 pub mod processes;
 pub mod system_tools;
