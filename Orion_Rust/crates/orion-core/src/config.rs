@@ -13,6 +13,28 @@ use std::sync::LazyLock;
 const PUBLICOS: [&str; 3] = ["0.0.0.0", "::", ""];
 pub const LOCAIS: [&str; 3] = ["127.0.0.1", "localhost", "::1"];
 
+/// O host escuta em todas as interfaces? Além de `0.0.0.0` e `::`, o resolvedor do sistema aceita
+/// `0`, `0.0`, `0x0`, `::0` e `[::]` com o mesmo efeito (REGRAS.md: bind só em 127.0.0.1).
+pub fn escuta_em_todas(host: &str) -> bool {
+    let h = host.trim().trim_matches(['[', ']']);
+    if PUBLICOS.contains(&h) {
+        return true;
+    }
+    if let Ok(ip) = h.parse::<std::net::IpAddr>() {
+        return ip.is_unspecified();
+    }
+    // forma numérica antiga do IPv4 (inet_aton): partes em decimal, octal ou hexa
+    let partes: Vec<&str> = h.split('.').collect();
+    partes.len() <= 4
+        && partes.iter().all(|p| {
+            let (txt, base) = match p.strip_prefix("0x").or_else(|| p.strip_prefix("0X")) {
+                Some(hexa) => (hexa, 16),
+                None => (*p, 10),
+            };
+            !txt.is_empty() && u64::from_str_radix(txt, base).is_ok_and(|v| v == 0)
+        })
+}
+
 static HHMM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([01]\d|2[0-3]):[0-5]\d$").unwrap());
 static DND: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$").unwrap());
 
@@ -443,7 +465,7 @@ impl Settings {
         }
         let host = e.s("host", "127.0.0.1");
         let allow_public_bind = e.b("allow_public_bind", false)?;
-        if PUBLICOS.contains(&host.as_str()) && !allow_public_bind {
+        if escuta_em_todas(&host) && !allow_public_bind {
             // REGRAS.md: bind só em 127.0.0.1
             return erro("host público recusado: o Orion só escuta em 127.0.0.1 (defina ORION_ALLOW_PUBLIC_BIND=true só se souber o que faz)");
         }
@@ -747,5 +769,25 @@ mod tests {
         assert_eq!((s.automelhoria_agente.as_str(), s.automelhoria_max_prs), ("claude", 3));
         assert_eq!(s.host, "127.0.0.1");
         assert!(crate::visao_cli::ordem(&s.vision_order).contains(&"vision".to_string()));
+    }
+
+    /// F27.01: grafias de "todas as interfaces" que o resolvedor aceita não furam o bind local.
+    #[test]
+    fn bind_em_todas_as_interfaces_e_recusado_em_qualquer_grafia() {
+        for h in ["", " 0.0.0.0 "] {
+            assert!(escuta_em_todas(h), "{h:?}");
+        }
+        for h in ["0.0.0.0", "::", "0", "0.0", "0x0", "00", "::0", "[::]", "0:0:0:0:0:0:0:0"] {
+            assert!(escuta_em_todas(h), "{h:?}");
+            let dir = tempfile::tempdir().unwrap();
+            let env = Env(HashMap::from([
+                ("ORION_DATA_DIR".to_string(), dir.path().to_string_lossy().into_owned()),
+                ("ORION_HOST".to_string(), h.to_string()),
+            ]));
+            assert!(Settings::from_env(&env).is_err(), "{h:?} deveria ser recusado");
+        }
+        for h in ["127.0.0.1", "localhost", "::1", "192.168.0.10", "meu-pc", "10.0.0.1", "0.0.0.1"] {
+            assert!(!escuta_em_todas(h), "{h:?}");
+        }
     }
 }
