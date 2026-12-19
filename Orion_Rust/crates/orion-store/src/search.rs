@@ -5,7 +5,7 @@ use crate::scope::{clause, current};
 use crate::text::fts_query;
 use crate::{Result, Store};
 use rusqlite::params;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 pub const RRF_K: f64 = 60.0;
@@ -41,15 +41,74 @@ impl Kind {
         }
     }
 
-    fn weight(self) -> f64 {
+    fn weight(self, t: &SearchTuning) -> f64 {
         match self {
-            Kind::Fact => 1.25,
-            Kind::Chunk => 1.0,
-            Kind::Message => 0.8,
+            Kind::Fact => t.peso_fato,
+            Kind::Chunk => t.peso_documento,
+            Kind::Message => t.peso_conversa,
         }
     }
 
     pub const ALL: [Kind; 3] = [Kind::Fact, Kind::Chunk, Kind::Message];
+}
+
+/// Pesos da fusão RRF por tipo e a constante do RRF. O padrão é o de sempre; a automelhoria de
+/// inteligência (F26.05, ADR 0012) só troca estes números, dentro de `FAIXAS_BUSCA`, quando a
+/// avaliação local melhora sem piorar nenhum caso. Fato antigo e esquecimento suave continuam por
+/// cima (REGRAS.md: o Orion não decide sozinho qual fato vale): o ajuste só reordena.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SearchTuning {
+    pub peso_fato: f64,
+    pub peso_documento: f64,
+    pub peso_conversa: f64,
+    pub rrf_k: f64,
+}
+
+impl Default for SearchTuning {
+    fn default() -> Self {
+        SearchTuning { peso_fato: 1.25, peso_documento: 1.0, peso_conversa: 0.8, rrf_k: RRF_K }
+    }
+}
+
+/// Faixa de cada peso, na ordem de `SearchTuning::campos`.
+pub const FAIXAS_BUSCA: [(&str, f64, f64); 4] =
+    [("peso_fato", 0.5, 2.0), ("peso_documento", 0.5, 2.0), ("peso_conversa", 0.4, 1.6), ("rrf_k", 10.0, 120.0)];
+
+impl SearchTuning {
+    pub fn campos(&self) -> [f64; 4] {
+        [self.peso_fato, self.peso_documento, self.peso_conversa, self.rrf_k]
+    }
+
+    /// Monta a partir dos valores na ordem de `FAIXAS_BUSCA`, cortados para a faixa; valor que não
+    /// é número volta ao padrão.
+    pub fn de_campos(v: [f64; 4]) -> Self {
+        let padrao = SearchTuning::default().campos();
+        let c = |i: usize| if v[i].is_finite() { v[i].clamp(FAIXAS_BUSCA[i].1, FAIXAS_BUSCA[i].2) } else { padrao[i] };
+        SearchTuning { peso_fato: c(0), peso_documento: c(1), peso_conversa: c(2), rrf_k: c(3) }
+    }
+
+    pub fn limitado(&self) -> Self {
+        Self::de_campos(self.campos())
+    }
+}
+
+/// Qual reranker a busca usa.
+#[derive(Clone)]
+pub enum RerankerChoice {
+    /// O que a busca em uso tem (ou nenhum).
+    DaBusca,
+    /// Outro, por exemplo o mesmo com cache durante a avaliação.
+    Este(std::sync::Arc<dyn crate::Reranker>),
+    Nenhum,
+}
+
+/// Como uma busca roda: pesos, só local ou não, e reranker.
+#[derive(Clone)]
+pub struct SearchOptions {
+    pub tuning: SearchTuning,
+    pub local_only: bool,
+    pub reranker: RerankerChoice,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -89,7 +148,26 @@ fn sql_fts(kind: Kind) -> (&'static str, &'static str) {
 }
 
 impl Store {
+    /// Pesos em uso na busca.
+    pub fn search_tuning(&self) -> SearchTuning {
+        *self.tuning.lock()
+    }
+
+    /// Troca os pesos da busca (cortados para a faixa). Vale para a próxima busca.
+    pub fn set_search_tuning(&self, t: SearchTuning) {
+        *self.tuning.lock() = t.limitado();
+    }
+
     pub fn search(&self, query: &str, k: usize, kinds: &[Kind]) -> Result<Vec<Hit>> {
+        let opcoes = SearchOptions { tuning: self.search_tuning(), local_only: false, reranker: RerankerChoice::DaBusca };
+        self.search_with(query, k, kinds, &opcoes)
+    }
+
+    /// A mesma busca com outros pesos, sem trocar os da busca em uso: é o que a avaliação da
+    /// automelhoria usa para medir um candidato antes de aplicá-lo. Com `local_only`, a parte
+    /// vetorial fica de fora (o embedder pode ser uma API: a avaliação não manda nada para fora).
+    pub fn search_with(&self, query: &str, k: usize, kinds: &[Kind], opcoes: &SearchOptions) -> Result<Vec<Hit>> {
+        let tuning = opcoes.tuning.limitado();
         let sources = self.source_preferences()?;
         let enabled:Vec<Kind>=kinds.iter().copied().filter(|kind|match kind{Kind::Fact=>sources.facts,Kind::Message=>sources.conversations,Kind::Chunk=>sources.vault || sources.repo || sources.calendar || sources.email || sources.web}).collect();
         if enabled.is_empty() || k==0{return Ok(vec![]);}
@@ -117,7 +195,7 @@ impl Store {
             }
         }
         let vec_kinds: Vec<Kind> = kinds.iter().copied().filter(|k| *k != Kind::Message).collect();
-        if self.embedder.is_some() && !vec_kinds.is_empty() {
+        if !opcoes.local_only && self.embedder.is_some() && !vec_kinds.is_empty() {
             listas.extend(self.vec_lists(query, &vec_kinds, amplo)?);
         }
         for (kind, _, items) in &mut listas {
@@ -134,7 +212,7 @@ impl Store {
                 if !placar.contains_key(&chave) {
                     ordem_insercao.push(chave);
                 }
-                *placar.entry(chave).or_insert(0.0) += kind.weight() / (RRF_K + rank as f64 + 1.0);
+                *placar.entry(chave).or_insert(0.0) += kind.weight(&tuning) / (tuning.rrf_k + rank as f64 + 1.0);
                 textos.insert(chave, (texto, fonte));
                 vias.entry(chave).or_default().insert(via);
             }
@@ -161,7 +239,11 @@ impl Store {
         }
         let mut ordem = ordem_insercao;
         ordem.sort_by(|a, b| placar[b].total_cmp(&placar[a]));
-        let reranker = self.reranker.lock().clone();
+        let reranker = match &opcoes.reranker {
+            RerankerChoice::DaBusca => self.reranker.lock().clone(),
+            RerankerChoice::Este(r) => Some(r.clone()),
+            RerankerChoice::Nenhum => None,
+        };
         if let Some(r) = reranker {
             if ordem.len() > 1 {
                 ordem.truncate((k * 3).max(20));
@@ -176,7 +258,10 @@ impl Store {
                             } else {
                                 1.0
                             };
-                            placar.insert(*c, n as f64 * peso);
+                            // peso do tipo relativo ao padrão: com os pesos padrão é 1,0 e a ordem do
+                            // reranker fica como sempre foi
+                            let relativo = c.0.weight(&tuning) / c.0.weight(&SearchTuning::default());
+                            placar.insert(*c, n as f64 * peso * relativo);
                         }
                         ordem.sort_by(|a, b| placar[b].total_cmp(&placar[a]));
                     }

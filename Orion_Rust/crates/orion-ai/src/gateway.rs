@@ -549,6 +549,11 @@ impl ChatGateway {
             let corpo_txt = corpo.to_string();
             *bytes_out = corpo_txt.len();
             let url = format!("{}/chat/completions", ep.base_url.trim_end_matches('/'));
+            // F27.02: no modo offline, provedor de fora nem é tentado (o próximo endpoint é o local)
+            if let Err(e) = crate::rede::exigir_url(&url) {
+                yield Err(Falha::Antes(e.to_string()));
+                return;
+            }
             // Um prazo total abortava até respostas que continuavam chegando. Limite a
             // primeira saída e cada intervalo sem dados, preservando streams ativos.
             let wait = Duration::from_secs_f64(ep.timeout_s);

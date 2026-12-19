@@ -8,7 +8,7 @@ use orion_ai::secrets::get_secret;
 use orion_ai::ChatGateway;
 use orion_core::agent::{Agent, AgentConfig};
 use orion_core::auth::AuthService;
-use orion_core::config::{project_root, Settings};
+use orion_core::config::Settings;
 use orion_core::mcp_indice::Indice;
 use orion_core::memory::compact::Compactor;
 use orion_core::modos::Modos;
@@ -33,6 +33,8 @@ pub struct AppState {
     pub vault_sync_task: parking_lot::Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// Laços do relógio e da vigia de pastas das rotinas; param em `encerrar_fundo`.
     pub rotinas_fundo: parking_lot::Mutex<Vec<tokio::task::JoinHandle<()>>>,
+    /// F26.04: auditoria contínua das dependências do Orion (base RustSec local).
+    pub dependencias: Arc<orion_core::dependencias::Auditoria>,
     pub runtime_preferences: parking_lot::Mutex<orion_core::runtime_preferences::RuntimePreferences>,
     pub settings: Settings,
     pub tool_permissions: parking_lot::Mutex<orion_core::tool_permissions::ToolPermissions>,
@@ -93,6 +95,10 @@ pub struct AppState {
     pub rotinas: Arc<orion_core::rotinas::RotinaStore>,
     pub executor_rotinas: Option<Arc<orion_core::rotinas::Executor>>,
     pub tarefas_bg: Option<Arc<orion_core::tarefas_bg::TarefasBg>>,
+    /// Automelhoria (F26.01 e F26.03): fila de sugestões com evidência e pausa obrigatória. Opt-in.
+    pub automelhoria: Arc<orion_core::self_improve::scan::SelfImprove>,
+    /// F26.02: PRs de automelhoria abertos pelo Orion (chave "Abrir PRs" da página; nunca faz merge).
+    pub automelhoria_prs: Arc<orion_core::automelhoria_pr::agenda::AgendaPrs>,
     pub maestro: Option<Arc<orion_core::maestro::Maestro>>,
     /// Canvas do Maestro: espaços, nós e quem é o Maestro.
     pub canvas: Arc<orion_core::canvas::CanvasStore>,
@@ -109,6 +115,8 @@ pub struct AppState {
     pub desktop_wake: Arc<std::sync::atomic::AtomicBool>,
     /// Opções que a recarga de configurações muda sem reiniciar (F07.08).
     pub live: Arc<LiveConfig>,
+    /// F26.05: automelhoria de inteligência (parâmetros do roteador e da busca, com histórico).
+    pub aprendizado: Arc<orion_core::learning::Learner>,
 }
 
 /// Limites da voz lidos a cada uso, para valerem na hora da recarga (F07.08). Só entra o que é lido a cada sessão ao vivo;
@@ -164,7 +172,7 @@ pub fn apply_tool_permissions(
 pub fn build_policy(settings: &Settings, ops: Option<Arc<Operations>>) -> PolicyEngine {
     // F10.23: Documentos, Downloads, Área de trabalho, a pasta dos projetos e as que você adicionou
     let safe = orion_policy::paths::trusted_roots(&settings.repos, &settings.extra_safe_roots);
-    let guard = PathGuard { protected_roots: vec![project_root()], safe_roots: safe, system_roots: orion_policy::paths::system_roots(), blocked_roots: settings.blocked_roots.clone() };
+    let guard = PathGuard { protected_roots: orion_core::config::raizes_protegidas(), safe_roots: safe, system_roots: orion_policy::paths::system_roots(), blocked_roots: settings.blocked_roots.clone() };
     let approvals = Arc::new(ApprovalStore::new(settings.approval_ttl_s, orion_policy::wall_clock()));
     PolicyEngine::new(guard).with_approvals(approvals).with_audit(Arc::new(move |evento| {
         tracing::info!(target: "orion.audit", "tool_decision {}", evento);
@@ -372,8 +380,29 @@ fn discover_model(settings: &Settings, kind: &str) -> Option<std::path::PathBuf>
     None
 }
 
+/// O atualizador é outro processo (tarefa diária do Windows) e lê o `update.json` da pasta de dados:
+/// o modo offline vai para lá também (F27.02). Sem `update.json` (rodando do repositório), nada a fazer.
+pub fn marcar_offline_no_atualizador(data_dir: &std::path::Path, offline: bool) {
+    let arquivo = data_dir.join("update.json");
+    let Ok(bytes) = std::fs::read(&arquivo) else { return };
+    let Ok(mut v) = serde_json::from_slice::<serde_json::Value>(&bytes) else { return };
+    let Some(o) = v.as_object_mut() else { return };
+    if o.get("offline").and_then(serde_json::Value::as_bool).unwrap_or(false) == offline {
+        return;
+    }
+    o.insert("offline".into(), serde_json::Value::Bool(offline));
+    let tmp = arquivo.with_extension("json.tmp");
+    let ok = serde_json::to_vec_pretty(&v).ok().is_some_and(|b| std::fs::write(&tmp, b).is_ok()) && std::fs::rename(&tmp, &arquivo).is_ok();
+    if !ok {
+        tracing::warn!("não consegui gravar o modo offline no update.json; a tarefa de atualização pode conferir o feed");
+    }
+}
+
 /// Sem chave de API, sem embeddings: a busca segue só por palavra-chave.
 pub fn embedder_from_settings(settings: &Settings) -> Option<Arc<dyn orion_store::Embedder>> {
+    if settings.offline {
+        return None; // F27.02: embeddings são remotos
+    }
     if let Some(motor) = orion_ai::servicos::Motor::de_id(&settings.embed_provider) {
         let chave = Some(settings.embed_api_key.clone()).filter(|k| !k.is_empty()).or_else(|| get_secret(&orion_ai::provedores::chave_env(motor.id()))).filter(|k| !k.trim().is_empty())?;
         // o modelo padrão do Gemini não vale para os outros serviços
@@ -790,6 +819,12 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         ))
     });
     let live = Arc::new(LiveConfig::from_settings(&settings));
+    // F26.05 (ADR 0012): a versão ativa dos parâmetros vale desde o primeiro turno
+    let aprendizado = Arc::new(orion_core::learning::Learner::new(memory.clone()));
+    if !settings.self_tuning {
+        let _ = aprendizado.set_ligado(false);
+    }
+    aprendizado.carregar();
     let mut agent = None;
     let mut delegator = None;
     let mut processos = None;
@@ -897,6 +932,12 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         a.modos = Some(modos.clone());
         a.custos = Some(custos.clone());
         a.compactor = compactor_from_settings(&settings, memory.clone());
+        a.aprendizado = Some(aprendizado.live.clone());
+        {
+            // a rodada cede à conversa e para em pânico (F26.03)
+            let (conversa, modos) = (a.conversa.clone(), modos.clone());
+            aprendizado.set_parada(Arc::new(move || conversa.conversando() || modos.panico()));
+        }
         // F04.09: ModernBERT local quando os pesos estão instalados; senão, a heurística (e o aviso diz por quê).
         let (injection, load_status) = orion_core::injection_onnx::guard(settings.injection_model.as_deref());
         match load_status {
@@ -922,6 +963,10 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
     // nunca impede o Orion de subir.
     // Modo pânico impede qualquer acesso à rede, inclusive este pull.
     orion_vault::set_full_sync(settings.vault_sync);
+    // F27.02: a barreira do modo offline vale para o processo inteiro e para o atualizador
+    orion_ai::rede::set_offline(settings.offline);
+    orion_vault::set_offline(settings.offline);
+    marcar_offline_no_atualizador(&settings.data_dir, settings.offline);
     let vault_sync_task = settings
         .vault_dir
         .clone()
@@ -1017,6 +1062,14 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         }
         None => (None, None),
     };
+    // F26: a fila e a pausa sobem aqui; a coleta e a varredura, em `iniciar_fundo` (um núcleo por vez)
+    let automelhoria = orion_core::self_improve::scan::SelfImprove::new(
+        memory.clone(),
+        agent.as_ref().map(|a| a.conversa.clone()).unwrap_or_default(),
+        &settings.data_dir,
+        settings.self_improve_repo.clone(),
+    );
+    let automelhoria_prs = orion_core::automelhoria_pr::agenda::AgendaPrs::new(automelhoria.clone(), memory.clone(), settings.clone(), delegator.clone());
     // Maestro: o Sonnet planeja pela CLI da assinatura e o Orion executa (só lê e propõe)
     let canvas = Arc::new(orion_core::canvas::CanvasStore::open(&settings.data_dir));
     let maestro = agent.as_ref().map(|a| orion_core::maestro::Maestro::new(&settings.data_dir, delegator.clone(), a.clone(), ops.clone(), Some(modos.clone()), canvas.clone()));
@@ -1176,7 +1229,8 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
             .com_custos(custos.clone())
             .com_modos(modos.clone())
             .com_downloads(downloads.clone())
-            .com_historicos(historicos.clone());
+            .com_historicos(historicos.clone())
+            .com_aprendizado(aprendizado.clone());
         if let Some(a) = &agenda_briefing {
             j = j.com_agenda(a.clone());
         }
@@ -1322,7 +1376,9 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         let p = painel.clone();
         *t.painel.lock() = Some(Arc::new(move || orion_core::painel::texto_do_painel(&p.montar())));
     }
+    let dependencias = orion_core::dependencias::Auditoria::new(memory.clone(), ops.clone(), settings.data_dir.clone(), settings.repos.clone());
     Ok(Arc::new(AppState {
+        dependencias,
         background_jobs: Default::default(),
         vault_sync_task: parking_lot::Mutex::new(vault_sync_task),
         rotinas_fundo: Default::default(),
@@ -1363,6 +1419,8 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         rotinas,
         executor_rotinas,
         tarefas_bg,
+        automelhoria,
+        automelhoria_prs,
         maestro,
         canvas,
         nuvem,
@@ -1376,6 +1434,7 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         escuta,
         desktop_wake,
         live,
+        aprendizado,
         settings,
         memory,
         policy,
@@ -1616,6 +1675,35 @@ pub(crate) fn vigia_de_pastas(rotinas: Arc<orion_core::rotinas::RotinaStore>, ex
     })
 }
 
+/// F26.04: auditoria contínua das dependências. Espera a abertura assentar, e então a cada hora: com a opção
+/// semanal ligada e a base passada de uma semana, baixa a base de novo (nunca no pânico); verifica quando o
+/// `Cargo.lock` ou a base mudaram, ou uma vez por dia. Cede a vez enquanto você conversa (F13.04) e não roda
+/// no pânico. A verificação em si não usa rede.
+pub(crate) fn auditoria_de_dependencias(st: Estado) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(180)).await;
+        loop {
+            let conversando = st.agent.as_ref().is_some_and(|a| a.conversa.conversando());
+            if !st.modos.panico() && !conversando {
+                let auto = st.runtime_preferences.lock().deps_auto_update;
+                let aud = st.dependencias.clone();
+                if auto && aud.base_velha(chrono::Utc::now()) {
+                    let a = aud.clone();
+                    if let Ok(Err(e)) = tokio::task::spawn_blocking(move || a.atualizar_base()).await {
+                        tracing::warn!("base de dependências não atualizada: {e}");
+                    }
+                }
+                if aud.precisa_verificar(orion_core::util::agora()) {
+                    if let Ok(Err(e)) = tokio::task::spawn_blocking(move || aud.verificar()).await {
+                        tracing::info!("dependências não verificadas: {e}");
+                    }
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+        }
+    })
+}
+
 /// Texto do aviso de uma rotina que rodou porque a pasta mudou.
 pub fn aviso_de_pasta(nome: &str, pasta: &str, mudanca: &str, status: &str, motivo: &str) -> String {
     let base = aviso_de_rotina(nome, "", status, motivo);
@@ -1642,5 +1730,25 @@ mod aviso_rotina_tests {
     fn aviso_diz_o_estado() {
         assert_eq!(super::aviso_de_rotina("manha", "08:45", "aguardando_aprovacao", ""), "Rotina manha das 08:45: esperando a sua aprovação");
         assert_eq!(super::aviso_de_rotina("m", "07:00", "recusada", "não perturbe"), "Rotina m das 07:00: não rodou (não perturbe)");
+    }
+}
+
+#[cfg(test)]
+mod offline_tests {
+    use super::marcar_offline_no_atualizador;
+
+    /// F27.02: o modo offline chega ao atualizador, que é outro processo, pelo `update.json`.
+    #[test]
+    fn modo_offline_vai_para_o_update_json() {
+        let dir = tempfile::tempdir().unwrap();
+        marcar_offline_no_atualizador(dir.path(), true); // sem update.json: nada a fazer
+        assert!(!dir.path().join("update.json").exists());
+        std::fs::write(dir.path().join("update.json"), r#"{"auto_update": true, "feed_url": "https://x"}"#).unwrap();
+        marcar_offline_no_atualizador(dir.path(), true);
+        let v: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.path().join("update.json")).unwrap()).unwrap();
+        assert_eq!((v["offline"].as_bool(), v["auto_update"].as_bool(), v["feed_url"].as_str()), (Some(true), Some(true), Some("https://x")));
+        marcar_offline_no_atualizador(dir.path(), false);
+        let v: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.path().join("update.json")).unwrap()).unwrap();
+        assert_eq!(v["offline"].as_bool(), Some(false));
     }
 }

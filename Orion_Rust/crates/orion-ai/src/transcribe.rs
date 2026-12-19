@@ -161,6 +161,7 @@ impl Transcriber {
             .text("response_format", "json")
             .text("temperature", "0")
             .part("file", parte);
+        crate::rede::exigir_url(&self.url).map_err(|e| TranscribeError(e.to_string()))?; // F27.02
         let r = reqwest::Client::new()
             .post(&self.url)
             .bearer_auth(&self.key)
@@ -201,6 +202,7 @@ impl Transcriber {
             .text("response_format", "json")
             .text("temperature", "0")
             .part("file", parte);
+        crate::rede::exigir_url(&self.url).map_err(|e| TranscribeError(e.to_string()))?; // F27.02
         let r = reqwest::blocking::Client::new()
             .post(&self.url)
             .bearer_auth(&self.key)

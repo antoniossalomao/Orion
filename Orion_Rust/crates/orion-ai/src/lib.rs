@@ -10,6 +10,7 @@ pub mod injection;
 pub mod leitor;
 pub mod netguard;
 pub mod provedores;
+pub mod rede;
 pub mod router;
 pub mod saidas;
 pub mod secrets;

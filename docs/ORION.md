@@ -47,7 +47,7 @@ Legenda: **feito** (no código e conferido), **no código** (falta o aceite no W
 | M6 | F18 | Câmera e visão | **Parcial.** Câmera, rosto e gestos existem; faltam "onde eu deixei?", presença física e o painel de privacidade da câmera |
 | M7 | F19 | Extensões e MCP | **Parcial.** Cliente e servidor MCP feitos; faltam WASM, MCP Apps, catálogo e extensão de navegador |
 | M8 | F20 a F25 | Tela, web, casa, finanças, estudo e utilidades | **Parcial.** Memória da tela com OCR do Windows (F20.02 a F20.04) e compressão e conversão de documentos (F25.02, F25.03, F25.06) feitas; o resto pendente |
-| M9 | F26 e F27 | Automelhoria, auditoria final, 2.0 e macOS | **Pendente** |
+| M9 | F26 e F27 | Automelhoria, auditoria final, 2.0 e macOS | **Começou.** Fila de automelhoria com evidência e pausa obrigatória (F26.01, F26.03) no código, opt-in; faltam o aceite no Windows, PR automático (F26.02), auditoria de dependências (F26.04) e a F27 |
 
 Item por item, com o que foi feito e o que falta em cada um: [roadmap da V1](roadmap/v1.md) (F00 a F10) e [roadmap pós-V1](roadmap/pos-v1.md) (F11 a F27).
 

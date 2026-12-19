@@ -1,6 +1,16 @@
-# Diário de entregas (até 17/12/2026)
+# Diário de entregas (até 19/12/2026)
 
 > Registro histórico, por data, do que entrou no Orion. Era o começo do antigo `ORION.md`. O estado atual fica em [ORION.md](../ORION.md); as notas por versão, no [CHANGELOG](../../CHANGELOG.md).
+
+## Automelhoria: fila com evidência e pausa obrigatória (F26.01, F26.03) — 19/12/2026
+
+Pedido do Antônio: a M9 inteira, com a automelhoria "muito bem feita e o mais precisa possível", cobrindo código, ferramentas, front end, segurança, desempenho, limpeza, dependências e backend; a inteligência é tarefa separada que usa esta fila. Desenho na ADR 0010.
+
+- **Fila (`orion-core/src/self_improve/queue.rs`, tabela `self_improve_items`, esquema v27):** só entra evidência de tipo conhecido que aponta um arquivo do repositório, com linha, função em volta e trecho lido no commit em que o Orion foi compilado (`ORION_GIT_SHA` do `build.rs`) ou, sem ele, no disco, marcado como aproximado. Evidência que aponta biblioteca de terceiros, `std`, arquivo inexistente ou linha fora do arquivo é recusada e contada por motivo. Impressão digital sem a linha; título e confiança por modelo e fórmula fixos. Abaixo de 0,6 fica em observação. A F26.02 pega com `next`/`claim`, devolve com `release`, conclui com `finish` e confere o código no `HEAD` com `reverify`.
+- **Fontes:** pânico (gancho de pânico grava em `automelhoria/eventos.jsonl`), `tracing::error!` dos crates do Orion (camada no log, sem falha de rede, cota ou serviço fora), ferramenta que o modelo pediu e não existe (`agent.rs`), tempo medido (`measure!` na busca do turno, no grafo e na revisão antes do commit), clippy em JSON, `cargo test`, `cargo audit`, `cargo outdated` e anotações do CI do commit.
+- **Pausa (`pause.rs`):** uma vez por vez, só com o computador livre; tecla, mouse, conversa, pânico, pausa manual, bateria, memória ou CPU dos outros interrompem na hora e matam a árvore de processos filhos. Teste com `sh` e neto `sleep`: a vez cai em menos de 5 s.
+- **Página Automelhoria** (Mais › Automelhoria): ligar, pasta do repositório, estado da pausa, última varredura, listas abertas, em observação e fechadas, filtros por categoria e a prova de cada sugestão.
+- 45 testes novos (`cargo test -p orion-core --lib self_improve`), clippy sem aviso no Linux. Sem aceite no Windows.
 
 ## Desempenho: memória e tempo de resposta — 18/12/2026
 

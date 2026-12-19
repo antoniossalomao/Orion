@@ -19,6 +19,7 @@ As escolhas feitas em **Configurações** prevalecem e a maioria vale na hora; c
 | `ORION_TELEGRAM_TOKEN`, `ORION_TELEGRAM_ALLOWED_USERS` | Canal do celular. Sem lista de IDs, o canal não sobe |
 | `ORION_TRANSCRIBE_API_KEY` | Transcrição pelo Whisper do Groq (reserva do Whisper local) |
 | `ORION_DESKTOP_TOOLS`, `ORION_WEB_TOOLS` | Opt-ins legados; a escolha salva em Configurações prevalece. Padrão: desligados |
+| `ORION_OFFLINE` | Modo offline (F27.02): nenhum byte sai do computador. Fica só o modelo local (ou um gateway em loopback, como o Ollama); provedores de nuvem, Telegram, web, voz na nuvem, embeddings remotos, MCP, catálogo de plugins, sincronização do vault, tempo no briefing e a checagem de atualização ficam desligados, mesmo que as Configurações os liguem. Comandos de shell que você aprova continuam podendo usar a rede. Padrão: desligado |
 | `ORION_MCP_CONFIG`, `ORION_MCP_ENABLED` | `mcp.json` com os servidores MCP (exemplo em `mcp.example.json`) |
 | `ORION_VAULT_DIR` | Vault do Obsidian, reindexado de hora em hora (vazio: não indexa) |
 | `ORION_JOBS_ENABLED`, `ORION_CONSOLIDATE` | Jobs em segundo plano (lembretes, backup, consolidação) |
@@ -34,6 +35,10 @@ O LLM GGUF roda no `orion-llama.exe`, na GPU, só como reserva e sem ferramentas
 ## Orçamento
 
 É uma estimativa em chamadas, com limites por provedor; não representa o uso oficial das assinaturas. Há reserva de 5% e teto de 20% por tarefa, e reiniciar o app não zera o gasto. `ORION_WEEKLY_BUDGETS` aceita um objeto por ID, por exemplo `{"cli:codex":{"weekly_calls":100,"reset_at":1792368000,"five_hour_calls":20}}`. Os IDs das APIs são `gateway:<id do provedor>`; os das CLIs, `cli:claude`, `cli:codex` e `cli:gemini`.
+
+## Automelhoria por PR (F26.02)
+
+Desligada por padrão. O botão "Abrir PRs" da página Automelhoria liga e desliga (`ORION_AUTOMELHORIA_PRS=true` só muda o valor inicial). Com a automelhoria ligada e o computador livre, o Orion transforma sugestões da fila em pull requests no GitHub do repositório configurado na página (pelo `origin` dele), escritos pela CLI de `ORION_AUTOMELHORIA_AGENTE` (`claude` ou `codex`), com no máximo `ORION_AUTOMELHORIA_MAX_PRS` (padrão 3, de 1 a 10) esperando revisão. O push usa o login do Git deste computador; o PR usa o token do GitHub guardado em Configurações. Precisa de `git` e `cargo` no PATH. Clone, áreas isoladas, alvo do cargo e o registro `execucoes.jsonl` ficam em `<pasta de dados>/automelhoria/prs`. Regras e provas em [ADR 0011](../decisoes/0011-automelhoria-prs.md).
 
 ## 2FA
 

@@ -13,6 +13,28 @@ use std::sync::LazyLock;
 const PUBLICOS: [&str; 3] = ["0.0.0.0", "::", ""];
 pub const LOCAIS: [&str; 3] = ["127.0.0.1", "localhost", "::1"];
 
+/// O host escuta em todas as interfaces? Além de `0.0.0.0` e `::`, o resolvedor do sistema aceita
+/// `0`, `0.0`, `0x0`, `::0` e `[::]` com o mesmo efeito (REGRAS.md: bind só em 127.0.0.1).
+pub fn escuta_em_todas(host: &str) -> bool {
+    let h = host.trim().trim_matches(['[', ']']);
+    if PUBLICOS.contains(&h) {
+        return true;
+    }
+    if let Ok(ip) = h.parse::<std::net::IpAddr>() {
+        return ip.is_unspecified();
+    }
+    // forma numérica antiga do IPv4 (inet_aton): partes em decimal, octal ou hexa
+    let partes: Vec<&str> = h.split('.').collect();
+    partes.len() <= 4
+        && partes.iter().all(|p| {
+            let (txt, base) = match p.strip_prefix("0x").or_else(|| p.strip_prefix("0X")) {
+                Some(hexa) => (hexa, 16),
+                None => (*p, 10),
+            };
+            !txt.is_empty() && u64::from_str_radix(txt, base).is_ok_and(|v| v == 0)
+        })
+}
+
 static HHMM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([01]\d|2[0-3]):[0-5]\d$").unwrap());
 static DND: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$").unwrap());
 
@@ -39,6 +61,19 @@ pub fn project_root() -> PathBuf {
     // `Orion_Rust/crates/orion-core` → raiz do repositório
     let manifesto = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     manifesto.ancestors().nth(3).map(Path::to_path_buf).unwrap_or(manifesto)
+}
+
+/// Pastas que nenhuma ferramenta grava sem a confirmação específica, nem com a autorização persistente
+/// (REGRAS.md: auto-modificação do código exige aprovação explícita): o repositório, quando o Orion roda
+/// dele, e a pasta do executável instalado (F27.01: no app instalado a raiz do repositório não existe).
+pub fn raizes_protegidas() -> Vec<PathBuf> {
+    let mut v = vec![project_root()];
+    if let Some(pasta) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
+        if !v.iter().any(|r| pasta.starts_with(r)) {
+            v.push(pasta);
+        }
+    }
+    v
 }
 
 #[derive(Debug, Clone)]
@@ -181,6 +216,9 @@ pub struct Settings {
     pub vault_dir: Option<PathBuf>,
     /// ORION_VAULT_DIARIO: grava o diário de cada conversa no vault, sem commit nem push. Opt-in.
     pub vault_diario: bool,
+    /// F26: repositório do Orion para a fila de automelhoria (`ORION_AUTOMELHORIA_REPO`); a página
+    /// Automelhoria grava outro no banco. A automelhoria em si começa desligada.
+    pub self_improve_repo: Option<PathBuf>,
     /// O Orion sincroniza o vault inteiro com o GitHub (pull, commit e push) sozinho.
     pub vault_sync: bool,
     /// ORION_INJECTION_GUARD: classificador de injeção de prompt no conteúdo externo (ligado por padrão).
@@ -191,8 +229,18 @@ pub struct Settings {
     pub briefing_at: String,
     /// F12.07: previsão do tempo de `weather_city` no briefing (Open-Meteo; opt-in).
     pub briefing_weather: bool,
+    /// F26.04: baixar de novo a base RustSec da auditoria de dependências quando passar de uma semana
+    /// (destino fixo no GitHub; opt-in). Verificar não usa rede e roda sempre.
+    pub deps_auto_update: bool,
     pub briefing_calendar_email: String,
     pub briefing_calendar_tool: String,
+    /// F26.02 (ORION_AUTOMELHORIA_PRS): o Orion abre PRs de automelhoria sozinho (desligado por padrão; a
+    /// chave da página Automelhoria vale mais que esta).
+    pub automelhoria_prs: bool,
+    /// ORION_AUTOMELHORIA_AGENTE: CLI que escreve a mudança (`claude` ou `codex`).
+    pub automelhoria_agente: String,
+    /// ORION_AUTOMELHORIA_MAX_PRS: PRs de automelhoria abertos ao mesmo tempo, no máximo.
+    pub automelhoria_max_prs: u32,
     pub repos: Vec<PathBuf>,
     pub clipboard_days: u32,
     pub command_history: bool,
@@ -241,11 +289,15 @@ pub struct Settings {
     pub rerank: bool,
     /// Esquecimento suave das conversas na busca (REGRAS.md: conversa antiga pesa menos, nada some).
     pub memory_soft_forgetting: bool,
+    /// F26.05: `ORION_AUTOMELHORIA_INTELIGENCIA=0` desliga a automelhoria de inteligência ao subir.
+    pub self_tuning: bool,
     pub rerank_model_dir: String,
     pub screen_exclude_apps: String,
     pub embed_api_key: String,
     pub embed_model: String,
     pub embed_dim: usize,
+    /// Modo offline (F27.02, `ORION_OFFLINE`): nenhum byte sai do computador. Ver [`Settings::aplicar_offline`].
+    pub offline: bool,
 }
 
 /// Leitor das variáveis: o ambiente vence o `.env`.
@@ -428,7 +480,7 @@ impl Settings {
         }
         let host = e.s("host", "127.0.0.1");
         let allow_public_bind = e.b("allow_public_bind", false)?;
-        if PUBLICOS.contains(&host.as_str()) && !allow_public_bind {
+        if escuta_em_todas(&host) && !allow_public_bind {
             // REGRAS.md: bind só em 127.0.0.1
             return erro("host público recusado: o Orion só escuta em 127.0.0.1 (defina ORION_ALLOW_PUBLIC_BIND=true só se souber o que faz)");
         }
@@ -453,7 +505,7 @@ impl Settings {
             let users = statement.query_map([], |row| row.get::<_, String>(0)).ok()?.collect::<Result<Vec<_>, _>>().ok()?;
             (users.len() == 1).then(|| users[0].clone())
         }).unwrap_or_else(|| "admin".into());
-        Ok(Settings {
+        let mut s = Settings {
             host,
             port: e.num("port", 8000u16, Some(1), None)?,
             allow_public_bind,
@@ -591,14 +643,25 @@ impl Settings {
             subagents_max: e.num("subagents_max", 2usize, Some(1), Some(4))?,
             vault_dir: e.path_opt("vault_dir"),
             vault_diario: e.b("vault_diario", false)?,
+            self_improve_repo: e.path_opt("automelhoria_repo"),
             vault_sync: e.b("vault_sync", true)?,
             injection_guard: e.b("injection_guard", true)?,
             injection_model: e.path_opt("injection_model"),
             capture_folder,
             briefing_at: hora("ORION_BRIEFING_AT", e.s("briefing_at", ""), "precisa estar no formato HH:MM (ex.: 07:30)")?,
             briefing_weather: e.b("briefing_weather", false)?,
+            deps_auto_update: e.b("deps_auto_update", false)?,
             briefing_calendar_email: e.s("briefing_calendar_email", ""),
             briefing_calendar_tool: e.s("briefing_calendar_tool", "google__get_events"),
+            automelhoria_prs: e.b("automelhoria_prs", false)?,
+            automelhoria_agente: {
+                let a = e.s("automelhoria_agente", "claude").trim().to_lowercase();
+                if !crate::automelhoria_pr::gerador::AGENTES.contains(&a.as_str()) {
+                    return erro("ORION_AUTOMELHORIA_AGENTE precisa ser claude ou codex");
+                }
+                a
+            },
+            automelhoria_max_prs: e.num("automelhoria_max_prs", 3u32, Some(1), Some(10))?,
             repos,
             clipboard_days: e.num("clipboard_days", 0u32, Some(0), Some(90))?,
             command_history: e.b("command_history", false)?,
@@ -642,12 +705,54 @@ impl Settings {
             ocr_langs: e.s("ocr_langs", "por+eng"),
             rerank: e.b("rerank", false)?,
             memory_soft_forgetting: e.b("memory_soft_forgetting", false)?,
+            self_tuning: e.b("automelhoria_inteligencia", true)?,
             rerank_model_dir: e.s("rerank_model_dir", ""),
             screen_exclude_apps: e.s("screen_exclude_apps", "KeePassXC;1Password;Bitwarden;KeePass;LastPass;Authy"),
             embed_api_key: e.s("embed_api_key", ""),
             embed_model: e.s("embed_model", "gemini-embedding-001"),
             embed_dim: e.num("embed_dim", 768usize, Some(64), Some(3072))?,
-        })
+            offline: e.b("offline", false)?,
+        };
+        if s.offline {
+            s.aplicar_offline();
+        }
+        Ok(s)
+    }
+
+    /// F27.02: no modo offline, desliga tudo que manda dado para fora: provedores de nuvem (sobra o
+    /// modelo local), Telegram, ferramentas web, nuvem e CLIs, voz na nuvem (fala, voz ao vivo e
+    /// transcrição por provedor), embeddings e rerank remotos, imagem por provedor, servidores MCP,
+    /// catálogo de plugins, sincronização do vault, tempo no briefing e pesquisa noturna. O que
+    /// roda só no computador (modelo local, Whisper, OCR, câmera local, memória) continua. A
+    /// barreira em `orion_ai::rede` recusa o que escapar disto.
+    pub fn aplicar_offline(&mut self) {
+        self.provedores.clear();
+        let gateway_local = url::Url::parse(&self.gateway_url).ok().and_then(|u| u.host_str().map(orion_ai::rede::host_local)).unwrap_or(false);
+        if !gateway_local {
+            self.gateway_url.clear();
+            self.gateway_api_key.clear();
+        }
+        self.web_tools = false;
+        self.nuvem = false;
+        self.telegram_enabled = false;
+        self.telegram_2fa = false;
+        self.telegram_voice_reply = false;
+        self.vault_sync = false;
+        self.briefing_weather = false;
+        self.voice_speak = false;
+        self.voice_live_enabled = false;
+        self.transcribe_groq_fallback = false;
+        self.transcribe_provider.clear();
+        self.embed_provider.clear();
+        self.rerank_provider.clear();
+        self.image_provider.clear();
+        self.mcp_enabled = false;
+        self.mcp_connections.clear();
+        self.plugin_catalogs.clear();
+        self.research_at.clear();
+        if let Some(o) = self.research.as_object_mut() {
+            o.insert("enabled".into(), Value::Bool(false));
+        }
     }
 
     /// Hosts permitidos que não são locais (Tailscale, curinga): só com login
@@ -715,7 +820,74 @@ mod tests {
         assert_eq!(s.clap_action, "abrir");
         assert!(!s.voice_enabled && !s.screen_memory && !s.camera && !s.camera_watch && !s.vision_tools);
         assert!(!s.desktop_tools && !s.web_tools && !s.subtitles && !s.presence_enabled && !s.presence_camera && !s.nuvem);
+        // F26.02: PR automático só com o seu sim
+        assert!(!s.automelhoria_prs);
+        assert_eq!((s.automelhoria_agente.as_str(), s.automelhoria_max_prs), ("claude", 3));
         assert_eq!(s.host, "127.0.0.1");
         assert!(crate::visao_cli::ordem(&s.vision_order).contains(&"vision".to_string()));
+    }
+
+    /// F27.02: o modo offline desliga tudo que sai do computador, também o que as Configurações ligam.
+    #[test]
+    fn modo_offline_desliga_toda_saida() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut vars: HashMap<String, String> = [
+            ("ORION_DATA_DIR", dir.path().to_string_lossy().as_ref()),
+            ("ORION_OFFLINE", "true"),
+            ("ORION_WEB_TOOLS", "true"),
+            ("ORION_NUVEM", "true"),
+            ("ORION_VAULT_SYNC", "true"),
+            ("ORION_BRIEFING_WEATHER", "true"),
+            ("ORION_VOICE_SPEAK", "true"),
+            ("ORION_TRANSCRIBE_GROQ_FALLBACK", "true"),
+            ("ORION_EMBED_PROVIDER", "jina"),
+            ("ORION_RERANK_PROVIDER", "cohere"),
+            ("ORION_GATEWAY_URL", "https://api.groq.com/openai/v1"),
+            ("ORION_PLUGIN_CATALOGS", "https://exemplo.com/indice.json"),
+            ("ORION_RESEARCH_AT", "03:00"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        let s = Settings::from_env(&Env(vars.clone())).unwrap();
+        assert!(s.offline);
+        assert!(!s.web_tools && !s.nuvem && !s.vault_sync && !s.briefing_weather && !s.voice_speak && !s.voice_live_enabled);
+        assert!(!s.telegram_enabled && !s.telegram_2fa && !s.mcp_enabled && !s.transcribe_groq_fallback);
+        assert!(s.provedores.is_empty() && s.gateway_url.is_empty() && s.embed_provider.is_empty() && s.rerank_provider.is_empty());
+        assert!(s.plugin_catalogs.is_empty() && s.research_at.is_empty() && s.mcp_connections.is_empty());
+        // o que as Configurações gravaram não fura o offline
+        let mut prefs = crate::runtime_preferences::RuntimePreferences::from_settings(&s);
+        prefs.voice_speak = true;
+        prefs.briefing_weather = true;
+        let mut t = s.clone();
+        prefs.apply(&mut t);
+        assert!(!t.voice_speak && !t.briefing_weather);
+        // gateway de loopback (Ollama, LM Studio) continua
+        vars.insert("ORION_GATEWAY_URL".into(), "http://127.0.0.1:11434/v1".into());
+        assert_eq!(Settings::from_env(&Env(vars.clone())).unwrap().gateway_url, "http://127.0.0.1:11434/v1");
+        // sem a opção, nada muda
+        vars.remove("ORION_OFFLINE");
+        let normal = Settings::from_env(&Env(vars)).unwrap();
+        assert!(!normal.offline && normal.web_tools && normal.vault_sync);
+    }
+
+    /// F27.01: grafias de "todas as interfaces" que o resolvedor aceita não furam o bind local.
+    #[test]
+    fn bind_em_todas_as_interfaces_e_recusado_em_qualquer_grafia() {
+        for h in ["", " 0.0.0.0 "] {
+            assert!(escuta_em_todas(h), "{h:?}");
+        }
+        for h in ["0.0.0.0", "::", "0", "0.0", "0x0", "00", "::0", "[::]", "0:0:0:0:0:0:0:0"] {
+            assert!(escuta_em_todas(h), "{h:?}");
+            let dir = tempfile::tempdir().unwrap();
+            let env = Env(HashMap::from([
+                ("ORION_DATA_DIR".to_string(), dir.path().to_string_lossy().into_owned()),
+                ("ORION_HOST".to_string(), h.to_string()),
+            ]));
+            assert!(Settings::from_env(&env).is_err(), "{h:?} deveria ser recusado");
+        }
+        for h in ["127.0.0.1", "localhost", "::1", "192.168.0.10", "meu-pc", "10.0.0.1", "0.0.0.1"] {
+            assert!(!escuta_em_todas(h), "{h:?}");
+        }
     }
 }
