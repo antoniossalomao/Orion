@@ -209,6 +209,31 @@ pub fn cargo_audit(saida: &str, commit: Option<&str>) -> Parsed {
     p
 }
 
+/// F26.04: o relatório do `orion-deps` (base RustSec local, grafo real do Windows). Entra só o que pede
+/// ação: o aceito com motivo no `deny.toml` fica de fora, e o que o Windows não compila nem chega ao
+/// relatório como achado. É completo por construção: a base inteira foi lida.
+pub fn orion_deps(r: &orion_deps::Report, commit: Option<&str>) -> Parsed {
+    let evidences = r
+        .open()
+        .map(|f| Evidence::Advisory {
+            id: f.id.clone(),
+            package: f.package.clone(),
+            version: f.version.clone(),
+            title: f.title.clone(),
+            kind: match f.kind {
+                orion_deps::Kind::Vulnerability => "vulnerability",
+                orion_deps::Kind::Unsound => "unsound",
+                orion_deps::Kind::Unmaintained => "unmaintained",
+                orion_deps::Kind::Notice => "notice",
+            }
+            .into(),
+            patched: f.patched.clone(),
+            commit: commit.map(String::from),
+        })
+        .collect();
+    Parsed { evidences, complete: true }
+}
+
 /// `cargo outdated --root-deps-only --format json` (uma linha JSON por crate do workspace). Só dependências
 /// diretas; a mesma dependência em vários crates vira uma evidência.
 pub fn cargo_outdated(saida: &str, commit: Option<&str>) -> Parsed {
@@ -297,6 +322,48 @@ mod tests {
         assert!(p.complete);
         let Evidence::Test { message, location, .. } = &p.evidences[0] else { panic!() };
         assert_eq!((message.as_str(), location.as_ref().unwrap().line), ("deu ruim", 3));
+    }
+
+    #[test]
+    fn relatorio_do_orion_deps_vira_evidencia_so_do_que_pede_acao() {
+        let f = |id: &str, kind: orion_deps::Kind, aceito: bool| orion_deps::Finding {
+            id: id.into(),
+            package: "atty".into(),
+            version: "0.2.14".into(),
+            kind,
+            title: "t".into(),
+            summary: String::new(),
+            url: None,
+            aliases: vec![],
+            date: String::new(),
+            score: None,
+            severity: None,
+            reach: orion_deps::Reach::Product,
+            path: vec![],
+            functions: vec![],
+            usage: orion_deps::usage::Usage::WholePackage,
+            patched: vec![">= 1.0.0".into()],
+            fix: orion_deps::Fix::NoFixedVersion,
+            accepted: aceito.then(|| orion_deps::source::Accepted { id: id.into(), reason: "r".into(), file: "deny.toml".into() }),
+            priority: 30,
+        };
+        let r = orion_deps::Report {
+            generated_at: String::new(),
+            workspace: None,
+            precise: true,
+            target: String::new(),
+            packages: 1,
+            db: Default::default(),
+            findings: vec![f("RUSTSEC-2021-0145", orion_deps::Kind::Unsound, false), f("RUSTSEC-2024-0375", orion_deps::Kind::Unmaintained, true)],
+            not_applicable: vec![],
+            notes: vec![],
+        };
+        let p = orion_deps(&r, Some("abc"));
+        assert!(p.complete);
+        assert_eq!(p.evidences.len(), 1);
+        let Evidence::Advisory { id, kind, patched, commit, .. } = &p.evidences[0] else { panic!() };
+        assert_eq!((id.as_str(), kind.as_str(), commit.as_deref()), ("RUSTSEC-2021-0145", "unsound", Some("abc")));
+        assert_eq!(patched, &vec![">= 1.0.0".to_string()]);
     }
 
     #[test]
