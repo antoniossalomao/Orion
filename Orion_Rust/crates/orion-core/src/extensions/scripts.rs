@@ -135,6 +135,10 @@ impl ScriptRunner {
         }
         // executa os bytes revisados, não o arquivo mutável original
         let dir = tokio::task::spawn_blocking(move || preparar(&files)).await.map_err(|_| serr("script_not_found"))?.map_err(|_| serr("script_not_found"))?;
+        // F27.02: o script é código de terceiro e pode abrir conexão; no modo offline não roda
+        if orion_ai::rede::offline() {
+            return Err(serr("offline_mode"));
+        }
         let mut cmd = Command::new("python3");
         cmd.arg("-I").arg(Path::new(dir.path()).join(relative)).args(argv).current_dir(dir.path()).env_clear().env("PATH", "/usr/bin:/bin").env("PYTHONUNBUFFERED", "1").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
         #[cfg(unix)]

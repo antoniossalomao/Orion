@@ -99,6 +99,7 @@ impl Drop for PastaTemp {
 /// Pede a uma CLI para descrever `dados` (bytes da imagem). `None` se falhar ou não existir.
 pub fn descrever_por_cli(nome: &str, dados: &[u8], mime: &str, pergunta: &str, timeout_s: f64) -> Option<String> {
     let sufixo = ext_por_mime(mime)?;
+    orion_ai::rede::exigir_online("a CLI da assinatura").ok()?; // F27.02
     if dados.is_empty() || dados.len() > MAX_IMAGEM {
         return None;
     }

@@ -113,7 +113,7 @@ impl Delegator {
         }
         let pasta = std::env::temp_dir();
         let lida = self
-            .rodar_com(&[programa.to_string(), "--version".into()], &pasta, Duration::from_secs(5))
+            .rodar_com(&[programa.to_string(), "--version".into()], &pasta, Duration::from_secs(5), None)
             .ok()
             .flatten()
             .filter(|s| s.code == Some(0))
@@ -122,11 +122,13 @@ impl Delegator {
         lida
     }
 
-    fn rodar(&self, argv: &[String], pasta: &PathBuf) -> std::io::Result<Option<Saida>> {
-        self.rodar_com(argv, pasta, self.timeout)
+    fn rodar(&self, argv: &[String], pasta: &PathBuf, parar: Option<&dyn Fn() -> bool>) -> std::io::Result<Option<Saida>> {
+        self.rodar_com(argv, pasta, self.timeout, parar)
     }
 
-    fn rodar_com(&self, argv: &[String], pasta: &PathBuf, limite: Duration) -> std::io::Result<Option<Saida>> {
+    fn rodar_com(&self, argv: &[String], pasta: &PathBuf, limite: Duration, parar: Option<&dyn Fn() -> bool>) -> std::io::Result<Option<Saida>> {
+        // F27.02: a CLI da assinatura fala com a nuvem dela (e confere atualização ao abrir)
+        crate::rede::exigir_online("a CLI da assinatura").map_err(|e| std::io::Error::other(e.to_string()))?;
         let mut cmd = Command::new(&argv[0]);
         cmd.args(&argv[1..]).current_dir(pasta).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         cmd.env_clear();
@@ -160,7 +162,18 @@ impl Delegator {
             }
             b
         });
-        match filho.wait_timeout(limite)? {
+        // com `parar`, confere a cada segundo; parar conta como tempo-limite (a CLI morre e nada é lido)
+        let inicio = Instant::now();
+        let fim = loop {
+            let falta = limite.saturating_sub(inicio.elapsed());
+            let passo = if parar.is_some() { falta.min(Duration::from_secs(1)) } else { falta };
+            match filho.wait_timeout(passo)? {
+                Some(st) => break Some(st),
+                None if inicio.elapsed() >= limite || parar.is_some_and(|p| p()) => break None,
+                None => {}
+            }
+        };
+        match fim {
             Some(st) => Ok(Some(Saida {
                 code: st.code(),
                 stdout: String::from_utf8_lossy(&t_out.join().unwrap_or_default()).into_owned(),
@@ -178,7 +191,22 @@ impl Delegator {
     /// assinatura específica (nunca trocar de provedor às escondidas).
     /// `depois` entra logo após o subcomando (ex.: opções de `codex exec`).
     pub fn delegate_only(&self, tarefa: &str, pasta: &str, agente: &str, extras: &dyn Fn(&str) -> Vec<String>, depois: &dyn Fn(&str) -> Vec<String>) -> Value {
-        let mut r = self.delegate_with_filter(tarefa, pasta, Some(agente), extras, depois, true);
+        self.delegate_only_cancelavel(tarefa, pasta, agente, extras, depois, None)
+    }
+
+    /// Como [`delegate_only`](Self::delegate_only), com `parar` conferido a cada segundo: quando ele
+    /// devolve `true`, a CLI morre na hora e a resposta é a de tempo-limite (F26.03: a automelhoria
+    /// devolve o PC assim que você precisa dele).
+    pub fn delegate_only_cancelavel(
+        &self,
+        tarefa: &str,
+        pasta: &str,
+        agente: &str,
+        extras: &dyn Fn(&str) -> Vec<String>,
+        depois: &dyn Fn(&str) -> Vec<String>,
+        parar: Option<&dyn Fn() -> bool>,
+    ) -> Value {
+        let mut r = self.delegate_with_filter(tarefa, pasta, Some(agente), extras, depois, true, parar);
         if r["ok"] != true && r.get("erro").is_none() {
             r["erro"] = json!("indisponível");
         }
@@ -193,10 +221,19 @@ impl Delegator {
     /// (modelo ou esforço escolhidos pelo Maestro, ex.: `--model sonnet`). Os extras vêm do código,
     /// nunca do modelo, e também não passam por shell.
     pub fn delegate_with(&self, tarefa: &str, pasta: &str, agente: Option<&str>, extras: &dyn Fn(&str) -> Vec<String>) -> Value {
-        self.delegate_with_filter(tarefa, pasta, agente, extras, &|_| vec![], false)
+        self.delegate_with_filter(tarefa, pasta, agente, extras, &|_| vec![], false, None)
     }
 
-    fn delegate_with_filter(&self, tarefa: &str, pasta: &str, agente: Option<&str>, extras: &dyn Fn(&str) -> Vec<String>, depois: &dyn Fn(&str) -> Vec<String>, so_ele: bool) -> Value {
+    fn delegate_with_filter(
+        &self,
+        tarefa: &str,
+        pasta: &str,
+        agente: Option<&str>,
+        extras: &dyn Fn(&str) -> Vec<String>,
+        depois: &dyn Fn(&str) -> Vec<String>,
+        so_ele: bool,
+        parar: Option<&dyn Fn() -> bool>,
+    ) -> Value {
         if tarefa.trim().is_empty() {
             return json!({"ok": false, "erro": "tarefa vazia"});
         }
@@ -272,7 +309,7 @@ impl Delegator {
                     "texto",
                 )
             };
-            let r = match self.rodar(&argv, &raiz) {
+            let r = match self.rodar(&argv, &raiz, parar) {
                 Ok(Some(r)) => r,
                 Ok(None) => {
                     reg(None);

@@ -296,6 +296,7 @@ impl TelegramChannel {
 
     // ── API do Telegram ───────────────────────────────────────────────────
     async fn api(&self, metodo: &str, payload: Value) -> R<Value> {
+        orion_ai::rede::exigir_url(&self.base).map_err(|e| terr(e.to_string(), None))?; // F27.02
         let url = format!("{}/bot{}/{metodo}", self.base, self.token);
         // o que leva texto seu para fora entra no registro de saída (REGRAS.md: toda saída de dado
         // fica registrada, sem conteúdo); a escuta e o download não levam nada daqui

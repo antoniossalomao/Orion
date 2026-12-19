@@ -12,24 +12,43 @@ use std::path::{Component, Path, PathBuf};
 const EXT_SENSIVEIS: &[&str] = &[
     ".exe", ".dll", ".ps1", ".psm1", ".bat", ".cmd", ".msi", ".sys", ".reg", ".vbs", ".lnk",
     ".scr", ".app", ".command", ".plist", ".desktop",
+    // F27.01: o Windows executa ao abrir (`.hta`, `.wsf`, `.cpl`...) ou busca um ícone na rede
+    // (`.url`, `.scf`, `.library-ms`), vazando o hash NTLM
+    ".hta", ".jse", ".wsf", ".wsh", ".vbe", ".pif", ".com", ".cpl", ".msc", ".url", ".scf",
+    ".jar", ".library-ms", ".appref-ms", ".inf", ".application", ".settingcontent-ms",
 ];
 const NOMES_SENSIVEIS: &[&str] = &[
     ".env", ".bashrc", ".zshrc", ".profile", ".bash_profile", "profile.ps1", "authorized_keys",
     "known_hosts", "credentials.json", "token.json",
     // do próprio Orion: o hash da senha e a lista de programas que o Orion sobe sozinho
     "auth.db", "auth.db-wal", "auth.db-shm", "mcp.json", ".mcp.json",
+    // F27.01: quem pode usar as ferramentas sem cartão, o banco e o atualizador
+    "tool-permissions.json", "orion.db", "update.json",
 ];
+/// Arquivos que mudam o que o próprio Orion faz (programas que sobe, classes, permissões). A
+/// autorização persistente não dispensa a confirmação de quem grava neles: é auto-modificação
+/// (REGRAS.md: auto-modificação do código exige aprovação explícita).
+pub const ARQUIVOS_DO_ORION: &[&str] = &[
+    "auth.db", "auth.db-wal", "auth.db-shm", "mcp.json", ".mcp.json", "tool-permissions.json",
+    "orion.db", "update.json",
+];
+// `.git` (config com fsmonitor e filtros, hooks) e `.vscode` (tarefa que roda ao abrir a pasta)
+// viram execução depois (F27.01)
 const COMPONENTES_SENSIVEIS: &[&str] =
-    &[".ssh", ".aws", ".gnupg", "startup", "launchagents", "launchdaemons"];
+    &[".ssh", ".aws", ".gnupg", "startup", "launchagents", "launchdaemons", ".git", ".vscode"];
 // Leitura que vaza segredo para o modelo (REGRAS.md: ler segredo ou chave pede confirmação).
 const NOMES_LEITURA_EXTRA: &[&str] = &[
     "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", ".netrc", ".npmrc", ".pgpass",
     ".git-credentials", ".pypirc", "secrets.json", "secret.json",
+    // F27.01: login da CLI do Claude
+    ".credentials.json",
 ];
+/// Credenciais das CLIs que o próprio Orion usa, pelo fim do caminho (F27.01).
+const SUFIXOS_LEITURA_SENSIVEL: &[&str] = &[".codex/auth.json", "gh/hosts.yml", "github cli/hosts.yml"];
 const EXT_LEITURA_SENSIVEL: &[&str] =
     &[".pem", ".key", ".pfx", ".p12", ".kdbx", ".keystore", ".jks", ".ppk"];
 const COMPONENTES_LEITURA_SENSIVEL: &[&str] =
-    &[".ssh", ".aws", ".gnupg", ".kube", ".docker", "google_auth"];
+    &[".ssh", ".aws", ".gnupg", ".kube", ".docker", "google_auth", "gcloud", ".azure"];
 const MODELOS_DE_ENV: &[&str] = &[".example", ".sample", ".template"];
 
 fn home() -> PathBuf {
@@ -86,14 +105,90 @@ fn realpath_saltos(p: &Path, saltos_iniciais: usize) -> PathBuf {
 }
 
 /// `os.path.normcase(os.path.realpath(os.path.expanduser(p)))`.
+///
+/// No Windows o caminho passa ainda pelo sistema (nome 8.3, junção e maiúsculas, no maior trecho
+/// que existe) e por [`windows_canonico`] (prefixo `\\?\`, ponto ou espaço no fim, fluxo `:ADS`).
 pub fn norm(p: &str) -> String {
     let r = realpath(&expanduser(p));
+    #[cfg(windows)]
+    let r = longo(r);
     let s = r.to_string_lossy().into_owned();
     if cfg!(windows) {
-        s.replace('/', "\\").to_lowercase()
+        windows_canonico(&s)
     } else {
         s
     }
+}
+
+/// `canonicalize` no maior prefixo que existe, com o resto colado de volta: o Windows resolve nome
+/// 8.3 (`PRIVAD~1`), junção e ponto no fim, que o `realpath` em texto não vê.
+#[cfg(windows)]
+fn longo(p: PathBuf) -> PathBuf {
+    let mut base = p.clone();
+    let mut resto: Vec<std::ffi::OsString> = vec![];
+    loop {
+        if let Ok(c) = std::fs::canonicalize(&base) {
+            let mut out = c;
+            for r in resto.iter().rev() {
+                out.push(r);
+            }
+            return out;
+        }
+        match (base.file_name().map(|n| n.to_os_string()), base.parent()) {
+            (Some(n), Some(pai)) => {
+                resto.push(n);
+                base = pai.to_path_buf();
+            }
+            _ => return p,
+        }
+    }
+}
+
+/// Forma de comparação de um caminho do Windows, em minúsculas e com `\`: tira o prefixo literal
+/// (`\\?\C:\x` e `\\.\C:\x` viram `c:\x`; `\\?\UNC\h\s` vira `\\h\s`), o ponto e o espaço do
+/// fim de cada parte (o Windows os ignora ao abrir) e o fluxo alternativo (`a.env::$DATA` é o
+/// próprio `a.env`). Sem isso, `check_blocked`, `check_read` e `check_system` comparavam texto que o
+/// Windows abre como outro caminho (F27.01). Pura e testável em qualquer sistema.
+pub fn windows_canonico(caminho: &str) -> String {
+    let mut s = caminho.replace('/', "\\").to_lowercase();
+    for (prefixo, troca) in [("\\\\?\\unc\\", "\\\\"), ("\\\\?\\", ""), ("\\\\.\\", ""), ("\\??\\", "")] {
+        if let Some(resto) = s.strip_prefix(prefixo) {
+            s = format!("{troca}{resto}");
+            break;
+        }
+    }
+    let unc = s.starts_with("\\\\");
+    let corpo = if unc { &s[2..] } else { s.as_str() };
+    let partes: Vec<String> = corpo
+        .split('\\')
+        .enumerate()
+        .map(|(i, parte)| {
+            // `c:` é a unidade, não um fluxo
+            let drive = i == 0 && !unc && parte.len() == 2 && parte.ends_with(':');
+            let sem_fluxo = if drive { parte } else { parte.split(':').next().unwrap_or("") };
+            if sem_fluxo == "." || sem_fluxo == ".." {
+                sem_fluxo.to_string()
+            } else {
+                sem_fluxo.trim_end_matches(['.', ' ']).to_string()
+            }
+        })
+        .collect();
+    let junto = partes.join("\\");
+    if unc {
+        format!("\\\\{junto}")
+    } else {
+        junto
+    }
+}
+
+/// Caminho de rede ou de dispositivo (`\\host\share`, `//host`): a comparação com as pastas locais não
+/// vale para ele, e abrir já manda o nome pelo DNS e o hash NTLM pelo SMB.
+pub fn e_de_rede(caminho: &str) -> bool {
+    let c = caminho.trim();
+    if !(c.starts_with("\\\\") || c.starts_with("//")) {
+        return false;
+    }
+    windows_canonico(c).starts_with("\\\\")
 }
 
 /// Caminho como ele de fato fica (`~`, `..` e links resolvidos), mantendo maiúsculas para mostrar.
@@ -255,6 +350,10 @@ impl PathGuard {
         if self.blocked_roots.is_empty() || path.trim().is_empty() {
             return None;
         }
+        // `\\localhost\c$\...` aponta para uma pasta local sem casar com o texto dela
+        if cfg!(windows) && e_de_rede(path) {
+            return Some("caminho de rede: com pastas bloqueadas, o Orion não abre caminho que não consegue conferir".to_string());
+        }
         let alvo = norm(path);
         self.blocked_roots
             .iter()
@@ -366,9 +465,13 @@ impl PathGuard {
         if path.trim().is_empty() {
             return Some("caminho vazio".into());
         }
+        if e_de_rede(path) {
+            return Some("caminho de rede: abrir manda o nome e o hash NTLM para fora do computador".into());
+        }
         let alvo = norm(path);
         let nome = basename(&alvo);
         let ps = partes(&alvo);
+        let fim = ps.join("/");
         let env = nome == ".env"
             || (nome.starts_with(".env.") && !MODELOS_DE_ENV.iter().any(|m| nome.ends_with(m)));
         let e = ext(&nome);
@@ -377,6 +480,7 @@ impl PathGuard {
             || NOMES_LEITURA_EXTRA.contains(&nome.as_str())
             || EXT_LEITURA_SENSIVEL.contains(&e.as_str())
             || ps.iter().any(|p| COMPONENTES_LEITURA_SENSIVEL.contains(&p.as_str()))
+            || SUFIXOS_LEITURA_SENSIVEL.iter().any(|f| fim.ends_with(f))
         {
             return Some("arquivo/pasta de segredo ou chave: ler expõe o conteúdo ao modelo".into());
         }

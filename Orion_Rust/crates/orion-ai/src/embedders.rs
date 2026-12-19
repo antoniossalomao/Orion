@@ -60,6 +60,7 @@ impl GeminiEmbedder {
         })).collect::<Vec<_>>()});
         let url = format!("{}/models/{}:batchEmbedContents", self.base.trim_end_matches('/'), self.model);
         let enviados = corpo.to_string().len();
+        crate::rede::exigir_url(&url)?; // F27.02
         for tentativa in 0..=self.retries {
             let inicio = Instant::now();
             let r = self.client.post(&url).header("x-goog-api-key", &self.key).json(&corpo).send();

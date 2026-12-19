@@ -58,6 +58,7 @@ pub fn clima_de_hoje(cidade: &str) -> Option<String> {
 
 fn consultar_clima(cidade: &str) -> Option<String> {
     use crate::tools::web::{GEOCODING, PREVISAO};
+    orion_ai::rede::exigir_url(GEOCODING).ok()?; // F27.02
     let mut m = orion_ai::saidas::medir("open-meteo", "weather", "", cidade.len(), "texto");
     let c = reqwest::blocking::Client::builder().timeout(std::time::Duration::from_secs(10)).build().ok()?;
     let gb = c.get(GEOCODING).query(&[("name", cidade), ("count", "1"), ("language", "pt")]).send().ok()?.error_for_status().ok()?.bytes().ok()?;

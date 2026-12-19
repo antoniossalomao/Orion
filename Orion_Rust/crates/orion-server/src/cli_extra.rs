@@ -65,7 +65,7 @@ pub fn posso_desligar(s: &Settings) -> anyhow::Result<i32> {
 
 fn guarda(s: &Settings) -> PathGuard {
     let safe = orion_policy::paths::trusted_roots(&s.repos, &s.extra_safe_roots);
-    PathGuard { protected_roots: vec![project_root()], safe_roots: safe, system_roots: orion_policy::paths::system_roots(), blocked_roots: s.blocked_roots.clone() }
+    PathGuard { protected_roots: orion_core::config::raizes_protegidas(), safe_roots: safe, system_roots: orion_policy::paths::system_roots(), blocked_roots: s.blocked_roots.clone() }
 }
 
 /// Organizador de Downloads com regras suas (E9.4).
@@ -697,5 +697,58 @@ pub fn evolve_prompt(s: &Settings, rounds: usize, sim: bool) -> anyhow::Result<i
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
     let archive = rt.block_on(orion_core::memory::evolve::evolve(&gw, None, rounds));
     println!("{}", orion_core::memory::evolve::report(&archive));
+    Ok(0)
+}
+
+/// `orion inteligencia`: a automelhoria de inteligência pela linha de comando (F26.05, ADR 0012).
+/// Usa o mesmo banco e o mesmo reranker do app; nada vai a modelo nem à rede.
+pub fn inteligencia(s: &Settings, acao: &str, versao: u32) -> anyhow::Result<i32> {
+    let memory = std::sync::Arc::new(crate::estado::memory_from_settings(s)?);
+    let a = orion_core::learning::Learner::new(memory);
+    a.carregar();
+    let linha = |n: &orion_core::learning::Notas| {
+        let f = |v: Option<f64>| v.map(|x| format!("{:.1}", x * 100.0)).unwrap_or_else(|| "-".into());
+        format!("geral {:.1} · rota {} · memória {} · {}/{} casos com acerto", n.geral * 100.0, f(n.rota), f(n.memoria), n.acertos, n.casos)
+    };
+    match acao {
+        "medir" => {
+            let (n, fixos, aprendidos) = a.medir();
+            println!("Versão em uso: {}", a.historico().ativa);
+            println!("Casos: {fixos} fixos, {aprendidos} aprendidos com o uso");
+            println!("{}", linha(&n));
+        }
+        "rodar" => {
+            let Some(r) = a.rodar("manual") else {
+                eprintln!("outra rodada em andamento");
+                return Ok(1);
+            };
+            println!("Casos: {} fixos, {} aprendidos com o uso", r.casos_fixos, r.casos_aprendidos);
+            println!("Antes:  {}", linha(&r.antes));
+            if let Some(c) = &r.candidato {
+                println!("Depois: {}", linha(c));
+            }
+            match r.aplicada {
+                Some(n) => println!("Aplicado como versão {n}: {}", r.motivo),
+                None => println!("Nada mudou: {}", r.motivo),
+            }
+            for p in orion_core::learning::propostas(&r) {
+                println!("Proposta ({}): {}. {}", p.categoria, p.titulo, p.detalhe);
+            }
+        }
+        "historico" => {
+            let h = a.historico();
+            println!("Versão em uso: {}", h.ativa);
+            for v in &h.versoes {
+                println!("v{} · {} · {}", v.numero, v.origem, if v.mudancas.is_empty() { "sem mudança".to_string() } else { v.mudancas.join("; ") });
+            }
+            for r in &h.rodadas {
+                println!("rodada {} · {} · {}", r.origem, linha(&r.antes), r.motivo);
+            }
+        }
+        _ => {
+            let v = a.voltar(versao).map_err(|e| anyhow::anyhow!(e))?;
+            println!("Em uso: versão {} ({})", v.numero, v.nota);
+        }
+    }
     Ok(0)
 }

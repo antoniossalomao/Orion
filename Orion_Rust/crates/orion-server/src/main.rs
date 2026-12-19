@@ -276,6 +276,16 @@ enum Cmd {
         #[arg(long)]
         sim: bool,
     },
+    /// Automelhoria de inteligência (F26.05): mede, roda, mostra o histórico ou volta a uma versão.
+    /// Só local: sem modelo e sem rede.
+    #[command(name = "inteligencia")]
+    Inteligencia {
+        #[arg(value_parser = ["medir", "rodar", "historico", "voltar"], default_value = "medir")]
+        acao: String,
+        /// Versão para `voltar` (0 = padrão).
+        #[arg(long, default_value_t = 0)]
+        versao: u32,
+    },
     /// O que ficaria pela metade se desligasse agora.
     #[command(name = "posso-desligar")]
     PossoDesligar,
@@ -505,6 +515,12 @@ fn iniciar_fundo(st: &estado::Estado) -> Option<tokio::task::JoinHandle<()>> {
     if let Some(tb) = &st.tarefas_bg {
         tb.retomar_fila();
     }
+    // F26.04: roda com ou sem rotinas; para junto com os laços das rotinas em `encerrar_fundo`
+    st.rotinas_fundo.lock().push(estado::auditoria_de_dependencias(st.clone()));
+    // F26: coleta, monitor da pausa e varredura (cada um confere se a automelhoria está ligada)
+    st.automelhoria.start();
+    // F26.02: PR automático, dentro da vez dada pela pausa
+    st.automelhoria_prs.start();
     if let Some(j) = st.jobs.clone() {
         let handle=tokio::spawn(j.run_forever(st.settings.jobs_tick_s));
         if let Some(old)=st.background_jobs.lock().replace(handle) { old.abort(); }
@@ -521,6 +537,9 @@ async fn encerrar_fundo(st: &estado::Estado, tarefa_telegram: Option<tokio::task
     if let Some(tb) = &st.tarefas_bg {
         tb.encerrar();
     }
+    // a vez em andamento termina e os processos filhos morrem com ela
+    st.automelhoria_prs.stop();
+    st.automelhoria.stop();
     if let Some(e) = &st.escuta {
         e.stop();
     }
@@ -600,6 +619,11 @@ fn rodar(cli: Cli) -> anyhow::Result<i32> {
         return Ok(orion_updater::executar(&args, &pasta));
     }
     let mut s = Settings::load()?;
+    // F18.06: a chave geral da câmera vale desde a abertura (o Face ID usa a câmera antes do login)
+    orion_core::camera_privacy::configure(&s.data_dir);
+    // F27.02: a barreira de rede vale desde o início, inclusive antes do login (2FA pelo Telegram)
+    orion_ai::rede::set_offline(s.offline);
+    orion_vault::set_offline(s.offline);
     let cmd = cli.cmd.unwrap_or(Cmd::App);
     // a CLI vê o mesmo perfil do primeiro uso que o app (conta, vault, projetos); o app aplica o seu ao montar o núcleo
     if !matches!(cmd, Cmd::App) {
@@ -616,6 +640,9 @@ fn rodar(cli: Cli) -> anyhow::Result<i32> {
     // Sem console (app aberto pela janela) o pânico ia só para o stderr e sumia: vai também para o log.
     let padrao = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        // F26.01: o pânico vira evidência da fila de automelhoria (só com ela ligada; vai para arquivo, porque
+        // o pânico que derruba o processo não espera o banco)
+        orion_core::self_improve::capture::panic(info);
         tracing::error!("pânico: {info}");
         padrao(info);
     }));
@@ -640,6 +667,7 @@ fn rodar(cli: Cli) -> anyhow::Result<i32> {
         }
         Cmd::Transcrever { arquivo, titulo, sim, propor } => cli_extra::transcrever(&s, arquivo, titulo, *sim, *propor),
         Cmd::EvolvePrompt { rounds, sim } => cli_extra::evolve_prompt(&s, *rounds, *sim),
+        Cmd::Inteligencia { acao, versao } => cli_extra::inteligencia(&s, acao, *versao),
         Cmd::PossoDesligar => cli_extra::posso_desligar(&s),
         Cmd::Downloads { acao, simular, hoje, sim } => cli_extra::downloads(&s, acao, *simular, *hoje, *sim),
         Cmd::Rotina { acao, nome, sim } => cli_extra::rotina(&s, acao, nome.as_deref(), *sim),

@@ -181,3 +181,23 @@ fn feed_com_arquivo_repetido_nao_passa() {
     let sig = String::from_utf8(assinar(&c.sk, &c.pk, &bytes)).unwrap();
     assert!(matches!(verify_feed(&bytes, &sig, &pk), Err(UpdateError::BadFeed(_))));
 }
+
+/// F27.02: em modo offline a tarefa diária nem pede o feed.
+#[test]
+fn modo_offline_nao_confere_o_feed() {
+    struct NuncaBusca;
+    impl Fetch for NuncaBusca {
+        fn get(&self, url: &str, _max: u64) -> Result<Vec<u8>> {
+            panic!("modo offline buscou {url}");
+        }
+    }
+    let mut c = cenario("0.1.0", "0.2.0", b"v-novo");
+    c.config.offline = true;
+    assert!(matches!(check(&c.config, c.dir.path(), &NuncaBusca, true), Err(UpdateError::NotConfigured(_))));
+    assert_eq!(std::fs::read(c.dir.path().join("orion.exe")).unwrap(), b"v-antigo");
+    // o campo é lido do update.json gravado pelo Orion
+    let lido: UpdateConfig = serde_json::from_str(r#"{"auto_update": true, "offline": true}"#).unwrap();
+    assert!(lido.offline);
+    let antigo: UpdateConfig = serde_json::from_str(r#"{"auto_update": true}"#).unwrap();
+    assert!(!antigo.offline);
+}

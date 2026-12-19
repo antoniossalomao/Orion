@@ -51,6 +51,8 @@ pub struct TickReport {
     pub pesquisa: Option<String>,
     pub tela: Option<String>,
     pub sono: Option<Value>,
+    /// F26.05: rodada diária da automelhoria de inteligência ("iniciada").
+    pub aprendizado: Option<String>,
     pub downloads: usize,
     pub comandos: usize,
     pub vigia: Option<Value>,
@@ -132,6 +134,8 @@ pub struct JobRunner {
     clima: Option<Arc<Clima>>,
     weekly_ai: Option<Arc<dyn Completer>>,
     sleep: Option<Arc<crate::memory::sleep::SleepCycle>>,
+    /// F26.05: automelhoria de inteligência, uma rodada por dia fora do tick.
+    aprendizado: Option<Arc<crate::learning::Learner>>,
     research: Option<Arc<crate::research::NightResearch>>,
     /// Pesquisa noturna em andamento: roda fora do tick (ela cede à conversa e pode levar horas) e é
     /// cancelada quando o laço dos trabalhos acaba.
@@ -175,6 +179,7 @@ impl JobRunner {
             ("historicos", 3600.0),
             ("vida", 300.0),
             ("vigia", 60.0),
+            ("aprendizado", 86400.0),
         ]);
         Ok(Self {
             memory,
@@ -187,6 +192,7 @@ impl JobRunner {
             clima: None,
             weekly_ai: None,
             sleep: None,
+            aprendizado: None,
             research: None,
             pesquisa_em_curso: Mutex::new(None),
             screen: None,
@@ -231,6 +237,10 @@ impl JobRunner {
     }
     pub fn com_sono(mut self, c: Arc<crate::memory::sleep::SleepCycle>) -> Self {
         self.sleep = Some(c);
+        self
+    }
+    pub fn com_aprendizado(mut self, a: Arc<crate::learning::Learner>) -> Self {
+        self.aprendizado = Some(a);
         self
     }
     pub fn com_pesquisa(mut self, c: Arc<crate::research::NightResearch>) -> Self {
@@ -359,6 +369,22 @@ impl JobRunner {
             if self.pode(&mut rel, "o ciclo de sono", &["gateway"]) {
                 let r = sono.run().await;
                 rel.sono = Some(json!({"duplicados": r.duplicados, "relacoes": r.relacoes, "padroes": r.padroes, "ok": r.ok}));
+            }
+        }
+        // F26.05: só mede e ajusta parâmetros locais, sem modelo nem rede; roda fora do tick (pode levar
+        // um minuto com o reranker) e para entre uma medição e outra se a conversa voltar (F26.03)
+        if let Some(a) = self.aprendizado.clone() {
+            if a.ligado() && !self.panico() && self.devido("aprendizado") {
+                let me = self.clone();
+                tokio::task::spawn_blocking(move || {
+                    if let Some(r) = a.rodar("diaria") {
+                        if r.motivo.starts_with("interrompida") {
+                            // tenta de novo em umas duas horas, não amanhã
+                            me.last.lock().insert("aprendizado", me.agora() - me.every["aprendizado"] * 0.9);
+                        }
+                    }
+                });
+                rel.aprendizado = Some("iniciada".into());
             }
         }
         if let Some(p) = self.research.clone().filter(|p| p.devida()) {
@@ -886,9 +912,26 @@ impl JobRunner {
                 let _ = self.rodar_tela().await;
             }
         };
-        tokio::join!(principal, tela);
+        // F18.05: presença na mesa num laço próprio, para a volta ser notada em segundos e não no
+        // próximo minuto. Cada rodada é barata (chamadas diretas); a câmera só liga quando está na hora.
+        let presenca = async {
+            let Some(vg) = self.vigia.clone().filter(|v| v.desk.is_some()) else { return };
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(PRESENCA_MESA_S)).await;
+                // pânico corta: nada de câmera nem de mudança de estado
+                if self.panico() {
+                    continue;
+                }
+                let v = vg.clone();
+                let _ = tokio::task::spawn_blocking(move || v.tick_presenca()).await;
+            }
+        };
+        tokio::join!(principal, tela, presenca);
     }
 }
+
+/// Intervalo do laço da presença na mesa (F18.05).
+const PRESENCA_MESA_S: u64 = 5;
 
 /// Uma rodada que entra em pânico (consolidação, sono, pesquisa: partes assíncronas fora do
 /// `spawn_blocking`) vira erro no relatório em vez de matar o laço: sem isto, lembretes e

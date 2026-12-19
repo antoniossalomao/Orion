@@ -41,6 +41,9 @@ pub async fn baixar_audio(url: &str, destino: &Path) -> R<PathBuf> {
         .args(["--ignore-config", "--no-playlist", "--no-cache-dir", "--restrict-filenames", "--max-downloads", "1", "--max-filesize", "1G", "--socket-timeout", "30", "--retries", "2", "-x", "--audio-format", "mp3", "--audio-quality", "9", "-o"])
         .arg(&modelo)
         .args(["--", url])
+        // REGRAS.md: segredos nunca em log, audit ou processo filho
+        .env_clear()
+        .envs(crate::util::env_limpo())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -62,6 +65,8 @@ pub fn extrair_pedacos(origem: &Path, destino: &Path) -> R<Vec<PathBuf>> {
         .arg(origem)
         .args(["-vn", "-ac", "1", "-ar", "16000", "-b:a", "32k", "-f", "segment", "-segment_time", &PEDACO_S.to_string(), "-reset_timestamps", "1"])
         .arg(&modelo)
+        .env_clear()
+        .envs(crate::util::env_limpo())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

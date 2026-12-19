@@ -193,6 +193,8 @@ impl Navegador {
     }
 
     async fn lancar(self: &Arc<Self>, chave: String) -> Result<Aberto, String> {
+        // F27.02: o Edge e o Chrome falam com a rede por conta própria, além das páginas
+        orion_ai::rede::exigir_online("o navegador guiado").map_err(|e| e.to_string())?;
         let exe = achar_navegador().ok_or("Não achei o Edge nem o Chrome neste computador. Instale um deles ou defina ORION_BROWSER com o caminho do executável.")?;
         let perfil = std::env::temp_dir().join(format!("orion-navegador-{}-{}", std::process::id(), orion_store::uuid_hex().chars().take(8).collect::<String>()));
         let mut cfg = BrowserConfig::builder()

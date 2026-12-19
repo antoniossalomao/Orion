@@ -65,6 +65,7 @@ impl Vision {
     }
 
     fn perguntar(cliente: &reqwest::blocking::Client, ep: &Endpoint, mensagens: &Value) -> Result<String, VisionError> {
+        crate::rede::exigir_url(&ep.base_url).map_err(|e| VisionError(e.to_string()))?; // F27.02
         let corpo = json!({"model": ep.model, "messages": mensagens, "stream": false});
         let txt = corpo.to_string();
         let mut m = saidas::medir("gateway:visao", "vision", &ep.model, txt.len(), "imagem");

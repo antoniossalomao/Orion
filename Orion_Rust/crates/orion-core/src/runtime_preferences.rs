@@ -19,7 +19,13 @@ macro_rules! preferences {
         pub struct RuntimePreferences { $(pub $field: $kind,)* }
         impl RuntimePreferences {
             pub fn from_settings(settings: &Settings) -> Self { Self { $($field: settings.$field.clone(),)* } }
-            pub fn apply(&self, settings: &mut Settings) { $(settings.$field = self.$field.clone();)* }
+            pub fn apply(&self, settings: &mut Settings) {
+                $(settings.$field = self.$field.clone();)*
+                // F27.02: o que foi ligado em Configurações não fura o modo offline
+                if settings.offline {
+                    settings.aplicar_offline();
+                }
+            }
         }
     }
 }
@@ -32,12 +38,13 @@ preferences! {
     voice_live_enabled: bool, voice_live_max_min: u32,
     vision_tools: bool, camera: bool, camera_device: u32, camera_watch: bool,
     presence_enabled: bool, presence_bt: String, presence_away_min: u32, presence_lock: bool,
+    presence_camera: bool, presence_camera_away_s: u32,
     object_model: Option<PathBuf>, face_model: Option<PathBuf>,
     subtitles: bool, subtitle_model: Option<PathBuf>, subtitle_device: String,
     screen_memory: bool, screen_interval_s: u64, screen_retention_days: i64,
     screen_exclude: String, screen_exclude_apps: String, screen_ocr_langs: String,
     clipboard_days: u32, command_history: bool,
-    jobs_enabled: bool, briefing_at: String, briefing_weather: bool, research_at: String, research_topics: String,
+    jobs_enabled: bool, briefing_at: String, briefing_weather: bool, deps_auto_update: bool, research_at: String, research_topics: String,
     sleep_at: String, weekly_ai: bool, consolidate: bool, diary_at: String, weekly_review_at: String,
     nuvem: bool, codex_env: String, nuvem_dir: String,
     skills_enabled: bool, skills_dir: Option<PathBuf>, plugins_enabled: bool, plugins_dir: Option<PathBuf>,
@@ -123,6 +130,12 @@ impl RuntimePreferences {
                 1.0,
                 240.0,
                 "presence_away_min",
+            ),
+            (
+                self.presence_camera_away_s as f64,
+                30.0,
+                3600.0,
+                "presence_camera_away_s",
             ),
             (
                 self.screen_interval_s as f64,

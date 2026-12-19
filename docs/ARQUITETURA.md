@@ -65,7 +65,7 @@ O alvo está atingido na estrutura: núcleo, API e UI em Rust, um executável, s
 | `orion-policy` | Classes, aprovações, audit, shell, caminhos e PII | 25 testes portados; `engine` e `injecao_invariantes` ainda sem teste Rust |
 | `orion-store` | SQLite, FTS5, vetores e backup; schema v24 no PR #55 (preferências/referências, feedback, fixadas, prompts e arquivamento seletivo) | SQLCipher por feature; restauração e dados reais ainda exigem aceite |
 | `orion-ai` | Gateway, APIs, CLIs diretas, router, embeddings remotos, cotas | Sem ACP/e5/BGE local; 84 testes de integração |
-| `orion-core` | Agente, ferramentas, auth, jobs, projetos, canais, visão, extensões e rotinas | Portes agrupados; 167 testes de integração, muitos contratos ainda sem paridade |
+| `orion-core` | Agente, ferramentas, auth, jobs, projetos, canais, visão, extensões, rotinas e automelhoria (`self_improve`: fila com evidência e pausa obrigatória, F26) | Portes agrupados; 167 testes de integração, muitos contratos ainda sem paridade |
 | `orion-server` | CLI/API Axum, montagem dos serviços e `appmode` (núcleo no processo do app) | HTTP só com `--features http`; rotas sem testes próprios (há `appmode::tests`) |
 | `orion-mcp` | JSON-RPC stdio/HTTP próprio, cliente/servidor | Sem rmcp; 23 declarações de testes de integração |
 | `orion-platform` | Bandeja e hotkeys Windows; estilo da janela e Mica pelo DWM (`janela.rs`); leitura do bloqueio de tela pelo WTS | Sem trait de plataforma completo, nem backend macOS; outras chamadas de SO ainda no core/setup |
@@ -84,6 +84,7 @@ O alvo está atingido na estrutura: núcleo, API e UI em Rust, um executável, s
 | `orion-setup` | Instalador `Orion Setup.exe` em Dioxus, com desinstalação e "O que mudou" | GPU pelo DXGI (Windows) |
 | `orion-sky` | Céu e constelação procedurais | — |
 | `orion-updater` | Feed minisign + SHA-256, `baixar_release`, `.bak`, rollback (`orion update`) | Falta chave, feed publicado e rollback automático |
+| `orion-deps` | Auditoria das dependências (F26.04): cruza o `Cargo.lock` com a base RustSec local (versão exata, plataforma, caminho de uso real pelo `cargo metadata --offline --filter-platform`, chamada à função afetada), calcula a correção e gera as sugestões da fila de automelhoria; `orion-core/src/dependencias.rs` decide quando roda e guarda o relatório | Aceite no Windows pendente; a fila da F26.01 ainda precisa ler `automelhoria:sugestoes:dependencias` |
 | `orion-testkit` | HTTP/embedder/relógio de teste | Somente dev-dependency |
 
 **Ainda não existem como crates:** grafo wgpu (o tema compartilhado é o `orion-ui` e o i18n Fluent fica no `orion-client`), evals, sync e WASM. Telegram usa cliente HTTP próprio no core, sem teloxide, e o MCP também é próprio (sem rmcp), por decisão. O estado de cada fase fica em [ORION.md](ORION.md).
@@ -160,6 +161,8 @@ O workflow manual `windows-app-completo.yml` empacota `Orion Setup.exe` e `app/`
 
 ### Primeiro uso nativo
 
+**Automelhoria de inteligência (19/12/2026, F26.05, ADR 0012):** `orion-core/src/learning/` relê o banco (👍/👎, `superseded`/`version_of`, proveniência com `roteamento` e `memoria`), monta casos em memória (`cases.rs`, mais os fixos), mede (`score.rs`: roteador e `Store::search_with` só local, reranker com cache), procura vizinhos com a porta "nenhum caso piora e a validação sobe" (`tuner.rs`) e guarda versões e rodadas em `meta` (`history.rs`). Os parâmetros vivem em `orion_ai::router::RouterParams` (lidos pelo agente a cada turno via `learning::Live`) e `orion_store::search::SearchTuning` (no `Store`). Roda uma vez por dia no `JobRunner`, fora do tick, cedendo à conversa e ao pânico; rotas `/aprendizado*` e Configurações › Modelos. Nenhuma saída nova para fora do computador.
+
 **Permissões de ferramentas (26/10/2026):** `orion-core::tool_permissions::ToolPermissions` persiste computador/web/dispensa de confirmações em `tool-permissions.json`, separado do perfil e excluído do backup. O último passo do onboarding pode conceder as três escolhas de uma vez; os arquivos são promovidos antes do marcador final. Configurações → Ferramentas usa `GET/PUT /config/tools` autenticado. A rota serializa alterações, grava audit e arquivo atômico e publica a nova configuração na política em memória. Sem arquivo, usa os opt-ins legados de ambiente, sempre com confirmação por ação. Nenhuma autorização é importada pela restauração de banco/perfil.
 
 O registro inicial inclui ferramentas de computador/web sem executá-las. `PolicyEngine::configure_access` controla os grupos negados e a dispensa de cartões; `Agent` filtra os esquemas, revalida a disponibilidade ao executar e informa o consentimento efetivo no contexto de sistema, sem editar a persona. Dispensa vale após verificações de classe, escopo, revisão e limite e antes da auditoria final. Jobs só de leitura não usam a concessão para dispensar confirmação de leitura sensível. Auto-modificação continua exigindo aprovação específica, e pânico permanece no agente. Não há saída nova de rede: apenas autorização das ferramentas existentes; voz/câmera/captura contínua não são ativadas.
@@ -193,6 +196,7 @@ Na recarga do núcleo, as conexões MCP revisadas são reconstruídas com a mesm
 | `<dados>/` (pastas) | `mcp.json`, `plugins/`, `catalogo/`, `rotinas/`, `regras_downloads.yaml`, `capturas/`, `imagens/` |
 | Vault do Obsidian (`ORION_VAULT_DIR`) | Indexado de hora em hora. Escrita só em `00 Inbox`, na pasta de captura, em `03 Recursos/Orion/Memória/` (notas de conversa, diário `ORION_VAULT_DIARIO` e relatório "Você fez", sem sobrescrever) e na nota raiz de projeto `01 Projetos/<Nome>/<Nome>.md` (criada com o projeto, nunca sobrescrita) |
 | `<dados>/projetos/` | Clones de repositórios públicos do GitHub feitos ao criar projeto com `git_url` |
+| `orion.db`, tabela `self_improve_items` (esquema v27) | Fila de automelhoria (F26.01): sugestão, arquivo, linha, função, trecho, evidência sem segredo, confiança e estado. `<dados>/automelhoria/eventos.jsonl` guarda os pânicos até a fila ler |
 
 ## Saídas para fora do computador
 
@@ -213,6 +217,7 @@ As chamadas dos provedores, serviços, ferramentas e canais gravam uma linha em 
 | Qualquer host público | `buscar_url`, ler depois e o navegador guiado (Edge ou Chrome por CDP, cada pedido conferido pela netguard) | Opt-in (`ORION_WEB_TOOLS`); o navegador não grava em `external_calls` |
 | Open-Meteo (geocoding e previsão) | Tempo de hoje no briefing matinal (F12.07, `orion-core/src/briefing.rs`): sai só o nome da cidade (`ORION_WEATHER_CITY`); voltam números e o código do tempo, escritos pelo próprio Orion | Opt-in (`ORION_BRIEFING_WEATHER`, Configurações › Conectores e automações › Tempo no briefing); fora no pânico; cada uso vai ao registro de saídas |
 | github.com | Clone raso de repositório público ao criar projeto com `git_url` (sem credencial, sem hooks) | Pedido seu na criação do projeto; bloqueado no pânico |
+| github.com (base RustSec, F26.04) | Baixar o arquivo `.zip` da base pública de falhas do Rust (`rustsec/advisory-db`), cerca de 3 MB, para a auditoria de dependências (`orion-deps/src/update.rs`); não sai nada do computador além do pedido do arquivo | Só por clique em Configurações › Sistema › Dependências › Atualizar a base, ou com "Atualizar a base toda semana" ligado (`ORION_DEPS_AUTO_UPDATE`, desligado por padrão); bloqueado no pânico; cada uso vai ao registro de saídas. Verificar não usa rede (lê a base local ou a cópia do cargo-audit) |
 | api.github.com (F11.05) | Aba GitHub do painel do chat: PRs abertos, CI, arquivos alterados e comentários por linha do repositório `origin` do projeto; publica comentário e resposta que você escreveu (`orion-core/src/github.rs`, rotas `/github/prs…`) | Só ao abrir a aba ou clicar em Publicar; token `ORION_GITHUB_TOKEN` do cofre (D06), sem token só lê repositório público e não comenta; bloqueado no pânico; o que volta só aparece na tela, nunca entra no prompt |
 | Microsoft (edge-tts) | Fala das respostas, como reserva da fala do Gemini (ou `ORION_VOICE_TTS_ENGINE=edge`) | Voz ligada e `edge-tts` no PATH; corte com `ORION_VOICE_SPEAK=false`; só o texto da resposta sai |
 | Telegram | Canal do celular; código do 2FA e aviso de senha errada antes do login | Token e IDs permitidos; default-deny; o polling continua no pânico, para aceitar `/panico sair` |
@@ -230,6 +235,8 @@ As chamadas dos provedores, serviços, ferramentas e canais gravam uma linha em 
 | NuGet da Microsoft | ONNX Runtime DirectML e DirectML do motor de visão | Só seleção explícita no instalador; versão, tamanho e SHA-256 fixados |
 | Gateway de visão e CLIs de assinatura (`ORION_VISION_ORDER`) | Foto da câmera (`ver_camera`, `/camera`) e quadros da voz ao vivo, quando ligados | `ORION_CAMERA=true`; `ver_camera` sempre confirma; cada uso vai ao registro de saídas |
 | Pesquisa na web (Brave ou Google, conforme o provedor) | Só o nome do produto cadastrado no monitor de preço | Opt-in (`ORION_WEB_TOOLS`) e cota gratuita; o preço que volta é guardado |
+| Base do RustSec (pelo `cargo audit`) e índice do crates.io (pelo `cargo outdated`) | Varredura da automelhoria (F26.01): baixa dados públicos de vulnerabilidades e versões; nada do Antônio sobe | Automelhoria ligada, repositório configurado, ferramenta instalada e computador livre (F26.03); cada uso vai ao registro de saídas |
+| api.github.com (F26.01) | Anotações do CI do commit atual do repositório do Orion, para a fila de automelhoria (só leitura) | Automelhoria ligada; o mesmo token da aba GitHub (D06) |
 
 Não saem do computador: finanças, rosto, rótulos de objetos, presença, detecção local e legenda ao vivo.
 
