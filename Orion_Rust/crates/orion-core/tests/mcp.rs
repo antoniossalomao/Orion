@@ -173,6 +173,17 @@ fn classe_vem_da_configuracao_e_o_padrao_e_exec() {
     assert!(cfg(json!({"tools": {"x": {"egress": true}}})).tools["x"].egress);
 }
 
+/// F27.01: resultado de MCP é texto de um programa de terceiro, então contamina a sessão por padrão;
+/// `confiavel: true` tira isso, e a regra da ferramenta continua vencendo.
+#[test]
+fn mcp_contamina_a_sessao_por_padrao_e_confiavel_desliga() {
+    assert!(spec_for("s", &cfg(json!({})), "qualquer").external);
+    assert!(!spec_for("s", &cfg(json!({"confiavel": true})), "qualquer").external);
+    assert!(spec_for("s", &cfg(json!({"confiavel": true, "external": true})), "qualquer").external);
+    assert!(spec_for("s", &cfg(json!({"confiavel": true, "tools": {"x": {"external": true}}})), "x").external);
+    assert!(!spec_for("s", &cfg(json!({"tools": {"x": {"external": false}}})), "x").external);
+}
+
 // ── servidor de verdade ─────────────────────────────────────────────────────
 #[tokio::test]
 async fn lista_as_ferramentas_com_descricao_marcada_e_status() {
@@ -189,7 +200,8 @@ async fn lista_as_ferramentas_com_descricao_marcada_e_status() {
     assert_eq!(somar.parameters["required"], json!(["a", "b"]));
     assert!(g.status()["fake"].starts_with("ok ("));
     let linhas = describe(&g).join("\n");
-    assert!(linhas.contains("fake__somar  [read]") && linhas.contains("fake__apagar  [exec]"), "{linhas}");
+    // sem `confiavel`, todo resultado de MCP é conteúdo de fora (F27.01)
+    assert!(linhas.contains("fake__somar  [read · externo]") && linhas.contains("fake__apagar  [exec · externo]"), "{linhas}");
     g.stop().await;
 }
 
