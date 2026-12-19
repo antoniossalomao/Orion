@@ -9,6 +9,7 @@
 use orion_client::net::{CameraSnapshot, DetectedObject};
 use orion_core::camera::{CameraStream, FrameSource, GrayFrame};
 use orion_core::hand_gestures::{self, GestureEngine, HandModels};
+use orion_core::visao_local::Avistamentos;
 use parking_lot::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -67,7 +68,9 @@ pub fn is_open() -> bool {
 }
 
 /// Liga a câmera e o fio de análise. Bloqueante (abre o dispositivo): rode em `spawn_blocking`.
-pub fn open(device: i32, object_model: Option<std::path::PathBuf>) -> Result<(), String> {
+/// Com `sightings` (vigia de objetos ligada), os objetos confirmados no vídeo também entram no
+/// "Onde eu deixei?" (F18.04), sem foto: só rótulo, hora e zona.
+pub fn open(device: i32, object_model: Option<std::path::PathBuf>, sightings: Option<Arc<Avistamentos>>) -> Result<(), String> {
     let stop = Arc::new(AtomicBool::new(false));
     let shared = Arc::new(Mutex::new(Shared::default()));
     {
@@ -93,7 +96,7 @@ pub fn open(device: i32, object_model: Option<std::path::PathBuf>) -> Result<(),
         let (s, sh) = (stop.clone(), shared.clone());
         std::thread::Builder::new()
             .name("orion-camera-module".into())
-            .spawn(move || run(stream, s, sh, object_model))
+            .spawn(move || run(stream, s, sh, object_model, sightings))
             .map_err(|e| format!("não foi possível iniciar o módulo de câmera: {e}"))?;
         tracing::info!(target: "orion.audit", "camera_modulo_aberto");
         Ok(())
@@ -157,10 +160,10 @@ fn load_engine() -> (Option<GestureEngine>, Option<String>) {
     }
 }
 
-fn run(stream: Arc<CameraStream>, stop: Arc<AtomicBool>, shared: Arc<Mutex<Shared>>, object_model: Option<std::path::PathBuf>) {
+fn run(stream: Arc<CameraStream>, stop: Arc<AtomicBool>, shared: Arc<Mutex<Shared>>, object_model: Option<std::path::PathBuf>, sightings: Option<Arc<Avistamentos>>) {
     let (object_stop, object_shared) = (stop.clone(), shared.clone());
     let objects = std::thread::Builder::new().name("orion-camera-objects".into())
-        .spawn(move || object_worker(object_model, object_stop, object_shared));
+        .spawn(move || object_worker(object_model, object_stop, object_shared, sightings));
     let (face_stop, face_shared) = (stop.clone(), shared.clone());
     let faces = std::thread::Builder::new().name("orion-camera-face".into())
         .spawn(move || face_worker(face_stop, face_shared));
@@ -181,6 +184,8 @@ fn run(stream: Arc<CameraStream>, stop: Arc<AtomicBool>, shared: Arc<Mutex<Share
         };
         seen = frame.seq;
         if stop.load(Ordering::Relaxed) { break; }
+        // a presença na mesa (F18.05) lê este quadro em vez de abrir a câmera, que está ocupada aqui
+        orion_core::camera::publish_shared_frame(frame.clone());
         // o vídeo é montado fora do lock; a análise entra só pelos resultados prontos
         let (preview_w, preview_h, preview) = preview(&frame);
         let mut sh = shared.lock();
@@ -221,6 +226,7 @@ fn run(stream: Arc<CameraStream>, stop: Arc<AtomicBool>, shared: Arc<Mutex<Share
         sh.snapshot = Some(snap);
     }
     // soltar o fluxo desliga a câmera
+    orion_core::camera::clear_shared_frame();
     drop(stream);
     stop.store(true, Ordering::Relaxed);
     if let Ok(thread) = objects { let _ = thread.join(); }
@@ -290,7 +296,7 @@ fn face_worker(stop: Arc<AtomicBool>, shared: Arc<Mutex<Shared>>) {
     }
 }
 
-fn object_worker(model: Option<std::path::PathBuf>, stop: Arc<AtomicBool>, shared: Arc<Mutex<Shared>>) {
+fn object_worker(model: Option<std::path::PathBuf>, stop: Arc<AtomicBool>, shared: Arc<Mutex<Shared>>, sightings: Option<Arc<Avistamentos>>) {
     let detector = orion_core::visao_local::Detector::new(model, OBJECT_THRESHOLD);
     if let Err(e) = detector.warm() {
         tracing::info!("objetos indisponíveis: {e}");
@@ -309,11 +315,19 @@ fn object_worker(model: Option<std::path::PathBuf>, stop: Arc<AtomicBool>, share
         match detector.detect_rgb(rgb) {
             Ok(found) => {
                 let (w, h) = (frame.w as f64, frame.h as f64);
+                let raw = found.clone();
                 let found = found.into_iter().map(|d| DetectedObject {
                     label: d.label, confidence: d.confidence as f32,
                     bbox: [(1.0-d.bbox.2/w) as f32, (d.bbox.1/h) as f32, ((d.bbox.2-d.bbox.0)/w) as f32, ((d.bbox.3-d.bbox.1)/h) as f32],
                 }).collect();
                 let stable = track_objects(&mut tracks, found);
+                if let Some(av) = &sightings {
+                    // só o que o rastreio confirmou vira avistamento; a imagem fica aqui
+                    let confirmed: Vec<_> = raw.into_iter().filter(|d| stable.iter().any(|s| s.label == d.label)).collect();
+                    if !confirmed.is_empty() && av.registrar_no_quadro(&confirmed, Some((frame.w, frame.h)), None) > 0 {
+                        tracing::info!(target: "orion.audit", "camera_modulo_avistamento objetos={}", confirmed.len());
+                    }
+                }
                 let mut sh = shared.lock();
                 sh.object_note = None;
                 sh.objects = Some((Instant::now(), stable, detector.accel().label().into(), last.elapsed().as_secs_f32()*1000.0));

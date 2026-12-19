@@ -231,6 +231,10 @@ pub fn system_tools(timeout_s: f64) -> Vec<Tool> {
                 if !repo.is_dir() {
                     return Ok(json!({"erro": format!("não é uma pasta: {}", repo.display()), "ok": false}));
                 }
+                // Filtro, textconv ou include do `.git/config` rodariam um programa já no status.
+                if let Some(chave) = which("git").and_then(|g| crate::git_seguro::chave_que_executa(&g, &repo)) {
+                    return Ok(json!({"erro": crate::git_seguro::recusa(&chave), "ok": false}));
+                }
                 let argv = git_argv(&repo.to_string_lossy(), &comando, a.i_or("limite", 10)?.clamp(1, 100));
                 Ok(match rodar(&argv, None, t, Some(env_do_git())) {
                     Err(ErroProcesso::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => json!({"erro": "git não encontrado no PATH", "ok": false}),

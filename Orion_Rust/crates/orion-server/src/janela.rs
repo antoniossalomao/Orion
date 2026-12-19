@@ -17,7 +17,7 @@ const CFG_FILE: &str = "janela-config.json";
 
 pub struct Janela {
     pub(crate) api: Api,
-    dados: PathBuf,
+    pub(crate) dados: PathBuf,
     /// Leitura de Face ID em andamento (para cancelar sem a interface repetir o id).
     face: parking_lot::Mutex<Option<String>>,
     /// Conversa nova da interface (`novo-N`) → id real criado pelo núcleo.
@@ -50,7 +50,7 @@ impl Janela {
         *self.eventos.lock() = tx;
     }
 
-    fn avisar(&self, ev: Value) {
+    pub(crate) fn avisar(&self, ev: Value) {
         if let Some(tx) = self.eventos.lock().as_ref() {
             let _ = tx.send(ev);
         }
@@ -131,6 +131,8 @@ impl Janela {
             }
             "face_preview" => Ok(self.face_preview(s(&arg, "session")).await),
             "overlay_estado" => Ok(self.overlay_estado().await),
+            // F18.06: o botão da luz da câmera corta a câmera em todo o Orion (volta em Configurações)
+            "camera_cortar" => self.api.post("/camera/privacidade", json!({"liberada": false})).await.map(|_| Value::Null),
             "voz_gravar" => self.voz_gravar(arg["on"].as_bool().unwrap_or(false)).await,
             "voz_ao_vivo" => self.voz_ao_vivo().await,
             "voz_parar" => self.voz_parar().await,
@@ -533,6 +535,10 @@ impl Janela {
             v.insert("tone_text".into(), json!(s(&saved, "tone_custom")));
         }
         crate::janela_cfg::valores(&self.api, &self.dados, &saved, &mut v).await;
+        if let Ok(c) = self.api.get("/camera/privacidade").await {
+            v.insert("cam.allowed".into(), json!(c["liberada"].as_bool().unwrap_or(true)));
+            v.insert("cam.luz".into(), crate::janela_camera::linhas_luz(&c));
+        }
         if let Ok(src) = self.api.get("/config/sources").await {
             for (key, campo) in SOURCES {
                 v.insert((*key).into(), json!(src[campo].as_bool().unwrap_or(false)));
@@ -596,6 +602,14 @@ impl Janela {
                 }
                 return self.preferencias(Value::Object(patch)).await;
             }
+            Plano::CameraChave => {
+                let r = self.api.post("/camera/privacidade", json!({"liberada": on})).await?;
+                let mut values = Map::new();
+                values.insert("cam.allowed".into(), json!(r["liberada"].as_bool().unwrap_or(on)));
+                values.insert("cam.luz".into(), crate::janela_camera::linhas_luz(&r));
+                let toast = r["aviso"].as_str().map(str::to_string).unwrap_or_else(|| (if on { "Câmera liberada." } else { "Câmera cortada em todo o Orion." }).to_string());
+                return Ok(json!({"toast": toast, "values": values}));
+            }
             Plano::Fonte(campo) => self.api.put("/config/sources", json!({(campo): on})).await.map(|_| ()),
             // REGRAS.md: núcleo imutável; o estilo vai ao modelo como dado (`onboarding::style_context`)
             Plano::Tom => {
@@ -630,6 +644,7 @@ impl Janela {
                 }
             }
             Plano::Maestro => self.maestro(pick).await,
+            Plano::Aprendizado => self.api.put("/aprendizado/ligado", json!({"ligado": on})).await.map(|_| ()),
             Plano::Local => Ok(()),
         };
         match efeito {
@@ -883,6 +898,10 @@ enum Plano {
     Telegram,
     /// Quem é o Maestro (`/canvas-config`).
     Maestro,
+    /// F18.06: chave geral da câmera (`/camera/privacidade`), vale na hora para o Orion inteiro.
+    CameraChave,
+    /// F26.05: automelhoria de inteligência liga e desliga (`/aprendizado/ligado`).
+    Aprendizado,
     /// Guardado em `janela-config.json`, onde quem usa lê: notificação e som dos avisos
     /// (`janela_avisos`), modelo padrão das conversas novas e aparência da janela.
     Local,
@@ -898,12 +917,14 @@ fn plano_cfg(key: &str) -> Plano {
         "tools.2" => Plano::Ferramenta(2),
         "auto" => Plano::Autonomo,
         "dnd" => Plano::NaoPerturbe,
+        "cam.allowed" => Plano::CameraChave,
         "voice.wake" => Plano::Runtime("wake_enabled"),
         "voice.claps" => Plano::Runtime("clap_enabled"),
         "mem.sync" => Plano::Runtime("vault_sync"),
         "sys.boot" => Plano::Inicio,
         "call" => Plano::Apelido,
         "maestro" => Plano::Maestro,
+        "aprendizado.ligado" => Plano::Aprendizado,
         k if crate::janela_avisos::e_telegram(k) => Plano::Telegram,
         "local.keep" => Plano::ManterModelo,
         k if crate::janela_cfg::e_recurso(k) => Plano::Recurso,
@@ -1222,6 +1243,7 @@ mod tests {
         assert_eq!(plano_cfg("cam.presence"), Plano::Recurso);
         assert_eq!(plano_cfg("auto.telegram"), Plano::Recurso);
         assert_eq!(plano_cfg("tone"), Plano::Tom);
+        assert_eq!(plano_cfg("aprendizado.ligado"), Plano::Aprendizado);
         assert_eq!(plano_cfg("tone_text"), Plano::Tom);
         // aparência fica guardada aqui e a janela aplica
         assert_eq!(plano_cfg("font"), Plano::Local);

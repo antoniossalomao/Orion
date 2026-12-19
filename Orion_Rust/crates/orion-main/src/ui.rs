@@ -8,6 +8,7 @@ use crate::link::Link;
 use crate::work::{Approvals, Projects, Routines};
 use crate::maestro::Maestro;
 use crate::segundo_plano::SegundoPlano;
+use crate::automelhoria::Automelhoria;
 use crate::model::{group_recents, parse_face_event, sendable, split_attachments, Attachment, Conv, FaceEvent, FaceState, Failure, Message, Phase, Role};
 use dioxus::desktop::tao::window::Icon;
 use dioxus::desktop::{use_window, Config, LogicalSize, WindowBuilder};
@@ -92,6 +93,8 @@ enum Page {
     Routines,
     /// Segundo plano (tarefas na nuvem e missões do Maestro).
     Nuvem,
+    /// Automelhoria (F26): fila de sugestões com prova e pausa obrigatória.
+    Automelhoria,
     Conhecimento,
     Arquivadas,
     Maestro,
@@ -587,6 +590,7 @@ fn icon(name: &str) -> Element {
         "search" => "<circle cx='11' cy='11' r='6.5'/><path d='M16 16l4 4'/>",
         "bolt" => "<path d='M13 3L5 13h6l-1 8 8-10h-6z'/>",
         "cloud" => "<path d='M7 18a4 4 0 01-.6-7.96A5.5 5.5 0 0117 8.6 4.7 4.7 0 0117.5 18z'/>",
+        "spark" => "<path d='M12 4v4M12 16v4M4 12h4M16 12h4M7 7l2 2M15 15l2 2M7 17l2-2M15 9l2-2'/>",
         "book" => "<path d='M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3zM5 17a3 3 0 013-3h11'/>",
         "archive" => "<rect x='3' y='5' width='18' height='4' rx='1.5'/><path d='M5 9v9a2 2 0 002 2h10a2 2 0 002-2V9M10 13h4'/>",
         "mic" => "<rect x='9' y='3' width='6' height='11' rx='3'/><path d='M5.5 11a6.5 6.5 0 0013 0M12 17.5V21'/>",
@@ -617,7 +621,7 @@ fn App() -> Element {
     });
     let user = init["user"].as_str().unwrap_or("").to_string();
     let scene = launch.scene.clone();
-    let main_scene = matches!(scene.as_str(), "home" | "chat" | "memoria" | "configuracoes" | "aprovacoes" | "projetos" | "rotinas" | "voz" | "camera" | "paleta" | "captura" | "mini" | "nuvem" | "conhecimento" | "arquivadas" | "maestro") || extras::is_chat_scene(&scene);
+    let main_scene = matches!(scene.as_str(), "home" | "chat" | "memoria" | "configuracoes" | "aprovacoes" | "projetos" | "rotinas" | "voz" | "camera" | "camera-luz" | "paleta" | "captura" | "mini" | "nuvem" | "conhecimento" | "arquivadas" | "maestro") || extras::is_chat_scene(&scene);
     let chat_scene = extras::is_chat_scene(&scene) || matches!(scene.as_str(), "paleta" | "mini");
     let ctx = Ctx {
         link: use_signal(|| launch.link.clone()),
@@ -632,6 +636,7 @@ fn App() -> Element {
             _ if chat_scene => Page::Chat,
             "memoria" => Page::Memory,
             "nuvem" => Page::Nuvem,
+            "automelhoria" => Page::Automelhoria,
             "conhecimento" => Page::Conhecimento,
             "arquivadas" => Page::Arquivadas,
             "maestro" => Page::Maestro,
@@ -692,6 +697,8 @@ fn App() -> Element {
         while let Some(v) = rx.recv().await {
             if v["ev"] == "acao" {
                 layers::on_action(ctx, ov, v["nome"].as_str().unwrap_or(""));
+            } else if v["ev"] == "presenca" {
+                layers::on_presence(ov, &v);
             } else if v["ev"] == "chat_delta" && *ctx.busy.peek() {
                 // Resposta em fluxo, só do turno em andamento desta janela. Os pedaços que chegam em até
                 // LIVE_EVERY desde o último redesenho entram juntos: cada redesenho refaz o layout e a pintura
@@ -717,8 +724,12 @@ fn App() -> Element {
                     live.write().push_str(&chunk);
                     scroll_live();
                 }
-                if let Some(v) = next.filter(|v| v["ev"] == "acao") {
-                    layers::on_action(ctx, ov, v["nome"].as_str().unwrap_or(""));
+                if let Some(v) = next {
+                    if v["ev"] == "acao" {
+                        layers::on_action(ctx, ov, v["nome"].as_str().unwrap_or(""));
+                    } else if v["ev"] == "presenca" {
+                        layers::on_presence(ov, &v);
+                    }
                 }
             }
         }
@@ -909,6 +920,7 @@ fn MainView(ctx: Ctx, ov: layers::Ov) -> Element {
                     Page::Projects => rsx! { Projects { link: ctx.link(), en: ctx.en, on_open: move |name: String| open_project(ctx, name) } },
                     Page::Routines => rsx! { Routines { link: ctx.link(), en: ctx.en } },
                     Page::Nuvem => rsx! { SegundoPlano { link: ctx.link, en: ctx.en } },
+                    Page::Automelhoria => rsx! { Automelhoria { link: ctx.link, en: ctx.en } },
                     Page::Conhecimento => rsx! { Conhecimento { link: ctx.link, en: ctx.en, on_grafo: move |()| { let mut p = ctx.page; p.set(Page::Memory); } } },
                     Page::Arquivadas => rsx! { Arquivadas { link: ctx.link, en: ctx.en, on_desarquivar: move |(id, title): (String, String)| {
                         let mut c = ctx.convs;
@@ -940,7 +952,7 @@ fn Sidebar(ctx: Ctx, ov: layers::Ov) -> Element {
     let name = if user.is_empty() { tr(en, "Conta", "Account").to_string() } else { user };
     let mut page = ctx.page;
     let mut more = use_signal(|| false);
-    let in_more = matches!(page_now, Page::Approvals | Page::Projects | Page::Routines | Page::Nuvem | Page::Conhecimento | Page::Arquivadas);
+    let in_more = matches!(page_now, Page::Approvals | Page::Projects | Page::Routines | Page::Nuvem | Page::Automelhoria | Page::Conhecimento | Page::Arquivadas);
     let more_open = *more.read() || in_more;
     rsx! {
         aside { class: "side",
@@ -959,6 +971,7 @@ fn Sidebar(ctx: Ctx, ov: layers::Ov) -> Element {
                         button { class: if page_now == Page::Projects { "item on" } else { "item" }, onclick: move |_| page.set(Page::Projects), {icon("folder")} span { {tr(en, "Projetos", "Projects")} } }
                         button { class: if page_now == Page::Routines { "item on" } else { "item" }, onclick: move |_| page.set(Page::Routines), {icon("clock")} span { {tr(en, "Rotinas", "Routines")} } }
                         button { class: if page_now == Page::Nuvem { "item on" } else { "item" }, onclick: move |_| page.set(Page::Nuvem), {icon("cloud")} span { {tr(en, "Segundo plano", "Background")} } }
+                        button { class: if page_now == Page::Automelhoria { "item on" } else { "item" }, onclick: move |_| page.set(Page::Automelhoria), {icon("spark")} span { {tr(en, "Automelhoria", "Self-improvement")} } }
                         button { class: if page_now == Page::Conhecimento { "item on" } else { "item" }, onclick: move |_| page.set(Page::Conhecimento), {icon("book")} span { {tr(en, "Conhecimento", "Knowledge")} } }
                         button { class: if page_now == Page::Arquivadas { "item on" } else { "item" }, onclick: move |_| page.set(Page::Arquivadas), {icon("archive")} span { {tr(en, "Arquivadas", "Archived")} } }
                     }

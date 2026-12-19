@@ -119,6 +119,11 @@ pub struct Settings {
     pub presence_bt: String,
     pub presence_away_min: u32,
     pub presence_lock: bool,
+    /// ORION_PRESENCE_CAMERA: presença na mesa pela câmera (F18.05): cumprimenta, esconde o Orion e
+    /// segura notificação e som do sistema enquanto você está fora. Pede presença e câmera ligadas.
+    pub presence_camera: bool,
+    /// ORION_PRESENCE_CAMERA_AWAY_S: sem teclado/mouse e sem rosto por este tempo, ausente (30 a 3600).
+    pub presence_camera_away_s: u32,
     pub subtitles: bool,
     pub subtitle_model: Option<PathBuf>,
     pub subtitle_device: String,
@@ -198,6 +203,9 @@ pub struct Settings {
     pub vault_dir: Option<PathBuf>,
     /// ORION_VAULT_DIARIO: grava o diário de cada conversa no vault, sem commit nem push. Opt-in.
     pub vault_diario: bool,
+    /// F26: repositório do Orion para a fila de automelhoria (`ORION_AUTOMELHORIA_REPO`); a página
+    /// Automelhoria grava outro no banco. A automelhoria em si começa desligada.
+    pub self_improve_repo: Option<PathBuf>,
     /// O Orion sincroniza o vault inteiro com o GitHub (pull, commit e push) sozinho.
     pub vault_sync: bool,
     /// ORION_INJECTION_GUARD: classificador de injeção de prompt no conteúdo externo (ligado por padrão).
@@ -208,8 +216,18 @@ pub struct Settings {
     pub briefing_at: String,
     /// F12.07: previsão do tempo de `weather_city` no briefing (Open-Meteo; opt-in).
     pub briefing_weather: bool,
+    /// F26.04: baixar de novo a base RustSec da auditoria de dependências quando passar de uma semana
+    /// (destino fixo no GitHub; opt-in). Verificar não usa rede e roda sempre.
+    pub deps_auto_update: bool,
     pub briefing_calendar_email: String,
     pub briefing_calendar_tool: String,
+    /// F26.02 (ORION_AUTOMELHORIA_PRS): o Orion abre PRs de automelhoria sozinho (desligado por padrão; a
+    /// chave da página Automelhoria vale mais que esta).
+    pub automelhoria_prs: bool,
+    /// ORION_AUTOMELHORIA_AGENTE: CLI que escreve a mudança (`claude` ou `codex`).
+    pub automelhoria_agente: String,
+    /// ORION_AUTOMELHORIA_MAX_PRS: PRs de automelhoria abertos ao mesmo tempo, no máximo.
+    pub automelhoria_max_prs: u32,
     pub repos: Vec<PathBuf>,
     pub clipboard_days: u32,
     pub command_history: bool,
@@ -258,6 +276,8 @@ pub struct Settings {
     pub rerank: bool,
     /// Esquecimento suave das conversas na busca (REGRAS.md: conversa antiga pesa menos, nada some).
     pub memory_soft_forgetting: bool,
+    /// F26.05: `ORION_AUTOMELHORIA_INTELIGENCIA=0` desliga a automelhoria de inteligência ao subir.
+    pub self_tuning: bool,
     pub rerank_model_dir: String,
     pub screen_exclude_apps: String,
     pub embed_api_key: String,
@@ -519,6 +539,8 @@ impl Settings {
             presence_bt: e.s("presence_bt", ""),
             presence_away_min: e.num("presence_away_min", 10u32, Some(1), Some(240))?,
             presence_lock: e.b("presence_lock", false)?,
+            presence_camera: e.b("presence_camera", false)?,
+            presence_camera_away_s: e.num("presence_camera_away_s", 90u32, Some(30), Some(3600))?,
             subtitles: e.b("subtitles", false)?,
             subtitle_model: e.path_opt("subtitle_model"),
             subtitle_device: e.s("subtitle_device", ""),
@@ -606,14 +628,25 @@ impl Settings {
             subagents_max: e.num("subagents_max", 2usize, Some(1), Some(4))?,
             vault_dir: e.path_opt("vault_dir"),
             vault_diario: e.b("vault_diario", false)?,
+            self_improve_repo: e.path_opt("automelhoria_repo"),
             vault_sync: e.b("vault_sync", true)?,
             injection_guard: e.b("injection_guard", true)?,
             injection_model: e.path_opt("injection_model"),
             capture_folder,
             briefing_at: hora("ORION_BRIEFING_AT", e.s("briefing_at", ""), "precisa estar no formato HH:MM (ex.: 07:30)")?,
             briefing_weather: e.b("briefing_weather", false)?,
+            deps_auto_update: e.b("deps_auto_update", false)?,
             briefing_calendar_email: e.s("briefing_calendar_email", ""),
             briefing_calendar_tool: e.s("briefing_calendar_tool", "google__get_events"),
+            automelhoria_prs: e.b("automelhoria_prs", false)?,
+            automelhoria_agente: {
+                let a = e.s("automelhoria_agente", "claude").trim().to_lowercase();
+                if !crate::automelhoria_pr::gerador::AGENTES.contains(&a.as_str()) {
+                    return erro("ORION_AUTOMELHORIA_AGENTE precisa ser claude ou codex");
+                }
+                a
+            },
+            automelhoria_max_prs: e.num("automelhoria_max_prs", 3u32, Some(1), Some(10))?,
             repos,
             clipboard_days: e.num("clipboard_days", 0u32, Some(0), Some(90))?,
             command_history: e.b("command_history", false)?,
@@ -657,6 +690,7 @@ impl Settings {
             ocr_langs: e.s("ocr_langs", "por+eng"),
             rerank: e.b("rerank", false)?,
             memory_soft_forgetting: e.b("memory_soft_forgetting", false)?,
+            self_tuning: e.b("automelhoria_inteligencia", true)?,
             rerank_model_dir: e.s("rerank_model_dir", ""),
             screen_exclude_apps: e.s("screen_exclude_apps", "KeePassXC;1Password;Bitwarden;KeePass;LastPass;Authy"),
             embed_api_key: e.s("embed_api_key", ""),
@@ -729,7 +763,10 @@ mod tests {
         assert!(!s.wake_enabled && !s.clap_enabled);
         assert_eq!(s.clap_action, "abrir");
         assert!(!s.voice_enabled && !s.screen_memory && !s.camera && !s.camera_watch && !s.vision_tools);
-        assert!(!s.desktop_tools && !s.web_tools && !s.subtitles && !s.presence_enabled && !s.nuvem);
+        assert!(!s.desktop_tools && !s.web_tools && !s.subtitles && !s.presence_enabled && !s.presence_camera && !s.nuvem);
+        // F26.02: PR automático só com o seu sim
+        assert!(!s.automelhoria_prs);
+        assert_eq!((s.automelhoria_agente.as_str(), s.automelhoria_max_prs), ("claude", 3));
         assert_eq!(s.host, "127.0.0.1");
         assert!(crate::visao_cli::ordem(&s.vision_order).contains(&"vision".to_string()));
     }
