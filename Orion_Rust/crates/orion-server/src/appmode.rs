@@ -607,6 +607,8 @@ impl Local for Interno {
             if n.st.modos.panico() {
                 return Err("modo pânico ligado".into());
             }
+            // F18.04: com a vigia de objetos ligada, o vídeo também alimenta o "Onde eu deixei?"
+            let sightings = n.st.vigia.as_ref().and_then(|v| v.avistamentos.clone());
             rt.spawn_blocking(move || {
                 let _gate = FACE_ENROLL_LOCK.lock();
                 if epoch != CAMERA_EPOCH.load(std::sync::atomic::Ordering::SeqCst) {
@@ -616,7 +618,7 @@ impl Local for Interno {
                     return Err("o Face ID está usando a câmera agora".into());
                 }
                 let effective = camera_settings(&cfg);
-                crate::camera_module::open(effective.camera_device as i32, effective.object_model)?;
+                crate::camera_module::open(effective.camera_device as i32, effective.object_model, sightings)?;
                 if epoch != CAMERA_EPOCH.load(std::sync::atomic::Ordering::SeqCst) {
                     crate::camera_module::close();
                     return Err("leitura encerrada".into());
