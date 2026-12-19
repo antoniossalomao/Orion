@@ -37,6 +37,9 @@ fn rodar_texto(argv: &[String], timeout_s: f64) -> Option<String> {
 
 /// Segundos sem teclado/mouse, ou `None` se o sistema não informa.
 pub fn ocioso_segundos() -> Option<f64> {
+    if let Some(s) = crate::tela_windows::ocioso_segundos() {
+        return Some(s.max(0.0));
+    }
     if cfg!(windows) {
         let s = rodar_texto(&ps(PS_OCIOSO)?, 8.0)?;
         return s.parse::<f64>().ok().map(|v| v.max(0.0));
@@ -121,6 +124,12 @@ impl Presenca {
 
     /// Devolve `(estado_atual, mudou)`: `'presente'` ou `'ausente'`.
     pub fn avaliar(&self, sinais: Sinais) -> (&'static str, bool) {
+        self.avaliar_com(sinais, self.away_s)
+    }
+
+    /// Como `avaliar`, com outro limite de ociosidade: a presença pela câmera (F18.05) usa um limite curto
+    /// enquanto a câmera responde e volta ao de minutos quando ela não dá leitura.
+    pub fn avaliar_com(&self, sinais: Sinais, away_s: f64) -> (&'static str, bool) {
         let mut g = self.estado.lock();
         let anterior = *g;
         if sinais.bloqueada == Some(true) {
@@ -136,7 +145,7 @@ impl Presenca {
                 *g = "presente";
                 return (*g, *g != anterior);
             }
-            if oc >= self.away_s
+            if oc >= away_s
                 && (sinais.bt_perto == Some(false) || sinais.rosto_presente == Some(false) || (sinais.bt_perto.is_none() && sinais.rosto_presente.is_none())) {
                     *g = "ausente";
                     return (*g, *g != anterior);

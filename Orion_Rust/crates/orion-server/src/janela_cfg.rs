@@ -68,7 +68,7 @@ pub fn so_texto(agente: &str) -> String {
 
 /// Interruptores que viram uma mudança nas preferências de recursos (`/config/runtime`).
 pub fn e_recurso(key: &str) -> bool {
-    matches!(key, "auto.briefing" | "auto.weather" | "auto.research" | "auto.telegram" | "cam.presence" | "cam.objects")
+    matches!(key, "auto.briefing" | "auto.weather" | "auto.research" | "auto.telegram" | "cam.presence" | "cam.objects" | "cam.desk")
 }
 
 /// Mudança nas preferências salvas para o interruptor `key`. A câmera só fica ligada enquanto algo a usa
@@ -97,10 +97,21 @@ pub fn patch_recurso(key: &str, on: bool, saved: &Value) -> Option<Map<String, V
         "auto.telegram" => {
             p.insert("telegram_enabled".into(), json!(on));
         }
-        "cam.presence" | "cam.objects" => {
-            let presenca = if key == "cam.presence" { on } else { saved["presence_enabled"].as_bool().unwrap_or(false) };
+        "cam.presence" | "cam.objects" | "cam.desk" => {
+            // F18.05: presença na mesa liga junto a presença; desligar a presença desliga a da mesa
+            let mesa = match key {
+                "cam.desk" => on,
+                "cam.presence" if !on => false,
+                _ => saved["presence_camera"].as_bool().unwrap_or(false),
+            };
+            let presenca = match key {
+                "cam.presence" => on,
+                "cam.desk" if on => true,
+                _ => saved["presence_enabled"].as_bool().unwrap_or(false),
+            };
             let objetos = if key == "cam.objects" { on } else { saved["camera_watch"].as_bool().unwrap_or(false) };
             p.insert("presence_enabled".into(), json!(presenca));
+            p.insert("presence_camera".into(), json!(mesa));
             p.insert("camera_watch".into(), json!(objetos));
             p.insert("camera".into(), json!(presenca || objetos));
         }
@@ -131,6 +142,7 @@ pub fn valores_recurso(saved: &Value, v: &mut Map<String, Value>) {
     v.insert("auto.research".into(), json!(!s(saved, "research_at").is_empty()));
     v.insert("auto.telegram".into(), json!(saved["telegram_enabled"].as_bool().unwrap_or(true)));
     v.insert("cam.presence".into(), json!(saved["presence_enabled"].as_bool().unwrap_or(false)));
+    v.insert("cam.desk".into(), json!(saved["presence_enabled"].as_bool().unwrap_or(false) && saved["camera"].as_bool().unwrap_or(false) && saved["presence_camera"].as_bool().unwrap_or(false)));
     v.insert("cam.objects".into(), json!(saved["camera"].as_bool().unwrap_or(false) && saved["camera_watch"].as_bool().unwrap_or(false)));
 }
 
@@ -740,6 +752,14 @@ mod tests {
         let p = patch_recurso("cam.presence", true, &saved).unwrap();
         assert_eq!((p["camera"].as_bool(), p["camera_watch"].as_bool()), (Some(true), Some(true)));
         assert_eq!(patch_recurso("auto.telegram", false, &saved).unwrap()["telegram_enabled"], false);
+        // F18.05: presença na mesa liga presença e câmera; desligar a presença desliga a da mesa
+        let p = patch_recurso("cam.desk", true, &saved).unwrap();
+        assert_eq!((p["presence_camera"].as_bool(), p["presence_enabled"].as_bool(), p["camera"].as_bool()), (Some(true), Some(true), Some(true)));
+        let com_mesa = json!({"presence_enabled":true,"presence_camera":true,"camera_watch":false,"camera":true});
+        let p = patch_recurso("cam.presence", false, &com_mesa).unwrap();
+        assert_eq!((p["presence_camera"].as_bool(), p["camera"].as_bool()), (Some(false), Some(false)));
+        let p = patch_recurso("cam.desk", false, &com_mesa).unwrap();
+        assert_eq!((p["presence_camera"].as_bool(), p["presence_enabled"].as_bool()), (Some(false), Some(true)));
         assert!(patch_recurso("tone", true, &saved).is_none());
         let mut v = Map::new();
         valores_recurso(&saved, &mut v);

@@ -886,9 +886,26 @@ impl JobRunner {
                 let _ = self.rodar_tela().await;
             }
         };
-        tokio::join!(principal, tela);
+        // F18.05: presença na mesa num laço próprio, para a volta ser notada em segundos e não no
+        // próximo minuto. Cada rodada é barata (chamadas diretas); a câmera só liga quando está na hora.
+        let presenca = async {
+            let Some(vg) = self.vigia.clone().filter(|v| v.desk.is_some()) else { return };
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(PRESENCA_MESA_S)).await;
+                // pânico corta: nada de câmera nem de mudança de estado
+                if self.panico() {
+                    continue;
+                }
+                let v = vg.clone();
+                let _ = tokio::task::spawn_blocking(move || v.tick_presenca()).await;
+            }
+        };
+        tokio::join!(principal, tela, presenca);
     }
 }
+
+/// Intervalo do laço da presença na mesa (F18.05).
+const PRESENCA_MESA_S: u64 = 5;
 
 /// Uma rodada que entra em pânico (consolidação, sono, pesquisa: partes assíncronas fora do
 /// `spawn_blocking`) vira erro no relatório em vez de matar o laço: sem isto, lembretes e

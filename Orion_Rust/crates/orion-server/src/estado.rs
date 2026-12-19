@@ -546,19 +546,33 @@ pub fn vigia_from_settings(
         None
     };
     let watch_s = if settings.camera && settings.camera_watch { 60 } else { 0 };
-    Some(Arc::new(Vigia::new(
-        memory,
-        Some(ops),
-        tela,
-        settings.camera_device as i32,
-        watch_s,
-        detector,
-        avistamentos,
-        presenca,
-        rostos,
-        &settings.presence_bt,
-        settings.presence_lock,
-    )))
+    // F18.05: presença na mesa pela câmera, por cima da presença e da câmera (REGRAS.md: opt-in não liga
+    // sozinho). Reconfigurar remonta a vigia: nada fica segurado da montagem anterior.
+    orion_core::desk_presence::release();
+    let mesa = (settings.presence_enabled && settings.camera && settings.presence_camera).then(|| {
+        use orion_core::desk_presence::{DeskCamera, DeskConfig, Gate};
+        // Ponto único de checagem antes de cada leitura da câmera pela presença: a chave geral de
+        // privacidade da câmera (F18.06); fechada, nenhuma leitura. Tela bloqueada e pânico já são
+        // conferidos pela própria presença e pelo laço dos jobs.
+        let gate: Gate = Arc::new(orion_core::camera_privacy::camera_allowed);
+        Arc::new(DeskCamera::with_device(DeskConfig::new(settings.presence_camera_away_s), settings.camera_device as i32, gate, rostos.clone()))
+    });
+    Some(Arc::new(
+        Vigia::new(
+            memory,
+            Some(ops),
+            tela,
+            settings.camera_device as i32,
+            watch_s,
+            detector,
+            avistamentos,
+            presenca,
+            rostos,
+            &settings.presence_bt,
+            settings.presence_lock,
+        )
+        .com_mesa(mesa),
+    ))
 }
 
 fn chave_de(nomes_settings: Vec<String>, segredos: &'static [&'static str]) -> orion_core::tools::web::Chave {
@@ -678,6 +692,7 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
     crate::appmode::progress("Abrindo o banco…");
     std::fs::create_dir_all(&settings.data_dir)?;
     orion_core::desfazer::configurar(settings.data_dir.join("desfazer"));
+    orion_core::camera_privacy::configure(&settings.data_dir);
     let s2 = settings.clone();
     let memory = Arc::new(tokio::task::spawn_blocking(move || memory_from_settings(&s2)).await??);
     memory.meta_set("sources:repo_roots", Some(&serde_json::to_string(&settings.repos)?))?;

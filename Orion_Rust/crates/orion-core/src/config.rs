@@ -97,6 +97,11 @@ pub struct Settings {
     pub presence_bt: String,
     pub presence_away_min: u32,
     pub presence_lock: bool,
+    /// ORION_PRESENCE_CAMERA: presença na mesa pela câmera (F18.05): cumprimenta, esconde o Orion e
+    /// segura notificação e som do sistema enquanto você está fora. Pede presença e câmera ligadas.
+    pub presence_camera: bool,
+    /// ORION_PRESENCE_CAMERA_AWAY_S: sem teclado/mouse e sem rosto por este tempo, ausente (30 a 3600).
+    pub presence_camera_away_s: u32,
     pub subtitles: bool,
     pub subtitle_model: Option<PathBuf>,
     pub subtitle_device: String,
@@ -505,6 +510,8 @@ impl Settings {
             presence_bt: e.s("presence_bt", ""),
             presence_away_min: e.num("presence_away_min", 10u32, Some(1), Some(240))?,
             presence_lock: e.b("presence_lock", false)?,
+            presence_camera: e.b("presence_camera", false)?,
+            presence_camera_away_s: e.num("presence_camera_away_s", 90u32, Some(30), Some(3600))?,
             subtitles: e.b("subtitles", false)?,
             subtitle_model: e.path_opt("subtitle_model"),
             subtitle_device: e.s("subtitle_device", ""),
@@ -725,7 +732,7 @@ mod tests {
         assert!(!s.wake_enabled && !s.clap_enabled);
         assert_eq!(s.clap_action, "abrir");
         assert!(!s.voice_enabled && !s.screen_memory && !s.camera && !s.camera_watch && !s.vision_tools);
-        assert!(!s.desktop_tools && !s.web_tools && !s.subtitles && !s.presence_enabled && !s.nuvem);
+        assert!(!s.desktop_tools && !s.web_tools && !s.subtitles && !s.presence_enabled && !s.presence_camera && !s.nuvem);
         // F26.02: PR automático só com o seu sim
         assert!(!s.automelhoria_prs);
         assert_eq!((s.automelhoria_agente.as_str(), s.automelhoria_max_prs), ("claude", 3));
