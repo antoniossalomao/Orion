@@ -66,10 +66,44 @@ pub fn setup(nivel: &str, json: bool, cifrado: Option<EncryptedLog>, data: &std:
     };
     // o cliente HTTP nunca loga a URL com token (o do Telegram vai na URL)
     let filtro = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| tracing_subscriber::EnvFilter::new(format!("{nivel},hyper=warn,reqwest=warn,h2=warn,naga=warn,wgpu=warn")));
-    let b = tracing_subscriber::fmt().with_env_filter(filtro).with_writer(Mascarado);
+    use tracing_subscriber::prelude::*;
+    let base = tracing_subscriber::registry().with(filtro).with(CapturaErros);
     if json {
-        b.json().init();
+        base.with(tracing_subscriber::fmt::layer().with_writer(Mascarado).json()).init();
     } else {
-        b.init();
+        base.with(tracing_subscriber::fmt::layer().with_writer(Mascarado)).init();
+    }
+}
+
+/// F26.01: `tracing::error!` dos crates do Orion vira evidência da fila de automelhoria, com o arquivo e a
+/// linha do macro. Só com a automelhoria ligada; a mensagem passa pelas mesmas máscaras do log.
+struct CapturaErros;
+
+impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for CapturaErros {
+    fn on_event(&self, ev: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
+        let m = ev.metadata();
+        if *m.level() != tracing::Level::ERROR || !orion_core::self_improve::capture::enabled() {
+            return;
+        }
+        let mut msg = Mensagem(String::new());
+        ev.record(&mut msg);
+        let limpo = orion_policy::audit::mask_pii(&orion_policy::audit::mask_tokens(&msg.0));
+        orion_core::self_improve::capture::error(m.target(), &limpo, m.file(), m.line());
+    }
+}
+
+struct Mensagem(String);
+
+impl tracing::field::Visit for Mensagem {
+    fn record_str(&mut self, f: &tracing::field::Field, v: &str) {
+        if f.name() == "message" {
+            self.0 = v.to_string();
+        }
+    }
+
+    fn record_debug(&mut self, f: &tracing::field::Field, v: &dyn std::fmt::Debug) {
+        if f.name() == "message" {
+            self.0 = format!("{v:?}");
+        }
     }
 }

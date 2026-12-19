@@ -181,6 +181,9 @@ pub struct Settings {
     pub vault_dir: Option<PathBuf>,
     /// ORION_VAULT_DIARIO: grava o diário de cada conversa no vault, sem commit nem push. Opt-in.
     pub vault_diario: bool,
+    /// F26: repositório do Orion para a fila de automelhoria (`ORION_AUTOMELHORIA_REPO`); a página
+    /// Automelhoria grava outro no banco. A automelhoria em si começa desligada.
+    pub self_improve_repo: Option<PathBuf>,
     /// O Orion sincroniza o vault inteiro com o GitHub (pull, commit e push) sozinho.
     pub vault_sync: bool,
     /// ORION_INJECTION_GUARD: classificador de injeção de prompt no conteúdo externo (ligado por padrão).
@@ -591,6 +594,7 @@ impl Settings {
             subagents_max: e.num("subagents_max", 2usize, Some(1), Some(4))?,
             vault_dir: e.path_opt("vault_dir"),
             vault_diario: e.b("vault_diario", false)?,
+            self_improve_repo: e.path_opt("automelhoria_repo"),
             vault_sync: e.b("vault_sync", true)?,
             injection_guard: e.b("injection_guard", true)?,
             injection_model: e.path_opt("injection_model"),

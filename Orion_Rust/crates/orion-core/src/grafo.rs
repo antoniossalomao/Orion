@@ -55,6 +55,8 @@ impl Nos {
 }
 
 pub fn montar(memory: &Store, project_id: Option<&str>, limite: Option<usize>, pasta: &str) -> anyhow::Result<Value> {
+    // F26.01: o tempo de montar o grafo vira métrica da automelhoria
+    let _m = crate::measure!("montagem do grafo da memória", 800);
     let mut g = Nos::default();
     let mut ligacoes: Vec<Value> = vec![];
 

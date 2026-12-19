@@ -93,6 +93,8 @@ pub struct AppState {
     pub rotinas: Arc<orion_core::rotinas::RotinaStore>,
     pub executor_rotinas: Option<Arc<orion_core::rotinas::Executor>>,
     pub tarefas_bg: Option<Arc<orion_core::tarefas_bg::TarefasBg>>,
+    /// Automelhoria (F26.01 e F26.03): fila de sugestões com evidência e pausa obrigatória. Opt-in.
+    pub automelhoria: Arc<orion_core::self_improve::scan::SelfImprove>,
     pub maestro: Option<Arc<orion_core::maestro::Maestro>>,
     /// Canvas do Maestro: espaços, nós e quem é o Maestro.
     pub canvas: Arc<orion_core::canvas::CanvasStore>,
@@ -1017,6 +1019,13 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         }
         None => (None, None),
     };
+    // F26: a fila e a pausa sobem aqui; a coleta e a varredura, em `iniciar_fundo` (um núcleo por vez)
+    let automelhoria = orion_core::self_improve::scan::SelfImprove::new(
+        memory.clone(),
+        agent.as_ref().map(|a| a.conversa.clone()).unwrap_or_default(),
+        &settings.data_dir,
+        settings.self_improve_repo.clone(),
+    );
     // Maestro: o Sonnet planeja pela CLI da assinatura e o Orion executa (só lê e propõe)
     let canvas = Arc::new(orion_core::canvas::CanvasStore::open(&settings.data_dir));
     let maestro = agent.as_ref().map(|a| orion_core::maestro::Maestro::new(&settings.data_dir, delegator.clone(), a.clone(), ops.clone(), Some(modos.clone()), canvas.clone()));
@@ -1363,6 +1372,7 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         rotinas,
         executor_rotinas,
         tarefas_bg,
+        automelhoria,
         maestro,
         canvas,
         nuvem,
