@@ -101,9 +101,12 @@ pub fn suggestions(r: &Report) -> Vec<Suggestion> {
             if outros > 0 {
                 resumo.push(plural(outros, "aviso", "avisos"));
             }
-            let verbo = match top.fix {
-                Fix::UpdateInRange { .. } | Fix::ChangeRequirement { .. } => "Atualizar",
-                Fix::Replace | Fix::NoFixedVersion => "Revisar",
+            // "Atualizar" só quando dá para fazer aqui (Cargo.lock ou Cargo.toml do Orion); se depende de
+            // outro crate publicar versão nova, é para revisar
+            let verbo = match &top.fix {
+                Fix::UpdateInRange { .. } => "Atualizar",
+                Fix::ChangeRequirement { workspace, .. } if !workspace.is_empty() => "Atualizar",
+                _ => "Revisar",
             };
             let title = format!("{verbo} {} {} ({})", top.package, top.version, resumo.join(" e "));
             let mut detail = vec![];
@@ -158,11 +161,13 @@ pub fn headline(r: &Report) -> String {
     let abertos: Vec<&Finding> = r.open().collect();
     let falhas = abertos.iter().filter(|f| f.kind == Kind::Vulnerability && matches!(f.reach, Reach::Product | Reach::InLock)).count();
     let resto = abertos.len() - falhas;
+    // sem o grafo do Cargo não dá para dizer que está dentro do executável
+    let onde = if r.precise { "dentro do Orion" } else { "no Cargo.lock" };
     match (falhas, resto) {
         (0, 0) => format!("Nenhuma falha conhecida nas {} bibliotecas do Orion.", r.packages),
-        (0, n) => format!("Nenhuma falha dentro do Orion; {}.", plural(n, "aviso para revisar", "avisos para revisar")),
-        (n, 0) => format!("{} dentro do Orion.", plural(n, "falha conhecida", "falhas conhecidas")),
-        (n, m) => format!("{} dentro do Orion e {}.", plural(n, "falha conhecida", "falhas conhecidas"), plural(m, "aviso para revisar", "avisos para revisar")),
+        (0, n) => format!("Nenhuma falha {onde}; {}.", plural(n, "aviso para revisar", "avisos para revisar")),
+        (n, 0) => format!("{} {onde}.", plural(n, "falha conhecida", "falhas conhecidas")),
+        (n, m) => format!("{} {onde} e {}.", plural(n, "falha conhecida", "falhas conhecidas"), plural(m, "aviso para revisar", "avisos para revisar")),
     }
 }
 
@@ -225,5 +230,12 @@ mod tests {
         assert_eq!(s[1].title, "Revisar paste 1.0.15 (1 aviso)");
         assert!(s[1].commands.is_empty());
         assert_eq!(headline(&r), "2 falhas conhecidas dentro do Orion e 1 aviso para revisar.");
+        let imprecise = Report { precise: false, ..r.clone() };
+        assert_eq!(headline(&imprecise), "2 falhas conhecidas no Cargo.lock e 1 aviso para revisar.");
+        // correção que depende de outro crate publicar versão nova: revisar, não atualizar
+        let mut up = r.clone();
+        up.findings.truncate(1);
+        up.findings[0].fix = Fix::ChangeRequirement { minimum: "2.0.1".into(), workspace: vec![], upstream: vec![] };
+        assert!(suggestions(&up)[0].title.starts_with("Revisar quick-xml"));
     }
 }
