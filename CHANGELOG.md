@@ -23,6 +23,11 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 - **Fila de tarefas em segundo plano que aguenta queda de energia (F12.04):** se o PC desligar ou o Orion fechar no meio, a tarefa recomeça sozinha ao abrir. Se o provedor ou a rede falhar, ela tenta de novo em 1, 4 e 16 minutos antes de desistir, e o aviso final diz quantas tentativas foram.
 - **GitHub no painel do chat (F11.05):** aba GitHub com os pull requests abertos do repositório do projeto, o status de CI de cada um, os checks, o diff com número de linha e as conversas de revisão por linha. Clique numa linha para comentar e responda às conversas sem sair do Orion (com o token do GitHub guardado em Configurações). Links só abrem no github.com.
 
+### Segurança
+
+- **Auditoria final (F27.01):** repositório baixado não roda mais programa pelo `git status` (filtro, textconv e include da config dele) nas consultas de Git e ao abrir um projeto; `git` pelo terminal do modelo, caminho de rede (`\\host`) e curinga pedem confirmação; ler arquivo baixado conta como conteúdo externo; capturar a tela, analisar uma imagem e transcrever um áudio pedem confirmação antes de mandar ao provedor; no Windows, `\\?\`, nome 8.3, `.env::$DATA` e ponto no fim não passam mais pela pasta bloqueada nem pela regra de segredo; com a autorização persistente, gravar o `mcp.json`, as permissões ou o banco, ou apagar o código pelo shell, ainda pede a confirmação de auto-modificação; as credenciais do Claude, do Codex, do gh, do gcloud e do Azure pedem confirmação para ler. Detalhes em `docs/testes/2026-12-19/AUDITORIA-F27.md`.
+- **Modo offline (F27.02):** com `ORION_OFFLINE=true`, nenhum byte sai do computador: o Orion usa só o modelo local e desliga provedores de nuvem, Telegram, web, voz na nuvem, embeddings remotos, MCP, sincronização do vault e a checagem de atualização. Uma barreira recusa qualquer conexão que não seja para o próprio computador, antes até de consultar o DNS.
+
 ### Mudado
 
 - **Documentação refeita:** README novo, com recursos, telas, instalação, arquitetura e roadmap; a pasta `docs/` ganhou índice, guias (instalação, uso, configuração, linha de comando, desenvolvimento), roadmap, decisões (uma ADR por arquivo) e histórico. O `ORION.md` voltou a ser um resumo do estado atual, e a `ARQUITETURA.md` começa pelo que existe hoje.
