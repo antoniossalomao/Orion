@@ -35,6 +35,8 @@ fn main() {
         "skills.lista":[{"id":"auditoria","title":"auditoria-seguranca","desc":"Revisão de segurança de mudanças","on":true}],
         "voz.estado":[{"title":"Voz do Orion","desc":"Charon, pelo Gemini. Usa a mesma chave do Gemini.","badge":"Charon","tone":"plain"},
             {"title":"Crédito de voz do mês","desc":"Ao chegar no teto, a voz fica indisponível até o dia 1º","badge":"US$ 0,40 de 10,00","tone":"plain"}],
+        "cam.allowed":true,
+        "cam.luz":[{"title":"Câmera agora","desc":"Ligada agora, com vídeo ao vivo","badge":"ligada","tone":"plain"}],
         "sys.ram":"296 MB",
         "sys.ram.partes":[{"label":"Núcleo","pct":72,"detail":"214 MB"},{"label":"Janelas (interface e ilha)","pct":28,"detail":"82 MB"}],
         "sys.atalhos":[{"title":"Atalhos globais","desc":"Ctrl + Alt + Espaço abre a mini barra · Ctrl + Alt + O captura rápida · Ctrl + Alt + P pânico","badge":"ativos","tone":"ok"}],

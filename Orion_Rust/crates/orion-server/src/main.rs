@@ -600,6 +600,8 @@ fn rodar(cli: Cli) -> anyhow::Result<i32> {
         return Ok(orion_updater::executar(&args, &pasta));
     }
     let mut s = Settings::load()?;
+    // F18.06: a chave geral da câmera vale desde a abertura (o Face ID usa a câmera antes do login)
+    orion_core::camera_privacy::configure(&s.data_dir);
     let cmd = cli.cmd.unwrap_or(Cmd::App);
     // a CLI vê o mesmo perfil do primeiro uso que o app (conta, vault, projetos); o app aplica o seu ao montar o núcleo
     if !matches!(cmd, Cmd::App) {

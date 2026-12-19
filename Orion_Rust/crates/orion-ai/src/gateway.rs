@@ -141,9 +141,9 @@ impl GatewayError {
         self.tentativas.iter().take(8).map(|(name, error)| {
             let name: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || "_.:-".contains(*c)).take(48).collect();
             let code = error.split(':').next().unwrap_or("");
-            let safe = if code.strip_prefix("HTTP ").is_some_and(|status| status.len() == 3 && status.bytes().all(|c| c.is_ascii_digit())) {
-                code
-            } else if ["ReadTimeout", "ConnectTimeout", "HeadersTimeout", "FirstTokenTimeout", "StreamIdleTimeout", "ConnectError", "RemoteProtocolError", "HTTPError", "resposta vazia"].contains(&code) {
+            let http = code.strip_prefix("HTTP ").is_some_and(|status| status.len() == 3 && status.bytes().all(|c| c.is_ascii_digit()));
+            let conhecido = ["ReadTimeout", "ConnectTimeout", "HeadersTimeout", "FirstTokenTimeout", "StreamIdleTimeout", "ConnectError", "RemoteProtocolError", "HTTPError", "resposta vazia"].contains(&code);
+            let safe = if http || conhecido {
                 code
             } else if error.starts_with("em ") { "Cooldown" } else { "BudgetOrEndpointError" };
             format!("{name}: {safe}")

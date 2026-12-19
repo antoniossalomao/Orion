@@ -244,7 +244,8 @@ mod resident {
         }
         command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
         let mut child = command.spawn().map_err(|_| "não foi possível iniciar o modelo local")?;
-        let job = match child.raw_handle().ok_or(()).and_then(|h| orion_local::job::MemoryJob::attach(h, orion_local::ram_limit(system.total_memory())).map_err(|_| ())) {
+        // SAFETY: o handle vem do `child` recém-criado, que segue vivo (e não foi esperado) durante a chamada
+        let job = match child.raw_handle().ok_or(()).and_then(|h| unsafe { orion_local::job::MemoryJob::attach(h, orion_local::ram_limit(system.total_memory())) }.map_err(|_| ())) {
             Ok(job) => job,
             Err(_) => {
                 let _ = child.kill().await;

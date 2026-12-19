@@ -78,8 +78,8 @@ fn git_flag_ok(a: &str) -> bool {
     if a.starts_with("--") {
         return GIT_LONG_OK.contains(&a) || GIT_LONG_EQ.iter().any(|p| a.starts_with(p));
     }
-    if a.starts_with('-') {
-        return GIT_CURTA_OK.is_match(a) && !a[1..].chars().any(|c| GIT_CURTA_NEGADA.contains(&c));
+    if let Some(curtas) = a.strip_prefix('-') {
+        return GIT_CURTA_OK.is_match(a) && !curtas.chars().any(|c| GIT_CURTA_NEGADA.contains(&c));
     }
     true // revisão ou caminho
 }
