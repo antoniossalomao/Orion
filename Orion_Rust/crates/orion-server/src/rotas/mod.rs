@@ -8,6 +8,7 @@ pub mod base;
 pub mod canvas;
 pub mod captura;
 pub mod conversa;
+pub mod dependencias;
 pub mod documentos;
 pub mod export;
 pub mod extensoes;
@@ -160,6 +161,9 @@ pub fn router(st: Estado) -> Router {
         .route("/voz/ouvir", post(voz_ouvir))
         .route("/voz/estado", get(voice_status))
         .route("/vault/backup", post(vault_backup))
+        .route("/deps", get(dependencias::estado))
+        .route("/deps/verificar", post(dependencias::verificar))
+        .route("/deps/base", post(dependencias::atualizar_base))
         .route("/ws/voz", get(voz::ws_voz))
         .route("/ws/voice", get(voz::ws_voice))
         .route("/facts", get(fatos_listar))

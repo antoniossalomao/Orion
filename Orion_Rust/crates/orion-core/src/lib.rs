@@ -18,6 +18,7 @@ pub mod desk_presence;
 pub mod camera_privacy;
 pub mod dbkey;
 pub mod dbopen;
+pub mod dependencias;
 pub mod logcrypt;
 pub mod captura_rapida;
 pub mod capture;

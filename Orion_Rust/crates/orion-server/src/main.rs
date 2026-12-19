@@ -505,6 +505,8 @@ fn iniciar_fundo(st: &estado::Estado) -> Option<tokio::task::JoinHandle<()>> {
     if let Some(tb) = &st.tarefas_bg {
         tb.retomar_fila();
     }
+    // F26.04: roda com ou sem rotinas; para junto com os laços das rotinas em `encerrar_fundo`
+    st.rotinas_fundo.lock().push(estado::auditoria_de_dependencias(st.clone()));
     // F26: coleta, monitor da pausa e varredura (cada um confere se a automelhoria está ligada)
     st.automelhoria.start();
     // F26.02: PR automático, dentro da vez dada pela pausa

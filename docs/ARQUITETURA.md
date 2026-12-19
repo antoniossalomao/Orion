@@ -84,6 +84,7 @@ O alvo está atingido na estrutura: núcleo, API e UI em Rust, um executável, s
 | `orion-setup` | Instalador `Orion Setup.exe` em Dioxus, com desinstalação e "O que mudou" | GPU pelo DXGI (Windows) |
 | `orion-sky` | Céu e constelação procedurais | — |
 | `orion-updater` | Feed minisign + SHA-256, `baixar_release`, `.bak`, rollback (`orion update`) | Falta chave, feed publicado e rollback automático |
+| `orion-deps` | Auditoria das dependências (F26.04): cruza o `Cargo.lock` com a base RustSec local (versão exata, plataforma, caminho de uso real pelo `cargo metadata --offline --filter-platform`, chamada à função afetada), calcula a correção e gera as sugestões da fila de automelhoria; `orion-core/src/dependencias.rs` decide quando roda e guarda o relatório | Aceite no Windows pendente; a fila da F26.01 ainda precisa ler `automelhoria:sugestoes:dependencias` |
 | `orion-testkit` | HTTP/embedder/relógio de teste | Somente dev-dependency |
 
 **Ainda não existem como crates:** grafo wgpu (o tema compartilhado é o `orion-ui` e o i18n Fluent fica no `orion-client`), evals, sync e WASM. Telegram usa cliente HTTP próprio no core, sem teloxide, e o MCP também é próprio (sem rmcp), por decisão. O estado de cada fase fica em [ORION.md](ORION.md).
@@ -211,6 +212,7 @@ Toda chamada a um destino de fora grava uma linha em `external_calls` (sem o con
 | Brave Search | `pesquisar_internet` | Opt-in (`ORION_WEB_TOOLS`) |
 | Open-Meteo (geocoding e previsão) | Tempo de hoje no briefing matinal (F12.07, `orion-core/src/briefing.rs`): sai só o nome da cidade (`ORION_WEATHER_CITY`); voltam números e o código do tempo, escritos pelo próprio Orion | Opt-in (`ORION_BRIEFING_WEATHER`, Configurações › Conectores e automações › Tempo no briefing); fora no pânico; cada uso vai ao registro de saídas |
 | github.com | Clone raso de repositório público ao criar projeto com `git_url` (sem credencial, sem hooks) | Pedido seu na criação do projeto; bloqueado no pânico |
+| github.com (base RustSec, F26.04) | Baixar o arquivo `.zip` da base pública de falhas do Rust (`rustsec/advisory-db`), cerca de 3 MB, para a auditoria de dependências (`orion-deps/src/update.rs`); não sai nada do computador além do pedido do arquivo | Só por clique em Configurações › Sistema › Dependências › Atualizar a base, ou com "Atualizar a base toda semana" ligado (`ORION_DEPS_AUTO_UPDATE`, desligado por padrão); bloqueado no pânico; cada uso vai ao registro de saídas. Verificar não usa rede (lê a base local ou a cópia do cargo-audit) |
 | api.github.com (F11.05) | Aba GitHub do painel do chat: PRs abertos, CI, arquivos alterados e comentários por linha do repositório `origin` do projeto; publica comentário e resposta que você escreveu (`orion-core/src/github.rs`, rotas `/github/prs…`) | Só ao abrir a aba ou clicar em Publicar; token `ORION_GITHUB_TOKEN` do cofre (D06), sem token só lê repositório público e não comenta; bloqueado no pânico; o que volta só aparece na tela, nunca entra no prompt |
 | Microsoft (edge-tts) | Fala das respostas | Corte com `ORION_VOICE_SPEAK=false`; só o texto da resposta sai |
 | Telegram | Canal do celular | Token e IDs permitidos; default-deny |
