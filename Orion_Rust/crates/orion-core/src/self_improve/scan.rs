@@ -296,6 +296,10 @@ impl SelfImprove {
 
     /// `cargo audit` baixa a base pública do RustSec; nada do Antônio sobe. A saída fica registrada.
     async fn etapa_audit(&self, vez: &Turn, repo: &super::source::Repo, head: &str) -> StepOutcome {
+        // F27.02: no modo offline nada sai do computador
+        if orion_ai::rede::offline() {
+            return StepOutcome::Unavailable("modo offline");
+        }
         if crate::util::which("cargo-audit").is_none() {
             return StepOutcome::Unavailable("cargo-audit");
         }
@@ -317,6 +321,10 @@ impl SelfImprove {
 
     /// `cargo outdated` lê o índice público do crates.io; nada do Antônio sobe. A saída fica registrada.
     async fn etapa_outdated(&self, vez: &Turn, repo: &super::source::Repo, head: &str) -> StepOutcome {
+        // F27.02: no modo offline nada sai do computador
+        if orion_ai::rede::offline() {
+            return StepOutcome::Unavailable("modo offline");
+        }
         if crate::util::which("cargo-outdated").is_none() {
             return StepOutcome::Unavailable("cargo-outdated");
         }
@@ -335,6 +343,10 @@ impl SelfImprove {
 
     /// Anotações do CI do `HEAD` pelo GitHub já conectado (só leitura).
     async fn etapa_ci(&self, repo: &super::source::Repo, head: &str) -> StepOutcome {
+        // F27.02: no modo offline nada sai do computador
+        if orion_ai::rede::offline() {
+            return StepOutcome::Unavailable("modo offline");
+        }
         let Some(slug) = crate::github::repo_do_projeto(&repo.root) else { return StepOutcome::Unavailable("repositório sem origem no GitHub") };
         let gh = crate::github::Github::novo();
         match gh.anotacoes(&slug, head).await {

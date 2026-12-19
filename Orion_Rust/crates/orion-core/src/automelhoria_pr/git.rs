@@ -132,6 +132,8 @@ impl Git {
     }
 
     pub fn rede(&self, cwd: &Path, args: &[&str], parar: &dyn Interrupcao) -> Result<String, String> {
+        // F27.02: no modo offline nem o clone nem o push saem do computador
+        orion_ai::rede::exigir_online("o Git da automelhoria").map_err(|e| e.to_string())?;
         self.rodar(cwd, args, true, parar)
     }
 
