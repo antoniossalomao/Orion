@@ -192,6 +192,8 @@ pub fn default_tools() -> HashMap<String, ToolSpec> {
         t("capturar_tela", Exec),
         t("abrir_app", Exec).shell(&["argumentos"]),      // abre programa ou arquivo qualquer: confirma
         t("controlar_midia", Write),
+        // Spotify do computador: URI em lista fechada; o nome da música é texto de terceiros (F25.04)
+        t("spotify", Write).external(),
         t("backup_memoria", Write),
         t("iniciar_vigilancia_pasta", Write).read_path("pasta"),
         t("parar_vigilancia_pasta", Write),

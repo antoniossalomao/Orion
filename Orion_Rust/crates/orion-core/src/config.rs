@@ -140,6 +140,8 @@ pub struct Settings {
     pub subtitles: bool,
     pub subtitle_model: Option<PathBuf>,
     pub subtitle_device: String,
+    /// ORION_SPOTIFY_FOCUS: link ou URI do Spotify da trilha de foco (F25.04). Vazio = playlist "Deep Focus".
+    pub spotify_focus: String,
     pub weather_city: String,
     pub search_api_key: String,
     pub search_model: String,
@@ -559,6 +561,7 @@ impl Settings {
             subtitles: e.b("subtitles", false)?,
             subtitle_model: e.path_opt("subtitle_model"),
             subtitle_device: e.s("subtitle_device", ""),
+            spotify_focus: e.s("spotify_focus", ""),
             weather_city: e.s("weather_city", "Marília"),
             search_api_key: e.s("search_api_key", ""),
             search_model: e.s("search_model", "gemini-2.5-flash"),
