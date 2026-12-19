@@ -55,9 +55,12 @@ impl Interrupcao for Nunca {
     }
 }
 
-/// A conversa com o Orion (F13.04) também pede a máquina: com você usando o app, a automelhoria cede.
+/// A conversa com o Orion (F13.04) e o modo jogo (F25.05) também pedem a máquina: a automelhoria cede.
 impl Interrupcao for crate::preempcao::Preempcao {
     fn motivo(&self) -> Option<String> {
+        if self.jogando() {
+            return Some("você está jogando".to_string());
+        }
         self.conversando().then(|| "você está usando o Orion".to_string())
     }
 }
