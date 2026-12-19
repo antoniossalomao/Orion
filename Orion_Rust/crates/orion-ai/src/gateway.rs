@@ -73,6 +73,21 @@ impl Endpoint {
         };
         format!("gateway:{n}")
     }
+
+    /// Roda neste computador: o modelo embutido ou um servidor em `localhost`/loopback. Ollama em
+    /// outra máquina da rede não conta (F27.01: no pânico, só o que não sai do PC).
+    pub fn roda_aqui(&self) -> bool {
+        if self.base_url.starts_with("embedded://") {
+            return true;
+        }
+        let Ok(url) = reqwest::Url::parse(&self.base_url) else { return false };
+        match url.host() {
+            Some(url::Host::Domain(d)) => d.eq_ignore_ascii_case("localhost"),
+            Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+            Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+            None => false,
+        }
+    }
 }
 
 /// Contadores de um endpoint desde que o Orion subiu (o painel mostra; reiniciar zera).
@@ -156,6 +171,11 @@ pub type LocalGenerator = Arc<dyn Fn(Vec<Value>) -> EventStream<'static> + Send 
 
 /// Orçamento diário por provedor: `false` = já gastou o de hoje.
 pub type Orcamento = Arc<dyn Fn(&Endpoint) -> bool + Send + Sync>;
+/// `true` enquanto só o modelo deste computador pode responder (o modo pânico).
+pub type SoLocal = Arc<dyn Fn() -> bool + Send + Sync>;
+
+/// Erro de quando o pânico tirou todos os modelos da fila.
+pub const SEM_MODELO_NO_PANICO: &str = "modo pânico: só o modelo local responde, e nenhum respondeu (saia do pânico para voltar à nuvem)";
 
 #[derive(Default)]
 struct Estado {
@@ -172,6 +192,8 @@ pub struct ChatGateway {
     cooldown_s: f64,
     estado: Mutex<Estado>,
     pub orcamento: Mutex<Option<Orcamento>>,
+    /// Modo pânico: a nuvem sai da fila e só o modelo local responde (REGRAS.md: pânico é corte) (F27.01).
+    pub so_local: Mutex<Option<SoLocal>>,
     pub weekly_budget: Mutex<Option<Arc<crate::budget::Budget>>>,
     pub embedded_local: Mutex<Option<LocalGenerator>>,
     /// Respostas de `complete_tier` (sem ferramentas) para o mesmo pedido, por 24 h (F03.07).
@@ -216,7 +238,7 @@ impl ChatGateway {
         for ep in &endpoints {
             estado.stats.insert(ep.name.clone(), EndpointStats::default());
         }
-        Ok(ChatGateway { endpoints: parking_lot::RwLock::new(endpoints), configuration: tokio::sync::RwLock::new(()), client, cooldown_s, estado: Mutex::new(estado), weekly_budget: Mutex::new(None), orcamento: Mutex::new(None), embedded_local: Mutex::new(None), cache: Mutex::new(HashMap::new()) })
+        Ok(ChatGateway { endpoints: parking_lot::RwLock::new(endpoints), configuration: tokio::sync::RwLock::new(()), client, cooldown_s, estado: Mutex::new(estado), weekly_budget: Mutex::new(None), orcamento: Mutex::new(None), so_local: Mutex::new(None), embedded_local: Mutex::new(None), cache: Mutex::new(HashMap::new()) })
     }
 
     pub fn unconfigured() -> anyhow::Result<Self> {
@@ -355,6 +377,13 @@ impl ChatGateway {
             } else { None };
             let mut candidates = self.ordem(preferred_tier.as_deref().or(tier));
             candidates.retain(|ep| !excluded.iter().any(|x| x == &ep.provedor));
+            let so_local = self.so_local.lock().clone().is_some_and(|f| f());
+            if so_local {
+                for ep in candidates.iter().filter(|ep| !ep.roda_aqui()) {
+                    tentativas.push((ep.name.clone(), "modo pânico".into()));
+                }
+                candidates.retain(Endpoint::roda_aqui);
+            }
             if let Some(name) = preferred {
                 // Modelo local continua sendo apenas reserva, nunca promovido para nuvem.
                 candidates.sort_by_key(|ep| !(ep.name == name && ep.tier != CAMADA_LOCAL));
@@ -449,7 +478,8 @@ impl ChatGateway {
                     }
                 }
             }
-            yield Err(GatewayError { mensagem: "nenhum endpoint respondeu".into(), tentativas });
+            let mensagem = if so_local { SEM_MODELO_NO_PANICO } else { "nenhum endpoint respondeu" };
+            yield Err(GatewayError { mensagem: mensagem.into(), tentativas });
         })
     }
 
@@ -783,5 +813,40 @@ mod embedded_tests {
             Box::pin(futures::stream::iter([Ok(Event::ToolCall(ToolCallRequest { id: "x".into(), name: "executar".into(), arguments: Map::new(), error: None, thought_signature: None }))]))
         }));
         assert!(gateway.complete(vec![json!({"role":"user","content":"teste"})]).await.is_err());
+    }
+
+    #[test]
+    fn so_conta_como_local_o_que_roda_neste_computador() {
+        let ep = |url: &str| Endpoint::new("x", url, "m").roda_aqui();
+        assert!(ep("embedded://llama.cpp") && ep("http://localhost:11434/v1") && ep("http://127.0.0.1:11434") && ep("http://[::1]:8080"));
+        assert!(!ep("http://192.168.0.10:11434") && !ep("https://api.groq.com/openai/v1") && !ep("http://localhost.exemplo.com") && !ep("lixo"));
+    }
+
+    /// F27.01: no pânico a nuvem sai da fila (nenhuma chamada) e só o modelo local responde; sem
+    /// local, o erro diz por quê.
+    #[tokio::test]
+    async fn panico_deixa_so_o_modelo_local() {
+        let mut local = Endpoint::new("local", "embedded://llama.cpp", "modelo.gguf");
+        local.tier = CAMADA_LOCAL.into();
+        local.tools = false;
+        let nuvem = Endpoint::new("nuvem", "http://192.0.2.1:9/v1", "m");
+        let gateway = ChatGateway::new(vec![nuvem.clone(), local]).unwrap();
+        *gateway.embedded_local.lock() = Some(Arc::new(|_| {
+            Box::pin(futures::stream::iter([
+                Ok(Event::TextDelta("daqui".into())),
+                Ok(Event::Finish { reason: "stop".into(), endpoint: "local".into(), model: "modelo.gguf".into() }),
+            ]))
+        }));
+        *gateway.so_local.lock() = Some(Arc::new(|| true));
+        assert_eq!(gateway.complete(vec![json!({"role":"user","content":"oi"})]).await.unwrap(), "daqui");
+        let chamadas = |g: &ChatGateway, n: &str| g.stats().iter().find(|s| s["nome"] == n || s["name"] == n).map(|s| s["chamadas"].as_u64().unwrap_or(0)).unwrap_or(0);
+        assert_eq!(chamadas(&gateway, "nuvem"), 0);
+
+        let so_nuvem = ChatGateway::new(vec![nuvem]).unwrap();
+        *so_nuvem.so_local.lock() = Some(Arc::new(|| true));
+        let e = so_nuvem.complete(vec![json!({"role":"user","content":"oi"})]).await.unwrap_err();
+        assert_eq!(e.mensagem, SEM_MODELO_NO_PANICO);
+        assert_eq!(e.tentativas, [("nuvem".to_string(), "modo pânico".to_string())]);
+        assert_eq!(chamadas(&so_nuvem, "nuvem"), 0);
     }
 }

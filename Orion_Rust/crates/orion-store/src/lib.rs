@@ -55,6 +55,9 @@ pub fn not_found<T>(what: impl ToString) -> Result<T> {
     Err(StoreError::NotFound(what.to_string()))
 }
 
+/// Chave do modo pânico no `meta` (a mesma de `orion_core::modos`).
+pub const CHAVE_PANICO: &str = "modo:panico";
+
 /// Gera vetores de embedding. `embed_query` usa o modo de consulta, quando o modelo tem.
 pub trait Embedder: Send + Sync {
     fn dim(&self) -> usize;
@@ -333,6 +336,22 @@ impl Store {
     }
 
     // ── valores livres no `meta` (estado dos modos) ───────────────────────
+    /// Modo pânico ligado (a chave no `meta`, gravada por `orion_core::modos`). Valor qualquer,
+    /// até corrompido, conta como ligado (falha fechada).
+    pub fn em_panico(&self) -> bool {
+        self.meta_get(CHAVE_PANICO).is_some_and(|v| !v.is_empty())
+    }
+
+    /// O embedder, fora do pânico. No pânico nada vai a ele: a busca fica só por palavra e os
+    /// vetores esperam na fila (REGRAS.md: pânico é corte) (F27.01).
+    pub(crate) fn embedder_ativo(&self) -> Option<Arc<dyn Embedder>> {
+        if self.em_panico() {
+            None
+        } else {
+            self.embedder.clone()
+        }
+    }
+
     pub fn meta_get(&self, chave: &str) -> Option<String> {
         Self::meta_raw(&self.conn(), &format!("valor:{chave}")).ok().flatten()
     }

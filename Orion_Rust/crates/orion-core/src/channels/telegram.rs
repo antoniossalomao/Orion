@@ -55,7 +55,10 @@ static LEMBRETE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^lem:(\d{1,9}):
 static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^https?://\S+$").unwrap());
 static REF_LEMBRETE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^reminder:(\d{1,9})(?::n\d+)?$").unwrap());
 
-pub const BOAS_VINDAS: &str = "Orion aqui. Escreva o que precisa e eu respondo.\n\n/nova — começa uma conversa nova (a atual fica arquivada)\n/ler <link> — guarda para ler depois (resumo de 5 linhas no vault)\n/capturar — guarda no vault o próximo texto, link, foto ou voz (ou /capturar <texto>)\n/briefing — o que há para hoje (/briefing voz manda também em áudio)\n/status — pânico, modos, aprovações e nuvem num relance\n/nuvem — tarefas na nuvem e o estado de cada uma\n/painel — modelos, CLIs, aprovações e política num só lugar\n/tela — memória da tela: estado, pausar, retomar ou limpar\n/camera [pergunta] — uma foto da webcam, descrita (pede aprovação no app)\n/panico — corta rede, execução, tela e escuta; /panico sair para voltar\n/ajuda — mostra isto de novo\n\nAções que mexem no computador chegam aqui com botões para aprovar ou negar.";
+/// Resposta a tudo que não é `/panico` enquanto o pânico está ligado.
+pub const EM_PANICO: &str = "Modo pânico ligado: nada sai daqui até você sair. Use /panico sair para voltar ou /panico estado.";
+
+pub const BOAS_VINDAS: &str = "Orion aqui. Escreva o que precisa e eu respondo.\n\n/nova — começa uma conversa nova (a atual fica arquivada)\n/ler <link> — guarda para ler depois (resumo de 5 linhas no vault)\n/capturar — guarda no vault o próximo texto, link, foto ou voz (ou /capturar <texto>)\n/briefing — o que há para hoje (/briefing voz manda também em áudio)\n/status — pânico, modos, aprovações e nuvem num relance\n/nuvem — tarefas na nuvem e o estado de cada uma\n/painel — modelos, CLIs, aprovações e política num só lugar\n/tela — memória da tela: estado, pausar, retomar ou limpar\n/camera [pergunta] — uma foto da webcam, descrita (pede aprovação no app)\n/panico — corta nuvem, rede, execução, tela e escuta; /panico sair para voltar\n/ajuda — mostra isto de novo\n\nAções que mexem no computador chegam aqui com botões para aprovar ou negar.";
 
 /// `/briefing voz` (ou `audio`, `falado`) pede o briefing também em áudio.
 pub fn briefing_falado(arg: &str) -> bool {
@@ -223,7 +226,7 @@ impl TelegramChannel {
             },
             "" => {
                 let _ = m.entrar_panico("telegram");
-                "🚨 Modo pânico LIGADO: ferramentas de rede e de execução cortadas, memória da tela, escuta e jobs de rede parados. Nada volta sozinho: /panico sair para desligar.".into()
+                "🚨 Modo pânico LIGADO: nuvem, rede e execução cortadas (só o modelo local responde), memória da tela, escuta e jobs de rede parados. Aqui só vale /panico. Nada volta sozinho: /panico sair para desligar.".into()
             }
             _ => "Use /panico, /panico sair ou /panico estado.".into(),
         }
@@ -508,6 +511,12 @@ impl TelegramChannel {
         // mensagem encaminhada veio de outra pessoa: é conteúdo externo, dado e nunca pedido seu
         // (REGRAS.md: conteúdo externo é dado); não vira comando, gasto, rotina nem confirmação
         let encaminhada = encaminhada(m);
+        // pânico é corte: aqui só o /panico (sair, estado); conversa e outros comandos esperam
+        // (REGRAS.md: pânico é corte) (F27.01)
+        if comando != "/panico" && self.modos.lock().as_ref().is_some_and(|m| m.panico()) {
+            self.dizer(chat_id, EM_PANICO).await;
+            return;
+        }
         // F04.15: a próxima mensagem depois de Aprovar numa ação destrutiva é a confirmação digitada
         let pendente = self.confirmando.lock().remove(&chat_id);
         // comando (inclusive /panico) não é confirmação: cancela a espera e segue para o comando
@@ -1217,6 +1226,45 @@ mod tests {
         cb["data"] = json!(format!("ap:{}:y", a.id));
         t.on_callback(&cb).await;
         assert_eq!(t.approvals.get(&a.id).unwrap().status, orion_policy::Status::Denied);
+        server.abort();
+    }
+
+    /// F27.01: no pânico o Telegram só aceita `/panico`; a conversa nem chega ao agente.
+    #[tokio::test]
+    async fn em_panico_so_aceita_o_comando_de_panico() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let corpos = Arc::new(Mutex::new(Vec::<String>::new()));
+        let c2 = corpos.clone();
+        let server = tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else { break };
+                let c3 = c2.clone();
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 16384];
+                    let n = socket.read(&mut buf).await.unwrap_or(0);
+                    c3.lock().push(String::from_utf8_lossy(&buf[..n]).into_owned());
+                    let body = r#"{"ok":true,"result":{"message_id":7}}"#;
+                    let reply = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                    let _ = socket.write_all(reply.as_bytes()).await;
+                });
+            }
+        });
+        let mut t = channel();
+        t.base = format!("http://{addr}");
+        t.client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let modos = Arc::new(Modos::new(t.memory.clone(), "", None));
+        modos.entrar_panico("teste").unwrap();
+        *t.modos.lock() = Some(modos.clone());
+        let t = Arc::new(t);
+        let msg = |texto: &str| json!({"message_id": 1, "from": {"id": 42}, "chat": {"id": 42, "type": "private"}, "text": texto});
+        t.on_message(&msg("oi, me ajuda")).await;
+        t.on_message(&msg("/status")).await;
+        assert_eq!(corpos.lock().len(), 2);
+        assert!(corpos.lock().iter().all(|c| c.contains("sendMessage") && c.contains("Modo p")), "{:?}", corpos.lock());
+        t.on_message(&msg("/panico sair")).await;
+        assert!(!modos.panico());
         server.abort();
     }
 }
