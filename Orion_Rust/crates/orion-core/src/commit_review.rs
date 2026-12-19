@@ -644,6 +644,11 @@ pub fn revisar(pasta: &Path, escopo: Escopo, pode_ler: &dyn Fn(&Path) -> bool) -
     if !pode_ler(&raiz) {
         return Err("repositório em pasta protegida: a revisão não lê".into());
     }
+    // o `git diff` da árvore de trabalho roda o filtro `clean` e afins do `.git/config` do repositório:
+    // repositório que executa programa não é lido antes de você aprovar (F27.01)
+    if let Some(chave) = crate::git_seguro::chave_que_executa(&exe, &raiz) {
+        return Err(format!("o repositório tem configuração que executa programa ({chave})"));
+    }
     let tem_head = git(&exe, &raiz, &["rev-parse", "--verify", "-q", "HEAD"], 8192).is_ok();
     let base = if tem_head { "HEAD" } else { ARVORE_VAZIA };
     let mut comum: Vec<&str> = vec!["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--ignore-submodules=all"];
@@ -818,6 +823,14 @@ fn mudar_pasta(atual: &Path, destino: &str) -> PathBuf {
     }
 }
 
+/// O comando fala em `git` e em `commit` (mesmo dentro de `cmd /c`, `bash -c`, `powershell`). Quando
+/// [`commit_no_comando`] não acompanha, este é o sinal de que um commit pode sair sem revisão (F27.01).
+pub fn menciona_commit(cmd: &str) -> bool {
+    static GIT: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| re(r"(?i)(^|[^a-z0-9_.-])git(\.exe)?([^a-z0-9_-]|$)"));
+    static COMMIT: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| re(r"(?i)(^|[^a-z0-9_-])commit([^a-z0-9_-]|$)"));
+    GIT.is_match(cmd) && COMMIT.is_match(cmd)
+}
+
 /// Se `cmd` faz um commit, devolve a pasta onde o Git roda e o que o commit leva.
 /// Configuração fora do comum (`--git-dir`, `--work-tree`) fica sem revisão automática.
 pub fn commit_no_comando(cmd: &str, pasta: &Path) -> Option<(PathBuf, Escopo)> {
@@ -901,4 +914,19 @@ pub fn commit_no_comando(cmd: &str, pasta: &Path) -> Option<(PathBuf, Escopo)> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod testes {
+    use super::menciona_commit;
+
+    #[test]
+    fn reconhece_commit_escondido_em_outro_shell() {
+        for c in ["git commit -m x", "cmd /c \"git commit\"", "C:\\Git\\bin\\git.exe commit", "bash -c 'git -C repo commit -am x'", "GIT COMMIT"] {
+            assert!(menciona_commit(c), "{c}");
+        }
+        for c in ["echo commit", "git status", "gitk commit", "legit commit-msg", "git log --format=%H"] {
+            assert!(!menciona_commit(c), "{c}");
+        }
+    }
 }
