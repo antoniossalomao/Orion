@@ -957,8 +957,16 @@ impl Agent {
             self.policy.evaluate(&chamada, &ctx)
         };
         // F11.06: commit pelo terminal do Orion passa antes pela revisão local
-        let revisao = if d.action != Action::Deny && !read_only { self.revisar_commit(&chamada).await } else { None };
-        if let Some(r) = revisao.as_ref().filter(|r| d.action == Action::Allow && !d.reason.starts_with("aprovado fora de banda") && r.contar(crate::commit_review::Severidade::Critico) > 0) {
+        let (revisao, sem_revisao) = if d.action != Action::Deny && !read_only { self.revisar_commit(&chamada).await } else { (None, None) };
+        let fora_de_banda = d.reason.starts_with("aprovado fora de banda");
+        if let Some(motivo) = sem_revisao.filter(|_| d.action == Action::Allow && !fora_de_banda) {
+            // F27.01: commit que a revisão não conseguiu olhar não passa calado; você vê o comando antes
+            let motivo = format!("Revisão antes do commit não rodou ({motivo}): confira o que vai no commit");
+            let binding = self.policy.binding(&chamada.name, &ctx_arc.lock());
+            let pedido = self.policy.approvals.request(&ctx_arc.lock().session_id, &chamada.name, &chamada.args, &motivo, &binding);
+            d = orion_policy::Decision { action: Action::Confirm, risk: d.risk, reason: motivo, approval_id: Some(pedido.id) };
+        }
+        if let Some(r) = revisao.as_ref().filter(|r| d.action == Action::Allow && !fora_de_banda && r.contar(crate::commit_review::Severidade::Critico) > 0) {
             // achado crítico (segredo, .env, chave): nem a autorização persistente commita sem você ver o cartão
             let motivo = format!("Revisão antes do commit: {}", r.resumo());
             let binding = self.policy.binding(&chamada.name, &ctx_arc.lock());
@@ -1027,28 +1035,34 @@ impl Agent {
         (resultado, eventos)
     }
 
-    /// F11.06: revisão do que um `git commit` em `executar_comando` vai levar. `None` quando o comando
-    /// não faz commit ou a revisão não pôde rodar (sem git, pasta protegida): o commit segue a política.
-    async fn revisar_commit(&self, chamada: &ToolCall) -> Option<crate::commit_review::Relatorio> {
-        if chamada.name != "executar_comando" {
-            return None;
-        }
-        let cmd = chamada.args.get("cmd")?.as_str()?.to_string();
+    /// F11.06: revisão do que um `git commit` vai levar, em qualquer ferramenta que roda comando
+    /// (`executar_comando`, `iniciar_processo_bg`). Devolve o relatório, ou o motivo de não ter
+    /// revisado um comando que fala em commit (F27.01: sem revisão, o commit pede confirmação).
+    /// `(None, None)`: o comando não faz commit.
+    async fn revisar_commit(&self, chamada: &ToolCall) -> (Option<crate::commit_review::Relatorio>, Option<String>) {
+        let Some(arg) = self.policy.spec(&chamada.name).and_then(|s| s.cmd_arg) else { return (None, None) };
+        let Some(cmd) = chamada.args.get(&arg).and_then(Value::as_str).map(str::to_string) else { return (None, None) };
         let pasta = chamada.args.get("pasta").and_then(Value::as_str).map(str::trim).filter(|p| !p.is_empty());
         let pasta = pasta.map(crate::util::expanduser).unwrap_or_else(crate::util::home);
-        let (dir, escopo) = crate::commit_review::commit_no_comando(&cmd, &pasta)?;
+        let Some((dir, escopo)) = crate::commit_review::commit_no_comando(&cmd, &pasta) else {
+            let motivo = crate::commit_review::menciona_commit(&cmd).then(|| "o comando faz commit de um jeito que a revisão não acompanha".to_string());
+            return (None, motivo);
+        };
         let policy = self.policy.clone();
-        tokio::task::spawn_blocking(move || {
+        let feita = tokio::task::spawn_blocking(move || {
             let guarda = &policy.path_guard;
             let pode_ler = |p: &std::path::Path| {
                 let s = p.to_string_lossy();
                 guarda.check_read(&s).is_none() && guarda.check_blocked(&s).is_none() && guarda.blocked_inside(&s).is_none()
             };
-            crate::commit_review::revisar(&dir, escopo, &pode_ler).ok()
+            crate::commit_review::revisar(&dir, escopo, &pode_ler)
         })
         .await
-        .ok()
-        .flatten()
+        .unwrap_or_else(|_| Err("a revisão parou no meio".into()));
+        match feita {
+            Ok(r) => (Some(r), None),
+            Err(e) => (None, Some(e)),
+        }
     }
 
     /// Revisão do commit mostrada no cartão desta aprovação (página Aprovações).
@@ -1359,5 +1373,47 @@ mod tests {
     fn links_tira_pontuacao_e_repeticao() {
         let l = links("veja https://a.com/x. e https://a.com/x, e http://b.org");
         assert_eq!(l, vec!["https://a.com/x".to_string(), "http://b.org".to_string()]);
+    }
+
+    /// F27.01: com autorização persistente, commit que a revisão não acompanha (`cmd /c`, `--git-dir`,
+    /// `iniciar_processo_bg`) pede o cartão; comando sem commit continua direto.
+    #[tokio::test]
+    async fn commit_sem_revisao_pede_confirmacao_em_qualquer_ferramenta_de_comando() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let memory = Arc::new(Store::open(":memory:").unwrap());
+        let policy = Arc::new(PolicyEngine::new(orion_policy::PathGuard::default()));
+        policy.configure_access(true, HashSet::new());
+        let gateway = Arc::new(ChatGateway::new(vec![orion_ai::Endpoint::new("fake", "http://127.0.0.1:1", "fake")]).unwrap());
+        let rodou = Arc::new(AtomicUsize::new(0));
+        let ferramenta = |nome: &str, arg: &str| {
+            let r = rodou.clone();
+            crate::tools::registry::Tool::sync(nome, "teste", json!({"type": "object", "properties": {arg: {"type": "string"}}}), move |_| {
+                r.fetch_add(1, Ordering::SeqCst);
+                Ok(json!({"ok": true}))
+            })
+        };
+        let tools = ToolRegistry::new(vec![ferramenta("executar_comando", "cmd"), ferramenta("iniciar_processo_bg", "comando")]).unwrap();
+        let agente = Agent::new(gateway, tools, policy, memory, AgentConfig::default());
+        let ctx = Arc::new(Mutex::new(Context::new("s")));
+        let chamar = |nome: &str, arg: &str, cmd: &str| orion_ai::gateway::ToolCallRequest {
+            id: "1".into(),
+            name: nome.into(),
+            arguments: json!({arg: cmd}).as_object().unwrap().clone(),
+            error: None,
+            thought_signature: None,
+        };
+        for (nome, arg, cmd) in [
+            ("executar_comando", "cmd", "cmd /c \"git commit -m x\""),
+            ("executar_comando", "cmd", "git --git-dir=/tmp/x commit -m x"),
+            ("executar_comando", "cmd", "bash -c 'git add . && git commit -m x'"),
+            ("iniciar_processo_bg", "comando", "powershell -c git.exe commit -am x"),
+        ] {
+            let (r, _) = agente.processar_chamada(&chamar(nome, arg, cmd), &ctx, None, false).await;
+            assert!(r.contains("aguardando_aprovacao") && r.contains("Revisão antes do commit não rodou"), "{cmd}: {r}");
+        }
+        assert_eq!(rodou.load(Ordering::SeqCst), 0);
+        let (r, _) = agente.processar_chamada(&chamar("executar_comando", "cmd", "echo commit"), &ctx, None, false).await;
+        assert!(!r.contains("aguardando_aprovacao"), "{r}");
+        assert_eq!(rodou.load(Ordering::SeqCst), 1, "{r}");
     }
 }
