@@ -1,6 +1,6 @@
 name: Compila no macOS
 # Porte para macOS (F27.05). Dois jobs no runner macOS (Apple Silicon):
-#   - check: `cargo check --locked --workspace --all-targets`, o par do check do Windows (sem testes, ADR 0007).
+#   - check: `cargo clippy --locked --workspace --all-targets -D warnings`, o par do check do Windows (sem testes, ADR 0007).
 #   - dmg: compila o `orion` com o banco cifrado (SQLCipher), monta Orion.app e o .dmg
 #     (Orion_Rust/macos/montar-dmg.sh) e sobe como artefato `Orion-macOS`.
 # No PR o .dmg é só arm64 e com LTO leve, para não demorar; no release (chamado pelo release.yml com
@@ -37,6 +37,7 @@ permissions:
   contents: read
 jobs:
   check:
+    name: Compila no macOS
     # no release (universal) o check não precisa rodar de novo
     if: ${{ !inputs.universal }}
     runs-on: macos-latest
@@ -57,10 +58,12 @@ jobs:
           workspaces: Orion_Rust
           key: macos-check
           cache-on-failure: true
-      - name: cargo check
-        run: cargo check --locked --workspace --all-targets --keep-going
+      # Mesmo padrão do check do Windows: aviso do clippy reprova (limiares em Orion_Rust/clippy.toml).
+      - name: cargo clippy
+        run: cargo clippy --locked --workspace --all-targets --keep-going -- -D warnings
 
   dmg:
+    name: Gera o .dmg (macOS)
     runs-on: macos-latest
     timeout-minutes: 120
     defaults:
@@ -89,7 +92,7 @@ jobs:
           if [ "$UNIVERSAL" != "true" ]; then
             # PR: LTO leve e paralelo; o release usa o perfil inteiro do Cargo.toml.
             export CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
-            alvos="aarch64-apple-darwin"
+            alvos="aarch64-apple-darwin x86_64-apple-darwin" # TEMP-UNIVERSAL
           else
             alvos="aarch64-apple-darwin x86_64-apple-darwin"
           fi
@@ -133,7 +136,7 @@ jobs:
           # sem o certificado importado, a identidade não vale: cai na assinatura ad hoc
           [ "${ASSINAR:-}" = "1" ] || unset MACOS_SIGNING_IDENTITY
           arm=target/aarch64-apple-darwin/release/orion
-          if [ "$UNIVERSAL" = "true" ]; then
+          if [ "$UNIVERSAL" = "true" ] || [ -f target/x86_64-apple-darwin/release/orion ]; then # TEMP-UNIVERSAL
             macos/montar-dmg.sh saida-macos "$arm" target/x86_64-apple-darwin/release/orion
           else
             macos/montar-dmg.sh saida-macos "$arm"
