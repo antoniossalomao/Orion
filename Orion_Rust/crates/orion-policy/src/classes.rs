@@ -134,6 +134,10 @@ pub fn default_tools() -> HashMap<String, ToolSpec> {
         // arquivo baixado é conteúdo de terceiros como página e e-mail (F27.01)
         t("ler_arquivo", Read).read_path("path").external(),
         t("listar_arquivos", Read).read_path("path"),
+        // F25: varreduras de uma pasta (pulam pasta bloqueada e atalho; só listam)
+        t("buscar_arquivos", Read).read_path("pasta"),
+        t("achar_arquivos_grandes", Read).read_path("pasta"),
+        t("achar_duplicados", Read).read_path("pasta"),
         t("ler_clipboard", Read).external(),
         t("analisar_clipboard_com_ia", Read).external(),
         t("ler_documento", Read).external().read_path("path"),
@@ -181,6 +185,10 @@ pub fn default_tools() -> HashMap<String, ToolSpec> {
         // grava um arquivo novo na pasta escolhida; programa fixo (ffmpeg, LibreOffice), argv sem texto do modelo (F25.06)
         t("converter_arquivo", Write).path("pasta_destino").read_path("path"),
         t("organizar_pasta", Write).path("path").organize(),
+        // F25: renomear mexe em tudo que está solto na pasta, como organizar; zip nunca sobrescreve
+        t("renomear_em_lote", Write).path("pasta").organize(),
+        t("compactar_zip", Write).path("destino").read_path("origem"),
+        t("extrair_zip", Write).path("destino").read_path("arquivo"),
         t("escrever_clipboard", Write),
         t("salvar_memoria", Write),
         t("registrar_numero", Write),
@@ -228,6 +236,8 @@ pub fn default_tools() -> HashMap<String, ToolSpec> {
         t("encerrar_processo", Destructive),
         t("editar_fato", Write).confirm(),
         t("delegar", Exec),
+        // F25: só a pasta temporária do usuário, e sempre confirma
+        t("limpar_temporarios", Destructive),
     ];
     lista.into_iter().map(|s| (s.name.clone(), s)).collect()
 }
