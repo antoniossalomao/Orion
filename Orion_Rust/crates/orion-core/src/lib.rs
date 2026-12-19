@@ -38,6 +38,7 @@ pub mod estilo;
 pub mod export_credentials;
 pub mod extensions;
 pub mod file_plans;
+pub mod git_seguro;
 pub mod github;
 pub mod grafo;
 pub mod historicos;
