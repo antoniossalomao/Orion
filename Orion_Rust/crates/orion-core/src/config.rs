@@ -196,6 +196,13 @@ pub struct Settings {
     pub briefing_weather: bool,
     pub briefing_calendar_email: String,
     pub briefing_calendar_tool: String,
+    /// F26.02 (ORION_AUTOMELHORIA_PRS): o Orion abre PRs de automelhoria sozinho (desligado por padrão; a
+    /// chave da página Automelhoria vale mais que esta).
+    pub automelhoria_prs: bool,
+    /// ORION_AUTOMELHORIA_AGENTE: CLI que escreve a mudança (`claude` ou `codex`).
+    pub automelhoria_agente: String,
+    /// ORION_AUTOMELHORIA_MAX_PRS: PRs de automelhoria abertos ao mesmo tempo, no máximo.
+    pub automelhoria_max_prs: u32,
     pub repos: Vec<PathBuf>,
     pub clipboard_days: u32,
     pub command_history: bool,
@@ -603,6 +610,15 @@ impl Settings {
             briefing_weather: e.b("briefing_weather", false)?,
             briefing_calendar_email: e.s("briefing_calendar_email", ""),
             briefing_calendar_tool: e.s("briefing_calendar_tool", "google__get_events"),
+            automelhoria_prs: e.b("automelhoria_prs", false)?,
+            automelhoria_agente: {
+                let a = e.s("automelhoria_agente", "claude").trim().to_lowercase();
+                if !crate::automelhoria_pr::gerador::AGENTES.contains(&a.as_str()) {
+                    return erro("ORION_AUTOMELHORIA_AGENTE precisa ser claude ou codex");
+                }
+                a
+            },
+            automelhoria_max_prs: e.num("automelhoria_max_prs", 3u32, Some(1), Some(10))?,
             repos,
             clipboard_days: e.num("clipboard_days", 0u32, Some(0), Some(90))?,
             command_history: e.b("command_history", false)?,
@@ -719,6 +735,9 @@ mod tests {
         assert_eq!(s.clap_action, "abrir");
         assert!(!s.voice_enabled && !s.screen_memory && !s.camera && !s.camera_watch && !s.vision_tools);
         assert!(!s.desktop_tools && !s.web_tools && !s.subtitles && !s.presence_enabled && !s.presence_camera && !s.nuvem);
+        // F26.02: PR automático só com o seu sim
+        assert!(!s.automelhoria_prs);
+        assert_eq!((s.automelhoria_agente.as_str(), s.automelhoria_max_prs), ("claude", 3));
         assert_eq!(s.host, "127.0.0.1");
         assert!(crate::visao_cli::ordem(&s.vision_order).contains(&"vision".to_string()));
     }

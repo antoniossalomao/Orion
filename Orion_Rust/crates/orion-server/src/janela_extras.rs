@@ -123,6 +123,7 @@ impl Janela {
                 self.api.get(&q).await
             }
             "automelhoria_ligar" => self.api.post("/automelhoria/ligar", json!({"on": arg["on"].as_bool().unwrap_or(false)})).await,
+            "automelhoria_prs" => self.api.post("/automelhoria/prs", json!({"on": arg["on"].as_bool().unwrap_or(false)})).await,
             "automelhoria_repo" => self.api.post("/automelhoria/repo", json!({"path": s(arg, "path")})).await,
             "automelhoria_pausar" => self.api.post("/automelhoria/pausar", json!({"minutos": arg["minutos"].as_u64()})).await,
             "automelhoria_retomar" => self.api.post("/automelhoria/retomar", json!({})).await,

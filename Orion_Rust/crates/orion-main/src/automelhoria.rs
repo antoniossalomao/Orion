@@ -139,6 +139,27 @@ fn etapa(en: bool, nome: &str, v: &Value) -> Option<String> {
 }
 
 /// Exemplo da prévia.
+/// Estado dos PRs automáticos numa linha: o que falta, o que roda agora ou o último resultado.
+fn linha_dos_prs(en: bool, p: &Value) -> String {
+    if !p["enabled"].as_bool().unwrap_or(false) {
+        return tr(en, "Desligados: o Orion só anota, sem abrir PR.", "Off: Orion only takes notes, without opening PRs.").to_string();
+    }
+    if let Some(t) = p["running"].as_str() {
+        return format!("{} {t}", tr(en, "Trabalhando em:", "Working on:"));
+    }
+    if let Some(f) = p["missing"].as_str() {
+        return format!("{} {f}.", tr(en, "Esperando:", "Waiting:"));
+    }
+    let u = &p["last"];
+    let titulo = s(u, "title");
+    match u["state"].as_str() {
+        Some("aberto") => format!("{} {titulo}", tr(en, "Último PR aberto:", "Last PR opened:")),
+        Some("descartado") => format!("{} {}", tr(en, "Último descartado:", "Last discarded:"), s(u, "reason")),
+        Some(_) => format!("{} {}", tr(en, "Última tentativa ficou para depois:", "Last attempt postponed:"), s(u, "reason")),
+        None => tr(en, "Ligados: o primeiro PR sai quando o computador estiver livre.", "On: the first PR comes when the computer is free.").to_string(),
+    }
+}
+
 pub fn sample() -> Value {
     json!({
         "status": {"enabled": true, "repo": "C:/Users/antonio/Orion", "repo_ok": true,
@@ -146,6 +167,8 @@ pub fn sample() -> Value {
                 "last_interruption": {"reason": "input", "text": "Você está usando o teclado ou o mouse.", "at": 0}},
             "scanning": null, "last_scan": {"commit": "1e3a3cd0", "steps": {"ci": {"state": "complete"}, "clippy": {"state": "complete", "registered": 3}, "audit": {"state": "unavailable", "detail": "cargo-audit"}, "outdated": {"state": "complete"}, "test": {"state": "interrupted"}}},
             "summary": {"status": {"open": 2, "watching": 1}}},
+        "prs": {"enabled": true, "missing": null, "running": null, "agent": "claude", "max_open": 3,
+            "last": {"state": "descartado", "title": "Clone desnecessário em grafo.rs", "reason": "o teste tests::x já passa sem a correção: não prova o problema"}},
         "items": [
             {"id": 1, "title": "Pânico em Agent::run: called `Option::unwrap()` on a `None` value", "category": "correction", "area": "backend", "source": "panic",
              "path": "Orion_Rust/crates/orion-core/src/agent.rs", "line": 412, "symbol": "Agent::run", "snippet": "   410 │ let sessao = ctx.lock();\n›  412 │ let id = sessao.atual.unwrap();\n   413 │ id", "commit": "1e3a3cd0", "approximate": false,
@@ -227,6 +250,10 @@ pub fn Automelhoria(link: Signal<Link>, en: bool) -> Element {
             {if ligada { tr(en, "Desligar", "Turn off") } else { tr(en, "Ligar", "Turn on") }} }
     };
     let repo_txt = repo.read().clone().unwrap_or_else(|| repo_salvo.clone());
+    // F26.02: PRs automáticos (o Orion abre, você faz o merge)
+    let prs = &v["prs"];
+    let prs_on = prs["enabled"].as_bool().unwrap_or(false);
+    let prs_linha = linha_dos_prs(en, prs);
     rsx! {
         ListPage { title: tr(en, "Automelhoria", "Self-improvement").to_string(),
             desc: tr(en, "O Orion anota o que pode melhorar nele mesmo, sempre com prova: o trecho do código, a evidência e a confiança. Só roda com o computador livre e para na hora em que você precisa dele. Nada muda no código sem você aprovar.",
@@ -269,6 +296,13 @@ pub fn Automelhoria(link: Signal<Link>, en: bool) -> Element {
                             agir("automelhoria_repo", json!({"path": p}));
                         }, {tr(en, "Salvar", "Save")} }
                     }
+                }
+                div { class: "au-repo",
+                    span { class: "au-lb", {tr(en, "Pull requests", "Pull requests")} }
+                    span { class: "au-prs", "{prs_linha}" }
+                    button { class: "btn ghost sm", title: tr(en, "Só abre PR com prova (teste que falha antes e passa depois, medição ou build completo). O merge é sempre seu.", "Only opens a PR with proof (a test that fails before and passes after, a measurement or a full build). Merging is always yours."),
+                        onclick: move |_| agir("automelhoria_prs", json!({"on": !prs_on})),
+                        {if prs_on { tr(en, "Parar PRs", "Stop PRs") } else { tr(en, "Abrir PRs", "Open PRs") }} }
                 }
             }
             div { class: "mz-tabs au-tabs",
@@ -370,6 +404,15 @@ mod tests {
         assert_eq!(i[0].symbol, "Agent::run");
         assert!(i[0].snippet.contains("unwrap"));
         assert_eq!(i[0].message, "called `Option::unwrap()` on a `None` value");
+    }
+
+    #[test]
+    fn linha_dos_prs_diz_o_estado() {
+        assert!(linha_dos_prs(false, &json!({"enabled": false})).starts_with("Desligados"));
+        assert_eq!(linha_dos_prs(false, &json!({"enabled": true, "missing": "a automelhoria está desligada"})), "Esperando: a automelhoria está desligada.");
+        assert_eq!(linha_dos_prs(false, &json!({"enabled": true, "running": "Clone em grafo.rs"})), "Trabalhando em: Clone em grafo.rs");
+        assert_eq!(linha_dos_prs(false, &json!({"enabled": true, "last": {"state": "aberto", "title": "T"}})), "Último PR aberto: T");
+        assert!(linha_dos_prs(false, &sample()["prs"]).starts_with("Último descartado: o teste"));
     }
 
     #[test]

@@ -126,6 +126,7 @@ pub fn router(st: Estado) -> Router {
         .route("/config/sources", get(resources::sources_get).put(resources::sources_save))
         .route("/automelhoria", get(automelhoria::listar))
         .route("/automelhoria/ligar", post(automelhoria::ligar))
+        .route("/automelhoria/prs", post(automelhoria::prs))
         .route("/automelhoria/repo", post(automelhoria::repo))
         .route("/automelhoria/pausar", post(automelhoria::pausar))
         .route("/automelhoria/retomar", post(automelhoria::retomar))
