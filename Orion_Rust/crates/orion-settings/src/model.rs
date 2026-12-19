@@ -238,7 +238,7 @@ const PRIVACIDADE: Page = Page {
 const MODELOS: Page = Page {
     id: "modelos",
     label: "Modelos",
-    keywords: "auto claude codex gemini groq cohere openrouter nvidia orion provedores ordem chaves llama.cpp qwen fallback baixar locais gpu manter carregado memória ram minutos",
+    keywords: "auto claude codex gemini groq cohere openrouter nvidia orion provedores ordem chaves llama.cpp qwen fallback baixar locais gpu manter carregado memória ram minutos automelhoria inteligência aprender roteador avaliação versão",
     sections: &[
         sec("Seletor do chat", &[
             Lede("Claude e Codex usam as assinaturas pelas CLIs oficiais e aceitam só texto. Auto e Orion usam as APIs gratuitas e o modelo local."),
@@ -259,6 +259,14 @@ const MODELOS: Page = Page {
             Status("modelos.locais", "Nenhum modelo local instalado."),
             row("Manter carregado", "Depois de responder, o modelo fica na memória por este tempo e a próxima resposta começa mais rápido", Seg("local.keep", &["Não", "5 min", "15 min", "30 min"], 0)),
             row("Baixar outro modelo", "Mostra só os que cabem na sua placa de vídeo", Btns(&[("local.list", "Escolher", Normal)])),
+        ]),
+        sec("Automelhoria de inteligência", &[
+            Lede("Com o seu uso (respostas aprovadas ou não, pedidos refeitos e #pesado ou #rapido), o Orion ajusta qual modelo atende cada tipo de pedido e a ordem da memória. Só fica com o ajuste que melhora a avaliação local sem piorar nenhum caso. Nada sai do computador."),
+            row("Aprender com o uso", "Uma vez por dia, quando você não está usando o Orion", Switch("aprendizado.ligado", true)),
+            Num("aprendizado.nota", "nota na avaliação local, de 0 a 100"),
+            Status("aprendizado.historico", "Nenhuma rodada ainda."),
+            row("Rodar agora", "Mede e ajusta na hora, sem modelo e sem internet", Btns(&[("aprendizado.rodar", "Rodar", Normal)])),
+            row("Voltar a uma versão", "Uma versão anterior ou o padrão; o histórico continua inteiro", Btns(&[("aprendizado.versoes", "Escolher", Normal)])),
         ]),
     ],
 };

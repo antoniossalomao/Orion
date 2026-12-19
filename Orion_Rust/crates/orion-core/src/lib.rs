@@ -43,6 +43,7 @@ pub mod grafo;
 pub mod historicos;
 pub mod importer;
 pub mod jobs;
+pub mod learning;
 pub mod progresso;
 pub mod subagente;
 pub mod legenda;

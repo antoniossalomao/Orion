@@ -19,7 +19,7 @@ use chrono::{Datelike, Local};
 use futures::future::BoxFuture;
 use futures::{Stream, StreamExt};
 use orion_ai::gateway::Event as GwEvent;
-use orion_ai::router::{classificar, Rota};
+use orion_ai::router::{classificar_com, Rota};
 use orion_ai::ChatGateway;
 use orion_policy::{redact, Action, Context, PolicyEngine, Risk, Status, ToolCall};
 use orion_store::search::Hit;
@@ -165,6 +165,8 @@ pub struct Agent {
     pub rotas: Mutex<HashMap<String, u64>>,
     /// F13.04: turnos interativos em andamento; o trabalho em segundo plano cede a vez a eles.
     pub conversa: Arc<crate::preempcao::Preempcao>,
+    /// F26.05: pontos do roteador ajustados pela automelhoria de inteligência; `None` = os padrão.
+    pub aprendizado: Option<Arc<crate::learning::Live>>,
 }
 
 impl Agent {
@@ -195,6 +197,7 @@ impl Agent {
             revisoes: Mutex::new(HashMap::new()),
             rotas: Mutex::new(HashMap::new()),
             conversa: Arc::new(crate::preempcao::Preempcao::default()),
+            aprendizado: None,
         }
     }
 
@@ -1180,7 +1183,8 @@ impl Agent {
             // retomada após aprovação: continua na camada do pedido original
             return self.camada.lock().get(session_id).map(|c| Rota { camada: c.clone(), motivo: "retomada após aprovação".into() });
         };
-        let rota = classificar(consulta, imagens);
+        let params = self.aprendizado.as_ref().map(|l| l.roteador()).unwrap_or_default();
+        let rota = classificar_com(consulta, imagens, &params);
         self.camada.lock().insert(session_id.into(), rota.camada.clone());
         *self.rotas.lock().entry(rota.camada.clone()).or_insert(0) += 1;
         tracing::debug!("roteamento: {} ({})", rota.camada, rota.motivo);
