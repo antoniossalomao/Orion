@@ -544,6 +544,31 @@ impl Github {
         }
     }
 
+    /// F26.01: anotações dos checks de um commit (falhas e avisos, com arquivo e linha), para a fila de
+    /// automelhoria. `None` enquanto algum check roda ou se o commit não tem checks. Só leitura.
+    pub async fn anotacoes(&self, repo: &Repo, sha: &str) -> Result<Option<Vec<Value>>, GhError> {
+        if sha.len() != 40 || !sha.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Ok(None);
+        }
+        let r = Self::raiz(repo);
+        let runs = match self.get(&format!("{r}/commits/{sha}/check-runs?per_page=100"), "github_ci").await {
+            Ok(v) => v,
+            Err(GhError::NaoEncontrado) => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        let lista = runs["check_runs"].as_array().cloned().unwrap_or_default();
+        if lista.is_empty() || lista.iter().any(|c| c["status"].as_str() != Some("completed")) {
+            return Ok(None);
+        }
+        let mut out = vec![];
+        for c in lista.iter().filter(|c| c["output"]["annotations_count"].as_u64().unwrap_or(0) > 0).take(10) {
+            let Some(id) = c["id"].as_u64() else { continue };
+            let v = self.get(&format!("{r}/check-runs/{id}/annotations?per_page=100"), "github_ci").await?;
+            out.extend(v.as_array().cloned().unwrap_or_default());
+        }
+        Ok(Some(out))
+    }
+
     /// PRs abertos, do mais recente ao mais antigo. Com token, os primeiros já vêm com o CI; o PR do
     /// branch atual recebe o CI sempre.
     pub async fn prs(&self, repo: &Repo, branch: &str) -> Result<Vec<Pr>, GhError> {
