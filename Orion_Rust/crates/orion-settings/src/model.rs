@@ -238,7 +238,7 @@ const PRIVACIDADE: Page = Page {
 const MODELOS: Page = Page {
     id: "modelos",
     label: "Modelos",
-    keywords: "auto claude codex gemini groq cohere openrouter nvidia orion provedores ordem chaves llama.cpp qwen fallback baixar locais gpu manter carregado memória ram minutos",
+    keywords: "auto claude codex gemini groq cohere openrouter nvidia orion provedores ordem chaves llama.cpp qwen fallback baixar locais gpu manter carregado memória ram minutos automelhoria inteligência aprender roteador avaliação versão",
     sections: &[
         sec("Seletor do chat", &[
             Lede("Claude e Codex usam as assinaturas pelas CLIs oficiais e aceitam só texto. Auto e Orion usam as APIs gratuitas e o modelo local."),
@@ -259,6 +259,14 @@ const MODELOS: Page = Page {
             Status("modelos.locais", "Nenhum modelo local instalado."),
             row("Manter carregado", "Depois de responder, o modelo fica na memória por este tempo e a próxima resposta começa mais rápido", Seg("local.keep", &["Não", "5 min", "15 min", "30 min"], 0)),
             row("Baixar outro modelo", "Mostra só os que cabem na sua placa de vídeo", Btns(&[("local.list", "Escolher", Normal)])),
+        ]),
+        sec("Automelhoria de inteligência", &[
+            Lede("Com o seu uso (respostas aprovadas ou não, pedidos refeitos e #pesado ou #rapido), o Orion ajusta qual modelo atende cada tipo de pedido e a ordem da memória. Só fica com o ajuste que melhora a avaliação local sem piorar nenhum caso. Nada sai do computador."),
+            row("Aprender com o uso", "Uma vez por dia, quando você não está usando o Orion", Switch("aprendizado.ligado", true)),
+            Num("aprendizado.nota", "nota na avaliação local, de 0 a 100"),
+            Status("aprendizado.historico", "Nenhuma rodada ainda."),
+            row("Rodar agora", "Mede e ajusta na hora, sem modelo e sem internet", Btns(&[("aprendizado.rodar", "Rodar", Normal)])),
+            row("Voltar a uma versão", "Uma versão anterior ou o padrão; o histórico continua inteiro", Btns(&[("aprendizado.versoes", "Escolher", Normal)])),
         ]),
     ],
 };
@@ -330,7 +338,7 @@ const CONECTORES: Page = Page {
 const VOZ: Page = Page {
     id: "voz",
     label: "Voz e câmera",
-    keywords: "palavra orion palmas idioma estilo mini barra presença onde eu deixei rosto face id objetos charon crédito",
+    keywords: "palavra orion palmas idioma estilo mini barra presença mesa cumprimentar onde eu deixei rosto face id objetos charon crédito webcam privacidade luz chave cortar",
     sections: &[
         sec("Voz", &[
             row("Palavra Orion", "Acorda o Orion por voz, reconhecida no computador", Switch("voice.wake", false)),
@@ -339,7 +347,10 @@ const VOZ: Page = Page {
         ]),
         sec("Câmera", &[
             Lede("Começa desligada. Nada é gravado; o que a câmera vê fica no computador."),
+            row("Câmera liberada", "Desligue para cortar a câmera em todo o Orion, na hora, mesmo com os recursos abaixo ligados", Switch("cam.allowed", true)),
+            Status("cam.luz", "Sem leitura da câmera agora."),
             row("Presença", "Reconhece quando você chega ou sai", Switch("cam.presence", false)),
+            row("Presença na mesa", "Cumprimenta quando você senta; esconde o Orion e segura os avisos quando você sai", Switch("cam.desk", false)),
             row("Onde eu deixei", "Lembra onde ficaram objetos que você mostrou", Switch("cam.objects", false)),
             row("Rosto", "Face ID para entrar e aprovar. Pede câmera e presença ligadas.", Btns(&[("face.enroll", "Cadastrar", Normal), ("face.delete", "Apagar", Normal)])),
         ]),
@@ -351,7 +362,7 @@ const LOGS: Item = row("Logs de depuração", "Arquivos de log detalhados para s
 const SISTEMA: Page = Page {
     id: "sistema",
     label: "Sistema",
-    keywords: "ram memória inicialização atalho bandeja atualizações backup drive pastas versão atalhos teclado comandos terminais maestro agentes sobre obelyx licença",
+    keywords: "ram memória inicialização atalho bandeja atualizações backup drive pastas versão atalhos teclado comandos terminais maestro agentes sobre obelyx licença dependências bibliotecas segurança falhas rustsec cargo",
     sections: &[
         sec("Memória RAM", &[Num("sys.ram", "em uso agora pelo Orion"), Bars("sys.ram.partes", "Sem leitura de memória neste momento.")]),
         sec("Janela", &[
@@ -366,6 +377,14 @@ const SISTEMA: Page = Page {
             Status("sys.atualizacao", "Sem informação de atualização."),
             Status("sys.backup", "Backup automático desligado."),
             row("Exportar", "Banco e configurações num arquivo criptografado, para trocar de PC", Btns(&[("export", "Exportar", Normal)])),
+        ]),
+        sec("Dependências", &[
+            Lede("O Orion confere as bibliotecas que usa contra a base pública de falhas do Rust (RustSec), guardada neste computador. Verificar não usa a internet; só atualizar a base baixa os avisos do GitHub."),
+            Status("deps.resumo", "Ainda não verificado."),
+            Status("deps.achados", "Nenhuma falha nem aviso aberto."),
+            row("Verificar agora", "Lê o Cargo.lock do código do Orion e a base local", Btns(&[("deps.verificar", "Verificar", Normal)])),
+            row("Atualizar a base", "Baixa só os avisos da RustSec, cerca de 3 MB", Btns(&[("deps.base", "Atualizar", Normal)])),
+            row("Atualizar a base toda semana", "Baixa de novo quando passar de 7 dias", Switch("deps.auto", false)),
         ]),
         sec("Avançado", &[
             row("Mostrar avançado", "Opções de suporte", Switch("sys.advanced", false)),
@@ -696,7 +715,7 @@ mod tests {
                 }
             }
         }
-        for k in ["mcp.lista", "voz.estado", "sys.atalhos", "sys.atualizacao", "sys.backup"] {
+        for k in ["mcp.lista", "voz.estado", "cam.luz", "sys.atalhos", "sys.atualizacao", "sys.backup"] {
             assert!(pages().flat_map(|p| p.sections.iter().flat_map(|s| s.items.iter())).any(|i| matches!(i, Status(x, _) if *x == k)), "{k} sem lugar");
         }
     }

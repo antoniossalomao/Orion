@@ -633,6 +633,8 @@ fn texto(b: Vec<u8>) -> String {
 /// Revisa o que um commit feito em `pasta` levaria. `pode_ler` decide se a raiz e cada arquivo novo
 /// podem ser lidos (a política de caminhos: pasta bloqueada e arquivo de segredo ficam de fora).
 pub fn revisar(pasta: &Path, escopo: Escopo, pode_ler: &dyn Fn(&Path) -> bool) -> Result<Relatorio, String> {
+    // F26.01: o tempo da revisão antes do commit vira métrica da automelhoria
+    let _m = crate::measure!("revisão antes do commit", 3000);
     let exe = crate::util::which("git").ok_or_else(|| "git não encontrado no PATH".to_string())?;
     let topo = git(&exe, pasta, &["rev-parse", "--show-toplevel"], 8192).map_err(|e| match e {
         FalhaGit::Comando(_) => "a pasta não está num repositório Git".to_string(),

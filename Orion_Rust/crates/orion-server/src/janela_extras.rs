@@ -117,6 +117,19 @@ impl Janela {
             "renomear" => self.api.patch(&format!("/sessoes/{}", s(arg, "id")), json!({"titulo":s(arg,"title")})).await.map(|_| Value::Null),
             "arquivar" => self.api.patch(&format!("/sessoes/{}", s(arg, "id")), json!({"arquivada":true})).await.map(|_| Value::Null),
             "apagar" => self.api.delete(&format!("/sessoes/{}", s(arg, "id"))).await.map(|_| Value::Null),
+            // F26: página Automelhoria (a janela só mostra e pede; o núcleo decide e grava)
+            "automelhoria_listar" => {
+                let q = format!("/automelhoria?lista={}&categoria={}&en={}", enc(s(arg, "lista")), enc(s(arg, "categoria")), arg["en"].as_bool().unwrap_or(false));
+                self.api.get(&q).await
+            }
+            "automelhoria_ligar" => self.api.post("/automelhoria/ligar", json!({"on": arg["on"].as_bool().unwrap_or(false)})).await,
+            "automelhoria_prs" => self.api.post("/automelhoria/prs", json!({"on": arg["on"].as_bool().unwrap_or(false)})).await,
+            "automelhoria_repo" => self.api.post("/automelhoria/repo", json!({"path": s(arg, "path")})).await,
+            "automelhoria_pausar" => self.api.post("/automelhoria/pausar", json!({"minutos": arg["minutos"].as_u64()})).await,
+            "automelhoria_retomar" => self.api.post("/automelhoria/retomar", json!({})).await,
+            "automelhoria_varrer" => self.api.post("/automelhoria/varrer", json!({})).await,
+            "automelhoria_descartar" => self.api.post(&format!("/automelhoria/itens/{}/descartar", arg["id"].as_i64().unwrap_or(0)), json!({"motivo": s(arg, "motivo")})).await,
+            "automelhoria_reabrir" => self.api.post(&format!("/automelhoria/itens/{}/reabrir", arg["id"].as_i64().unwrap_or(0)), json!({})).await,
             "nuvem_listar" => self.nuvem_listar().await,
             // Cancelar vem da lista das que rodam; Trazer e Descartar, da lista das paradas (`itens`)
             "nuvem_cancelar" => match self.nuvem_id(arg, false) {

@@ -166,9 +166,24 @@ pub(crate) fn para_colar(texto: &str, bracketed: bool) -> String {
 }
 
 /// Git do painel: só leitura, sem `fsmonitor` nem trava opcional (REGRAS.md: Git roda sem `fsmonitor`).
+/// Abrir um projeto basta para rodar este `git status`, sem ferramenta nem cartão: repositório cuja
+/// config local roda programa (filtro, textconv, include) não é lido, e o filho não herda segredos.
 fn git(root: &std::path::Path, args: &[&str]) -> Option<String> {
-    let mut c = std::process::Command::new("git");
-    c.arg("-C").arg(root).args(["-c", "core.fsmonitor=false"]).args(args).env("GIT_OPTIONAL_LOCKS", "0").stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    let exe = orion_core::util::which("git")?;
+    if orion_core::git_seguro::chave_que_executa(&exe, root).is_some() {
+        return None;
+    }
+    let mut c = std::process::Command::new(&exe);
+    c.arg("-C")
+        .arg(root)
+        .args(["--no-pager", "-c", "core.fsmonitor=false", "-c", "diff.external="])
+        .args(args)
+        .env_clear()
+        .envs(orion_core::util::env_limpo())
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

@@ -117,6 +117,11 @@ pub async fn disparar(j: &Janela, ev: Evento, texto: &str) {
     if j.api.get("/modo").await.ok().is_some_and(|m| m["nao_perturbe"].as_bool().unwrap_or(false)) {
         return;
     }
+    // F18.05: você saiu da mesa; o aviso espera na caixa de atividade e a volta diz quantos foram
+    if orion_core::desk_presence::holding() {
+        orion_core::desk_presence::hold_one();
+        return;
+    }
     let cfg = j.cfg_ler();
     let ligado = |k: Option<&str>| k.is_some_and(|k| cfg.get(k).and_then(Value::as_bool).unwrap_or(true));
     let (notif, som) = ev.chaves();
@@ -206,4 +211,36 @@ pub fn iniciar(j: Arc<Janela>, rt: &tokio::runtime::Handle) {
             }
         }
     });
+}
+
+/// Presença na mesa (F18.05; REGRAS.md: presença só pausa e retoma, cumprimenta; nunca envia nada para
+/// fora): quando você sai, a janela principal se esconde; na volta, ela reaparece com a saudação. Com a
+/// janela fechada (Orion na bandeja), a saudação vira notificação do sistema, calada pelo não perturbe.
+pub fn iniciar_presenca(j: Arc<Janela>, rt: &tokio::runtime::Handle) {
+    use orion_core::desk_presence::{greeting, subscribe, DeskEvent};
+    let rx = subscribe();
+    let rt = rt.clone();
+    let r = std::thread::Builder::new().name("orion-presenca-janela".into()).spawn(move || {
+        for ev in rx {
+            match ev {
+                DeskEvent::Left => j.avisar(serde_json::json!({"ev": "presenca", "estado": "ausente"})),
+                DeskEvent::Back { held, .. } => {
+                    let texto = greeting(&crate::estado::nome_atual(&j.dados), held, orion_client::i18n::english());
+                    if j.aberta() {
+                        j.avisar(serde_json::json!({"ev": "presenca", "estado": "presente", "texto": texto}));
+                        continue;
+                    }
+                    let calado = rt.block_on(j.api.get("/modo")).ok().is_some_and(|m| m["nao_perturbe"].as_bool().unwrap_or(false));
+                    if !calado {
+                        if let Err(e) = orion_core::tools::system_tools::notificar("Orion", &texto, false, Duration::from_secs(10)) {
+                            tracing::warn!("saudação da presença não mostrada: {e}");
+                        }
+                    }
+                }
+            }
+        }
+    });
+    if let Err(e) = r {
+        tracing::warn!("presença na mesa sem janela: {e}");
+    }
 }

@@ -1,5 +1,5 @@
 //! `orion-main`: abre a janela principal sozinha, com dados de exemplo, para ver e capturar as telas.
-//! Uso: `orion-main [--screen=login|face-reading|face-success|face-error|home|chat|memoria|configuracoes|aprovacoes|projetos|rotinas|paleta|captura|mini|nuvem|conhecimento|arquivadas|maestro|ctx|ctx-arquivos|ctx-diff|ctx-terminal|ctx-terminal-vivo|ctx-artefatos|ctx-github|menu-modelo|menu-conversa|menu-conta|editor|conflito] [--en]`.
+//! Uso: `orion-main [--screen=login|face-reading|face-success|face-error|home|chat|memoria|configuracoes|aprovacoes|projetos|rotinas|paleta|captura|mini|nuvem|conhecimento|arquivadas|maestro|ctx|ctx-arquivos|ctx-diff|ctx-terminal|ctx-terminal-vivo|ctx-artefatos|ctx-github|voz|camera|camera-luz|menu-modelo|menu-conversa|menu-conta|editor|conflito] [--en]`.
 //! Sem `--preview` o processo é o filho do `orion.exe`.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -18,7 +18,7 @@ fn main() {
         return;
     }
     // cenas de captura das camadas: o principal de exemplo responde `overlay_estado` conforme esta variável
-    if matches!(scene.as_str(), "voz" | "camera") {
+    if matches!(scene.as_str(), "voz" | "camera" | "camera-luz") {
         std::env::set_var("ORION_PREVIEW_OVERLAY", &scene);
     }
     run(Launch {

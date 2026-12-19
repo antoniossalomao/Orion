@@ -1,5 +1,6 @@
 //! Quadros da câmera para o HUD e o painel de câmera da janela Dioxus.
 //! O núcleo entrega pixels RGBA; a interface recebe um JPEG em `data:` URL (leve para a ponte JSON).
+//! Também a luz da câmera e a linha de estado das Configurações (F18.06).
 use crate::janela::Janela;
 use base64::Engine;
 use orion_client::net::{CameraSnapshot, FacePreview};
@@ -29,6 +30,32 @@ pub fn frame_camera(c: &CameraSnapshot) -> Value {
         "object_ms":c.object_ms,"awake":c.awake,"note":c.note})
 }
 
+/// F18.06: linha de estado da câmera em Configurações › Voz e câmera, a partir de `/camera/privacidade`.
+pub fn linhas_luz(c: &Value) -> Value {
+    let liberada = c["liberada"].as_bool().unwrap_or(true);
+    let ligada = c["ligada"].as_bool().unwrap_or(false);
+    let (desc, badge) = if c["panico"].as_bool().unwrap_or(false) {
+        ("Modo pânico ativo: a câmera fica cortada até você sair dele", "cortada")
+    } else if !liberada {
+        ("Cortada pela chave geral. Nada liga até você liberar.", "cortada")
+    } else if ligada {
+        (if usa_video(c) { "Ligada agora, com vídeo ao vivo" } else { "Ligada agora para uma foto" }, "ligada")
+    } else {
+        ("Desligada. Liga só quando um recurso pede.", "desligada")
+    };
+    json!([{"title": "Câmera agora", "desc": desc, "badge": badge, "tone": "plain"}])
+}
+
+fn usa_video(c: &Value) -> bool {
+    c["usos"].as_array().is_some_and(|u| u.iter().any(|x| x == "stream"))
+}
+
+/// F18.06: luz da câmera para a janela, lida direto do núcleo (mesmo processo) a cada leitura das camadas.
+pub fn luz() -> Value {
+    let c = orion_core::camera_privacy::status();
+    json!({"on": c.in_use, "allowed": c.allowed, "video": c.uses.contains(&orion_core::camera_privacy::UseKind::Stream)})
+}
+
 impl Janela {
     pub(crate) async fn face_preview(&self, session: &str) -> Value {
         match self.api.face_id_preview(session).await {
@@ -51,6 +78,21 @@ impl Janela {
                 Value::Null
             }
         };
-        json!({"voice":crate::janela_voz::pilula(&self.audio().await),"camera":camera})
+        json!({"voice":crate::janela_voz::pilula(&self.audio().await),"camera":camera,"camera_light":luz()})
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn linha_da_luz_segue_chave_uso_e_panico() {
+        let badge = |v: Value| linhas_luz(&v)[0]["badge"].as_str().unwrap().to_string();
+        assert_eq!(badge(json!({"liberada":true,"ligada":false,"usos":[]})), "desligada");
+        assert_eq!(badge(json!({"liberada":true,"ligada":true,"usos":["stream"]})), "ligada");
+        assert_eq!(badge(json!({"liberada":false,"ligada":false,"usos":[]})), "cortada");
+        assert_eq!(badge(json!({"liberada":true,"ligada":false,"usos":[],"panico":true})), "cortada");
+        assert!(linhas_luz(&json!({"liberada":true,"ligada":true,"usos":["photo"]}))[0]["desc"].as_str().unwrap().contains("foto"));
     }
 }

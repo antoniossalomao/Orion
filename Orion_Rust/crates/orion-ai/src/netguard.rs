@@ -39,11 +39,20 @@ fn v6_publico(ip: Ipv6Addr) -> bool {
         return v4_publico(v4);
     }
     let s = ip.segments();
+    // NAT64 (64:ff9b::/96) e 6to4 (2002::/16) levam um IPv4 dentro: vale a regra do IPv4 embutido
+    if s[0] == 0x0064 && s[1] == 0xff9b && s[2..6] == [0, 0, 0, 0] {
+        return v4_publico(Ipv4Addr::new((s[6] >> 8) as u8, s[6] as u8, (s[7] >> 8) as u8, s[7] as u8));
+    }
+    if s[0] == 0x2002 {
+        return v4_publico(Ipv4Addr::new((s[1] >> 8) as u8, s[1] as u8, (s[2] >> 8) as u8, s[2] as u8));
+    }
     !(ip.is_loopback()
         || ip.is_unspecified()
         || ip.is_multicast()
         || (s[0] & 0xfe00) == 0xfc00 // local único
         || (s[0] & 0xffc0) == 0xfe80 // link-local
+        || (s[0] & 0xffc0) == 0xfec0 // site-local (obsoleto, ainda roteado em redes antigas)
+        || (s[0] == 0x0064 && s[1] == 0xff9b && s[2] == 0x0001) // NAT64 de uso local (64:ff9b:1::/48)
         || (s[0] == 0x2001 && s[1] == 0x0db8) // documentação
         || (s[0] == 0x2001 && s[1] < 0x0200) // atribuições do IETF
         || (s[0] == 0x0100 && s[1] == 0 && s[2] == 0 && s[3] == 0) // descarte
@@ -118,6 +127,9 @@ pub async fn buscar(u: &str, timeout_s: f64, max_bytes: usize) -> anyhow::Result
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs_f64(timeout_s))
             .resolve(&d.host, SocketAddr::new(d.ip, d.porta))
+            // com proxy (variável de ambiente ou do sistema), quem resolve o nome é o proxy e o IP
+            // conferido deixaria de ser o IP usado
+            .no_proxy()
             .user_agent(USER_AGENT)
             .build()?;
         let r = cliente.get(d.url.clone()).header("Accept", "*/*").send().await?;
