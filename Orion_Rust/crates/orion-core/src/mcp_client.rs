@@ -7,7 +7,9 @@
 //! - A classe de risco vem da configuração, nunca do servidor. Ferramenta que o servidor anuncia
 //!   e o `mcp.json` não classifica usa `default_risk` (padrão `exec`: pede confirmação sempre).
 //! - `allow` limita o que é exposto; o resto some para o modelo.
-//! - `external: true` marca o servidor inteiro como fonte de conteúdo não confiável.
+//! - `external: true` marca o servidor como fonte de conteúdo da rua (e conta no registro de saídas).
+//!   Todo resultado de MCP já contamina a sessão; `confiavel: true` tira isso de um servidor que só
+//!   devolve dado seu.
 //! - O servidor sobe só com o ambiente mínimo (PATH, HOME...) mais o `env` declarado: nada de
 //!   `ORION_*` nem das chaves do Orion. Valores `${NOME}` vêm do ambiente/cofre do SO.
 //! - A descrição e o esquema que o servidor anuncia são texto não confiável: a descrição é
@@ -101,6 +103,11 @@ pub struct ServerConfig {
     pub enabled: bool,
     #[serde(default)]
     pub external: bool,
+    /// O servidor só devolve dado seu (arquivos locais, uma base sua): o resultado não marca a sessão
+    /// como conteúdo externo. Sem isto, todo resultado de MCP contamina a sessão, porque o texto vem
+    /// de um programa de terceiro (REGRAS.md: conteúdo externo é dado, não instrução) (F27.01).
+    #[serde(default)]
+    pub confiavel: bool,
     #[serde(default = "exec")]
     pub default_risk: String,
     #[serde(default)]
@@ -224,7 +231,7 @@ pub fn spec_for(servidor: &str, cfg: &ServerConfig, ferramenta: &str) -> ToolSpe
         cmd_arg: regra.cmd_arg,
         path_arg: regra.path_arg,
         read_path_arg: regra.read_path_arg,
-        external: regra.external.unwrap_or(cfg.external),
+        external: regra.external.unwrap_or(cfg.external || !cfg.confiavel),
         egress: regra.egress,
         ..ToolSpec::new(tool_name(servidor, ferramenta), risco)
     }

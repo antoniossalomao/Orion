@@ -16,6 +16,28 @@ use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 use wait_timeout::ChildExt;
 
+/// Nome de variável que costuma guardar segredo: não vai para a CLI (REGRAS.md: segredos nunca em
+/// log, audit ou processo filho) (F27.01).
+static NOME_DE_SEGREDO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)").unwrap());
+
+/// O login das próprias CLIs, quando a pessoa usa variável em vez do login interativo. Só estas passam.
+const LOGIN_DAS_CLIS: &[&str] = &[
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "OPENAI_API_KEY",
+    "CODEX_API_KEY",
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+    "GOOGLE_APPLICATION_CREDENTIALS",
+];
+
+/// A variável vai para a CLI? Fora `ORION_*` e qualquer segredo que não seja o login de uma CLI.
+fn repassa(nome: &str) -> bool {
+    let n = nome.to_uppercase();
+    !n.starts_with("ORION_") && (!NOME_DE_SEGREDO.is_match(&n) || LOGIN_DAS_CLIS.contains(&n.as_str()))
+}
+
 static VERSAO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d+\.\d+(?:\.\d+)?(?:[-+][0-9A-Za-z.]+)?").unwrap());
 /// Quanto tempo a versão lida de uma CLI vale antes de perguntar de novo (F10.17).
 const VERSAO_TTL: Duration = Duration::from_secs(3600);
@@ -131,7 +153,7 @@ impl Delegator {
         cmd.args(&argv[1..]).current_dir(pasta).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         cmd.env_clear();
         for (k, v) in std::env::vars_os() {
-            if !k.to_string_lossy().to_uppercase().starts_with("ORION_") {
+            if repassa(&k.to_string_lossy()) {
                 cmd.env(k, v);
             }
         }
@@ -323,5 +345,21 @@ impl Delegator {
             return json!({"ok": false, "agente": nome, "erro": erro, "tentativas": tentativas});
         }
         json!({"ok": false, "erro": "nenhum agente disponível", "tentativas": tentativas})
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::repassa;
+
+    /// F27.01: a CLI recebe o próprio login, mas não os segredos de outros serviços nem o `ORION_*`.
+    #[test]
+    fn cli_recebe_o_proprio_login_e_nao_outros_segredos() {
+        for n in ["PATH", "HOME", "LANG", "CLAUDE_CODE_OAUTH_TOKEN", "openai_api_key", "GEMINI_API_KEY", "SSH_AUTH_SOCK"] {
+            assert!(repassa(n), "{n}");
+        }
+        for n in ["GITHUB_TOKEN", "GH_TOKEN", "AWS_SECRET_ACCESS_KEY", "TELEGRAM_BOT_TOKEN", "DB_PASSWORD", "ORION_VAULT_KEY", "orion_qualquer"] {
+            assert!(!repassa(n), "{n}");
+        }
     }
 }
