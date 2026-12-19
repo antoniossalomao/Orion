@@ -29,7 +29,7 @@ Antônio é o administrador: decide, aprova e pode desligar qualquer coisa. Nada
 | **Produto** | `orion.exe` em Rust com janelas em Dioxus (WebView2), worker `orion-llama.exe` e instalador `Orion Setup.exe` |
 | **Código da V1** | Completo desde 12/12/2026 ([CHANGELOG](../CHANGELOG.md)) |
 | **Release** | Ainda não publicado: falta a tag `v0.1.0` e o feed assinado |
-| **Depois da V1** | M2 inteiro no código (F11 menos a extensão do VS Code, F12, F13), M5 inteiro (F16, F17), memória da tela (F20) e utilidades de documentos (F25.06), todos de 16 e 17/12/2026 |
+| **Depois da V1** | M2 inteiro no código (F11 menos a extensão do VS Code, F12, F13), M5 inteiro (F16, F17), memória da tela (F20) e utilidades de documentos (F25.06), todos de 16 e 17/12/2026; a F25 inteira (Spotify, modo jogo e 19 ferramentas de sistema, arquivos, PDF, imagem e mídia) em 19/12/2026 |
 | **Aceite no Windows** | Pendente para quase tudo que entrou depois de 11/12/2026: o trabalho foi conferido no Linux (Xvfb, WebKitGTK, CLIs falsas) |
 | **Testes** | Testes novos pausados ([ADR 0007](decisoes/0007-testes-e-ci-pausados.md)); o CI de PR é `cargo check` no Windows (`pr-check.yml`) |
 
@@ -46,7 +46,7 @@ Legenda: **feito** (no código e conferido), **no código** (falta o aceite no W
 | M5 | F16 e F17 | Grafo da memória e efeitos | **No código.** Feito com WebGPU da WebView2, não com o crate `wgpu` (a janela é Dioxus), e física por grade com hash em vez de Barnes-Hut (a repulsão tem corte curto). Brilho dos nós, vidro e corte fora da tomada entraram; o brilho nas estrelas do céu ficou de fora |
 | M6 | F18 | Câmera e visão | **Parcial.** Câmera, rosto e gestos existem; faltam "onde eu deixei?", presença física e o painel de privacidade da câmera |
 | M7 | F19 | Extensões e MCP | **Parcial.** Cliente e servidor MCP feitos; faltam WASM, MCP Apps, catálogo e extensão de navegador |
-| M8 | F20 a F25 | Tela, web, casa, finanças, estudo e utilidades | **Parcial.** Memória da tela com OCR do Windows (F20.02 a F20.04) e compressão e conversão de documentos (F25.02, F25.03, F25.06) feitas; o resto pendente |
+| M8 | F20 a F25 | Tela, web, casa, finanças, estudo e utilidades | **Parcial.** Memória da tela com OCR do Windows (F20.02 a F20.04) e a F25 inteira no código (documentos, Spotify, modo jogo e as ferramentas de sistema, arquivos, PDF, imagem e mídia); faltam F21 a F24 e o aceite no Windows |
 | M9 | F26 e F27 | Automelhoria, auditoria final, 2.0 e macOS | **Começou.** Fila de automelhoria com evidência e pausa obrigatória (F26.01, F26.03) no código, opt-in; faltam o aceite no Windows, PR automático (F26.02), auditoria de dependências (F26.04) e a F27 |
 
 Item por item, com o que foi feito e o que falta em cada um: [roadmap da V1](roadmap/v1.md) (F00 a F10) e [roadmap pós-V1](roadmap/pos-v1.md) (F11 a F27).
