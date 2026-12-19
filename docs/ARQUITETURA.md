@@ -65,7 +65,7 @@ O alvo está atingido na estrutura: núcleo, API e UI em Rust, um executável, s
 | `orion-policy` | Classes, aprovações, audit, shell, caminhos e PII | 25 testes portados; `engine` e `injecao_invariantes` ainda sem teste Rust |
 | `orion-store` | SQLite, FTS5, vetores e backup; schema v24 no PR #55 (preferências/referências, feedback, fixadas, prompts e arquivamento seletivo) | SQLCipher por feature; restauração e dados reais ainda exigem aceite |
 | `orion-ai` | Gateway, APIs, CLIs diretas, router, embeddings remotos, cotas | Sem ACP/e5/BGE local; 84 testes de integração |
-| `orion-core` | Agente, ferramentas, auth, jobs, projetos, canais, visão, extensões e rotinas | Portes agrupados; 167 testes de integração, muitos contratos ainda sem paridade |
+| `orion-core` | Agente, ferramentas, auth, jobs, projetos, canais, visão, extensões, rotinas e automelhoria (`self_improve`: fila com evidência e pausa obrigatória, F26) | Portes agrupados; 167 testes de integração, muitos contratos ainda sem paridade |
 | `orion-server` | CLI/API Axum, montagem dos serviços e `appmode` (núcleo no processo do app) | HTTP só com `--features http`; rotas sem testes próprios (há `appmode::tests`) |
 | `orion-mcp` | JSON-RPC stdio/HTTP próprio, cliente/servidor | Sem rmcp; 23 declarações de testes de integração |
 | `orion-platform` | Bandeja e hotkeys Windows; estilo da janela e Mica pelo DWM (`janela.rs`); leitura do bloqueio de tela pelo WTS | Sem trait de plataforma completo, nem backend macOS; outras chamadas de SO ainda no core/setup |
@@ -194,6 +194,7 @@ Na recarga do núcleo, as conexões MCP revisadas são reconstruídas com a mesm
 | `<dados>/` (pastas) | `mcp.json`, `plugins/`, `catalogo/`, `rotinas/`, `regras_downloads.yaml`, `capturas/`, `imagens/` |
 | Vault do Obsidian (`ORION_VAULT_DIR`) | Indexado de hora em hora. Escrita só em `00 Inbox`, na pasta de captura, em `03 Recursos/Orion/Memória/` (notas de conversa, diário `ORION_VAULT_DIARIO` e relatório "Você fez", sem sobrescrever) e na nota raiz de projeto `01 Projetos/<Nome>/<Nome>.md` (criada com o projeto, nunca sobrescrita) |
 | `<dados>/projetos/` | Clones de repositórios públicos do GitHub feitos ao criar projeto com `git_url` |
+| `orion.db`, tabela `self_improve_items` (esquema v27) | Fila de automelhoria (F26.01): sugestão, arquivo, linha, função, trecho, evidência sem segredo, confiança e estado. `<dados>/automelhoria/eventos.jsonl` guarda os pânicos até a fila ler |
 
 ## Saídas para fora do computador
 
@@ -222,6 +223,8 @@ Toda chamada a um destino de fora grava uma linha em `external_calls` (sem o con
 | NuGet da Microsoft | ONNX Runtime DirectML e DirectML do motor de visão | Só seleção explícita no instalador; versão, tamanho e SHA-256 fixados |
 | Gateway de visão e CLIs de assinatura (`ORION_VISION_ORDER`) | Foto da câmera (`ver_camera`, `/camera`) e quadros da voz ao vivo, quando ligados | `ORION_CAMERA=true`; `ver_camera` sempre confirma; cada uso vai ao registro de saídas |
 | Pesquisa na web (Brave ou Google, conforme o provedor) | Só o nome do produto cadastrado no monitor de preço | Opt-in (`ORION_WEB_TOOLS`) e cota gratuita; o preço que volta é guardado |
+| Base do RustSec (pelo `cargo audit`) e índice do crates.io (pelo `cargo outdated`) | Varredura da automelhoria (F26.01): baixa dados públicos de vulnerabilidades e versões; nada do Antônio sobe | Automelhoria ligada, repositório configurado, ferramenta instalada e computador livre (F26.03); cada uso vai ao registro de saídas |
+| api.github.com (F26.01) | Anotações do CI do commit atual do repositório do Orion, para a fila de automelhoria (só leitura) | Automelhoria ligada; o mesmo token da aba GitHub (D06) |
 
 Não saem do computador: finanças, rosto, rótulos de objetos, presença, detecção local e legenda ao vivo.
 

@@ -14,6 +14,10 @@ fn repo() -> Repo {
 fn api() -> orion_testkit::http::Servidor {
     servidor(|r| {
         let p = r.path.as_str();
+        if p == "/repos/dono/repo/pulls" && r.method == "POST" {
+            let b = r.json();
+            return Resp::json(201, json!({"number":42,"title":b["title"],"user":{"login":"antonio"},"head":{"ref":b["head"],"sha":SHA,"repo":{"full_name":"dono/repo"}},"base":{"ref":b["base"],"repo":{"full_name":"dono/repo"}},"draft":b["draft"],"html_url":"https://github.com/dono/repo/pull/42"}));
+        }
         if p.starts_with("/repos/dono/repo/pulls?") {
             return Resp::json(200, json!([
                 {"number":7,"title":"Painel do GitHub","user":{"login":"antonio"},"head":{"ref":"feat/gh","sha":SHA},"base":{"ref":"main"},"draft":false,"updated_at":"2026-12-16T10:00:00Z","html_url":"https://github.com/dono/repo/pull/7"},
@@ -116,4 +120,20 @@ async fn erros_do_github_viram_mensagem_sem_detalhe_externo() {
     assert_eq!(gh.detalhe(&repo(), 2).await.unwrap_err(), GhError::Limite);
     assert_eq!(gh.detalhe(&repo(), 3).await.unwrap_err(), GhError::SemPermissao);
     assert_eq!(gh.prs(&repo(), "").await.unwrap_err(), GhError::Status(500));
+}
+
+#[tokio::test]
+async fn abre_pr_da_automelhoria_sem_rascunho_e_sem_merge() {
+    let srv = api();
+    let gh = Github::com_base(&srv.url(""), Some(Zeroizing::new("tok-de-teste".into())));
+    let pr = gh.abrir_pr(&repo(), "Automelhoria (código): x", "corpo", "orion/automelhoria/codigo-a1", "main").await.unwrap();
+    assert_eq!((pr.numero, pr.head.as_str(), pr.url.as_str()), (42, "orion/automelhoria/codigo-a1", "https://github.com/dono/repo/pull/42"));
+    let r = srv.req(0);
+    assert_eq!((r.method.as_str(), r.json()["draft"].as_bool(), r.json()["maintainer_can_modify"].as_bool()), ("POST", Some(false), Some(false)));
+    assert_eq!(srv.n(), 1, "uma chamada só: nada de merge");
+    // branch fora do formato nem sai
+    let e = gh.abrir_pr(&repo(), "t", "c", "../main", "main").await.unwrap_err();
+    assert!(matches!(e, GhError::Invalido(_)));
+    let sem = Github::com_base(&srv.url(""), None);
+    assert_eq!(sem.abrir_pr(&repo(), "t", "c", "a", "main").await.unwrap_err(), GhError::SemToken);
 }

@@ -507,6 +507,10 @@ fn iniciar_fundo(st: &estado::Estado) -> Option<tokio::task::JoinHandle<()>> {
     }
     // F26.04: roda com ou sem rotinas; para junto com os laços das rotinas em `encerrar_fundo`
     st.rotinas_fundo.lock().push(estado::auditoria_de_dependencias(st.clone()));
+    // F26: coleta, monitor da pausa e varredura (cada um confere se a automelhoria está ligada)
+    st.automelhoria.start();
+    // F26.02: PR automático, dentro da vez dada pela pausa
+    st.automelhoria_prs.start();
     if let Some(j) = st.jobs.clone() {
         let handle=tokio::spawn(j.run_forever(st.settings.jobs_tick_s));
         if let Some(old)=st.background_jobs.lock().replace(handle) { old.abort(); }
@@ -523,6 +527,9 @@ async fn encerrar_fundo(st: &estado::Estado, tarefa_telegram: Option<tokio::task
     if let Some(tb) = &st.tarefas_bg {
         tb.encerrar();
     }
+    // a vez em andamento termina e os processos filhos morrem com ela
+    st.automelhoria_prs.stop();
+    st.automelhoria.stop();
     if let Some(e) = &st.escuta {
         e.stop();
     }
@@ -620,6 +627,9 @@ fn rodar(cli: Cli) -> anyhow::Result<i32> {
     // Sem console (app aberto pela janela) o pânico ia só para o stderr e sumia: vai também para o log.
     let padrao = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        // F26.01: o pânico vira evidência da fila de automelhoria (só com ela ligada; vai para arquivo, porque
+        // o pânico que derruba o processo não espera o banco)
+        orion_core::self_improve::capture::panic(info);
         tracing::error!("pânico: {info}");
         padrao(info);
     }));
