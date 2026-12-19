@@ -325,6 +325,7 @@ impl Provider {
 
     async fn get_json(&self, url: &str) -> Option<Value> {
         let mut m = orion_ai::saidas::medir(&format!("oauth:{}", self.id), "oauth", "descoberta", 0, "");
+        orion_ai::rede::exigir_url(url).ok()?; // F27.02
         let r = self.contas.http.get(url).header("accept", "application/json").send().await.ok()?;
         if !r.status().is_success() {
             return None;
@@ -411,6 +412,7 @@ impl Provider {
         let reg = meta.registration_endpoint.clone().ok_or_else(|| oerr("oauth_registration_unsupported"))?;
         let corpo = json!({"client_name": "Orion", "redirect_uris": [self.callback_url], "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"], "token_endpoint_auth_method": "none", "scope": self.scopes.join(" ")});
         let mut m = orion_ai::saidas::medir(&format!("oauth:{}", self.id), "oauth", "registro", corpo.to_string().len(), "");
+        orion_ai::rede::exigir_url(&reg).map_err(|e| McpError::Perdida(e.to_string()))?; // F27.02
         let r = self.contas.http.post(&reg).json(&corpo).send().await.map_err(|e| McpError::Perdida(e.to_string()))?;
         if !r.status().is_success() {
             return Err(oerr("oauth_registration_failed"));
@@ -427,6 +429,7 @@ impl Provider {
         campos.push(("resource", self.url.clone()));
         let corpo: String = url::form_urlencoded::Serializer::new(String::new()).extend_pairs(campos.iter().map(|(k, v)| (*k, v.as_str()))).finish();
         let mut m = orion_ai::saidas::medir(&format!("oauth:{}", self.id), "oauth", "token", corpo.len(), "");
+        orion_ai::rede::exigir_url(&meta.token_endpoint).map_err(|e| McpError::Perdida(e.to_string()))?; // F27.02
         let r = self.contas.http.post(&meta.token_endpoint).header("content-type", "application/x-www-form-urlencoded").header("accept", "application/json").body(corpo).send().await.map_err(|e| McpError::Perdida(e.to_string()))?;
         if !r.status().is_success() {
             return Err(oerr("oauth_token_failed"));

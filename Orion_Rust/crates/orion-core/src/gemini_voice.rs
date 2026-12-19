@@ -197,6 +197,7 @@ impl GeminiSpeaker {
         });
         let mut tried = String::new();
         let mut last = (0u16, Value::Null);
+        orion_ai::rede::exigir_url(&self.base).map_err(|e| unavailable(&e.to_string()))?; // F27.02
         for model in models() {
             let mut m = medir("gemini-tts", "tts", &model, text.len(), "texto");
             let resp = self

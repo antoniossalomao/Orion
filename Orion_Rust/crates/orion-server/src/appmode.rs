@@ -304,6 +304,7 @@ impl Local for Interno {
                         return Err("token do bot inválido".into());
                     }
                     let user = profile.as_ref().and_then(|p| p.telegram_users.first()).ok_or("ID do Telegram não configurado")?;
+                    orion_ai::rede::exigir_url("https://api.telegram.org").map_err(|e| e.to_string())?; // F27.02
                     let client = reqwest::Client::builder()
                         .timeout(Duration::from_secs(15))
                         .redirect(reqwest::redirect::Policy::none())
@@ -1154,6 +1155,9 @@ async fn avisar_falha_login_nativa(chat_id: i64) {
     let Some(token) = orion_ai::secrets::get_secret("ORION_TELEGRAM_TOKEN").map(zeroize::Zeroizing::new) else { return };
     if !token.chars().all(|c| c.is_ascii_alphanumeric() || ":_-".contains(c)) {
         return;
+    }
+    if orion_ai::rede::exigir_url("https://api.telegram.org").is_err() {
+        return; // F27.02
     }
     let Ok(client) = reqwest::Client::builder().timeout(Duration::from_secs(15)).redirect(reqwest::redirect::Policy::none()).build() else { return };
     let texto = "⚠️ Tentativa de entrada no Orion com senha errada neste computador. Se não foi você, troque a senha.";

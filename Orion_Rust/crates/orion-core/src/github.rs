@@ -488,6 +488,7 @@ impl Github {
     }
 
     async fn pedir(&self, metodo: reqwest::Method, caminho: &str, corpo: Option<&Value>, kind: &str) -> Result<Value, GhError> {
+        orion_ai::rede::exigir_url(&self.base).map_err(|_| GhError::Rede)?; // F27.02
         let bytes = corpo.map(|c| serde_json::to_vec(c).unwrap_or_default()).unwrap_or_default();
         let mut m = orion_ai::saidas::medir("github", kind, "", bytes.len(), if corpo.is_some() { "comentario" } else { "" });
         let mut req = self

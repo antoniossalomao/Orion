@@ -34,7 +34,11 @@ fn chamar(
 ) -> Result<(Vec<u8>, Option<String>), String> {
     for tentativa in 0..=tentativas {
         let inicio = Instant::now();
-        let r = montar().send();
+        // F27.02: no modo offline o pedido não sai (nem para a contagem de tentativas)
+        let (cliente, pedido) = montar().build_split();
+        let pedido = pedido.map_err(|_| format!("{provedor}: pedido inválido"))?;
+        crate::rede::exigir_url(pedido.url().as_str()).map_err(|e| e.to_string())?;
+        let r = cliente.execute(pedido);
         let (erro, ra) = match r {
             Ok(resp) => {
                 let status = resp.status().as_u16();

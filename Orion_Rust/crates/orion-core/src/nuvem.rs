@@ -107,6 +107,7 @@ impl Nuvem {
 
     /// Roda a CLI sem shell, sem `ORION_*`, na pasta do projeto, com tempo-limite.
     async fn rodar(&self, argv: &[String], pasta: &std::path::Path) -> Result<Option<Saida>, NuvemError> {
+        orion_ai::rede::exigir_online("a nuvem do Claude e do Codex").map_err(|e| erro(503, e.to_string()))?; // F27.02
         let mut cmd = Command::new(&argv[0]);
         cmd.args(&argv[1..]).current_dir(pasta).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
         #[cfg(windows)]

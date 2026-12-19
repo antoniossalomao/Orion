@@ -161,6 +161,7 @@ impl GitSync {
         index: Option<&Path>,
         input: Option<&[u8]>,
     ) -> Result<std::process::Output, GitError> {
+        exigir_online(args)?;
         let mut cmd = self.command(index);
         cmd.args(args)
             .stdin(if input.is_some() {
@@ -734,6 +735,37 @@ fn sem_prefixo_verbatim(p: &Path) -> PathBuf {
     }
 }
 
+static OFFLINE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Modo offline (F27.02): o Git do vault não fala com o remoto (fetch, push, ls-remote, clone).
+/// O commit local continua; o envio fica para quando o modo offline desligar.
+pub fn set_offline(on: bool) {
+    OFFLINE.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+const SUBCOMANDOS_DE_REDE: [&str; 7] = ["fetch", "push", "pull", "ls-remote", "clone", "remote", "submodule"];
+
+/// O comando fala com o remoto? O subcomando é o primeiro argumento que não é opção nem valor de
+/// `-c`/`-C`.
+fn fala_com_o_remoto(args: &[&str]) -> bool {
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        if *a == "-c" || *a == "-C" {
+            it.next();
+        } else if !a.starts_with('-') {
+            return SUBCOMANDOS_DE_REDE.contains(a);
+        }
+    }
+    false
+}
+
+fn exigir_online(args: &[&str]) -> Result<(), GitError> {
+    if fala_com_o_remoto(args) && OFFLINE.load(std::sync::atomic::Ordering::SeqCst) {
+        return Err(GitError::Unsafe("modo offline: o vault não sincroniza com o GitHub (o commit local continua)"));
+    }
+    Ok(())
+}
+
 fn hardened_command() -> Command {
     let mut cmd = Command::new("git");
     cmd.env_clear();
@@ -801,6 +833,7 @@ pub fn clone_public_repo(repo: &GithubRepo, dest: &Path) -> Result<(), GitError>
     if dest.exists() {
         return Err(GitError::Unsafe("a pasta de destino do clone já existe"));
     }
+    exigir_online(&["clone"])?;
     let mut cmd = hardened_command();
     cmd.args([
         "-c", "credential.helper=", "-c", "protocol.allow=never", "-c", "protocol.https.allow=always",
@@ -833,4 +866,19 @@ pub fn clone_public_repo(repo: &GithubRepo, dest: &Path) -> Result<(), GitError>
         return Err(GitError::CommandFailed("clone"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod testes_offline {
+    use super::fala_com_o_remoto;
+
+    #[test]
+    fn reconhece_o_que_fala_com_o_remoto() {
+        for a in [&["fetch", "--no-tags", "origin", "main"][..], &["push", "origin", "main"], &["ls-remote", "--refs", "origin"], &["-c", "x=y", "pull"], &["-C", "/tmp", "clone", "u"]] {
+            assert!(fala_com_o_remoto(a), "{a:?}");
+        }
+        for a in [&["status", "--porcelain"][..], &["commit", "-m", "push"], &["add", "--", "fetch.md"], &["-c", "fetch=1", "log"], &[]] {
+            assert!(!fala_com_o_remoto(a), "{a:?}");
+        }
+    }
 }

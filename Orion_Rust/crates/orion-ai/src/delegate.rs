@@ -127,6 +127,8 @@ impl Delegator {
     }
 
     fn rodar_com(&self, argv: &[String], pasta: &PathBuf, limite: Duration, parar: Option<&dyn Fn() -> bool>) -> std::io::Result<Option<Saida>> {
+        // F27.02: a CLI da assinatura fala com a nuvem dela (e confere atualização ao abrir)
+        crate::rede::exigir_online("a CLI da assinatura").map_err(|e| std::io::Error::other(e.to_string()))?;
         let mut cmd = Command::new(&argv[0]);
         cmd.args(&argv[1..]).current_dir(pasta).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         cmd.env_clear();

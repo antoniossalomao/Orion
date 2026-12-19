@@ -296,6 +296,8 @@ pub struct Settings {
     pub embed_api_key: String,
     pub embed_model: String,
     pub embed_dim: usize,
+    /// Modo offline (F27.02, `ORION_OFFLINE`): nenhum byte sai do computador. Ver [`Settings::aplicar_offline`].
+    pub offline: bool,
 }
 
 /// Leitor das variáveis: o ambiente vence o `.env`.
@@ -503,7 +505,7 @@ impl Settings {
             let users = statement.query_map([], |row| row.get::<_, String>(0)).ok()?.collect::<Result<Vec<_>, _>>().ok()?;
             (users.len() == 1).then(|| users[0].clone())
         }).unwrap_or_else(|| "admin".into());
-        Ok(Settings {
+        let mut s = Settings {
             host,
             port: e.num("port", 8000u16, Some(1), None)?,
             allow_public_bind,
@@ -709,7 +711,48 @@ impl Settings {
             embed_api_key: e.s("embed_api_key", ""),
             embed_model: e.s("embed_model", "gemini-embedding-001"),
             embed_dim: e.num("embed_dim", 768usize, Some(64), Some(3072))?,
-        })
+            offline: e.b("offline", false)?,
+        };
+        if s.offline {
+            s.aplicar_offline();
+        }
+        Ok(s)
+    }
+
+    /// F27.02: no modo offline, desliga tudo que manda dado para fora: provedores de nuvem (sobra o
+    /// modelo local), Telegram, ferramentas web, nuvem e CLIs, voz na nuvem (fala, voz ao vivo e
+    /// transcrição por provedor), embeddings e rerank remotos, imagem por provedor, servidores MCP,
+    /// catálogo de plugins, sincronização do vault, tempo no briefing e pesquisa noturna. O que
+    /// roda só no computador (modelo local, Whisper, OCR, câmera local, memória) continua. A
+    /// barreira em `orion_ai::rede` recusa o que escapar disto.
+    pub fn aplicar_offline(&mut self) {
+        self.provedores.clear();
+        let gateway_local = url::Url::parse(&self.gateway_url).ok().and_then(|u| u.host_str().map(orion_ai::rede::host_local)).unwrap_or(false);
+        if !gateway_local {
+            self.gateway_url.clear();
+            self.gateway_api_key.clear();
+        }
+        self.web_tools = false;
+        self.nuvem = false;
+        self.telegram_enabled = false;
+        self.telegram_2fa = false;
+        self.telegram_voice_reply = false;
+        self.vault_sync = false;
+        self.briefing_weather = false;
+        self.voice_speak = false;
+        self.voice_live_enabled = false;
+        self.transcribe_groq_fallback = false;
+        self.transcribe_provider.clear();
+        self.embed_provider.clear();
+        self.rerank_provider.clear();
+        self.image_provider.clear();
+        self.mcp_enabled = false;
+        self.mcp_connections.clear();
+        self.plugin_catalogs.clear();
+        self.research_at.clear();
+        if let Some(o) = self.research.as_object_mut() {
+            o.insert("enabled".into(), Value::Bool(false));
+        }
     }
 
     /// Hosts permitidos que não são locais (Tailscale, curinga): só com login
@@ -782,6 +825,50 @@ mod tests {
         assert_eq!((s.automelhoria_agente.as_str(), s.automelhoria_max_prs), ("claude", 3));
         assert_eq!(s.host, "127.0.0.1");
         assert!(crate::visao_cli::ordem(&s.vision_order).contains(&"vision".to_string()));
+    }
+
+    /// F27.02: o modo offline desliga tudo que sai do computador, também o que as Configurações ligam.
+    #[test]
+    fn modo_offline_desliga_toda_saida() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut vars: HashMap<String, String> = [
+            ("ORION_DATA_DIR", dir.path().to_string_lossy().as_ref()),
+            ("ORION_OFFLINE", "true"),
+            ("ORION_WEB_TOOLS", "true"),
+            ("ORION_NUVEM", "true"),
+            ("ORION_VAULT_SYNC", "true"),
+            ("ORION_BRIEFING_WEATHER", "true"),
+            ("ORION_VOICE_SPEAK", "true"),
+            ("ORION_TRANSCRIBE_GROQ_FALLBACK", "true"),
+            ("ORION_EMBED_PROVIDER", "jina"),
+            ("ORION_RERANK_PROVIDER", "cohere"),
+            ("ORION_GATEWAY_URL", "https://api.groq.com/openai/v1"),
+            ("ORION_PLUGIN_CATALOGS", "https://exemplo.com/indice.json"),
+            ("ORION_RESEARCH_AT", "03:00"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        let s = Settings::from_env(&Env(vars.clone())).unwrap();
+        assert!(s.offline);
+        assert!(!s.web_tools && !s.nuvem && !s.vault_sync && !s.briefing_weather && !s.voice_speak && !s.voice_live_enabled);
+        assert!(!s.telegram_enabled && !s.telegram_2fa && !s.mcp_enabled && !s.transcribe_groq_fallback);
+        assert!(s.provedores.is_empty() && s.gateway_url.is_empty() && s.embed_provider.is_empty() && s.rerank_provider.is_empty());
+        assert!(s.plugin_catalogs.is_empty() && s.research_at.is_empty() && s.mcp_connections.is_empty());
+        // o que as Configurações gravaram não fura o offline
+        let mut prefs = crate::runtime_preferences::RuntimePreferences::from_settings(&s);
+        prefs.voice_speak = true;
+        prefs.briefing_weather = true;
+        let mut t = s.clone();
+        prefs.apply(&mut t);
+        assert!(!t.voice_speak && !t.briefing_weather);
+        // gateway de loopback (Ollama, LM Studio) continua
+        vars.insert("ORION_GATEWAY_URL".into(), "http://127.0.0.1:11434/v1".into());
+        assert_eq!(Settings::from_env(&Env(vars.clone())).unwrap().gateway_url, "http://127.0.0.1:11434/v1");
+        // sem a opção, nada muda
+        vars.remove("ORION_OFFLINE");
+        let normal = Settings::from_env(&Env(vars)).unwrap();
+        assert!(!normal.offline && normal.web_tools && normal.vault_sync);
     }
 
     /// F27.01: grafias de "todas as interfaces" que o resolvedor aceita não furam o bind local.
