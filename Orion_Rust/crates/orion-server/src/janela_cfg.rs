@@ -68,7 +68,7 @@ pub fn so_texto(agente: &str) -> String {
 
 /// Interruptores que viram uma mudança nas preferências de recursos (`/config/runtime`).
 pub fn e_recurso(key: &str) -> bool {
-    matches!(key, "auto.briefing" | "auto.weather" | "auto.research" | "auto.telegram" | "cam.presence" | "cam.objects" | "cam.desk")
+    matches!(key, "auto.briefing" | "auto.weather" | "auto.research" | "auto.telegram" | "cam.presence" | "cam.objects" | "cam.desk" | "deps.auto")
 }
 
 /// Mudança nas preferências salvas para o interruptor `key`. A câmera só fica ligada enquanto algo a usa
@@ -87,6 +87,10 @@ pub fn patch_recurso(key: &str, on: bool, saved: &Value) -> Option<Map<String, V
         "auto.weather" => {
             // F12.07: previsão do tempo no briefing (opt-in; sai o nome da cidade para o Open-Meteo)
             p.insert("briefing_weather".into(), json!(on));
+        }
+        "deps.auto" => {
+            // F26.04: baixar a base RustSec de novo toda semana (opt-in; destino fixo)
+            p.insert("deps_auto_update".into(), json!(on));
         }
         "auto.research" => {
             p.insert("research_at".into(), json!(hora("research_at", "03:00")));
@@ -140,6 +144,7 @@ pub fn valores_recurso(saved: &Value, v: &mut Map<String, Value>) {
     v.insert("auto.briefing".into(), json!(!s(saved, "briefing_at").is_empty()));
     v.insert("auto.weather".into(), json!(saved["briefing_weather"].as_bool().unwrap_or(false)));
     v.insert("auto.research".into(), json!(!s(saved, "research_at").is_empty()));
+    v.insert("deps.auto".into(), json!(saved["deps_auto_update"].as_bool().unwrap_or(false)));
     v.insert("auto.telegram".into(), json!(saved["telegram_enabled"].as_bool().unwrap_or(true)));
     v.insert("cam.presence".into(), json!(saved["presence_enabled"].as_bool().unwrap_or(false)));
     v.insert("cam.desk".into(), json!(saved["presence_enabled"].as_bool().unwrap_or(false) && saved["camera"].as_bool().unwrap_or(false) && saved["presence_camera"].as_bool().unwrap_or(false)));
@@ -157,6 +162,9 @@ pub async fn valores(api: &Api, dados: &Path, saved: &Value, v: &mut Map<String,
     if let Ok(voz) = api.get("/voz/estado").await {
         v.insert("voz.estado".into(), linhas_voz(&voz));
     }
+    if let Ok(a) = api.get("/aprendizado").await {
+        valores_aprendizado(&a, v);
+    }
     let (total, partes) = memoria();
     if total > 0 {
         v.insert("sys.ram".into(), json!(mb(total)));
@@ -166,6 +174,9 @@ pub async fn valores(api: &Api, dados: &Path, saved: &Value, v: &mut Map<String,
         let ativos = crate::segundo_plano::ATALHOS_ATIVOS.load(std::sync::atomic::Ordering::Relaxed);
         let combos = orion_client::keys::GLOBAL.map(|a| orion_client::keys::effective(a.id));
         v.insert("sys.atalhos".into(), json!([linha_atalhos(ativos, &combos)]));
+    }
+    if let Ok(d) = api.get("/deps").await {
+        valores_deps(&d, v);
     }
     let app = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
     let baixada = app.as_deref().and_then(orion_updater::staged_version);
@@ -181,6 +192,117 @@ pub async fn valores(api: &Api, dados: &Path, saved: &Value, v: &mut Map<String,
         Some(p) => json!([linha_backup(&p, drive, ultimo_arquivo(&p))]),
         None => json!([]),
     });
+}
+
+/// F26.04: Configurações › Sistema › Dependências. Verificar não usa rede; "Atualizar" baixa a base.
+async fn acao_deps(api: &Api, name: &str) -> Result<Value, String> {
+    let (rota, estado) = if name == "deps.base" { ("/deps/base", true) } else { ("/deps/verificar", false) };
+    let r = api.post_long(rota, json!({})).await?;
+    let d = if estado { r["estado"].clone() } else { r.clone() };
+    let mut v = Map::new();
+    valores_deps(&d, &mut v);
+    let toast = if estado {
+        let base = &r["base"];
+        let extra = s(&r, "aviso");
+        let feito = format!("Base atualizada: {} avisos, o mais novo de {}.", milhar(base["advisories"].as_u64().unwrap_or(0)), data_br(s(base, "newest")));
+        if extra.is_empty() { feito } else { format!("{feito} {extra}") }
+    } else {
+        s(&d, "resumo").to_string()
+    };
+    Ok(json!({"toast": toast, "values": v}))
+}
+
+fn milhar(n: u64) -> String {
+    let d = n.to_string();
+    let mut out = String::new();
+    for (i, c) in d.chars().enumerate() {
+        if i > 0 && (d.len() - i).is_multiple_of(3) {
+            out.push('.');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// `2026-12-17` → `17/12/2026`; outro formato passa como veio.
+fn data_br(iso: &str) -> String {
+    match iso.get(..10).map(|d| d.split('-').collect::<Vec<_>>()) {
+        Some(p) if p.len() == 3 => format!("{}/{}/{}", p[2], p[1], p[0]),
+        _ => iso.to_string(),
+    }
+}
+
+/// Listas `deps.resumo` (estado, base e o que ficou de fora) e `deps.achados` (o que pede ação) a partir de
+/// `GET /deps`. Texto da base RustSec não entra: só nome do pacote, versão, id e o que o Orion escreveu.
+pub fn valores_deps(d: &Value, v: &mut Map<String, Value>) {
+    let mut resumo = vec![];
+    let rel = &d["relatorio"];
+    if rel.is_object() {
+        let quando = chrono::DateTime::parse_from_rfc3339(s(rel, "generated_at")).map(|t| t.format("%d/%m, %H:%M").to_string()).unwrap_or_default();
+        let grafo = if rel["precise"].as_bool() == Some(true) { "caminho real no Windows (cargo metadata)" } else { "só pelo Cargo.lock" };
+        let abertos = d["achados"].as_array().map_or(0, Vec::len);
+        let dentro = d["achados"].as_array().map_or(0, |a| a.iter().filter(|x| x["dentro"] == json!(true)).count());
+        let (badge, tone) = match (abertos, dentro) {
+            (0, _) => ("em dia".to_string(), "ok"),
+            (_, 0) => (format!("{abertos} para revisar"), "plain"),
+            (_, n) => (if n == 1 { "1 falha".to_string() } else { format!("{n} falhas") }, "warn"),
+        };
+        let pacotes = rel["packages"].as_u64().unwrap_or(0);
+        resumo.push(json!({"title": s(d, "resumo"), "desc": format!("Verificado em {quando} · {} bibliotecas · {grafo}", milhar(pacotes)), "badge": badge, "tone": tone}));
+    } else if d["rodando"] == json!(true) {
+        resumo.push(json!({"title": "Verificando agora", "desc": "Lendo o Cargo.lock e a base local", "badge": "", "tone": "plain"}));
+    } else {
+        resumo.push(json!({"title": "Ainda não verificado", "desc": "A primeira verificação roda sozinha alguns minutos depois de abrir o Orion", "badge": "", "tone": "plain"}));
+    }
+    let base = &d["base"];
+    if base.is_object() {
+        let origem = if s(base, "origin") == "cargo-audit" { "cópia do cargo-audit neste computador".to_string() } else {
+            match chrono::DateTime::parse_from_rfc3339(s(base, "fetched_at")) {
+                Ok(t) => format!("baixada pelo Orion em {}", t.format("%d/%m/%Y")),
+                Err(_) => "baixada pelo Orion".into(),
+            }
+        };
+        resumo.push(json!({"title": "Base RustSec", "desc": format!("{} avisos, o mais novo de {} · {origem}", milhar(base["advisories"].as_u64().unwrap_or(0)), data_br(s(base, "newest"))), "badge": "local", "tone": "plain"}));
+    } else {
+        resumo.push(json!({"title": "Base RustSec", "desc": "Nenhuma base neste computador. Use Atualizar a base.", "badge": "sem base", "tone": "warn"}));
+    }
+    if rel.is_object() {
+        let fora: Vec<String> = rel["not_applicable"].as_array().into_iter().flatten().map(|n| format!("{} {}", s(n, "package"), s(n, "version"))).fold(vec![], |mut acc, x| {
+            if !acc.contains(&x) {
+                acc.push(x);
+            }
+            acc
+        });
+        if !fora.is_empty() {
+            let n = rel["not_applicable"].as_array().map_or(0, Vec::len);
+            resumo.push(json!({"title": "Fora do Windows", "desc": format!("{n} avisos em bibliotecas que o Windows não compila: {}", fora.join(", ")), "badge": "não se aplica", "tone": "plain"}));
+        }
+        let aceitos: Vec<String> = rel["findings"].as_array().into_iter().flatten().filter(|f| f["accepted"].is_object()).map(|f| format!("{} {} ({})", s(f, "package"), s(f, "id"), s(&f["accepted"], "file"))).collect();
+        if !aceitos.is_empty() {
+            resumo.push(json!({"title": "Aceitos com motivo", "desc": aceitos.join(", "), "badge": aceitos.len().to_string(), "tone": "plain"}));
+        }
+        for n in rel["notes"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+            resumo.push(json!({"title": "Verificação menos precisa", "desc": n, "badge": "", "tone": "warn"}));
+        }
+    }
+    v.insert("deps.resumo".into(), Value::Array(resumo));
+    let achados: Vec<Value> = d["achados"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|f| {
+            let badge = match f["gravidade"].as_str() {
+                Some(g) => match f["nota"].as_f64() {
+                    Some(n) => format!("{g} {n:.1}"),
+                    None => g.to_string(),
+                },
+                None => s(f, "tipo").to_string(),
+            };
+            let tone = if f["dentro"] == json!(true) { "warn" } else { "plain" };
+            json!({"title": format!("{} {} · {}", s(f, "pacote"), s(f, "versao"), s(f, "id")), "desc": format!("{} · {} {}", s(f, "tipo"), s(f, "onde"), s(f, "correcao")), "badge": badge, "tone": tone})
+        })
+        .collect();
+    v.insert("deps.achados".into(), Value::Array(achados));
 }
 
 /// Foto de perfil guardada, como `data:` URL para a janela (ou vazio).
@@ -208,6 +330,9 @@ pub async fn acao(api: &Api, dados: &Path, name: &str, arg: &Value) -> Option<Re
             Err(e) => Err(senha_errada(e)),
         });
     }
+    if name == "deps.verificar" || name == "deps.base" {
+        return Some(acao_deps(api, name).await);
+    }
     Some(match name {
         // F02.17: o modo autônomo liga pelas Configurações só com a senha confirmada no diálogo
         "liberar.auto" => {
@@ -232,12 +357,104 @@ pub async fn acao(api: &Api, dados: &Path, name: &str, arg: &Value) -> Option<Re
         "avatar.pick" => trocar_avatar(dados).await,
         "face.enroll" => api.post("/resources/face/enroll", json!({})).await.map(|r| json!(format!("Rosto cadastrado com {} fotos.", r["samples"].as_i64().unwrap_or(0)))),
         "face.delete" => api.post("/resources/face/delete", json!({})).await.map(|_| json!("Rosto apagado deste computador.")),
+        "aprendizado.rodar" => rodar_aprendizado(api).await,
+        "aprendizado.versoes" => api.get("/aprendizado").await.map(|a| json!({"pick": escolha_versoes(&a)})),
+        "aprendizado.voltar" => voltar_aprendizado(api, s(arg, "id")).await,
         "pastas.confiar" => adicionar_pasta(api, dados, Lista::Confiaveis).await,
         "pastas.bloquear" => adicionar_pasta(api, dados, Lista::Bloqueadas).await,
         "pastas.desconfiar" => remover_pasta(api, Lista::Confiaveis, s(arg, "id")).await,
         "pastas.desbloquear" => remover_pasta(api, Lista::Bloqueadas, s(arg, "id")).await,
         _ => return None,
     })
+}
+
+// ── automelhoria de inteligência (F26.05) ──────────────────────────────
+
+fn data_curta(em: f64) -> String {
+    chrono::DateTime::from_timestamp(em as i64, 0)
+        .map(|d| d.with_timezone(&chrono::Local).format("%d/%m %H:%M").to_string())
+        .unwrap_or_default()
+}
+
+fn pontos(n: &Value) -> String {
+    n["geral"].as_f64().map(|g| format!("{:.1}", g * 100.0).replace('.', ",")).unwrap_or_else(|| "?".into())
+}
+
+/// Interruptor, nota atual e as últimas rodadas e versões, mais novas primeiro.
+pub fn valores_aprendizado(a: &Value, v: &mut Map<String, Value>) {
+    v.insert("aprendizado.ligado".into(), json!(a["ligado"].as_bool().unwrap_or(true)));
+    let rodadas = a["rodadas"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    if let Some(ultima) = rodadas.last() {
+        let nota = if ultima["aplicada"].is_null() { &ultima["antes"] } else { &ultima["candidato"] };
+        v.insert("aprendizado.nota".into(), json!(pontos(nota)));
+    }
+    let ativa = a["ativa"].as_u64().unwrap_or(0);
+    let mut linhas: Vec<Value> = vec![];
+    for r in rodadas.iter().rev().take(5) {
+        let (titulo, badge, tone) = match r["aplicada"].as_u64() {
+            Some(n) => (format!("{}: ajuste aplicado, versão {n}", data_curta(r["em"].as_f64().unwrap_or(0.0))), format!("{} → {}", pontos(&r["antes"]), pontos(&r["candidato"])), "ok"),
+            None => (format!("{}: nada mudou", data_curta(r["em"].as_f64().unwrap_or(0.0))), pontos(&r["antes"]), "plain"),
+        };
+        let desc = format!(
+            "{} · {} casos aprendidos e {} fixos",
+            s(r, "motivo"),
+            r["casos_aprendidos"].as_u64().unwrap_or(0),
+            r["casos_fixos"].as_u64().unwrap_or(0)
+        );
+        linhas.push(json!({"title": titulo, "desc": desc, "badge": badge, "tone": tone}));
+    }
+    if ativa > 0 {
+        if let Some(ver) = a["versoes"].as_array().and_then(|l| l.iter().find(|x| x["numero"].as_u64() == Some(ativa))) {
+            let mudancas: Vec<&str> = ver["mudancas"].as_array().map(|m| m.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+            linhas.insert(0, json!({"title": format!("Em uso: versão {ativa}"), "desc": mudancas.join("; "), "badge": "ativa", "tone": "ok"}));
+        }
+    }
+    v.insert("aprendizado.historico".into(), json!(linhas));
+}
+
+async fn rodar_aprendizado(api: &Api) -> Result<Value, String> {
+    let r = api.post("/aprendizado/rodar", json!({})).await?;
+    let toast = match r["aplicada"].as_u64() {
+        Some(n) => format!("Ajuste aplicado (versão {n}): nota {} → {}.", pontos(&r["antes"]), pontos(&r["candidato"])),
+        None => format!("Nada mudou: {}.", s(&r, "motivo")),
+    };
+    let mut values = Map::new();
+    if let Ok(a) = api.get("/aprendizado").await {
+        valores_aprendizado(&a, &mut values);
+    }
+    Ok(json!({"toast": toast, "values": values}))
+}
+
+/// Versões para escolher, mais novas primeiro, e o padrão no fim. A versão em uso não entra.
+pub fn escolha_versoes(a: &Value) -> Value {
+    let ativa = a["ativa"].as_u64().unwrap_or(0);
+    let mut itens: Vec<Value> = a["versoes"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
+        .iter()
+        .rev()
+        .filter(|x| x["numero"].as_u64() != Some(ativa))
+        .map(|x| {
+            let mudancas: Vec<&str> = x["mudancas"].as_array().map(|m| m.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+            json!({"id": x["numero"].to_string(), "title": format!("Versão {} ({})", x["numero"], data_curta(x["criada_em"].as_f64().unwrap_or(0.0))), "desc": mudancas.join("; ")})
+        })
+        .collect();
+    if ativa != 0 {
+        itens.push(json!({"id": "0", "title": "Padrão", "desc": "Os valores de fábrica do roteador e da busca"}));
+    }
+    json!({"title": "Voltar a uma versão", "then": "aprendizado.voltar", "items": itens})
+}
+
+async fn voltar_aprendizado(api: &Api, id: &str) -> Result<Value, String> {
+    let versao: u32 = id.parse().map_err(|_| "Versão inválida.".to_string())?;
+    let v = api.post("/aprendizado/voltar", json!({"versao": versao})).await?;
+    let mut values = Map::new();
+    if let Ok(a) = api.get("/aprendizado").await {
+        valores_aprendizado(&a, &mut values);
+    }
+    let alvo = if versao == 0 { "o padrão".to_string() } else { format!("a versão {versao}") };
+    Ok(json!({"toast": format!("Voltei para {alvo} (registrada como versão {}).", v["numero"]), "values": values}))
 }
 
 /// O cliente HTTP mostra 403 como "acesso negado"; aqui o 403 vem da senha confirmada no diálogo.
@@ -737,6 +954,34 @@ pub fn linha_backup(pasta: &Path, drive: bool, ultimo: Option<std::time::SystemT
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dependencias_na_tela() {
+        let d = json!({
+            "resumo": "Nenhuma falha dentro do Orion; 1 aviso para revisar.",
+            "achados": [{"id": "RUSTSEC-2024-0436", "pacote": "paste", "versao": "1.0.15", "tipo": "Sem manutenção", "gravidade": null, "nota": null, "dentro": false, "onde": "Só na compilação.", "correcao": "Sem manutenção: avaliar trocar."}],
+            "relatorio": {"generated_at": "2026-12-19T01:30:00-03:00", "precise": true, "packages": 912, "findings": [
+                {"id": "RUSTSEC-2026-0543", "package": "chrono", "accepted": {"id": "RUSTSEC-2026-0543", "reason": "x", "file": "deny.toml"}}],
+                "not_applicable": [{"id": "RUSTSEC-2026-0194", "package": "quick-xml", "version": "0.38.4"}, {"id": "RUSTSEC-2026-0195", "package": "quick-xml", "version": "0.38.4"}], "notes": []},
+            "base": {"origin": "orion", "advisories": 1615, "newest": "2026-12-17", "fetched_at": "2026-12-18T10:00:00Z"},
+        });
+        let mut v = Map::new();
+        valores_deps(&d, &mut v);
+        let r = v["deps.resumo"].as_array().unwrap();
+        assert_eq!(r[0]["badge"], "1 para revisar");
+        assert_eq!(r[0]["desc"], "Verificado em 19/12, 01:30 · 912 bibliotecas · caminho real no Windows (cargo metadata)");
+        assert_eq!(r[1]["desc"], "1.615 avisos, o mais novo de 17/12/2026 · baixada pelo Orion em 18/12/2026");
+        assert_eq!(r[2]["desc"], "2 avisos em bibliotecas que o Windows não compila: quick-xml 0.38.4");
+        assert_eq!(r[3]["desc"], "chrono RUSTSEC-2026-0543 (deny.toml)");
+        let a = v["deps.achados"].as_array().unwrap();
+        assert_eq!(a[0]["title"], "paste 1.0.15 · RUSTSEC-2024-0436");
+        assert_eq!(a[0]["badge"], "Sem manutenção");
+        assert_eq!(a[0]["tone"], "plain");
+        let mut vazio = Map::new();
+        valores_deps(&json!({"relatorio": null, "base": null, "achados": []}), &mut vazio);
+        assert_eq!(vazio["deps.resumo"][1]["badge"], "sem base");
+        assert!(vazio["deps.achados"].as_array().unwrap().is_empty());
+    }
 
     #[test]
     fn interruptores_de_recurso_viram_preferencias() {

@@ -276,6 +276,16 @@ enum Cmd {
         #[arg(long)]
         sim: bool,
     },
+    /// Automelhoria de inteligência (F26.05): mede, roda, mostra o histórico ou volta a uma versão.
+    /// Só local: sem modelo e sem rede.
+    #[command(name = "inteligencia")]
+    Inteligencia {
+        #[arg(value_parser = ["medir", "rodar", "historico", "voltar"], default_value = "medir")]
+        acao: String,
+        /// Versão para `voltar` (0 = padrão).
+        #[arg(long, default_value_t = 0)]
+        versao: u32,
+    },
     /// O que ficaria pela metade se desligasse agora.
     #[command(name = "posso-desligar")]
     PossoDesligar,
@@ -505,6 +515,8 @@ fn iniciar_fundo(st: &estado::Estado) -> Option<tokio::task::JoinHandle<()>> {
     if let Some(tb) = &st.tarefas_bg {
         tb.retomar_fila();
     }
+    // F26.04: roda com ou sem rotinas; para junto com os laços das rotinas em `encerrar_fundo`
+    st.rotinas_fundo.lock().push(estado::auditoria_de_dependencias(st.clone()));
     // F26: coleta, monitor da pausa e varredura (cada um confere se a automelhoria está ligada)
     st.automelhoria.start();
     // F26.02: PR automático, dentro da vez dada pela pausa
@@ -652,6 +664,7 @@ fn rodar(cli: Cli) -> anyhow::Result<i32> {
         }
         Cmd::Transcrever { arquivo, titulo, sim, propor } => cli_extra::transcrever(&s, arquivo, titulo, *sim, *propor),
         Cmd::EvolvePrompt { rounds, sim } => cli_extra::evolve_prompt(&s, *rounds, *sim),
+        Cmd::Inteligencia { acao, versao } => cli_extra::inteligencia(&s, acao, *versao),
         Cmd::PossoDesligar => cli_extra::posso_desligar(&s),
         Cmd::Downloads { acao, simular, hoje, sim } => cli_extra::downloads(&s, acao, *simular, *hoje, *sim),
         Cmd::Rotina { acao, nome, sim } => cli_extra::rotina(&s, acao, nome.as_deref(), *sim),
