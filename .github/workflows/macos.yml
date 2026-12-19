@@ -92,7 +92,7 @@ jobs:
           if [ "$UNIVERSAL" != "true" ]; then
             # PR: LTO leve e paralelo; o release usa o perfil inteiro do Cargo.toml.
             export CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
-            alvos="aarch64-apple-darwin x86_64-apple-darwin" # TEMP-UNIVERSAL
+            alvos="aarch64-apple-darwin"
           else
             alvos="aarch64-apple-darwin x86_64-apple-darwin"
           fi
@@ -136,7 +136,7 @@ jobs:
           # sem o certificado importado, a identidade não vale: cai na assinatura ad hoc
           [ "${ASSINAR:-}" = "1" ] || unset MACOS_SIGNING_IDENTITY
           arm=target/aarch64-apple-darwin/release/orion
-          if [ "$UNIVERSAL" = "true" ] || [ -f target/x86_64-apple-darwin/release/orion ]; then # TEMP-UNIVERSAL
+          if [ "$UNIVERSAL" = "true" ]; then
             macos/montar-dmg.sh saida-macos "$arm" target/x86_64-apple-darwin/release/orion
           else
             macos/montar-dmg.sh saida-macos "$arm"
