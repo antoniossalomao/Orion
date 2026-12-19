@@ -6,7 +6,7 @@
 
 | | Resultado |
 |---|---|
-| **F27.01 Segurança** | 25 achados conferidos no código: 5 altos, 9 médios, 7 baixos e 4 informativos. Os 5 altos e 9 dos outros estão corrigidos em 3 PRs; 7 ficam registrados abaixo, sem correção ainda. |
+| **F27.01 Segurança** | 25 achados conferidos no código: 5 altos, 9 médios, 7 baixos e 4 informativos. Os 5 altos e 9 dos outros estão corrigidos em 3 PRs; os 7 restantes, em mais 5 (#314, #315, #316, #319 e #320). |
 | **F27.02 Offline** | Antes: **não** dava para operar sem saída, nem só com o modelo local (vault e atualizador saíam sozinhos). Agora: modo offline (`ORION_OFFLINE=true`) com barreira em toda saída; provado com socket e com `strace`: **0 conexões para fora**. |
 | **F27.03 Desempenho** | Núcleo no Linux: abre em 0,1 s, 81 MB parado, 84 MB depois de 20 conversas, 5 ms do pedido ao primeiro texto, CPU parado ~0%. A janela abre em 0,5 s. A meta (abrir em menos de 1 s) passa no Linux; a de memória (menos de 60 MB, do spike do iced) não vale mais para o app em WebView. A medida que conta é a do Windows, com o roteiro deste arquivo. |
 
@@ -50,17 +50,17 @@ Duas leituras independentes do código, uma do motor (`orion-policy` e onde ele 
 | M3 | média | Shell de leitura provada com caminho de rede (`Test-Path \\host\x`, vaza DNS e hash NTLM), curinga (`gc .en?`) e segredos fora da lista (`.pem`, `.kube`) | `shell.rs` | #310 |
 | M4 | média | Pasta de trabalho do shell, do processo e do `delegar` fora da política | `engine.rs` | #310 |
 | M5 | média | Credenciais das CLIs (`.claude/.credentials.json`, `.codex/auth.json`, `gh/hosts.yml`, gcloud, Azure) liam sem cartão | `paths.rs` | #310 |
-| M6 | média | Navegador guiado: o Orion confere o host, mas o Chrome resolve o DNS de novo (rebinding) | `tools/navegador.rs` | **pendente** |
-| M7 | média | Revisão do commit (F11.06) só olha o `executar_comando` e falha aberta (`iniciar_processo_bg`, `cmd /c git commit`, `--git-dir`) | `agent.rs`, `commit_review.rs` | **pendente** |
-| M8 | média | Audit guarda até 500 caracteres de argumento sem mascarar PEM, `Bearer`, URL com senha; `consultar_audit_log` (leitura) devolve argumentos de todas as sessões e projetos | `audit.rs`, `tools/ops_tools.rs` | **pendente** |
-| M9 | média | Pânico não corta o chat com provedores na nuvem, a busca por embeddings nem o Telegram, embora o `/panico` diga "corta rede" | `agent.rs`, `orion-store/src/search.rs` | **pendente** (o modo offline cobre; sugestão: pânico liga o offline) |
+| M6 | média | Navegador guiado: o Orion confere o host, mas o Chrome resolve o DNS de novo (rebinding) | `tools/navegador.rs` | **corrigido no #320** (proxy local que conecta no IP conferido) |
+| M7 | média | Revisão do commit (F11.06) só olha o `executar_comando` e falha aberta (`iniciar_processo_bg`, `cmd /c git commit`, `--git-dir`) | `agent.rs`, `commit_review.rs` | **corrigido no #316** (toda ferramenta de comando; commit sem revisão pede cartão) |
+| M8 | média | Audit guarda até 500 caracteres de argumento sem mascarar PEM, `Bearer`, URL com senha; `consultar_audit_log` (leitura) devolve argumentos de todas as sessões e projetos | `audit.rs`, `tools/ops_tools.rs` | **corrigido no #319** (núcleo; PEM, Bearer, senha em URL; `consultar_audit_log` só com nomes) |
+| M9 | média | Pânico não corta o chat com provedores na nuvem, a busca por embeddings nem o Telegram, embora o `/panico` diga "corta rede" | `agent.rs`, `orion-store/src/search.rs` | **corrigido no #315** (escolha do Antônio: só o modelo local responde; busca só por palavra; Telegram só aceita `/panico`) |
 | B1 | baixa | netguard aceitava NAT64 (`64:ff9b::7f00:1`), 6to4 e site-local; com proxy, o IP conferido não era o usado | `orion-ai/src/netguard.rs` | #307 |
 | B2 | baixa | `ORION_HOST=0`, `0.0`, `::0` escutavam em todas as interfaces sem `ORION_ALLOW_PUBLIC_BIND` | `config.rs` | #307 |
 | B3 | baixa | yt-dlp, ffmpeg e o git do painel herdavam variáveis com segredo | `media_transcribe.rs`, `janela_trabalho.rs` | #307, #305 |
 | B4 | baixa | `iniciar_vigilancia_pasta` sem caminho declarado; `converter_arquivo` lia origem secreta sem cartão; gravar em `.git`, `.vscode`, `.hta`, `.url`, `.scf` não confirmava | `classes.rs`, `engine.rs`, `paths.rs` | #310 |
-| B5 | baixa | Resultado de ferramenta MCP não contamina a sessão por padrão (`external: false`) | `mcp_client.rs` | **pendente** (mudar o padrão mistura com o registro de saídas) |
-| B6 | baixa | Pânico não corta ferramentas de escrita que usam rede (`notificar_celular`, `gerar_imagem`) | `agent.rs` | **pendente** |
-| B7 | baixa | `delegar` repassa às CLIs variáveis com segredo que não começam por `ORION_` | `orion-ai/src/delegate.rs` | **pendente** de propósito: a CLI do Claude pode usar `CLAUDE_CODE_OAUTH_TOKEN` |
+| B5 | baixa | Resultado de ferramenta MCP não contamina a sessão por padrão (`external: false`) | `mcp_client.rs` | **corrigido no #314** (contamina por padrão; `confiavel: true` desliga) |
+| B6 | baixa | Pânico não corta ferramentas de escrita que usam rede (`notificar_celular`, `gerar_imagem`) | `agent.rs` | **corrigido no #314** |
+| B7 | baixa | `delegar` repassa às CLIs variáveis com segredo que não começam por `ORION_` | `orion-ai/src/delegate.rs` | **corrigido no #314** (só o login das próprias CLIs passa) |
 | I1 | info | `executar_skill_script` roda os `scripts/` de skill revisada; o `REGRAS.md` diz que `scripts/` nunca roda | `extensions/skill_runtime.rs` | decidir: código ou texto |
 | I2 | info | 16 classes sem ferramenta (`ler_emails`, `criar_enxame`...) | `classes.rs` | inofensivo; limpar |
 | I3 | info | `approval_ttl_s` sem teto (a REGRAS diz 10 min) e no relógio de parede | `config.rs` | registrar |
@@ -75,7 +75,7 @@ Duas leituras independentes do código, uma do motor (`orion-policy` e onde ele 
 | `exec` | sem comando confirma sempre; com comando, lista positiva; pasta bloqueada confirma todo shell | ok (A2, M3, M4 fechados) |
 | `destructive` | confirma sempre (só a autorização persistente dispensa, como a REGRAS diz) | ok |
 | ferramenta sem registro ou sem classe | negada | ok |
-| `external` (contaminação) | marca a sessão; sobrevive a reinício pelo `taint:<sessão>` | ok (M1 fechado; B5 pendente) |
+| `external` (contaminação) | marca a sessão; sobrevive a reinício pelo `taint:<sessão>` | ok (M1 fechado; B5 no #314) |
 | `egress` | com sessão contaminada confirma, com a URL inteira | ok |
 | `require_confirmation` | confirma sempre fora da autorização persistente | ok |
 | aprovações | sessão, hash dos argumentos, vínculo, uso único, prazo; o modelo não chega ao `decide` | ok |
