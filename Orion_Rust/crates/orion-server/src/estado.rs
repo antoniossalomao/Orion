@@ -254,6 +254,25 @@ fn local_gateway(settings: &Settings, timeout: f64) -> Option<ChatGateway> {
     ChatGateway::new(vec![local(settings, timeout)]).ok().map(|g| install_local_backend(g, settings))
 }
 
+/// Liga no gateway o corte do pânico: enquanto `panico()` for verdade, a nuvem sai da fila e só o
+/// modelo deste computador responde; sem ele, o Orion não responde até sair do pânico
+/// (REGRAS.md: pânico é corte) (F27.01).
+pub fn cortar_nuvem_no_panico(g: &ChatGateway, panico: impl Fn() -> bool + Send + Sync + 'static) {
+    *g.so_local.lock() = Some(Arc::new(panico));
+}
+
+/// O pânico, lido do banco, para os comandos da CLI que chamam o modelo. Banco que não abre conta
+/// como pânico (falha fechada, como o estado corrompido em `Modos`).
+pub fn panico_no_banco(s: &Settings) -> bool {
+    if !s.db_path().exists() {
+        return false;
+    }
+    match orion_core::dbopen::open_store(&s.db_path()) {
+        Ok(store) => orion_core::modos::Modos::new(Arc::new(store), "", None).panico(),
+        Err(_) => true,
+    }
+}
+
 pub fn gateway_from_settings(settings: &Settings) -> Option<ChatGateway> {
     let mut eps = endpoints_dos_provedores(settings, None);
     if !settings.gateway_url.is_empty() && !settings.gateway_model.is_empty() {
@@ -798,6 +817,8 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         // orçamento diário por provedor (`limite_dia`): fim da fila
         let c = custos.clone();
         *g.orcamento.lock() = Some(Arc::new(move |ep: &Endpoint| c.no_orcamento(&ep.provedor)));
+        let m = modos.clone();
+        cortar_nuvem_no_panico(g, move || m.panico());
     }
     crate::appmode::progress("Carregando o vault e as ferramentas…");
     let biblioteca = Arc::new(Library::new(memory.clone(), settings.data_dir.join("resultados")));

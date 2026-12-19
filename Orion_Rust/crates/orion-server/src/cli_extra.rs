@@ -419,6 +419,8 @@ fn propor_da_nota(s: &Settings, nota: &std::path::Path, sim: bool, store: Arc<St
         println!("nenhuma proposta foi pedida");
         return Ok(0);
     }
+    let m = orion_core::modos::Modos::new(store.clone(), "", None);
+    crate::estado::cortar_nuvem_no_panico(&gw, move || m.panico());
     orion_ai::saidas::definir_destino(Some(orion_ai::saidas::destino_store(store.clone())));
     let texto = String::from_utf8_lossy(&std::fs::read(nota)?).into_owned();
     let itens = rt.block_on(orion_core::propostas::extrair(&gw, &texto));
@@ -694,6 +696,8 @@ pub fn evolve_prompt(s: &Settings, rounds: usize, sim: bool) -> anyhow::Result<i
         println!("nada foi enviado");
         return Ok(1);
     }
+    let panico = crate::estado::panico_no_banco(s);
+    crate::estado::cortar_nuvem_no_panico(&gw, move || panico);
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
     let archive = rt.block_on(orion_core::memory::evolve::evolve(&gw, None, rounds));
     println!("{}", orion_core::memory::evolve::report(&archive));

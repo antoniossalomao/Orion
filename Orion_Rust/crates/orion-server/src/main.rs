@@ -142,7 +142,7 @@ enum Cmd {
         #[arg(long)]
         stdin: bool,
     },
-    /// Modo pânico: corta rede, execução, tela e escuta (só sai com --sair).
+    /// Modo pânico: corta nuvem, rede, execução, tela e escuta (só sai com --sair).
     Panico {
         #[arg(long)]
         sair: bool,
@@ -429,7 +429,7 @@ fn modos(s: &Settings, cmd: &Cmd) -> anyhow::Result<i32> {
         },
         Cmd::Panico { .. } => {
             m.entrar_panico("cli")?;
-            println!("MODO PÂNICO LIGADO: ferramentas de rede e de execução cortadas, memória da tela, escuta e jobs de rede parados. Nada volta sozinho: `orion panico --sair`.");
+            println!("MODO PÂNICO LIGADO: nuvem, rede e execução cortadas (só o modelo local responde), memória da tela, escuta e jobs de rede parados. Nada volta sozinho: `orion panico --sair`.");
         }
         Cmd::NaoPerturbe { sair: true, .. } => {
             m.desligar_nao_perturbe()?;

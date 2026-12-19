@@ -268,7 +268,7 @@ impl Store {
 
     /// Gera vetores dos itens ainda sem vetor. Devolve quantos foram feitos.
     pub fn embed_pending(&self, lote: i64) -> Result<usize> {
-        let Some(emb) = self.embedder.clone() else { return Ok(0) };
+        let Some(emb) = self.embedder_ativo() else { return Ok(0) };
         let mut feitos = 0;
         for (tabela, kind) in [("facts", "fact"), ("chunks", "chunk")] {
             loop {
