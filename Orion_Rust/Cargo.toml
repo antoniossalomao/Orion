@@ -24,7 +24,9 @@ tempfile = "3"
 libc = "0.2"
 jiff = "0.2"
 unicode-normalization = "0.1"
-serde_yaml = "0.9"
+# serde_norway: o mesmo serde_yaml 0.9 (mesma API), mantido e sobre o unsafe-libyaml-norway; o serde_yaml
+# original foi abandonado e puxava o unsafe-libyaml sem manutenção (RUSTSEC-2024-0449, F26.04)
+serde_yaml = { package = "serde_norway", version = "0.9" }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 dirs = "6"
 orion-ai = { path = "crates/orion-ai" }
