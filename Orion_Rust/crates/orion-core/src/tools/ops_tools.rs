@@ -191,7 +191,10 @@ pub fn ops_tools(ops: Arc<Operations>) -> Vec<Tool> {
                     "quando": chrono::DateTime::from_timestamp(r["ts"].as_f64().unwrap_or(0.0) as i64, 0)
                         .unwrap_or_default().with_timezone(&chrono::Local).format("%d/%m %H:%M:%S").to_string(),
                     "ferramenta": r["tool"], "decisao": r["action"], "risco": r["risk"], "motivo": r["reason"],
-                    "contaminada": r["tainted"].as_i64().unwrap_or(0) != 0, "args": r["args"],
+                    // só os nomes dos argumentos: o audit junta todas as sessões e projetos, e o
+                    // resultado vai ao modelo, que pode ser de nuvem (F27.01); os argumentos ficam no banco, no PC
+                    "contaminada": r["tainted"].as_i64().unwrap_or(0) != 0,
+                    "campos": r["args"].as_object().map(|m| m.keys().cloned().collect::<Vec<_>>()).unwrap_or_default(),
                 })).collect::<Vec<_>>()}))
             },
         ),
