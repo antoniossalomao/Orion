@@ -915,6 +915,10 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
             o.desktop.extend(desktop::desktop_tools(60.0, 8000));
             o.desktop.extend(fs_tools::fs_tools(vault_das_ferramentas.clone()));
             o.desktop.extend(system_tools::system_tools(15.0));
+            {
+                let m = modos.clone();
+                o.desktop.extend(system_extra::system_extra_tools(Arc::new(move || m.panico())));
+            }
             o.desktop.extend(documents::document_tools(vault_das_ferramentas));
             o.desktop.extend(media::media_tools(15.0));
             o.desktop.extend(spotify::spotify_tools(settings.spotify_focus.clone()));
