@@ -211,7 +211,7 @@ pub struct Settings {
     pub tone_custom: String,
     pub jobs_enabled: bool,
     pub jobs_tick_s: f64,
-    /// ORION_GAME_MODE: detecção automática do modo jogo (F25.05). Ligada por padrão; só olha o executável
+    /// ORION_GAME_MODE: detecção automática do modo jogo (F25.05). Desligada por padrão; ligada, só olha o executável
     /// da janela em foco e se ela cobre a tela, sem gravar nada.
     pub game_mode: bool,
     /// ORION_GAME_PROCESSES: executáveis que contam como jogo, separados por vírgula (ex.: factorio.exe).
@@ -646,7 +646,7 @@ impl Settings {
             tone_custom: e.s("tone_custom", "").trim().to_string(),
             jobs_enabled: e.b("jobs_enabled", true)?,
             jobs_tick_s: e.num("jobs_tick_s", 30.0f64, Some(1.0), None)?,
-            game_mode: e.b("game_mode", true)?,
+            game_mode: e.b("game_mode", false)?,
             game_processes: e.str_list("game_processes", vec![], ',')?,
             backup_dir: e.path_opt("backup_dir"),
             backup_keep: e.num("backup_keep", 7usize, Some(1), None)?,
@@ -832,6 +832,8 @@ mod tests {
         assert!(!s.desktop_tools && !s.web_tools && !s.subtitles && !s.presence_enabled && !s.presence_camera && !s.nuvem);
         // F26.02: PR automático só com o seu sim
         assert!(!s.automelhoria_prs);
+        // F25.05: detecção do modo jogo só com o seu sim (decisão de 19/12/2026)
+        assert!(!s.game_mode);
         assert_eq!((s.automelhoria_agente.as_str(), s.automelhoria_max_prs), ("claude", 3));
         assert_eq!(s.host, "127.0.0.1");
         assert!(crate::visao_cli::ordem(&s.vision_order).contains(&"vision".to_string()));
