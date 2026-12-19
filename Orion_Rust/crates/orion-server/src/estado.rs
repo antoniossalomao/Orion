@@ -109,6 +109,8 @@ pub struct AppState {
     pub desktop_wake: Arc<std::sync::atomic::AtomicBool>,
     /// Opções que a recarga de configurações muda sem reiniciar (F07.08).
     pub live: Arc<LiveConfig>,
+    /// F26.05: automelhoria de inteligência (parâmetros do roteador e da busca, com histórico).
+    pub aprendizado: Arc<orion_core::learning::Learner>,
 }
 
 /// Limites da voz lidos a cada uso, para valerem na hora da recarga (F07.08). Só entra o que é lido a cada sessão ao vivo;
@@ -790,6 +792,12 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         ))
     });
     let live = Arc::new(LiveConfig::from_settings(&settings));
+    // F26.05 (ADR 0010): a versão ativa dos parâmetros vale desde o primeiro turno
+    let aprendizado = Arc::new(orion_core::learning::Learner::new(memory.clone()));
+    if !settings.self_tuning {
+        let _ = aprendizado.set_ligado(false);
+    }
+    aprendizado.carregar();
     let mut agent = None;
     let mut delegator = None;
     let mut processos = None;
@@ -897,6 +905,12 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         a.modos = Some(modos.clone());
         a.custos = Some(custos.clone());
         a.compactor = compactor_from_settings(&settings, memory.clone());
+        a.aprendizado = Some(aprendizado.live.clone());
+        {
+            // a rodada cede à conversa e para em pânico (F26.03)
+            let (conversa, modos) = (a.conversa.clone(), modos.clone());
+            aprendizado.set_parada(Arc::new(move || conversa.conversando() || modos.panico()));
+        }
         // F04.09: ModernBERT local quando os pesos estão instalados; senão, a heurística (e o aviso diz por quê).
         let (injection, load_status) = orion_core::injection_onnx::guard(settings.injection_model.as_deref());
         match load_status {
@@ -1176,7 +1190,8 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
             .com_custos(custos.clone())
             .com_modos(modos.clone())
             .com_downloads(downloads.clone())
-            .com_historicos(historicos.clone());
+            .com_historicos(historicos.clone())
+            .com_aprendizado(aprendizado.clone());
         if let Some(a) = &agenda_briefing {
             j = j.com_agenda(a.clone());
         }
@@ -1376,6 +1391,7 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         escuta,
         desktop_wake,
         live,
+        aprendizado,
         settings,
         memory,
         policy,

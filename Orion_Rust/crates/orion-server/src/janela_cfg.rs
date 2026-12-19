@@ -157,6 +157,9 @@ pub async fn valores(api: &Api, dados: &Path, saved: &Value, v: &mut Map<String,
     if let Ok(voz) = api.get("/voz/estado").await {
         v.insert("voz.estado".into(), linhas_voz(&voz));
     }
+    if let Ok(a) = api.get("/aprendizado").await {
+        valores_aprendizado(&a, v);
+    }
     let (total, partes) = memoria();
     if total > 0 {
         v.insert("sys.ram".into(), json!(mb(total)));
@@ -232,12 +235,104 @@ pub async fn acao(api: &Api, dados: &Path, name: &str, arg: &Value) -> Option<Re
         "avatar.pick" => trocar_avatar(dados).await,
         "face.enroll" => api.post("/resources/face/enroll", json!({})).await.map(|r| json!(format!("Rosto cadastrado com {} fotos.", r["samples"].as_i64().unwrap_or(0)))),
         "face.delete" => api.post("/resources/face/delete", json!({})).await.map(|_| json!("Rosto apagado deste computador.")),
+        "aprendizado.rodar" => rodar_aprendizado(api).await,
+        "aprendizado.versoes" => api.get("/aprendizado").await.map(|a| json!({"pick": escolha_versoes(&a)})),
+        "aprendizado.voltar" => voltar_aprendizado(api, s(arg, "id")).await,
         "pastas.confiar" => adicionar_pasta(api, dados, Lista::Confiaveis).await,
         "pastas.bloquear" => adicionar_pasta(api, dados, Lista::Bloqueadas).await,
         "pastas.desconfiar" => remover_pasta(api, Lista::Confiaveis, s(arg, "id")).await,
         "pastas.desbloquear" => remover_pasta(api, Lista::Bloqueadas, s(arg, "id")).await,
         _ => return None,
     })
+}
+
+// ── automelhoria de inteligência (F26.05) ──────────────────────────────
+
+fn data_curta(em: f64) -> String {
+    chrono::DateTime::from_timestamp(em as i64, 0)
+        .map(|d| d.with_timezone(&chrono::Local).format("%d/%m %H:%M").to_string())
+        .unwrap_or_default()
+}
+
+fn pontos(n: &Value) -> String {
+    n["geral"].as_f64().map(|g| format!("{:.1}", g * 100.0).replace('.', ",")).unwrap_or_else(|| "?".into())
+}
+
+/// Interruptor, nota atual e as últimas rodadas e versões, mais novas primeiro.
+pub fn valores_aprendizado(a: &Value, v: &mut Map<String, Value>) {
+    v.insert("aprendizado.ligado".into(), json!(a["ligado"].as_bool().unwrap_or(true)));
+    let rodadas = a["rodadas"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    if let Some(ultima) = rodadas.last() {
+        let nota = if ultima["aplicada"].is_null() { &ultima["antes"] } else { &ultima["candidato"] };
+        v.insert("aprendizado.nota".into(), json!(pontos(nota)));
+    }
+    let ativa = a["ativa"].as_u64().unwrap_or(0);
+    let mut linhas: Vec<Value> = vec![];
+    for r in rodadas.iter().rev().take(5) {
+        let (titulo, badge, tone) = match r["aplicada"].as_u64() {
+            Some(n) => (format!("{}: ajuste aplicado, versão {n}", data_curta(r["em"].as_f64().unwrap_or(0.0))), format!("{} → {}", pontos(&r["antes"]), pontos(&r["candidato"])), "ok"),
+            None => (format!("{}: nada mudou", data_curta(r["em"].as_f64().unwrap_or(0.0))), pontos(&r["antes"]), "plain"),
+        };
+        let desc = format!(
+            "{} · {} casos aprendidos e {} fixos",
+            s(r, "motivo"),
+            r["casos_aprendidos"].as_u64().unwrap_or(0),
+            r["casos_fixos"].as_u64().unwrap_or(0)
+        );
+        linhas.push(json!({"title": titulo, "desc": desc, "badge": badge, "tone": tone}));
+    }
+    if ativa > 0 {
+        if let Some(ver) = a["versoes"].as_array().and_then(|l| l.iter().find(|x| x["numero"].as_u64() == Some(ativa))) {
+            let mudancas: Vec<&str> = ver["mudancas"].as_array().map(|m| m.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+            linhas.insert(0, json!({"title": format!("Em uso: versão {ativa}"), "desc": mudancas.join("; "), "badge": "ativa", "tone": "ok"}));
+        }
+    }
+    v.insert("aprendizado.historico".into(), json!(linhas));
+}
+
+async fn rodar_aprendizado(api: &Api) -> Result<Value, String> {
+    let r = api.post("/aprendizado/rodar", json!({})).await?;
+    let toast = match r["aplicada"].as_u64() {
+        Some(n) => format!("Ajuste aplicado (versão {n}): nota {} → {}.", pontos(&r["antes"]), pontos(&r["candidato"])),
+        None => format!("Nada mudou: {}.", s(&r, "motivo")),
+    };
+    let mut values = Map::new();
+    if let Ok(a) = api.get("/aprendizado").await {
+        valores_aprendizado(&a, &mut values);
+    }
+    Ok(json!({"toast": toast, "values": values}))
+}
+
+/// Versões para escolher, mais novas primeiro, e o padrão no fim. A versão em uso não entra.
+pub fn escolha_versoes(a: &Value) -> Value {
+    let ativa = a["ativa"].as_u64().unwrap_or(0);
+    let mut itens: Vec<Value> = a["versoes"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
+        .iter()
+        .rev()
+        .filter(|x| x["numero"].as_u64() != Some(ativa))
+        .map(|x| {
+            let mudancas: Vec<&str> = x["mudancas"].as_array().map(|m| m.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+            json!({"id": x["numero"].to_string(), "title": format!("Versão {} ({})", x["numero"], data_curta(x["criada_em"].as_f64().unwrap_or(0.0))), "desc": mudancas.join("; ")})
+        })
+        .collect();
+    if ativa != 0 {
+        itens.push(json!({"id": "0", "title": "Padrão", "desc": "Os valores de fábrica do roteador e da busca"}));
+    }
+    json!({"title": "Voltar a uma versão", "then": "aprendizado.voltar", "items": itens})
+}
+
+async fn voltar_aprendizado(api: &Api, id: &str) -> Result<Value, String> {
+    let versao: u32 = id.parse().map_err(|_| "Versão inválida.".to_string())?;
+    let v = api.post("/aprendizado/voltar", json!({"versao": versao})).await?;
+    let mut values = Map::new();
+    if let Ok(a) = api.get("/aprendizado").await {
+        valores_aprendizado(&a, &mut values);
+    }
+    let alvo = if versao == 0 { "o padrão".to_string() } else { format!("a versão {versao}") };
+    Ok(json!({"toast": format!("Voltei para {alvo} (registrada como versão {}).", v["numero"]), "values": values}))
 }
 
 /// O cliente HTTP mostra 403 como "acesso negado"; aqui o 403 vem da senha confirmada no diálogo.

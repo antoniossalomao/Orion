@@ -241,6 +241,8 @@ pub struct Settings {
     pub rerank: bool,
     /// Esquecimento suave das conversas na busca (REGRAS.md: conversa antiga pesa menos, nada some).
     pub memory_soft_forgetting: bool,
+    /// F26.05: `ORION_AUTOMELHORIA_INTELIGENCIA=0` desliga a automelhoria de inteligência ao subir.
+    pub self_tuning: bool,
     pub rerank_model_dir: String,
     pub screen_exclude_apps: String,
     pub embed_api_key: String,
@@ -642,6 +644,7 @@ impl Settings {
             ocr_langs: e.s("ocr_langs", "por+eng"),
             rerank: e.b("rerank", false)?,
             memory_soft_forgetting: e.b("memory_soft_forgetting", false)?,
+            self_tuning: e.b("automelhoria_inteligencia", true)?,
             rerank_model_dir: e.s("rerank_model_dir", ""),
             screen_exclude_apps: e.s("screen_exclude_apps", "KeePassXC;1Password;Bitwarden;KeePass;LastPass;Authy"),
             embed_api_key: e.s("embed_api_key", ""),

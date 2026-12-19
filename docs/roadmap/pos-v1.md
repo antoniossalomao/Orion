@@ -196,6 +196,7 @@ M1 (v1 Base) ──► M2 (Trabalho & Código: F11-F13)
 - [ ] **F26.02** Criação automatizada de branches e Pull Requests pelo Orion com execução de suíte de testes locais.
 - [ ] **F26.03** Interrupção obrigatória de qualquer processo de automelhoria caso o usuário necessite dos recursos da máquina.
 - [ ] **F26.04** Auditoria contínua de dependências e sugestão de refatorações de segurança.
+- [x] **F26.05** Automelhoria de inteligência (19/12/2026, ADR 0010): o roteador por tipo de tarefa e os pesos da busca da memória se ajustam com o uso, medidos por avaliação local (casos fixos + casos tirados de 👍, pedidos refeitos e `#pesado`/`#rapido`), só entrando o ajuste que melhora a validação sem piorar nenhum caso; histórico versionado e reversível em Configurações › Modelos e `orion inteligencia`. Falta: aceite no Windows com o banco real; ligar as propostas (`learning::propostas`) à fila da F26.01 quando ela entrar; mudança de prompt continua por diff aprovado.
 
 ---
 
