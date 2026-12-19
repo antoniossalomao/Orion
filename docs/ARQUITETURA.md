@@ -237,6 +237,7 @@ As chamadas dos provedores, serviços, ferramentas e canais gravam uma linha em 
 | Pesquisa na web (Brave ou Google, conforme o provedor) | Só o nome do produto cadastrado no monitor de preço | Opt-in (`ORION_WEB_TOOLS`) e cota gratuita; o preço que volta é guardado |
 | Base do RustSec (pelo `cargo audit`) e índice do crates.io (pelo `cargo outdated`) | Varredura da automelhoria (F26.01): baixa dados públicos de vulnerabilidades e versões; nada do Antônio sobe | Automelhoria ligada, repositório configurado, ferramenta instalada e computador livre (F26.03); cada uso vai ao registro de saídas |
 | api.github.com (F26.01) | Anotações do CI do commit atual do repositório do Orion, para a fila de automelhoria (só leitura) | Automelhoria ligada; o mesmo token da aba GitHub (D06) |
+| 1.1.1.1 e 8.8.8.8 (porta 443) e o DNS do sistema | `diagnosticar_rede` (F25.08): só abre e fecha uma conexão TCP para medir o tempo e resolve `www.google.com`; nenhum dado vai junto | Pedido no chat, com as ferramentas do computador ligadas; fora no pânico; cada tentativa vai ao registro de saídas |
 
 Não saem do computador: finanças, rosto, rótulos de objetos, presença, detecção local e legenda ao vivo.
 

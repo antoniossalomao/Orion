@@ -2,6 +2,17 @@
 
 > Registro histórico, por data, do que entrou no Orion. Era o começo do antigo `ORION.md`. O estado atual fica em [ORION.md](../ORION.md); as notas por versão, no [CHANGELOG](../../CHANGELOG.md).
 
+## F25 inteira: Spotify, modo jogo e 19 ferramentas de utilidade — 19/12/2026
+
+Pedido do Antônio: a F25 "completa e detalhada", com "várias ferramentas pra tudo que der". Cinco PRs de código, sem merge, cada um com testes e o check do Windows:
+
+- **#317, Spotify (F25.04):** `spotify` controla o app instalado sem conta nem rede. No Windows, `WM_APPCOMMAND` vai só para a janela do `Spotify.exe` (as teclas de mídia globais iam para qualquer player) e a música vem do título da janela. Link e URI por lista fechada; busca codificada byte a byte. Trilha de foco com tempo.
+- **#318, modo jogo (F25.05):** `modo_jogo.rs` olha só o executável da janela em foco e se ela cobre o monitor. Ligado: não perturbe, fundo cedendo (`Preempcao::deve_ceder`), `Reason::Game` na pausa da automelhoria, jobs pesados adiados (o `devido` fica para depois e roda logo que o jogo acaba) e RAM dos processos do Orion aparada. No caminho, achado e corrigido: a pausa da F26.03 lia o pânico como `"1"`/`"true"`, mas o `meta` guarda JSON.
+- **#321, sistema:** áudio (Core Audio), energia, desligar com atraso, processos (encerrar só com pid e nome batendo), rede com destinos fixos, timer e ficha da máquina. Programas do sistema saem da `System32`.
+- **#322, arquivos:** busca, grandes, duplicados por SHA-256, renomear em lote, zip e limpeza do temporário. As varreduras recebem as pastas bloqueadas e pulam; um teste pegou um caso em que renomear sobrescreveria um arquivo que estava no filtro mas não mudava.
+- **#323, PDF, imagem e mídia:** juntar PDF levando os atributos herdados de cada página, imagem em lote, ffmpeg com tempo em formato fechado e `-n`, gravação de tela local.
+- A parte do Windows de cada arquivo foi conferida com `cargo clippy --target x86_64-pc-windows-msvc` num crate de conferência antes do CI. Nenhuma foi testada num Windows de verdade.
+
 ## Automelhoria: fila com evidência e pausa obrigatória (F26.01, F26.03) — 19/12/2026
 
 Pedido do Antônio: a M9 inteira, com a automelhoria "muito bem feita e o mais precisa possível", cobrindo código, ferramentas, front end, segurança, desempenho, limpeza, dependências e backend; a inteligência é tarefa separada que usa esta fila. Desenho na ADR 0010.
