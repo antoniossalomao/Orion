@@ -100,6 +100,8 @@ impl Speaker for EdgeSpeaker {
             let voice = self.voice.clone();
             let timeout = self.timeout_s;
             tokio::task::spawn_blocking(move || {
+                // F27.02: o edge-tts manda o texto para a Microsoft
+                orion_ai::rede::exigir_online("a fala pelo edge-tts").map_err(|e| SpeakError(e.to_string()))?;
                 let Some(exe) = which("edge-tts") else {
                     return Err(SpeakError("edge-tts não está instalado".into()));
                 };

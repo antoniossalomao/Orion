@@ -54,6 +54,10 @@ pub struct UpdateConfig {
     /// Chave pública minisign (texto do `.pub` ou só a linha base64).
     #[serde(default)]
     pub public_key: Option<String>,
+    /// Modo offline do Orion (F27.02): a tarefa diária não confere o feed. O Orion grava este campo
+    /// ao abrir, conforme `ORION_OFFLINE`; o atualizador roda em outro processo e lê daqui.
+    #[serde(default)]
+    pub offline: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -194,6 +198,9 @@ pub fn baixar_release(feed_url: &str, public_key: &str, fetch: &dyn Fetch, desti
 }
 
 pub fn check(config: &UpdateConfig, app_dir: &Path, fetch: &dyn Fetch, apply: bool) -> Result<Outcome> {
+    if config.offline {
+        return Err(UpdateError::NotConfigured("modo offline: o Orion não confere atualização"));
+    }
     let url = config.feed_url.as_deref().ok_or(UpdateError::NotConfigured("sem feed_url"))?;
     let key = config.public_key.as_deref().ok_or(UpdateError::NotConfigured("sem chave pública (recusa atualizar sem verificar)"))?;
     let feed = buscar_feed(url, key, fetch)?;

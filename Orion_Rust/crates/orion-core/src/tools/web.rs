@@ -199,6 +199,9 @@ fn web_tools_basicas(o: WebOpcoes) -> Vec<Tool> {
                 let o = o1.clone();
                 let c = cliente(15);
                 async move {
+                    if let Err(e) = orion_ai::rede::exigir_online("a internet") {
+                        return Ok(json!({"erro": e.to_string()})); // F27.02
+                    }
                     let pedido = a.s_or("cidade", "");
                     let nome = if pedido.trim().is_empty() { o.cidade_padrao.clone() } else { pedido.trim().to_string() };
                     let mut m = saidas::medir("open-meteo", "weather", "", nome.len(), "texto");
@@ -257,6 +260,9 @@ fn web_tools_basicas(o: WebOpcoes) -> Vec<Tool> {
                 let o = o2.clone();
                 let c = cliente(20);
                 async move {
+                    if let Err(e) = orion_ai::rede::exigir_online("a internet") {
+                        return Ok(json!({"erro": e.to_string()})); // F27.02
+                    }
                     let Some(chave) = (o.brave_key)() else { return Ok(json!({"erro": "sem chave do Brave Search (ORION_BRAVE_API_KEY)"})) };
                     let consulta: String = a.s("query")?.trim().chars().take(400).collect();
                     if consulta.is_empty() {
@@ -312,6 +318,9 @@ fn web_tools_basicas(o: WebOpcoes) -> Vec<Tool> {
                 let o = o3.clone();
                 let c = cliente(90);
                 async move {
+                    if let Err(e) = orion_ai::rede::exigir_online("a internet") {
+                        return Ok(json!({"erro": e.to_string()})); // F27.02
+                    }
                     let Some(pasta) = o.image_dir.clone() else { return Ok(json!({"erro": "geração de imagem desligada neste Orion"})) };
                     let externo = matches!(o.image_provider.as_str(), "stability" | "pollinations");
                     let chave = if externo { orion_ai::secrets::get_secret(&orion_ai::provedores::chave_env(&o.image_provider)) } else { (o.image_key)() };
@@ -399,6 +408,9 @@ fn web_tools_basicas(o: WebOpcoes) -> Vec<Tool> {
                 let o = o4.clone();
                 let c = cliente(45);
                 async move {
+                    if let Err(e) = orion_ai::rede::exigir_online("a internet") {
+                        return Ok(json!({"erro": e.to_string()})); // F27.02
+                    }
                     let Some(chave) = (o.search_key)() else {
                         return Ok(json!({"erro": "sem chave de API de busca (ORION_SEARCH_API_KEY ou ORION_EMBED_API_KEY)"}));
                     };

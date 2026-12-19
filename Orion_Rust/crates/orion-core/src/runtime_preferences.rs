@@ -19,7 +19,13 @@ macro_rules! preferences {
         pub struct RuntimePreferences { $(pub $field: $kind,)* }
         impl RuntimePreferences {
             pub fn from_settings(settings: &Settings) -> Self { Self { $($field: settings.$field.clone(),)* } }
-            pub fn apply(&self, settings: &mut Settings) { $(settings.$field = self.$field.clone();)* }
+            pub fn apply(&self, settings: &mut Settings) {
+                $(settings.$field = self.$field.clone();)*
+                // F27.02: o que foi ligado em Configurações não fura o modo offline
+                if settings.offline {
+                    settings.aplicar_offline();
+                }
+            }
         }
     }
 }

@@ -77,6 +77,9 @@ impl Profile {
         s.backup_keep = 7;
         s.telegram_allowed_users = self.telegram_users.clone();
         s.telegram_2fa = self.telegram_2fa;
+        if s.offline {
+            s.aplicar_offline(); // F27.02
+        }
     }
 
     /// Preferências são dados delimitados; não substituem a persona protegida.

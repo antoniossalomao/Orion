@@ -62,6 +62,9 @@ pub async fn listar(_: Admin, State(st): State<Estado>) -> Json<Value> {
 }
 
 pub async fn baixar(_: Admin, State(st): State<Estado>, Path(id): Path<String>) -> ApiResult<(axum::http::StatusCode, Json<Value>)> {
+    if let Err(e) = orion_ai::rede::exigir_online("o download de modelos") {
+        return erro(503, e.to_string()); // F27.02
+    }
     let Some(a) = orion_local::catalog::find(&id) else { return erro(404, "modelo desconhecido") };
     let dir = pasta(&st);
     if dir.join(&a.filename).metadata().is_ok_and(|m| m.len() == a.bytes) {
@@ -110,6 +113,9 @@ pub async fn baixar(_: Admin, State(st): State<Estado>, Path(id): Path<String>) 
 /// Instala de uma vez o motor de visão (ONNX Runtime, DirectML e os modelos de mão, rosto e objetos), por
 /// pedido seu no módulo de câmera. Cada peça confere tamanho e SHA-256 do catálogo fixado.
 pub async fn baixar_visao(_: Admin, State(_st): State<Estado>) -> ApiResult<(axum::http::StatusCode, Json<Value>)> {
+    if let Err(e) = orion_ai::rede::exigir_online("o download de modelos") {
+        return erro(503, e.to_string()); // F27.02
+    }
     const ID: &str = "visao";
     let Some(dir) = orion_core::vision_runtime::runtime_dir() else { return erro(409, "pasta dos recursos de visão indisponível") };
     {

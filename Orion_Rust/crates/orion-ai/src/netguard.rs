@@ -82,6 +82,8 @@ pub async fn validar(u: &str) -> Result<Destino, UrlBloqueada> {
         let e = if p.scheme().is_empty() { "vazio".to_string() } else { format!("'{}'", p.scheme()) };
         return Err(UrlBloqueada(format!("esquema não permitido: {e} (use http/https)")));
     }
+    // F27.02: no modo offline, nem o DNS é consultado
+    crate::rede::exigir_url(p.as_str()).map_err(|e| UrlBloqueada(e.to_string()))?;
     if !p.username().is_empty() || p.password().is_some() {
         return Err(UrlBloqueada("URL com usuário/senha embutidos".into()));
     }

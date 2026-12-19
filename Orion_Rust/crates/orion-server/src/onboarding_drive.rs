@@ -7,6 +7,7 @@ use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 pub async fn connect(body: Value) -> anyhow::Result<Value> {
+    orion_ai::rede::exigir_online("o backup no Google Drive")?; // F27.02
     let client_id = body["client_id"].as_str().unwrap_or("");
     let client_secret = zeroize::Zeroizing::new(body["client_secret"].as_str().unwrap_or("").to_string());
     ensure!(
@@ -121,6 +122,7 @@ pub async fn connect(body: Value) -> anyhow::Result<Value> {
 }
 
 pub async fn upload(path: &std::path::Path) -> anyhow::Result<()> {
+    orion_ai::rede::exigir_online("o backup no Google Drive")?; // F27.02
     let credential = zeroize::Zeroizing::new(orion_ai::secrets::get_secret("ORION_DRIVE_OAUTH").context("Google Drive não conectado")?);
     let credential: Value = serde_json::from_str(&credential)?;
     let client = reqwest::Client::builder()
@@ -192,6 +194,7 @@ pub async fn upload(path: &std::path::Path) -> anyhow::Result<()> {
 /// cifrado (só a senha ou a recuperação abrem) e nada é aplicado sozinho: a restauração segue o fluxo
 /// existente, em outra pasta (REGRAS.md: nada sai em claro; aprovação só por canal autenticado).
 pub async fn pull_latest(folder: &std::path::Path) -> anyhow::Result<std::path::PathBuf> {
+    orion_ai::rede::exigir_online("o backup no Google Drive")?; // F27.02
     let credential = zeroize::Zeroizing::new(orion_ai::secrets::get_secret("ORION_DRIVE_OAUTH").context("Google Drive não conectado")?);
     let credential: Value = serde_json::from_str(&credential)?;
     let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(300)).redirect(reqwest::redirect::Policy::none()).build()?;

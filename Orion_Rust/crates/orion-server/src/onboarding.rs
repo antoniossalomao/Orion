@@ -352,6 +352,7 @@ pub async fn test_connection(body: Value) -> Result<Value, String> {
     if key.is_empty() || key.len() > 16384 || key.contains(['\r', '\n']) {
         return Err("informe uma chave válida".into());
     }
+    orion_ai::rede::exigir_online("o teste da chave").map_err(|e| e.to_string())?; // F27.02
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(15))
         .redirect(reqwest::redirect::Policy::none())

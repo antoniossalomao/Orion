@@ -372,8 +372,29 @@ fn discover_model(settings: &Settings, kind: &str) -> Option<std::path::PathBuf>
     None
 }
 
+/// O atualizador é outro processo (tarefa diária do Windows) e lê o `update.json` da pasta de dados:
+/// o modo offline vai para lá também (F27.02). Sem `update.json` (rodando do repositório), nada a fazer.
+pub fn marcar_offline_no_atualizador(data_dir: &std::path::Path, offline: bool) {
+    let arquivo = data_dir.join("update.json");
+    let Ok(bytes) = std::fs::read(&arquivo) else { return };
+    let Ok(mut v) = serde_json::from_slice::<serde_json::Value>(&bytes) else { return };
+    let Some(o) = v.as_object_mut() else { return };
+    if o.get("offline").and_then(serde_json::Value::as_bool).unwrap_or(false) == offline {
+        return;
+    }
+    o.insert("offline".into(), serde_json::Value::Bool(offline));
+    let tmp = arquivo.with_extension("json.tmp");
+    let ok = serde_json::to_vec_pretty(&v).ok().is_some_and(|b| std::fs::write(&tmp, b).is_ok()) && std::fs::rename(&tmp, &arquivo).is_ok();
+    if !ok {
+        tracing::warn!("não consegui gravar o modo offline no update.json; a tarefa de atualização pode conferir o feed");
+    }
+}
+
 /// Sem chave de API, sem embeddings: a busca segue só por palavra-chave.
 pub fn embedder_from_settings(settings: &Settings) -> Option<Arc<dyn orion_store::Embedder>> {
+    if settings.offline {
+        return None; // F27.02: embeddings são remotos
+    }
     if let Some(motor) = orion_ai::servicos::Motor::de_id(&settings.embed_provider) {
         let chave = Some(settings.embed_api_key.clone()).filter(|k| !k.is_empty()).or_else(|| get_secret(&orion_ai::provedores::chave_env(motor.id()))).filter(|k| !k.trim().is_empty())?;
         // o modelo padrão do Gemini não vale para os outros serviços
@@ -922,6 +943,10 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
     // nunca impede o Orion de subir.
     // Modo pânico impede qualquer acesso à rede, inclusive este pull.
     orion_vault::set_full_sync(settings.vault_sync);
+    // F27.02: a barreira do modo offline vale para o processo inteiro e para o atualizador
+    orion_ai::rede::set_offline(settings.offline);
+    orion_vault::set_offline(settings.offline);
+    marcar_offline_no_atualizador(&settings.data_dir, settings.offline);
     let vault_sync_task = settings
         .vault_dir
         .clone()
@@ -1642,5 +1667,25 @@ mod aviso_rotina_tests {
     fn aviso_diz_o_estado() {
         assert_eq!(super::aviso_de_rotina("manha", "08:45", "aguardando_aprovacao", ""), "Rotina manha das 08:45: esperando a sua aprovação");
         assert_eq!(super::aviso_de_rotina("m", "07:00", "recusada", "não perturbe"), "Rotina m das 07:00: não rodou (não perturbe)");
+    }
+}
+
+#[cfg(test)]
+mod offline_tests {
+    use super::marcar_offline_no_atualizador;
+
+    /// F27.02: o modo offline chega ao atualizador, que é outro processo, pelo `update.json`.
+    #[test]
+    fn modo_offline_vai_para_o_update_json() {
+        let dir = tempfile::tempdir().unwrap();
+        marcar_offline_no_atualizador(dir.path(), true); // sem update.json: nada a fazer
+        assert!(!dir.path().join("update.json").exists());
+        std::fs::write(dir.path().join("update.json"), r#"{"auto_update": true, "feed_url": "https://x"}"#).unwrap();
+        marcar_offline_no_atualizador(dir.path(), true);
+        let v: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.path().join("update.json")).unwrap()).unwrap();
+        assert_eq!((v["offline"].as_bool(), v["auto_update"].as_bool(), v["feed_url"].as_str()), (Some(true), Some(true), Some("https://x")));
+        marcar_offline_no_atualizador(dir.path(), false);
+        let v: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.path().join("update.json")).unwrap()).unwrap();
+        assert_eq!(v["offline"].as_bool(), Some(false));
     }
 }
