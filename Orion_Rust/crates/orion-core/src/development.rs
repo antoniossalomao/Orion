@@ -74,6 +74,10 @@ impl Development {
 
     fn comando(&self, root: &Path, args: &[&str]) -> R<Vec<u8>> {
         let git = self.git.as_ref().ok_or_else(|| MCPError::new("git_unavailable"))?;
+        // Filtro, textconv ou include do `.git/config` rodariam um programa já no status.
+        if crate::git_seguro::chave_que_executa(git, root).is_some() {
+            return Err(MCPError::new("git_config_executes"));
+        }
         let saida = tempfile::tempfile().map_err(|_| MCPError::new("git_unavailable"))?;
         let erro = tempfile::tempfile().map_err(|_| MCPError::new("git_unavailable"))?;
         let mut filho = Command::new(git)
