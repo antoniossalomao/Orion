@@ -34,9 +34,10 @@ fn estados(lista: &str) -> Vec<Status> {
 /// Estado da automelhoria e a lista pedida.
 pub async fn listar(_: Admin, State(st): State<Estado>, Query(q): Query<Consulta>) -> ApiResult<Json<Value>> {
     let a = st.automelhoria.clone();
+    let prs = st.automelhoria_prs.clone();
     let r = tokio::task::spawn_blocking(move || {
         let filtro = Filter { statuses: estados(&q.lista), categories: Category::parse(&q.categoria).into_iter().collect(), min_confidence: None, limit: Some(300) };
-        json!({"status": a.status(q.en), "items": a.queue.list(&filtro)})
+        json!({"status": a.status(q.en), "items": a.queue.list(&filtro), "prs": prs.status()})
     })
     .await
     .map_err(anyhow::Error::from)?;
@@ -61,6 +62,14 @@ pub async fn ligar(_: Admin, State(st): State<Estado>, Json(b): Json<Ligar>) -> 
     let a = st.automelhoria.clone();
     tokio::task::spawn_blocking(move || a.set_enabled(b.on)).await.map_err(anyhow::Error::from)?;
     tracing::info!(target: "orion.audit", "automelhoria_{}", if b.on { "ligada" } else { "desligada" });
+    Ok(Json(json!({"ok": true})))
+}
+
+/// F26.02: liga ou desliga "Abrir PRs" (pedido seu, pela tela com login). O Orion nunca faz merge.
+pub async fn prs(_: Admin, State(st): State<Estado>, Json(b): Json<Ligar>) -> ApiResult<Json<Value>> {
+    let a = st.automelhoria_prs.clone();
+    tokio::task::spawn_blocking(move || a.set_ligada(b.on)).await.map_err(anyhow::Error::from)?;
+    tracing::info!(target: "orion.audit", "automelhoria_prs_{}", if b.on { "ligados" } else { "desligados" });
     Ok(Json(json!({"ok": true})))
 }
 

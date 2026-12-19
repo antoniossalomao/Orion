@@ -7,6 +7,7 @@ pub mod agent;
 pub mod artifacts;
 pub mod auth;
 pub mod automacao;
+pub mod automelhoria_pr;
 pub mod autostart;
 pub mod blocos;
 pub mod briefing;

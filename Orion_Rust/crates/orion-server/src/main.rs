@@ -507,6 +507,8 @@ fn iniciar_fundo(st: &estado::Estado) -> Option<tokio::task::JoinHandle<()>> {
     }
     // F26: coleta, monitor da pausa e varredura (cada um confere se a automelhoria está ligada)
     st.automelhoria.start();
+    // F26.02: PR automático, dentro da vez dada pela pausa
+    st.automelhoria_prs.start();
     // F25.05: o laço do modo jogo só sobe com a detecção automática ligada
     if st.settings.game_mode {
         let m = st.memory.clone();
@@ -532,6 +534,7 @@ async fn encerrar_fundo(st: &estado::Estado, tarefa_telegram: Option<tokio::task
         tb.encerrar();
     }
     // a vez em andamento termina e os processos filhos morrem com ela
+    st.automelhoria_prs.stop();
     st.automelhoria.stop();
     if let Some(e) = &st.escuta {
         e.stop();
