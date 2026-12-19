@@ -11,7 +11,7 @@
 use crate::agent::EventStream;
 use futures::StreamExt;
 use parking_lot::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -25,6 +25,8 @@ pub struct Preempcao {
     ativas: AtomicUsize,
     ultima: Mutex<Option<Instant>>,
     folga: Duration,
+    /// Modo jogo ligado (F25.05): o trabalho de fundo cede como cede à conversa.
+    jogo: AtomicBool,
 }
 
 impl Default for Preempcao {
@@ -47,7 +49,7 @@ impl Drop for Guarda {
 
 impl Preempcao {
     pub fn new(folga: Duration) -> Self {
-        Preempcao { ativas: AtomicUsize::new(0), ultima: Mutex::new(None), folga }
+        Preempcao { ativas: AtomicUsize::new(0), ultima: Mutex::new(None), folga, jogo: AtomicBool::new(false) }
     }
 
     /// Marca o começo de um turno interativo; a conversa fica em andamento até a guarda cair.
@@ -76,10 +78,25 @@ impl Preempcao {
         self.ultima.lock().is_some_and(|t| t.elapsed() < self.folga)
     }
 
-    /// Espera a conversa esfriar e devolve quanto tempo ficou parado (zero se nem precisou).
+    /// Liga ou desliga o modo jogo (F25.05).
+    pub fn set_jogando(&self, on: bool) {
+        self.jogo.store(on, Ordering::SeqCst);
+    }
+
+    pub fn jogando(&self) -> bool {
+        self.jogo.load(Ordering::SeqCst)
+    }
+
+    /// O trabalho pesado precisa dar a vez: há conversa em andamento ou você está jogando.
+    pub fn deve_ceder(&self) -> bool {
+        self.jogando() || self.conversando()
+    }
+
+    /// Espera a conversa esfriar (e o jogo acabar) e devolve quanto tempo ficou parado (zero se nem
+    /// precisou).
     pub async fn ceder(&self) -> Duration {
         let inicio = Instant::now();
-        while self.conversando() {
+        while self.deve_ceder() {
             tokio::time::sleep(CONFERIR).await;
         }
         inicio.elapsed()

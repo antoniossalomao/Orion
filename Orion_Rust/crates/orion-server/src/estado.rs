@@ -29,6 +29,9 @@ pub struct AppState {
     pub audio:Arc<crate::native_resources::Audio>,
     pub caption_stop:parking_lot::Mutex<Option<Arc<dyn Fn()+Send+Sync>>>,
     pub background_jobs: parking_lot::Mutex<Option<tokio::task::JoinHandle<()>>>,
+    /// F25.05: detecção do modo jogo e o laço que olha a janela em foco.
+    pub modo_jogo: Arc<orion_core::modo_jogo::ModoJogo>,
+    pub modo_jogo_fundo: parking_lot::Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// Rotina de sincronização do vault; encerrada junto com o núcleo.
     pub vault_sync_task: parking_lot::Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// Laços do relógio e da vigia de pastas das rotinas; param em `encerrar_fundo`.
@@ -737,6 +740,13 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         let m = modos.clone();
         *ops.segurar.write() = Arc::new(move || m.nao_perturbe()); // não perturbe segura os avisos
     }
+    // F13.04 e F25.05: uma só preempção para o agente, a automelhoria e o modo jogo
+    let conversa = Arc::new(orion_core::preempcao::Preempcao::default());
+    let modo_jogo = Arc::new(orion_core::modo_jogo::ModoJogo::new(
+        settings.game_mode,
+        settings.game_processes.clone(),
+        orion_core::modo_jogo::efeito(modos.clone(), conversa.clone()),
+    ));
     let custos = Arc::new(Custos::new(memory.clone(), cotas_de(&settings.quotas(), &settings.provedores), Some(ops.clone())));
     let policy = Arc::new(build_policy(&settings, Some(ops.clone())));
     let tool_permissions = orion_core::tool_permissions::ToolPermissions::load(&settings.data_dir)?.unwrap_or(
@@ -835,6 +845,10 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         extra.extend(orion_core::historicos::ferramentas(historicos.clone(), &policy, settings.clipboard_days > 0, settings.command_history));
         // F04.23: subagentes só de leitura. A ferramenta é de leitura e `external` (o relatório contamina a
         // sessão); o limite de paralelos vem das configurações e as chamadas por janela de tempo são contadas.
+        {
+            let m = memory.clone();
+            extra.push(orion_core::modo_jogo::ferramenta(modo_jogo.clone(), Arc::new(move || m.now())));
+        }
         let subagentes = orion_core::subagente::Subagentes::new(settings.subagents_max);
         let _ = policy.register_tool(orion_policy::ToolSpec { external: true, ..orion_policy::ToolSpec::new(orion_core::subagente::NOME, orion_policy::Risk::Read) }, Some((10, 600)));
         extra.push(orion_core::subagente::ferramenta(subagentes.clone()));
@@ -897,6 +911,7 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         a.skills = skills_cat.clone();
         a.library = Some(biblioteca.clone());
         a.modos = Some(modos.clone());
+        a.conversa = conversa.clone();
         a.custos = Some(custos.clone());
         a.compactor = compactor_from_settings(&settings, memory.clone());
         // F04.09: ModernBERT local quando os pesos estão instalados; senão, a heurística (e o aviso diz por quê).
@@ -1022,7 +1037,7 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
     // F26: a fila e a pausa sobem aqui; a coleta e a varredura, em `iniciar_fundo` (um núcleo por vez)
     let automelhoria = orion_core::self_improve::scan::SelfImprove::new(
         memory.clone(),
-        agent.as_ref().map(|a| a.conversa.clone()).unwrap_or_default(),
+        conversa.clone(),
         &settings.data_dir,
         settings.self_improve_repo.clone(),
     );
@@ -1333,6 +1348,8 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
     }
     Ok(Arc::new(AppState {
         background_jobs: Default::default(),
+        modo_jogo,
+        modo_jogo_fundo: Default::default(),
         vault_sync_task: parking_lot::Mutex::new(vault_sync_task),
         rotinas_fundo: Default::default(),
         runtime_preferences: parking_lot::Mutex::new(runtime_preferences),

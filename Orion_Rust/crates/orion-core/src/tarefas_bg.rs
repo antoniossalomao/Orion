@@ -242,7 +242,7 @@ impl TarefasBg {
                 return;
             }
             // você está conversando: a tarefa nova espera a conversa esfriar (F13.04)
-            if self.agent.conversa.conversando() {
+            if self.agent.conversa.deve_ceder() {
                 let tem_fila = self.memory.query("SELECT id FROM background_tasks WHERE status='na_fila' LIMIT 1", &[]).is_ok_and(|r| !r.is_empty());
                 if tem_fila {
                     self.depois_da_conversa();
@@ -332,7 +332,7 @@ impl TarefasBg {
     /// `rodando` (F13.04). Devolve o tempo parado. O UPDATE só vale de `rodando` para `pausada` e
     /// de volta: um cancelamento no meio não é desfeito.
     async fn ceder(&self, tid: i64) -> std::time::Duration {
-        if !self.agent.conversa.conversando() {
+        if !self.agent.conversa.deve_ceder() {
             return std::time::Duration::ZERO;
         }
         let _ = self.memory.tx(|c| Ok(c.execute("UPDATE background_tasks SET status='pausada' WHERE id=? AND status='rodando'", orion_store::rusqlite::params![tid])?));

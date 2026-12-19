@@ -298,9 +298,18 @@ impl JobRunner {
         self.modos.as_ref().is_some_and(|m| m.panico())
     }
 
-    /// Job opcional: sem pânico e com cota. Quem foi adiado vai para o relatório.
+    /// Modo jogo (F25.05): o que é opcional e pesado espera o jogo acabar.
+    fn jogando(&self) -> bool {
+        self.modos.as_ref().is_some_and(|m| m.jogando())
+    }
+
+    /// Job opcional: sem pânico, fora do modo jogo e com cota. Quem foi adiado vai para o relatório.
     fn pode(&self, rel: &mut TickReport, quem: &str, provedores: &[&str]) -> bool {
         if self.panico() {
+            return false;
+        }
+        if self.jogando() {
+            rel.adiados.push(format!("{quem} (modo jogo)"));
             return false;
         }
         let Some(c) = &self.custos else { return true };
@@ -406,8 +415,11 @@ impl JobRunner {
         if self.despertador.is_some() {
             let _ = Self::passo(rel, "despertar", self.despertar());
         }
-        if let Some(done) = Self::passo(rel, "manutenção", self.weekly_vacuum()) {
-            rel.vacuum = done;
+        // o VACUUM semanal pesa no disco: espera o modo jogo (F25.05)
+        if !self.jogando() {
+            if let Some(done) = Self::passo(rel, "manutenção", self.weekly_vacuum()) {
+                rel.vacuum = done;
+            }
         }
         if let Some(n) = Self::passo(rel, "vigilancias", self.ops.watch_poll().map_err(Into::into)) {
             rel.vigilancias = n;
@@ -426,21 +438,23 @@ impl JobRunner {
                 rel.processos = n;
             }
         }
-        if self.devido("embed") && !self.panico() {
+        // modo jogo: o pesado e opcional espera; o `devido` fica para depois, então roda assim que o jogo acaba
+        let jogando = self.jogando();
+        if !jogando && self.devido("embed") && !self.panico() {
             // os trechos vão ao Gemini
             if let Some(n) = Self::passo(rel, "embeddings", self.memory.embed_pending(32).map_err(Into::into)) {
                 rel.embeddings = n;
             }
         }
         if let Some(dir) = &self.cfg.vault_dir {
-            if self.devido("vault") {
+            if !jogando && self.devido("vault") {
                 if let Some(c) = Self::passo(rel, "vault", self.memory.index_vault_excluindo(dir, &self.cfg.blocked_roots).map_err(Into::into)) {
                     rel.vault = Some(json!({"new": c.new, "updated": c.updated, "same": c.same, "removed": c.removed}));
                 }
             }
         }
         if let Some(dir) = &self.cfg.backup_dir {
-            if self.devido("backup") {
+            if !jogando && self.devido("backup") {
                 let r = self.memory.daily_backup(dir, self.cfg.backup_keep).map_err(Into::into);
                 if let Some(p) = Self::passo(rel, "backup", r) {
                     rel.backup = p.map(|p| p.display().to_string());
@@ -474,12 +488,12 @@ impl JobRunner {
             }
         }
         if let Some(vg) = self.vigia.clone() {
-            if self.devido("vigia") && !self.panico() {
+            if !jogando && self.devido("vigia") && !self.panico() {
                 rel.vigia = Some(vg.tick(false));
             }
         }
         if let Some(d) = self.downloads.clone() {
-            if !self.panico() && self.devido("downloads") {
+            if !jogando && !self.panico() && self.devido("downloads") {
                 rel.downloads = d.rodar(false).movidos.len();
             }
         }
