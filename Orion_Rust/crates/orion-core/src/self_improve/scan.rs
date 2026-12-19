@@ -294,9 +294,31 @@ impl SelfImprove {
         }
     }
 
-    /// `cargo audit` baixa a base pública do RustSec; nada do Antônio sobe. A saída fica registrada.
+    /// F26.04 primeiro: com a base RustSec no computador (a que o Orion baixa ou a do cargo-audit), o
+    /// `orion-deps` verifica sem rede e só com o que vale para o Windows (versão exata, plataforma, aceitos
+    /// no `deny.toml`). Sem base local, cai no `cargo audit`, que baixa a base e não separa plataforma.
     async fn etapa_audit(&self, vez: &Turn, repo: &super::source::Repo, head: &str) -> StepOutcome {
-        // F27.02: no modo offline nada sai do computador
+        if let Some(data) = self.pasta.parent().map(Path::to_path_buf) {
+            let ws = repo.workspace();
+            let commit = head.to_string();
+            let local = tokio::task::spawn_blocking(move || {
+                let db = orion_deps::advisory::load_best(&orion_deps::db_candidates(&data, dirs::home_dir().as_deref())).ok()?;
+                let cargo = crate::util::which("cargo");
+                Some(orion_deps::check(&ws, &db, cargo.as_deref(), &crate::util::env_limpo(), &chrono::Local::now().to_rfc3339()).map(|r| parsers::orion_deps(&r, Some(&commit))))
+            })
+            .await
+            .ok()
+            .flatten();
+            if let Some(r) = vez.interrupted() {
+                return StepOutcome::Interrupted(r);
+            }
+            match local {
+                Some(Ok(p)) => return self.registrar(Source::Advisory, p).await,
+                Some(Err(e)) => return StepOutcome::Failed(crate::util::cortar(&e.to_string(), 200)),
+                None => {}
+            }
+        }
+        // F27.02: no modo offline o `cargo audit` (que baixa a base) não roda; a verificação local acima não usa rede
         if orion_ai::rede::offline() {
             return StepOutcome::Unavailable("modo offline");
         }
