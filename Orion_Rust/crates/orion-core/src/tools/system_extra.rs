@@ -13,7 +13,7 @@ use parking_lot::Mutex;
 use regex::Regex;
 use serde_json::{json, Value};
 use std::path::PathBuf;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 #[cfg(windows)]
@@ -700,13 +700,18 @@ fn wifi() -> Value {
     }
 }
 
+/// Teste de conexão: só abre e fecha uma conexão TCP com os destinos fixos (nenhum dado vai junto) e
+/// resolve um nome. Cada tentativa vai ao registro de saídas (REGRAS.md: toda saída de dado fica
+/// registrada, sem conteúdo).
 fn conexao() -> Value {
     use std::net::{TcpStream, ToSocketAddrs};
     let mut testes = vec![];
     for (nome, alvo) in ALVOS {
         let inicio = Instant::now();
         let ok = alvo.parse().ok().is_some_and(|a| TcpStream::connect_timeout(&a, Duration::from_secs(3)).is_ok());
-        testes.push(json!({"destino": nome, "ok": ok, "ms": ok.then(|| inicio.elapsed().as_millis() as u64)}));
+        let ms = inicio.elapsed().as_secs_f64() * 1000.0;
+        orion_ai::saidas::registrar(&nome.to_lowercase(), "teste_de_conexao", ok, ms, "", 0, 0, "nada");
+        testes.push(json!({"destino": nome, "ok": ok, "ms": ok.then_some(ms.round() as u64)}));
     }
     let inicio = Instant::now();
     let dns = ("www.google.com", 443).to_socket_addrs().is_ok_and(|mut a| a.next().is_some());
@@ -732,12 +737,16 @@ fn interfaces() -> Vec<Value> {
     out
 }
 
-fn rede_tool() -> Tool {
+/// `panico`: no modo pânico o teste de conexão não sai (REGRAS.md: pânico é corte).
+fn rede_tool(panico: Arc<dyn Fn() -> bool + Send + Sync>) -> Tool {
     Tool::sync(
         "diagnosticar_rede",
         "Diagnóstico da rede deste computador: placas com IP e tráfego, Wi-Fi (rede e sinal), se a internet responde (Cloudflare e Google, com o tempo em ms) e se o DNS resolve. Os destinos do teste são fixos.",
         json!({"type": "object", "properties": {}}),
-        |_| Ok(json!({"interfaces": interfaces(), "wifi": wifi(), "conexao": conexao()})),
+        move |_| {
+            let conexao = if panico() { json!({"pulado": "modo pânico ligado: o teste de conexão não sai"}) } else { conexao() };
+            Ok(json!({"interfaces": interfaces(), "wifi": wifi(), "conexao": conexao}))
+        },
     )
 }
 
@@ -875,8 +884,8 @@ fn info_tool() -> Tool {
 }
 
 /// As ferramentas de sistema da F25.
-pub fn system_extra_tools() -> Vec<Tool> {
-    vec![audio_tool(), energia_tool(), desligar_tool(), processos_tool(), encerrar_tool(), rede_tool(), timer_tool(), info_tool()]
+pub fn system_extra_tools(panico: Arc<dyn Fn() -> bool + Send + Sync>) -> Vec<Tool> {
+    vec![audio_tool(), energia_tool(), desligar_tool(), processos_tool(), encerrar_tool(), rede_tool(panico), timer_tool(), info_tool()]
 }
 
 #[cfg(test)]
@@ -961,6 +970,14 @@ mod tests {
         assert_eq!(c["ok"], json!(true));
         let r: Value = serde_json::from_str(&t.run(serde_json::from_value(json!({"acao": "iniciar", "segundos": 1})).unwrap()).await).unwrap();
         assert_eq!(r["ok"], json!(false));
+    }
+
+    #[tokio::test]
+    async fn rede_em_panico_nao_sai() {
+        let t = rede_tool(Arc::new(|| true));
+        let r: Value = serde_json::from_str(&t.run(serde_json::Map::new()).await).unwrap();
+        assert!(r["conexao"]["pulado"].as_str().unwrap().contains("pânico"));
+        assert!(r["interfaces"].is_array());
     }
 
     #[test]
