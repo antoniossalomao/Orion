@@ -961,6 +961,8 @@ fn abrir_janela(api: orion_client::net::Api, runtime: &tokio::runtime::Runtime, 
     let janela = crate::janela::Janela::new(api.clone(), dados.clone());
     // notificação e som dos avisos (Configurações › Geral › Avisos), com a janela aberta ou na bandeja
     crate::janela_avisos::iniciar(janela.clone(), runtime.handle());
+    // F18.05: presença na mesa esconde e mostra a janela, e cumprimenta na volta
+    crate::janela_avisos::iniciar_presenca(janela.clone(), runtime.handle());
     let desp = Despacho::novo();
     let bandeja = iniciar(api.clone(), runtime.handle().clone(), desp.clone());
     let mut init = runtime.block_on(janela.init());

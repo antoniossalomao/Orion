@@ -617,7 +617,7 @@ fn App() -> Element {
     });
     let user = init["user"].as_str().unwrap_or("").to_string();
     let scene = launch.scene.clone();
-    let main_scene = matches!(scene.as_str(), "home" | "chat" | "memoria" | "configuracoes" | "aprovacoes" | "projetos" | "rotinas" | "voz" | "camera" | "paleta" | "captura" | "mini" | "nuvem" | "conhecimento" | "arquivadas" | "maestro") || extras::is_chat_scene(&scene);
+    let main_scene = matches!(scene.as_str(), "home" | "chat" | "memoria" | "configuracoes" | "aprovacoes" | "projetos" | "rotinas" | "voz" | "camera" | "camera-luz" | "paleta" | "captura" | "mini" | "nuvem" | "conhecimento" | "arquivadas" | "maestro") || extras::is_chat_scene(&scene);
     let chat_scene = extras::is_chat_scene(&scene) || matches!(scene.as_str(), "paleta" | "mini");
     let ctx = Ctx {
         link: use_signal(|| launch.link.clone()),
@@ -692,6 +692,8 @@ fn App() -> Element {
         while let Some(v) = rx.recv().await {
             if v["ev"] == "acao" {
                 layers::on_action(ctx, ov, v["nome"].as_str().unwrap_or(""));
+            } else if v["ev"] == "presenca" {
+                layers::on_presence(ov, &v);
             } else if v["ev"] == "chat_delta" && *ctx.busy.peek() {
                 // Resposta em fluxo, só do turno em andamento desta janela. Os pedaços que chegam em até
                 // LIVE_EVERY desde o último redesenho entram juntos: cada redesenho refaz o layout e a pintura
@@ -717,8 +719,12 @@ fn App() -> Element {
                     live.write().push_str(&chunk);
                     scroll_live();
                 }
-                if let Some(v) = next.filter(|v| v["ev"] == "acao") {
-                    layers::on_action(ctx, ov, v["nome"].as_str().unwrap_or(""));
+                if let Some(v) = next {
+                    if v["ev"] == "acao" {
+                        layers::on_action(ctx, ov, v["nome"].as_str().unwrap_or(""));
+                    } else if v["ev"] == "presenca" {
+                        layers::on_presence(ov, &v);
+                    }
                 }
             }
         }
