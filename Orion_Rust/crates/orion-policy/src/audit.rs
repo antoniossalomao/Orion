@@ -19,14 +19,34 @@ static PADROES_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r"(gsk_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_\-]{30,}|sk-[A-Za-z0-9_\-]{20,}|",
         r"ghp_[A-Za-z0-9]{30,}|\d{8,10}:[A-Za-z0-9_\-]{30,}|",
-        r"eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{5,})"
+        r"eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{5,}|",
+        // F27.01: tokens do GitHub, GitLab, Slack e AWS, e chave privada em PEM (até o fim, se cortada)
+        r"github_pat_[A-Za-z0-9_]{20,}|gh[ousr]_[A-Za-z0-9]{30,}|glpat-[A-Za-z0-9_\-]{20,}|",
+        r"xox[abeprs]-[A-Za-z0-9\-]{10,}|AKIA[0-9A-Z]{16}|",
+        r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\z))"
     ))
     .unwrap()
 });
+/// `Authorization: Bearer …`/`Basic …` no meio de um comando (curl -H).
+static CABECALHO_AUTH: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\b(bearer)\s+[A-Za-z0-9._~+/=\-]{8,}|(?i)(authorization:\s*basic)\s+[A-Za-z0-9+/]{4,}={0,2}").unwrap());
+/// Senha dentro da URL: `https://usuario:senha@host`.
+static URL_COM_SENHA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b([a-z][a-z0-9+.\-]*://)[^\s/:@]+:[^\s/@]+@").unwrap());
+/// `SENHA=…`, `api_key: …`, `--password=…` num texto (comando, configuração colada).
+static ATRIBUICAO_SECRETA: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?i)\b([A-Za-z0-9_\-]*(?:password|passwd|senha|secret|token|api[_-]?key))(\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s&;,]+)"#).unwrap()
+});
 
-/// Mascara padrões de token conhecidos num texto (sem truncar).
+/// Mascara padrões de token conhecidos num texto (sem truncar): tokens de provedores, chave privada
+/// em PEM, `Bearer`, senha em URL e atribuição a variável de segredo (REGRAS.md: segredos nunca em
+/// log, audit ou processo filho).
 pub fn mask_tokens(texto: &str) -> String {
-    PADROES_TOKEN.replace_all(texto, MASCARA).into_owned()
+    let t = PADROES_TOKEN.replace_all(texto, MASCARA);
+    let t = URL_COM_SENHA.replace_all(&t, format!("${{1}}{MASCARA}@").as_str()).into_owned();
+    let t = CABECALHO_AUTH
+        .replace_all(&t, |c: &regex::Captures| format!("{} {MASCARA}", c.get(1).or_else(|| c.get(2)).map(|m| m.as_str()).unwrap_or("")))
+        .into_owned();
+    ATRIBUICAO_SECRETA.replace_all(&t, format!("${{1}}${{2}}{MASCARA}").as_str()).into_owned()
 }
 
 static EMAIL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}").unwrap());
@@ -181,5 +201,36 @@ mod tests {
         let r = RateLimiter::new(HashMap::from([("x".to_string(), (0, 60))]), std::sync::Arc::new(|| 0.0));
         assert!(r.check("x").is_some());
         assert!(r.check("sem_limite").is_none());
+    }
+
+    /// F27.01: o que o audit guardava às claras. Os valores falsos são montados aqui para nenhum
+    /// scanner de segredo confundi-los com chave de verdade.
+    #[test]
+    fn mascara_pem_bearer_url_com_senha_e_atribuicao() {
+        let x = |n: usize| "Qx7".repeat(n);
+        let casos = [
+            format!("-----BEGIN OPENSSH PRIVATE KEY-----\n{}\n-----END OPENSSH PRIVATE KEY-----", x(20)),
+            format!("-----BEGIN RSA PRIVATE KEY-----\n{}", x(20)), // cortada no meio
+            format!("curl -H 'Authorization: Bearer {}' https://api.exemplo.com", x(8)),
+            format!("curl -H 'Authorization: Basic {}==' https://api.exemplo.com", x(4)),
+            format!("git clone https://antonio:{}@github.com/a/b", x(4)),
+            format!("export GITHUB_TOKEN={}", x(4)),
+            format!("mysql --password=\"{} {}\"", x(2), x(2)),
+            format!("{}{}", "github_pat_", x(10)),
+            format!("{}{}", "gho_", x(12)),
+            format!("{}{}", "xoxb-", x(6)),
+            format!("{}{}", "AKIA", "Q".repeat(16)),
+        ];
+        for c in &casos {
+            let m = mask_tokens(c);
+            assert!(m.contains(MASCARA) && !m.contains(&x(2)) && !m.contains("QQQQQQQQ"), "{c} -> {m}");
+        }
+        assert_eq!(mask_tokens("https://antonio:segredo@host/x"), "https://***@host/x");
+        assert_eq!(mask_tokens("Bearer abcdefgh123"), "Bearer ***");
+        assert_eq!(mask_tokens("SENHA=abc123 ls"), "SENHA=*** ls");
+        // texto comum continua igual
+        for t in ["max_tokens: 100", "tokens: 5", "https://github.com/a/b", "secretaria: Ana", "Basic configuration", "git commit -m 'senha nova'"] {
+            assert_eq!(mask_tokens(t), t);
+        }
     }
 }
