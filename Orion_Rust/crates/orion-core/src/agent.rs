@@ -910,10 +910,7 @@ impl Agent {
         if !self.modos.as_ref().is_some_and(|m| m.panico()) {
             return false;
         }
-        match self.policy.spec(nome) {
-            None => true,
-            Some(s) => s.egress || s.external || matches!(s.risk, Some(Risk::Exec) | Some(Risk::Destructive) | None),
-        }
+        cortada_em_panico(nome, self.policy.spec(nome).as_ref())
     }
 
     fn esquemas(&self, read_only: bool, schemas: Option<Vec<Value>>) -> Vec<Value> {
@@ -1343,6 +1340,18 @@ pub fn error_with_guidance(erro: String) -> String {
 }
 
 /// Junta a revisão ao resultado do commit para o modelo contar ao Antônio (sem trechos de código).
+/// Escrita que fala com a rede: manda texto ao Telegram ou o pedido ao provedor de imagem. A classe é
+/// escrita (roda direto), mas no pânico sai junto com as de rede (REGRAS.md: pânico é corte) (F27.01).
+const ESCRITA_COM_REDE: &[&str] = &["notificar_celular", "gerar_imagem", "criar_rascunho_email", "criar_evento"];
+
+/// Em pânico some tudo que fala com a rede, traz conteúdo de fora ou executa; sem classe também some.
+fn cortada_em_panico(nome: &str, spec: Option<&orion_policy::ToolSpec>) -> bool {
+    match spec {
+        None => true,
+        Some(s) => s.egress || s.external || ESCRITA_COM_REDE.contains(&nome) || matches!(s.risk, Some(Risk::Exec) | Some(Risk::Destructive) | None),
+    }
+}
+
 fn anexar_revisao(resultado: &str, r: &crate::commit_review::Relatorio) -> String {
     let dica = "Antes deste commit, a revisão local achou os pontos em revisao_antes_do_commit. Conte ao Antônio em poucas linhas, do mais grave ao mais leve, e ofereça corrigir.";
     match serde_json::from_str::<Value>(resultado) {
@@ -1373,5 +1382,24 @@ mod tests {
     fn links_tira_pontuacao_e_repeticao() {
         let l = links("veja https://a.com/x. e https://a.com/x, e http://b.org");
         assert_eq!(l, vec!["https://a.com/x".to_string(), "http://b.org".to_string()]);
+    }
+}
+
+#[cfg(test)]
+mod panico_tests {
+    use super::cortada_em_panico;
+
+    /// F27.01: no pânico, escrita que fala com a rede (Telegram, imagem) sai como as de rede; a escrita
+    /// local (memória, lembretes, arquivo) continua.
+    #[test]
+    fn panico_corta_escrita_com_rede_e_mantem_a_local() {
+        let tools = orion_policy::default_tools();
+        for n in ["notificar_celular", "gerar_imagem", "buscar_url", "executar_comando", "esquecer_fato", "ler_documento"] {
+            assert!(cortada_em_panico(n, tools.get(n)), "{n}");
+        }
+        for n in ["salvar_memoria", "gerenciar_lembretes", "escrever_arquivo", "listar_fatos", "calcular"] {
+            assert!(!cortada_em_panico(n, tools.get(n)), "{n}");
+        }
+        assert!(cortada_em_panico("desconhecida", None));
     }
 }
