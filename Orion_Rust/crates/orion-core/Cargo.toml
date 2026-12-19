@@ -12,6 +12,7 @@ orion-store.workspace = true
 orion-vault.workspace = true
 orion-mcp.workspace = true
 orion-ai.workspace = true
+orion-deps.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 serde.workspace = true

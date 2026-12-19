@@ -33,6 +33,8 @@ pub struct AppState {
     pub vault_sync_task: parking_lot::Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// Laços do relógio e da vigia de pastas das rotinas; param em `encerrar_fundo`.
     pub rotinas_fundo: parking_lot::Mutex<Vec<tokio::task::JoinHandle<()>>>,
+    /// F26.04: auditoria contínua das dependências do Orion (base RustSec local).
+    pub dependencias: Arc<orion_core::dependencias::Auditoria>,
     pub runtime_preferences: parking_lot::Mutex<orion_core::runtime_preferences::RuntimePreferences>,
     pub settings: Settings,
     pub tool_permissions: parking_lot::Mutex<orion_core::tool_permissions::ToolPermissions>,
@@ -1322,7 +1324,9 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         let p = painel.clone();
         *t.painel.lock() = Some(Arc::new(move || orion_core::painel::texto_do_painel(&p.montar())));
     }
+    let dependencias = orion_core::dependencias::Auditoria::new(memory.clone(), ops.clone(), settings.data_dir.clone(), settings.repos.clone());
     Ok(Arc::new(AppState {
+        dependencias,
         background_jobs: Default::default(),
         vault_sync_task: parking_lot::Mutex::new(vault_sync_task),
         rotinas_fundo: Default::default(),
@@ -1612,6 +1616,35 @@ pub(crate) fn vigia_de_pastas(rotinas: Arc<orion_core::rotinas::RotinaStore>, ex
                     }
                 }
             }
+        }
+    })
+}
+
+/// F26.04: auditoria contínua das dependências. Espera a abertura assentar, e então a cada hora: com a opção
+/// semanal ligada e a base passada de uma semana, baixa a base de novo (nunca no pânico); verifica quando o
+/// `Cargo.lock` ou a base mudaram, ou uma vez por dia. Cede a vez enquanto você conversa (F13.04) e não roda
+/// no pânico. A verificação em si não usa rede.
+pub(crate) fn auditoria_de_dependencias(st: Estado) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(180)).await;
+        loop {
+            let conversando = st.agent.as_ref().is_some_and(|a| a.conversa.conversando());
+            if !st.modos.panico() && !conversando {
+                let auto = st.runtime_preferences.lock().deps_auto_update;
+                let aud = st.dependencias.clone();
+                if auto && aud.base_velha(chrono::Utc::now()) {
+                    let a = aud.clone();
+                    if let Ok(Err(e)) = tokio::task::spawn_blocking(move || a.atualizar_base()).await {
+                        tracing::warn!("base de dependências não atualizada: {e}");
+                    }
+                }
+                if aud.precisa_verificar(orion_core::util::agora()) {
+                    if let Ok(Err(e)) = tokio::task::spawn_blocking(move || aud.verificar()).await {
+                        tracing::info!("dependências não verificadas: {e}");
+                    }
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
         }
     })
 }

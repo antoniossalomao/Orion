@@ -78,6 +78,7 @@ base64 = "0.22"
 tracing = "0.1"
 cpal = "0.18"
 orion-sky = { path = "crates/orion-sky" }
+orion-deps = { path = "crates/orion-deps" }
 orion-client = { path = "crates/orion-client" }
 orion-testkit = { path = "crates/orion-testkit" }
 orion-updater = { path = "crates/orion-updater" }

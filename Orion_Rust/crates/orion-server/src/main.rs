@@ -505,6 +505,8 @@ fn iniciar_fundo(st: &estado::Estado) -> Option<tokio::task::JoinHandle<()>> {
     if let Some(tb) = &st.tarefas_bg {
         tb.retomar_fila();
     }
+    // F26.04: roda com ou sem rotinas; para junto com os laços das rotinas em `encerrar_fundo`
+    st.rotinas_fundo.lock().push(estado::auditoria_de_dependencias(st.clone()));
     if let Some(j) = st.jobs.clone() {
         let handle=tokio::spawn(j.run_forever(st.settings.jobs_tick_s));
         if let Some(old)=st.background_jobs.lock().replace(handle) { old.abort(); }

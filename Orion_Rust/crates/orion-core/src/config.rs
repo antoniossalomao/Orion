@@ -191,6 +191,9 @@ pub struct Settings {
     pub briefing_at: String,
     /// F12.07: previsão do tempo de `weather_city` no briefing (Open-Meteo; opt-in).
     pub briefing_weather: bool,
+    /// F26.04: baixar de novo a base RustSec da auditoria de dependências quando passar de uma semana
+    /// (destino fixo no GitHub; opt-in). Verificar não usa rede e roda sempre.
+    pub deps_auto_update: bool,
     pub briefing_calendar_email: String,
     pub briefing_calendar_tool: String,
     pub repos: Vec<PathBuf>,
@@ -597,6 +600,7 @@ impl Settings {
             capture_folder,
             briefing_at: hora("ORION_BRIEFING_AT", e.s("briefing_at", ""), "precisa estar no formato HH:MM (ex.: 07:30)")?,
             briefing_weather: e.b("briefing_weather", false)?,
+            deps_auto_update: e.b("deps_auto_update", false)?,
             briefing_calendar_email: e.s("briefing_calendar_email", ""),
             briefing_calendar_tool: e.s("briefing_calendar_tool", "google__get_events"),
             repos,

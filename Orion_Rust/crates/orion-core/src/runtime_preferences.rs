@@ -38,7 +38,7 @@ preferences! {
     screen_memory: bool, screen_interval_s: u64, screen_retention_days: i64,
     screen_exclude: String, screen_exclude_apps: String, screen_ocr_langs: String,
     clipboard_days: u32, command_history: bool,
-    jobs_enabled: bool, briefing_at: String, briefing_weather: bool, research_at: String, research_topics: String,
+    jobs_enabled: bool, briefing_at: String, briefing_weather: bool, deps_auto_update: bool, research_at: String, research_topics: String,
     sleep_at: String, weekly_ai: bool, consolidate: bool, diary_at: String, weekly_review_at: String,
     nuvem: bool, codex_env: String, nuvem_dir: String,
     skills_enabled: bool, skills_dir: Option<PathBuf>, plugins_enabled: bool, plugins_dir: Option<PathBuf>,

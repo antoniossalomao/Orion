@@ -5752,6 +5752,7 @@ dependencies = [
  "lopdf 0.47.0",
  "nokhwa",
  "orion-ai",
+ "orion-deps",
  "orion-local",
  "orion-mcp",
  "orion-policy",
