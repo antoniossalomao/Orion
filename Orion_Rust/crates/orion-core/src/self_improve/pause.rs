@@ -47,6 +47,8 @@ pub enum Reason {
     Disabled,
     Manual,
     Panic,
+    /// Modo jogo ligado (F25.05).
+    Game,
     Conversation,
     Input,
     Cpu,
@@ -67,6 +69,7 @@ impl Reason {
             Reason::Disabled => "disabled",
             Reason::Manual => "manual",
             Reason::Panic => "panic",
+            Reason::Game => "game",
             Reason::Conversation => "conversation",
             Reason::Input => "input",
             Reason::Cpu => "cpu",
@@ -88,6 +91,8 @@ impl Reason {
             (Reason::Manual, true) => "You paused it.",
             (Reason::Panic, false) => "O modo pânico está ligado.",
             (Reason::Panic, true) => "Panic mode is on.",
+            (Reason::Game, false) => "Você está jogando.",
+            (Reason::Game, true) => "You are playing a game.",
             (Reason::Conversation, false) => "Você está conversando com o Orion.",
             (Reason::Conversation, true) => "You are talking to Orion.",
             (Reason::Input, false) => "Você está usando o teclado ou o mouse.",
@@ -123,6 +128,8 @@ pub struct Reading {
     pub on_battery: Option<bool>,
     pub panic: bool,
     pub manual: bool,
+    /// Modo jogo ligado (F25.05).
+    pub game: bool,
 }
 
 /// Pode começar uma vez agora? `desde_interrupcao`: tempo desde a última interrupção.
@@ -132,6 +139,9 @@ pub fn can_start(r: &Reading, desde_interrupcao: Option<Duration>) -> Result<(),
     }
     if r.manual {
         return Err(Reason::Manual);
+    }
+    if r.game {
+        return Err(Reason::Game);
     }
     if r.conversing {
         return Err(Reason::Conversation);
@@ -165,6 +175,9 @@ pub fn must_stop(r: &Reading, ocioso_esperado: f64, cpu_altas: &mut u32) -> Opti
     }
     if r.manual {
         return Some(Reason::Manual);
+    }
+    if r.game {
+        return Some(Reason::Game);
     }
     if r.conversing {
         return Some(Reason::Conversation);
@@ -284,8 +297,10 @@ impl Sensor for SystemSensor {
             cpu_others: cpu,
             mem_free: mem,
             on_battery: self.na_bateria(),
-            panic: self.memory.meta_get(crate::modos::CHAVE_PANICO).is_some_and(|v| v == "1" || v == "true"),
+            // o modo pânico guarda um JSON (`{"desde": ..., "origem": ...}`); vazio é desligado, como em `Modos`
+            panic: self.memory.meta_get(crate::modos::CHAVE_PANICO).is_some_and(|v| !v.is_empty()),
             manual: self.manual(),
+            game: self.conversa.jogando(),
         }
     }
 }
@@ -701,7 +716,7 @@ mod tests {
     use super::*;
 
     fn livre() -> Reading {
-        Reading { idle_s: Some(900.0), conversing: false, cpu_others: Some(5.0), mem_free: Some(0.6), on_battery: Some(false), panic: false, manual: false }
+        Reading { idle_s: Some(900.0), conversing: false, cpu_others: Some(5.0), mem_free: Some(0.6), on_battery: Some(false), panic: false, manual: false, game: false }
     }
 
     #[test]
@@ -710,6 +725,7 @@ mod tests {
         assert_eq!(can_start(&Reading { idle_s: Some(30.0), ..livre() }, None), Err(Reason::Input));
         assert_eq!(can_start(&Reading { idle_s: None, ..livre() }, None), Err(Reason::NoIdleSignal));
         assert_eq!(can_start(&Reading { conversing: true, ..livre() }, None), Err(Reason::Conversation));
+        assert_eq!(can_start(&Reading { game: true, ..livre() }, None), Err(Reason::Game));
         assert_eq!(can_start(&Reading { cpu_others: Some(30.0), ..livre() }, None), Err(Reason::Cpu));
         assert_eq!(can_start(&Reading { mem_free: Some(0.15), ..livre() }, None), Err(Reason::Memory));
         assert_eq!(can_start(&Reading { on_battery: Some(true), ..livre() }, None), Err(Reason::Battery));
@@ -731,6 +747,7 @@ mod tests {
         assert_eq!(must_stop(&Reading { idle_s: Some(119.0), ..livre() }, r, &mut altas), Some(Reason::Input));
         assert_eq!(must_stop(&Reading { idle_s: Some(3.0), ..livre() }, r, &mut altas), Some(Reason::Input));
         assert_eq!(must_stop(&Reading { conversing: true, ..livre() }, r, &mut altas), Some(Reason::Conversation));
+        assert_eq!(must_stop(&Reading { game: true, ..livre() }, r, &mut altas), Some(Reason::Game));
         assert_eq!(must_stop(&Reading { panic: true, ..livre() }, r, &mut altas), Some(Reason::Panic));
         assert_eq!(must_stop(&Reading { manual: true, ..livre() }, r, &mut altas), Some(Reason::Manual));
         assert_eq!(must_stop(&Reading { on_battery: Some(true), ..livre() }, r, &mut altas), Some(Reason::Battery));

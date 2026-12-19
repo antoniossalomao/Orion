@@ -521,6 +521,12 @@ fn iniciar_fundo(st: &estado::Estado) -> Option<tokio::task::JoinHandle<()>> {
     st.automelhoria.start();
     // F26.02: PR automático, dentro da vez dada pela pausa
     st.automelhoria_prs.start();
+    // F25.05: o laço do modo jogo só sobe com a detecção automática ligada
+    if st.settings.game_mode {
+        let m = st.memory.clone();
+        let h = orion_core::modo_jogo::spawn_loop(st.modo_jogo.clone(), std::sync::Arc::new(move || m.now()));
+        if let Some(old) = st.modo_jogo_fundo.lock().replace(h) { old.abort(); }
+    }
     if let Some(j) = st.jobs.clone() {
         let handle=tokio::spawn(j.run_forever(st.settings.jobs_tick_s));
         if let Some(old)=st.background_jobs.lock().replace(handle) { old.abort(); }
@@ -532,6 +538,8 @@ async fn encerrar_fundo(st: &estado::Estado, tarefa_telegram: Option<tokio::task
     st.audio.cancel();
     if let Some(stop)=st.caption_stop.lock().take(){stop();}
     if let Some(task)=st.background_jobs.lock().take() { task.abort(); }
+    if let Some(task)=st.modo_jogo_fundo.lock().take() { task.abort(); }
+    st.modo_jogo.desligar();
     if let Some(task)=st.vault_sync_task.lock().take() { task.abort(); }
     for task in st.rotinas_fundo.lock().drain(..) { task.abort(); }
     if let Some(tb) = &st.tarefas_bg {

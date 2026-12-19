@@ -183,6 +183,8 @@ pub fn default_tools() -> HashMap<String, ToolSpec> {
         t("gerenciar_lembretes", Write),
         t("gerenciar_agendamentos", Write),
         t("gerenciar_tarefas", Write),
+        // só mexe no próprio Orion: pausa o fundo e devolve RAM dele; nunca toca em outro programa (F25.05)
+        t("modo_jogo", Write),
         t("notificar_usuario", Write),
         t("notificar_celular", Write),
         t("criar_rascunho_email", Write),

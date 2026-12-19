@@ -23,7 +23,7 @@ pub fn spawn_loop(memory: Arc<Store>, compactor: Arc<Compactor>, vault: PathBuf,
     let h = tokio::spawn(async move {
         loop {
             tokio::time::sleep(A_CADA).await;
-            if !diario_ligado.load(Ordering::Relaxed) || modos.panico() || conversa.conversando() {
+            if !diario_ligado.load(Ordering::Relaxed) || modos.panico() || conversa.deve_ceder() {
                 continue;
             }
             // uma conversa por vez: o modelo local é um processo pesado

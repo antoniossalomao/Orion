@@ -62,11 +62,13 @@ pub struct Modos {
     janela: String,
     audit: Option<AuditFn>,
     emergency_cut: std::sync::atomic::AtomicBool,
+    /// Modo jogo (F25.05): só em memória; a detecção religa ao abrir se o jogo ainda estiver aberto.
+    jogo: std::sync::atomic::AtomicBool,
 }
 
 impl Modos {
     pub fn new(memory: Arc<Store>, dnd_at: &str, audit: Option<AuditFn>) -> Self {
-        Modos { memory, janela: dnd_at.into(), audit, emergency_cut: std::sync::atomic::AtomicBool::new(false) }
+        Modos { memory, janela: dnd_at.into(), audit, emergency_cut: std::sync::atomic::AtomicBool::new(false), jogo: std::sync::atomic::AtomicBool::new(false) }
     }
 
     fn estado_panico(&self) -> Option<Value> {
@@ -133,8 +135,18 @@ impl Modos {
         (ate > self.memory.now()).then_some(ate)
     }
 
+    /// Não perturbe ligado à mão, na janela de horário ou pelo modo jogo (F25.05).
     pub fn nao_perturbe(&self) -> bool {
-        self.nao_perturbe_ate().is_some() || na_janela(&self.janela, self.memory.now())
+        self.jogando() || self.nao_perturbe_ate().is_some() || na_janela(&self.janela, self.memory.now())
+    }
+
+    /// Modo jogo ligado (F25.05): vale como não perturbe e adia os jobs pesados.
+    pub fn jogando(&self) -> bool {
+        self.jogo.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    pub fn set_jogando(&self, on: bool) {
+        self.jogo.store(on, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// `ate`: "HH:MM" (a próxima vez que o relógio marcar) ou epoch. Devolve o epoch.
@@ -177,6 +189,7 @@ impl Modos {
             "panico_desde": p.as_ref().and_then(|p| p.get("desde").cloned()),
             "panico_origem": p.as_ref().and_then(|p| p.get("origem").cloned()),
             "autonomo": self.autonomo(),
+            "modo_jogo": self.jogando(),
             "nao_perturbe": self.nao_perturbe(),
             "nao_perturbe_ate": self.nao_perturbe_ate(),
             "nao_perturbe_horario": if self.janela.is_empty() { None } else { Some(&self.janela) },

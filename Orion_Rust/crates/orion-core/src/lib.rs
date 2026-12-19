@@ -58,6 +58,7 @@ pub mod mcp_servidor;
 pub mod media_transcribe;
 pub mod memory;
 pub mod migration;
+pub mod modo_jogo;
 pub mod modos;
 pub mod painel;
 pub mod palmas;

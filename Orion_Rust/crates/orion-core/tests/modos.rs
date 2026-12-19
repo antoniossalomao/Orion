@@ -155,3 +155,33 @@ fn panico_deixa_a_busca_so_por_palavra() {
     modos.sair_panico("cli").unwrap();
     assert_eq!(store.embed_pending(32).unwrap(), 1);
 }
+
+#[tokio::test]
+async fn modo_jogo_segura_avisos_e_adia_o_pesado_ate_o_jogo_acabar() {
+    // F25.05: o modo jogo vale como não perturbe e os embeddings esperam; nada é perdido
+    let d = tempfile::tempdir().unwrap();
+    let rel = Relogio::em(em(9, 15, 0));
+    let emb = FakeEmbedder::novo();
+    let store = Arc::new(Store::open_with(d.path().join("j.db"), Some(emb.clone()), rel.clock()).unwrap());
+    let ops = Arc::new(Operations::new(store.clone()));
+    emb.quebrar(true);
+    store.add_fact("Antônio joga à noite", "t", None).unwrap(); // embedding adiado
+    emb.quebrar(false);
+    let modos = Arc::new(Modos::new(store.clone(), "", None));
+    let m2 = modos.clone();
+    *ops.segurar.write() = Arc::new(move || m2.nao_perturbe());
+    let conversa = Arc::new(orion_core::preempcao::Preempcao::default());
+    let modo = orion_core::modo_jogo::ModoJogo::new(false, vec![], orion_core::modo_jogo::efeito(modos.clone(), conversa.clone()));
+    modo.ligar(rel.get());
+    assert!(modos.jogando() && modos.nao_perturbe() && modos.estado()["modo_jogo"] == true);
+    assert!(conversa.deve_ceder() && !conversa.conversando());
+    ops.notify("gateway", "modelos fora do ar", None, false).unwrap();
+    assert!(ops.pending_notifications(50, false).unwrap().is_empty(), "aviso não urgente fica segurado");
+    let jobs = Arc::new(JobRunner::new(store.clone(), ops.clone(), JobsConfig::default()).unwrap().com_modos(modos.clone()));
+    assert_eq!(jobs.tick().await.embeddings, 0);
+    assert_eq!(emb.chamadas(), 0);
+    assert!(modo.desligar());
+    assert!(!modos.jogando() && !conversa.deve_ceder());
+    assert_eq!(ops.pending_notifications(50, false).unwrap().len(), 1, "o aviso sai depois do jogo");
+    assert_eq!(jobs.tick().await.embeddings, 1, "o que esperou roda logo depois, sem esperar o intervalo");
+}
