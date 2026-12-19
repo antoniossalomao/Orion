@@ -16,6 +16,7 @@
 | Guia | Para quem |
 |---|---|
 | [Instalação e primeiros passos](guias/instalacao.md) | Quem vai instalar e usar |
+| [Migração para a 2.0](guias/migracao.md) | Quem sai da 0.1, troca o Windows pelo Mac ou vai publicar a 2.0 |
 | [Usando o Orion](guias/uso.md) | Recursos, telas, camadas, Configurações e atalhos |
 | [Configuração](guias/configuracao.md) | Variáveis de ambiente, voz, modelo local, orçamento e 2FA |
 | [Linha de comando](guias/linha-de-comando.md) | Os subcomandos do `orion.exe` |

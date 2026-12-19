@@ -1,6 +1,6 @@
 # Instalação e primeiros passos
 
-> Do download à primeira conversa no Windows 10 ou 11.
+> Do download à primeira conversa no Windows 10 ou 11 e no macOS 11 ou mais novo.
 
 ## Instalação no Windows
 
@@ -16,6 +16,17 @@
 3. Abra o Orion pelo Menu Iniciar. O pacote não traz pesos de modelo; o instalador baixa o que você marcou.
 
 Sem release, o instalador só usa o pacote que estiver ao lado dele. Com release, ele baixa o app do GitHub Releases e só aceita arquivos cujo feed tenha assinatura minisign válida ([LEIAME do release](../../Orion_Rust/crates/orion-setup/release/LEIAME.md)).
+
+## Instalação no Mac
+
+**Requisitos:** macOS 11 (Big Sur) ou mais novo, Apple Silicon ou Intel. O `.dmg` do release é universal; o do CI de um PR é só Apple Silicon.
+
+1. Baixe o `Orion-<versão>-macOS.dmg` da página de Releases (ou o artefato `Orion-macOS` do workflow "Compila no macOS").
+2. Abra o `.dmg` e arraste o **Orion** para **Aplicativos**.
+3. Abra pelo Launchpad ou por Aplicativos. Se o build não for notarizado, o macOS bloqueia a primeira abertura: botão direito no Orion › **Abrir** › **Abrir**.
+4. O primeiro uso é o mesmo do Windows. As chaves de API vão para o Keychain do macOS.
+
+No Mac ainda não há voz, IA local, bandeja nem atualização automática; fechar a janela encerra o Orion. A lista completa, e como trazer seus dados do Windows, está em [Migração para a 2.0](migracao.md).
 
 ## Primeiros passos
 

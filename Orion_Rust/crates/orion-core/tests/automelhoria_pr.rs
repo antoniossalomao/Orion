@@ -294,13 +294,14 @@ const MEDIDA: &str = "    #[test]\n    #[ignore]\n    fn medida_espera() {\n    
 
 #[test]
 fn performance_com_ganho_claro_abre_pr_com_as_medicoes() {
+    // 20 ms → 2 ms dá 90% no papel; o custo do laço deixa a mediana entre 85% e 90%
     let _s = SERIAL.lock();
     let c = cenario();
     let g = gerador(vec![teste(MEDIDA), trocar("from_millis(20)", "from_millis(2)")]);
     let r = c.motor(g, None).rodar(&item(Categoria::Performance));
     assert!(matches!(r, Resultado::Aberto { .. }), "{r:?}");
     let corpo = c.github.abertos.lock()[0].1.clone();
-    assert!(corpo.contains("Medição `tests::medida_espera` em `--release`, 7 rodadas") && corpo.contains("Ganho na mediana: 9"), "{corpo}");
+    assert!(corpo.contains("Medição `tests::medida_espera` em `--release`, 7 rodadas") && (corpo.contains("Ganho na mediana: 8") || corpo.contains("Ganho na mediana: 9")), "{corpo}");
 }
 
 #[test]

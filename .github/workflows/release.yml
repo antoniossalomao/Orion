@@ -1,5 +1,8 @@
-name: Release Windows
-# Publica o instalador e o app no GitHub Releases (F10.11). O instalador pequeno baixa o app daqui:
+name: Release Windows e macOS
+# Publica o instalador e o app no GitHub Releases (F10.11) e, desde a F27.05, o .dmg do macOS
+# (job `macos`, que chama o macos.yml em modo universal; assinatura e notarização Apple só com os segredos).
+# O macOS não trava o release: se ele falhar, o Windows sai mesmo assim, com aviso no resumo.
+# O instalador pequeno baixa o app daqui:
 # o feed `latest.json` (e as cópias legadas `latest-cpu/vulkan.json`) é assinado com minisign.
 # Chave pública: Orion_Rust/crates/orion-setup/release/minisign.pub. Segredos: MINISIGN_SECRET_KEY e,
 # se a chave tiver senha, MINISIGN_PASSWORD (veja o LEIAME.md daquela pasta).
@@ -132,19 +135,50 @@ jobs:
           path: Orion_Rust/saida
           if-no-files-found: error
 
+  macos:
+    needs: versao
+    uses: ./.github/workflows/macos.yml
+    with:
+      universal: true
+    secrets: inherit
+
   publicar:
-    needs: build
+    needs: [build, macos]
+    # o Windows manda; o macOS entra se tiver dado certo
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
         with:
-          sparse-checkout: Orion_Rust/crates/orion-setup/release
+          sparse-checkout: |
+            Orion_Rust/crates/orion-setup/release
+            CHANGELOG.md
+          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v8
         with:
           name: release
           path: saida
+      - uses: actions/download-artifact@v8
+        if: needs.macos.result == 'success'
+        with:
+          name: Orion-macOS
+          path: saida-macos
+      - name: Juntar o .dmg do macOS
+        env:
+          MACOS_RESULTADO: ${{ needs.macos.result }}
+        run: |
+          set -euo pipefail
+          if [ "$MACOS_RESULTADO" != "success" ]; then
+            echo "::warning::o build do macOS terminou em '$MACOS_RESULTADO'; o release sai só com o Windows"
+            echo "⚠️ Sem .dmg do macOS neste release (job macos: $MACOS_RESULTADO)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          shopt -s nullglob
+          dmgs=(saida-macos/*.dmg)
+          [ "${#dmgs[@]}" -eq 1 ] || { echo "::error::esperava 1 .dmg, achei ${#dmgs[@]}"; exit 1; }
+          cp "${dmgs[0]}" saida/
       - name: Montar o feed (latest.json)
         run: |
           set -euo pipefail
@@ -201,12 +235,27 @@ jobs:
         if: env.ENSAIO != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          NOTARIZADO: ${{ secrets.APPLE_APP_PASSWORD != '' && secrets.MACOS_CERTIFICATE_P12 != '' }}
         run: |
           set -euo pipefail
           cat > notas.md <<TXT
-          Instale com **Orion-Setup.exe**: ele baixa o app (com GPU via Vulkan) e confere a assinatura minisign e o SHA-256.
+          **Windows:** instale com **Orion-Setup.exe**: ele baixa o app (com GPU via Vulkan) e confere a assinatura minisign e o SHA-256.
           O Windows pode avisar "app não reconhecido" (SmartScreen) porque os executáveis não são assinados com certificado: clique em Mais informações → Executar assim mesmo.
           TXT
+          if ls saida/*.dmg >/dev/null 2>&1; then
+            if [ "$NOTARIZADO" = "true" ]; then
+              echo '**macOS (11 ou mais novo, Apple Silicon e Intel):** abra o **.dmg** e arraste o Orion para Aplicativos. O app é assinado e notarizado pela Apple.' >> notas.md
+            else
+              echo '**macOS (11 ou mais novo, Apple Silicon e Intel):** abra o **.dmg** e arraste o Orion para Aplicativos. Este build não é notarizado: na primeira vez, clique com o botão direito no Orion › Abrir.' >> notas.md
+            fi
+          fi
+          echo 'Vindo de uma versão anterior ou de outro computador: veja o [guia de migração](https://github.com/${{ github.repository }}/blob/main/docs/guias/migracao.md).' >> notas.md
+          # a seção da versão no CHANGELOG.md vira o corpo das notas, quando existir
+          versao="${TAG#v}"
+          awk -v v="$versao" 'index($0, "## [" v "]") == 1 {on=1; next} on && /^## / {exit} on && !/^\[[^]]+\]: http/' CHANGELOG.md > secao.md
+          if [ -s secao.md ]; then
+            { echo; echo "## O que mudou"; cat secao.md; } >> notas.md
+          fi
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
             echo "::error::o release $TAG já existe; apague-o ou use outra versão"; exit 1
           fi
