@@ -1,7 +1,7 @@
 //! Casos de `tests/policy/test_paths.py` (Python) portados.
 
 use orion_policy::PathGuard;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 struct Cenario {
     tmp: tempfile::TempDir,
@@ -122,7 +122,7 @@ fn symlink_para_segredo_nao_escapa() {
     let c = cenario();
     let env = c.tmp.path().join("Documents/.env");
     std::fs::write(&env, "X=1").unwrap();
-    let link: PathBuf = c.tmp.path().join("Documents/inocente.txt");
+    let link = c.tmp.path().join("Documents/inocente.txt");
     std::os::unix::fs::symlink(&env, &link).unwrap();
     assert!(c.guard.check_read(&link.to_string_lossy()).is_some(), "o destino é .env: resolve antes de comparar");
 }

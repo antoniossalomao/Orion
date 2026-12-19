@@ -7,10 +7,8 @@ mod inference;
 
 fn main() {
     #[cfg(windows)]
-    if matches!(std::env::args().nth(1).as_deref(), Some("--resident" | "--worker")) {
-        if inference::worker().is_ok() {
-            return;
-        }
+    if matches!(std::env::args().nth(1).as_deref(), Some("--resident" | "--worker")) && inference::worker().is_ok() {
+        return;
     }
     std::process::exit(1);
 }

@@ -179,7 +179,7 @@ pub(crate) fn linhas_locais(lista: &Value) -> Value {
             } else if baixando || pausado {
                 let total = m["bytes"].as_u64().unwrap_or(0);
                 let feito = m["baixados"].as_u64().unwrap_or(0).min(total);
-                let p = if total > 0 { 100 * feito / total } else { 0 };
+                let p = (100 * feito).checked_div(total).unwrap_or(0);
                 (format!("{p}% baixado"), if baixando { "baixando" } else { "pausado" }, "plain")
             } else {
                 return None;

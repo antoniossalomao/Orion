@@ -464,7 +464,7 @@ fn voz_local(settings: &Settings) -> Option<Arc<dyn orion_core::voice::Speaker>>
             return Some(windows);
         }
         let edge: Arc<dyn orion_core::voice::Speaker> = Arc::new(orion_core::voice::EdgeSpeaker::new(&settings.voice_tts_voice, 30.0));
-        return Some(Arc::new(SpeakerComReserva { primario: edge, reserva: windows }));
+        Some(Arc::new(SpeakerComReserva { primario: edge, reserva: windows }))
     }
     #[cfg(not(windows))]
     Some(Arc::new(orion_core::voice::EdgeSpeaker::new(&settings.voice_tts_voice, 30.0)))
@@ -551,10 +551,10 @@ pub fn vigia_from_settings(
     orion_core::desk_presence::release();
     let mesa = (settings.presence_enabled && settings.camera && settings.presence_camera).then(|| {
         use orion_core::desk_presence::{DeskCamera, DeskConfig, Gate};
-        // Ponto único de checagem antes de cada leitura da câmera pela presença. A chave geral de
-        // privacidade da câmera (F18.06) entra aqui quando chegar na main: fechada, nenhuma leitura.
-        // Tela bloqueada e pânico já são conferidos pela própria presença e pelo laço dos jobs.
-        let gate: Gate = Arc::new(|| true);
+        // Ponto único de checagem antes de cada leitura da câmera pela presença: a chave geral de
+        // privacidade da câmera (F18.06); fechada, nenhuma leitura. Tela bloqueada e pânico já são
+        // conferidos pela própria presença e pelo laço dos jobs.
+        let gate: Gate = Arc::new(orion_core::camera_privacy::camera_allowed);
         Arc::new(DeskCamera::with_device(DeskConfig::new(settings.presence_camera_away_s), settings.camera_device as i32, gate, rostos.clone()))
     });
     Some(Arc::new(
@@ -692,6 +692,7 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
     crate::appmode::progress("Abrindo o banco…");
     std::fs::create_dir_all(&settings.data_dir)?;
     orion_core::desfazer::configurar(settings.data_dir.join("desfazer"));
+    orion_core::camera_privacy::configure(&settings.data_dir);
     let s2 = settings.clone();
     let memory = Arc::new(tokio::task::spawn_blocking(move || memory_from_settings(&s2)).await??);
     memory.meta_set("sources:repo_roots", Some(&serde_json::to_string(&settings.repos)?))?;

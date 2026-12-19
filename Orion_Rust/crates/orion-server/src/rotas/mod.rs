@@ -143,6 +143,7 @@ pub fn router(st: Estado) -> Router {
         .route("/tela/pausa", post(tela_pausar))
         .route("/tela/busca", get(tela_busca))
         .route("/camera/ver", post(camera_ver))
+        .route("/camera/privacidade", get(camera_privacidade).post(camera_privacidade_definir))
         .route("/legenda", get(legenda_estado))
         .route("/voz/escuta", post(escuta_pausar))
         .route("/voz/ouvir", post(voz_ouvir))

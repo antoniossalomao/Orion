@@ -14,6 +14,8 @@
 /* foco por teclado: anel suave do acento em tudo que é clicável; o clique com o mouse não mostra anel */
 :focus-visible { outline: none; box-shadow: var(--ring); transition: box-shadow var(--dur-1) var(--ease-out); }
 input:focus-visible, textarea:focus-visible { box-shadow: none; }
+/* campos com borda: além da borda no acento, um halo suave, para o foco se ver também em tela clara de dia */
+:is(.inp, .sinp, .q, .text, .search input, .mz-in, .isl-ed):focus { box-shadow: 0 0 0 3px var(--acc-soft); }
 :focus:not(:focus-visible) { outline: none; }
 
 /* toque: botões afundam um pouco ao pressionar e voltam com mola curta */

@@ -1,0 +1,7 @@
+# Limiares do `cargo clippy` (checado no CI de PR com `-D warnings`).
+# Tipos como `Arc<dyn Fn(&str) -> Option<String> + Send + Sync>` são o jeito normal de guardar um
+# callback; um apelido para cada um esconderia a assinatura sem simplificar nada.
+type-complexity-threshold = 400
+# Funções de desenho (céu, câmera) recebem coordenadas e cores soltas; agrupar em struct só para o
+# clippy não ajuda a leitura.
+too-many-arguments-threshold = 9

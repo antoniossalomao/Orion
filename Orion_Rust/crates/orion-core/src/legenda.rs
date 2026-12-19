@@ -4,13 +4,16 @@
 //! Captura blocos curtos de áudio (16 kHz mono PCM), transcreve no computador e mantém só as
 //! últimas linhas em memória para a tela ou CLI ler. Nada vai para o disco nem para a rede.
 
+#[cfg(not(windows))]
 use crate::util::{env_limpo, which};
 use crate::wake::{pcm_para_wav, rms};
 use parking_lot::Mutex;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
+#[cfg(not(windows))]
 use std::io::Read;
 use std::path::PathBuf;
+#[cfg(not(windows))]
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -38,11 +41,11 @@ pub fn criar_transcritor(modelo: &str) -> Result<TranscritorPcm, LegendaError> {
     {
         // O binário Windows já contém Whisper; legenda não precisa de executável auxiliar.
         let model=Arc::new(Mutex::new(None::<orion_voice::LocalWhisper>));
-        return Ok(Arc::new(move|pcm:&[u8]|{
+        Ok(Arc::new(move|pcm:&[u8]|{
             let mut guard=model.lock();
             if guard.is_none(){match orion_voice::LocalWhisper::load(&p,false){Ok(m)=>*guard=Some(m),Err(_)=>return String::new()}}
             guard.as_ref().unwrap().transcribe(pcm_para_wav(pcm,RATE)).unwrap_or_default()
-        }));
+        }))
     }
     #[cfg(not(windows))]
     let cli = which("whisper-cli").or_else(|| which("whisper-cpp")).ok_or_else(|| {
@@ -77,6 +80,7 @@ pub fn criar_transcritor(modelo: &str) -> Result<TranscritorPcm, LegendaError> {
     }))}
 }
 
+#[cfg(not(windows))]
 fn argv_captura_audio(dispositivo: &str) -> Option<Vec<String>> {
     let exe = which("ffmpeg")?.to_string_lossy().into_owned();
     let dev = dispositivo.trim();
@@ -167,7 +171,7 @@ pub fn iniciar_thread_guarded(legenda:Arc<Legenda>,dispositivo:&str,paused:Arc<d
                     if mic.is_none(){match orion_voice::Microphone::open(&dev){Ok(m)=>{mic=Some(m);legenda.rodando.store(true,Ordering::SeqCst);},Err(_)=>break}}
                     if let Some(frame)=mic.as_ref().unwrap().read_frame(){buf.extend(frame);if buf.len()>=BLOCO*2{if !paused(){let _=legenda.alimentar(&buf,None);}buf.clear();}}
                 }
-                legenda.rodando.store(false,Ordering::SeqCst);return;
+                legenda.rodando.store(false,Ordering::SeqCst);
             }
             #[cfg(not(windows))]
             {let Some(argv) = argv_captura_audio(&dev) else {
