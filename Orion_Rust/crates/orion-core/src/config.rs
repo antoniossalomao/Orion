@@ -199,6 +199,9 @@ pub struct Settings {
     pub briefing_at: String,
     /// F12.07: previsão do tempo de `weather_city` no briefing (Open-Meteo; opt-in).
     pub briefing_weather: bool,
+    /// F26.04: baixar de novo a base RustSec da auditoria de dependências quando passar de uma semana
+    /// (destino fixo no GitHub; opt-in). Verificar não usa rede e roda sempre.
+    pub deps_auto_update: bool,
     pub briefing_calendar_email: String,
     pub briefing_calendar_tool: String,
     /// F26.02 (ORION_AUTOMELHORIA_PRS): o Orion abre PRs de automelhoria sozinho (desligado por padrão; a
@@ -256,6 +259,8 @@ pub struct Settings {
     pub rerank: bool,
     /// Esquecimento suave das conversas na busca (REGRAS.md: conversa antiga pesa menos, nada some).
     pub memory_soft_forgetting: bool,
+    /// F26.05: `ORION_AUTOMELHORIA_INTELIGENCIA=0` desliga a automelhoria de inteligência ao subir.
+    pub self_tuning: bool,
     pub rerank_model_dir: String,
     pub screen_exclude_apps: String,
     pub embed_api_key: String,
@@ -615,6 +620,7 @@ impl Settings {
             capture_folder,
             briefing_at: hora("ORION_BRIEFING_AT", e.s("briefing_at", ""), "precisa estar no formato HH:MM (ex.: 07:30)")?,
             briefing_weather: e.b("briefing_weather", false)?,
+            deps_auto_update: e.b("deps_auto_update", false)?,
             briefing_calendar_email: e.s("briefing_calendar_email", ""),
             briefing_calendar_tool: e.s("briefing_calendar_tool", "google__get_events"),
             automelhoria_prs: e.b("automelhoria_prs", false)?,
@@ -669,6 +675,7 @@ impl Settings {
             ocr_langs: e.s("ocr_langs", "por+eng"),
             rerank: e.b("rerank", false)?,
             memory_soft_forgetting: e.b("memory_soft_forgetting", false)?,
+            self_tuning: e.b("automelhoria_inteligencia", true)?,
             rerank_model_dir: e.s("rerank_model_dir", ""),
             screen_exclude_apps: e.s("screen_exclude_apps", "KeePassXC;1Password;Bitwarden;KeePass;LastPass;Authy"),
             embed_api_key: e.s("embed_api_key", ""),

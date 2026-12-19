@@ -17,6 +17,7 @@
 | [0009](0009-modelos-locais-do-instalador.md) | Modelos locais baixados pelo instalador (D09) | Aceita |
 | [0010](0010-fila-de-automelhoria-e-pausa.md) | Fila de automelhoria só com evidência verificável e pausa obrigatória (F26.01, F26.03) | Aceita |
 | [0011](0011-automelhoria-prs.md) | PRs de automelhoria abertos pelo Orion, com prova por categoria (F26.02) | Aceita |
+| [0012](0012-automelhoria-de-inteligencia.md) | Automelhoria de inteligência: só parâmetros, medidos por avaliação local | Aceita |
 
 ## Nova ADR
 

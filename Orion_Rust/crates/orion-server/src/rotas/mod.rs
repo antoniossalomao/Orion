@@ -8,6 +8,7 @@ pub mod base;
 pub mod canvas;
 pub mod captura;
 pub mod conversa;
+pub mod dependencias;
 pub mod documentos;
 pub mod export;
 pub mod extensoes;
@@ -124,6 +125,10 @@ pub fn router(st: Estado) -> Router {
         .route("/config/runtime/padrao", get(resources::runtime_defaults))
         .route("/config/toml", get(resources::toml_get).put(resources::toml_save))
         .route("/config/sources", get(resources::sources_get).put(resources::sources_save))
+        .route("/aprendizado", get(aprendizado_get))
+        .route("/aprendizado/rodar", post(aprendizado_rodar))
+        .route("/aprendizado/voltar", post(aprendizado_voltar))
+        .route("/aprendizado/ligado", axum::routing::put(aprendizado_ligar))
         .route("/automelhoria", get(automelhoria::listar))
         .route("/automelhoria/ligar", post(automelhoria::ligar))
         .route("/automelhoria/prs", post(automelhoria::prs))
@@ -160,6 +165,9 @@ pub fn router(st: Estado) -> Router {
         .route("/voz/ouvir", post(voz_ouvir))
         .route("/voz/estado", get(voice_status))
         .route("/vault/backup", post(vault_backup))
+        .route("/deps", get(dependencias::estado))
+        .route("/deps/verificar", post(dependencias::verificar))
+        .route("/deps/base", post(dependencias::atualizar_base))
         .route("/ws/voz", get(voz::ws_voz))
         .route("/ws/voice", get(voz::ws_voice))
         .route("/facts", get(fatos_listar))

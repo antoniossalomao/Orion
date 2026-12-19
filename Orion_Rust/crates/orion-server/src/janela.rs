@@ -644,6 +644,7 @@ impl Janela {
                 }
             }
             Plano::Maestro => self.maestro(pick).await,
+            Plano::Aprendizado => self.api.put("/aprendizado/ligado", json!({"ligado": on})).await.map(|_| ()),
             Plano::Local => Ok(()),
         };
         match efeito {
@@ -899,6 +900,8 @@ enum Plano {
     Maestro,
     /// F18.06: chave geral da câmera (`/camera/privacidade`), vale na hora para o Orion inteiro.
     CameraChave,
+    /// F26.05: automelhoria de inteligência liga e desliga (`/aprendizado/ligado`).
+    Aprendizado,
     /// Guardado em `janela-config.json`, onde quem usa lê: notificação e som dos avisos
     /// (`janela_avisos`), modelo padrão das conversas novas e aparência da janela.
     Local,
@@ -921,6 +924,7 @@ fn plano_cfg(key: &str) -> Plano {
         "sys.boot" => Plano::Inicio,
         "call" => Plano::Apelido,
         "maestro" => Plano::Maestro,
+        "aprendizado.ligado" => Plano::Aprendizado,
         k if crate::janela_avisos::e_telegram(k) => Plano::Telegram,
         "local.keep" => Plano::ManterModelo,
         k if crate::janela_cfg::e_recurso(k) => Plano::Recurso,
@@ -1239,6 +1243,7 @@ mod tests {
         assert_eq!(plano_cfg("cam.presence"), Plano::Recurso);
         assert_eq!(plano_cfg("auto.telegram"), Plano::Recurso);
         assert_eq!(plano_cfg("tone"), Plano::Tom);
+        assert_eq!(plano_cfg("aprendizado.ligado"), Plano::Aprendizado);
         assert_eq!(plano_cfg("tone_text"), Plano::Tom);
         // aparência fica guardada aqui e a janela aplica
         assert_eq!(plano_cfg("font"), Plano::Local);

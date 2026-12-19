@@ -238,7 +238,7 @@ const PRIVACIDADE: Page = Page {
 const MODELOS: Page = Page {
     id: "modelos",
     label: "Modelos",
-    keywords: "auto claude codex gemini groq cohere openrouter nvidia orion provedores ordem chaves llama.cpp qwen fallback baixar locais gpu manter carregado memória ram minutos",
+    keywords: "auto claude codex gemini groq cohere openrouter nvidia orion provedores ordem chaves llama.cpp qwen fallback baixar locais gpu manter carregado memória ram minutos automelhoria inteligência aprender roteador avaliação versão",
     sections: &[
         sec("Seletor do chat", &[
             Lede("Claude e Codex usam as assinaturas pelas CLIs oficiais e aceitam só texto. Auto e Orion usam as APIs gratuitas e o modelo local."),
@@ -259,6 +259,14 @@ const MODELOS: Page = Page {
             Status("modelos.locais", "Nenhum modelo local instalado."),
             row("Manter carregado", "Depois de responder, o modelo fica na memória por este tempo e a próxima resposta começa mais rápido", Seg("local.keep", &["Não", "5 min", "15 min", "30 min"], 0)),
             row("Baixar outro modelo", "Mostra só os que cabem na sua placa de vídeo", Btns(&[("local.list", "Escolher", Normal)])),
+        ]),
+        sec("Automelhoria de inteligência", &[
+            Lede("Com o seu uso (respostas aprovadas ou não, pedidos refeitos e #pesado ou #rapido), o Orion ajusta qual modelo atende cada tipo de pedido e a ordem da memória. Só fica com o ajuste que melhora a avaliação local sem piorar nenhum caso. Nada sai do computador."),
+            row("Aprender com o uso", "Uma vez por dia, quando você não está usando o Orion", Switch("aprendizado.ligado", true)),
+            Num("aprendizado.nota", "nota na avaliação local, de 0 a 100"),
+            Status("aprendizado.historico", "Nenhuma rodada ainda."),
+            row("Rodar agora", "Mede e ajusta na hora, sem modelo e sem internet", Btns(&[("aprendizado.rodar", "Rodar", Normal)])),
+            row("Voltar a uma versão", "Uma versão anterior ou o padrão; o histórico continua inteiro", Btns(&[("aprendizado.versoes", "Escolher", Normal)])),
         ]),
     ],
 };
@@ -354,7 +362,7 @@ const LOGS: Item = row("Logs de depuração", "Arquivos de log detalhados para s
 const SISTEMA: Page = Page {
     id: "sistema",
     label: "Sistema",
-    keywords: "ram memória inicialização atalho bandeja atualizações backup drive pastas versão atalhos teclado comandos terminais maestro agentes sobre obelyx licença",
+    keywords: "ram memória inicialização atalho bandeja atualizações backup drive pastas versão atalhos teclado comandos terminais maestro agentes sobre obelyx licença dependências bibliotecas segurança falhas rustsec cargo",
     sections: &[
         sec("Memória RAM", &[Num("sys.ram", "em uso agora pelo Orion"), Bars("sys.ram.partes", "Sem leitura de memória neste momento.")]),
         sec("Janela", &[
@@ -369,6 +377,14 @@ const SISTEMA: Page = Page {
             Status("sys.atualizacao", "Sem informação de atualização."),
             Status("sys.backup", "Backup automático desligado."),
             row("Exportar", "Banco e configurações num arquivo criptografado, para trocar de PC", Btns(&[("export", "Exportar", Normal)])),
+        ]),
+        sec("Dependências", &[
+            Lede("O Orion confere as bibliotecas que usa contra a base pública de falhas do Rust (RustSec), guardada neste computador. Verificar não usa a internet; só atualizar a base baixa os avisos do GitHub."),
+            Status("deps.resumo", "Ainda não verificado."),
+            Status("deps.achados", "Nenhuma falha nem aviso aberto."),
+            row("Verificar agora", "Lê o Cargo.lock do código do Orion e a base local", Btns(&[("deps.verificar", "Verificar", Normal)])),
+            row("Atualizar a base", "Baixa só os avisos da RustSec, cerca de 3 MB", Btns(&[("deps.base", "Atualizar", Normal)])),
+            row("Atualizar a base toda semana", "Baixa de novo quando passar de 7 dias", Switch("deps.auto", false)),
         ]),
         sec("Avançado", &[
             row("Mostrar avançado", "Opções de suporte", Switch("sys.advanced", false)),

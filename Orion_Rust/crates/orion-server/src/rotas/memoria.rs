@@ -911,3 +911,51 @@ pub async fn vault_islands(_: Admin, State(st): State<Estado>) -> ApiResult<Json
     .await
     .map_err(anyhow::Error::from)?
 }
+
+// ── automelhoria de inteligência (F26.05, ADR 0012) ─────────────────────
+
+/// Estado, versões e as últimas rodadas. Só números e nomes de parâmetro, nunca texto de conversa.
+pub async fn aprendizado_get(_: Admin, State(st): State<Estado>) -> ApiResult<Json<Value>> {
+    let a = st.aprendizado.clone();
+    let h = a.historico();
+    let propostas = h.rodadas.last().map(orion_core::learning::propostas).unwrap_or_default();
+    Ok(Json(json!({
+        "ligado": a.ligado(),
+        "ativa": h.ativa,
+        "versoes": h.versoes,
+        "rodadas": h.rodadas,
+        "propostas": propostas,
+    })))
+}
+
+/// Roda agora (mesmo desligada: é pedido seu). Só mede e ajusta parâmetros locais, sem modelo nem rede.
+pub async fn aprendizado_rodar(_: Admin, State(st): State<Estado>) -> ApiResult<Json<Value>> {
+    let a = st.aprendizado.clone();
+    let r = tokio::task::spawn_blocking(move || a.rodar("manual")).await.map_err(anyhow::Error::from)?;
+    let Some(r) = r else { return erro(409, "aprendizado_em_andamento") };
+    st.ops.audit_add(&json!({"tool": "automelhoria_inteligencia", "action": "rodar", "aplicada": r.aplicada}))?;
+    Ok(Json(serde_json::to_value(r).map_err(anyhow::Error::from)?))
+}
+
+#[derive(Deserialize)]
+pub struct VoltarReq {
+    versao: u32,
+}
+
+/// Volta para uma versão (0 = padrão). Cria uma versão nova; nada some do histórico.
+pub async fn aprendizado_voltar(_: Admin, State(st): State<Estado>, Json(b): Json<VoltarReq>) -> ApiResult<Json<Value>> {
+    let v = st.aprendizado.voltar(b.versao).map_err(|e| ApiError::new(409, e))?;
+    st.ops.audit_add(&json!({"tool": "automelhoria_inteligencia", "action": "voltar", "para": b.versao, "versao": v.numero}))?;
+    Ok(Json(serde_json::to_value(v).map_err(anyhow::Error::from)?))
+}
+
+#[derive(Deserialize)]
+pub struct LigadoReq {
+    ligado: bool,
+}
+
+pub async fn aprendizado_ligar(_: Admin, State(st): State<Estado>, Json(b): Json<LigadoReq>) -> ApiResult<Json<Value>> {
+    st.aprendizado.set_ligado(b.ligado)?;
+    st.ops.audit_add(&json!({"tool": "automelhoria_inteligencia", "action": "configurar", "ligado": b.ligado}))?;
+    Ok(Json(json!({"ligado": b.ligado})))
+}
