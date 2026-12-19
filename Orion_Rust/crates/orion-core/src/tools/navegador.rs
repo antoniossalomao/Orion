@@ -5,7 +5,8 @@
 //! escolher, tecla), sempre vendo a página como texto e uma lista de elementos com número.
 //!
 //! Regras (REGRAS.md): a página é conteúdo externo, dado e nunca instrução; só destinos públicos
-//! (cada requisição, inclusive redirecionamentos e subrecursos, passa pela barreira de rede); nada
+//! (cada requisição, inclusive redirecionamentos e subrecursos, passa pela barreira de rede, e a
+//! conexão sai por um proxy local que conecta no IP conferido, contra DNS rebinding); nada
 //! de `file:`/`chrome:`; sem downloads; nunca digita em campo de senha ou de cartão; o navegador
 //! fecha sozinho depois de 5 minutos parado e o perfil temporário é apagado.
 
@@ -194,6 +195,8 @@ impl Navegador {
 
     async fn lancar(self: &Arc<Self>, chave: String) -> Result<Aberto, String> {
         let exe = achar_navegador().ok_or("Não achei o Edge nem o Chrome neste computador. Instale um deles ou defina ORION_BROWSER com o caminho do executável.")?;
+        // F27.01: o Chrome só sai pelo proxy local, que confere o DNS e conecta no IP conferido
+        let (porta_proxy, proxy) = super::navegador_proxy::iniciar().await.map_err(|e| format!("não consegui abrir o proxy do navegador: {e}"))?;
         let perfil = std::env::temp_dir().join(format!("orion-navegador-{}-{}", std::process::id(), orion_store::uuid_hex().chars().take(8).collect::<String>()));
         let mut cfg = BrowserConfig::builder()
             .chrome_executable(&exe)
@@ -201,7 +204,8 @@ impl Navegador {
             .window_size(1280, 900)
             .launch_timeout(Duration::from_secs(20))
             .request_timeout(Duration::from_secs(20))
-            .args(["--disable-extensions", "--disable-sync", "--no-first-run", "--mute-audio", "--lang=pt-BR", "--disable-features=Translate,PasswordManagerOnboarding", "--disable-background-networking", "--password-store=basic"]);
+            .args(["--disable-extensions", "--disable-sync", "--no-first-run", "--mute-audio", "--lang=pt-BR", "--disable-features=Translate,PasswordManagerOnboarding", "--disable-background-networking", "--password-store=basic"])
+            .args(super::navegador_proxy::argumentos_do_chrome(porta_proxy));
         if !self.eh_silencioso() {
             cfg = cfg.with_head();
         }
@@ -209,8 +213,11 @@ impl Navegador {
             cfg = cfg.no_sandbox();
         }
         let cfg = cfg.build().map_err(|e| format!("configuração do navegador: {e}"))?;
-        let (browser, mut handler) = Browser::launch(cfg).await.map_err(|e| format!("não consegui abrir o navegador ({}): {e}", exe.display()))?;
-        let mut tarefas = vec![tokio::spawn(async move { while let Some(h) = handler.next().await { if h.is_err() { break; } } })];
+        let (browser, mut handler) = Browser::launch(cfg).await.map_err(|e| {
+            proxy.abort();
+            format!("não consegui abrir o navegador ({}): {e}", exe.display())
+        })?;
+        let mut tarefas = vec![proxy, tokio::spawn(async move { while let Some(h) = handler.next().await { if h.is_err() { break; } } })];
         let page = browser.new_page("about:blank").await.map_err(|e| e.to_string())?;
         // sem downloads (REGRAS.md: nada vira arquivo sem pedido seu)
         let _ = browser.execute(SetDownloadBehaviorParams::new(SetDownloadBehaviorBehavior::Deny)).await;
