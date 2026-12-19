@@ -15,7 +15,7 @@
 //! fecha, pausa nem mexe em programa seu. Desliga sozinho quando o processo do jogo termina.
 //!
 //! Você manda: a ferramenta `modo_jogo` liga à mão (até você desligar) e desliga (o jogo atual
-//! deixa de contar até fechar). `ORION_GAME_MODE=false` desliga a detecção automática.
+//! deixa de contar até fechar). A detecção automática começa desligada; `ORION_GAME_MODE=true` liga.
 
 use crate::modos::Modos;
 use crate::preempcao::Preempcao;
