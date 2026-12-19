@@ -36,3 +36,7 @@ orion-testkit.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }
+
+# Cofre do macOS (Keychain), F27.05. Sem o recurso, o keyring cairia no cofre de mentira e perderia as chaves.
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }

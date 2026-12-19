@@ -49,7 +49,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 #[derive(Parser)]
-#[command(name = "orion", about = "Orion — assistente pessoal")]
+#[command(name = "orion", version, about = "Orion — assistente pessoal")]
 struct Cli {
     /// Abre escondido na bandeja (é o que o início com o Windows usa).
     #[arg(long, global = true)]

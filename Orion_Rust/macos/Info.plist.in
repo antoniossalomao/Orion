@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>pt-BR</string>
+	<key>CFBundleDisplayName</key>
+	<string>Orion</string>
+	<key>CFBundleExecutable</key>
+	<string>orion</string>
+	<key>CFBundleIconFile</key>
+	<string>orion</string>
+	<key>CFBundleIdentifier</key>
+	<string>@BUNDLE_ID@</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Orion</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>@VERSAO@</string>
+	<key>CFBundleVersion</key>
+	<string>@BUILD@</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>@MACOS_MIN@</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSSupportsAutomaticGraphicsSwitching</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>© 2026 Antonio Salomão. Todos os direitos reservados.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>O Orion só ouve o microfone quando você liga a voz em Configurações.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>O Orion só usa a câmera quando você liga a câmera em Configurações ou pede uma foto.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>O Orion controla outros apps (música, janelas) só quando você pede e aprova.</string>
+</dict>
+</plist>
