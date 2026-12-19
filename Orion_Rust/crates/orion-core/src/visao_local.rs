@@ -321,7 +321,7 @@ impl Detector {
     pub fn class_names(&self) -> Option<HashSet<String>> {
         self.warm().ok()?;
         let names = match self.model.lock().as_ref()? {
-            ObjectBackend::Ort(_, _, names) | ObjectBackend::Tract(_, names) => names.values().map(|n| n.to_lowercase()).collect(),
+            ObjectBackend::Ort(_, _, names) => names.values().map(|n| n.to_lowercase()).collect(),
         };
         Some(names)
     }
