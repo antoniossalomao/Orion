@@ -502,6 +502,16 @@ mod tests {
     }
 
     #[test]
+    fn automelhoria_e_fundo_cedem_ao_jogo() {
+        use crate::automelhoria_pr::Interrupcao;
+        let p = Preempcao::default();
+        assert!(p.motivo().is_none() && !p.deve_ceder());
+        p.set_jogando(true);
+        assert_eq!(p.motivo().as_deref(), Some("você está jogando"));
+        assert!(p.deve_ceder() && !p.conversando());
+    }
+
+    #[test]
     fn processos_do_orion_comecam_pelo_proprio() {
         let sys = sysinfo::System::new();
         assert_eq!(processos_do_orion(&sys).first(), Some(&std::process::id()));

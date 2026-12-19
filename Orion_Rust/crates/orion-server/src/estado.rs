@@ -928,9 +928,9 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         a.compactor = compactor_from_settings(&settings, memory.clone());
         a.aprendizado = Some(aprendizado.live.clone());
         {
-            // a rodada cede à conversa e para em pânico (F26.03)
+            // a rodada cede à conversa e ao modo jogo (F25.05) e para em pânico (F26.03)
             let (conversa, modos) = (a.conversa.clone(), modos.clone());
-            aprendizado.set_parada(Arc::new(move || conversa.conversando() || modos.panico()));
+            aprendizado.set_parada(Arc::new(move || conversa.deve_ceder() || modos.panico()));
         }
         // F04.09: ModernBERT local quando os pesos estão instalados; senão, a heurística (e o aviso diz por quê).
         let (injection, load_status) = orion_core::injection_onnx::guard(settings.injection_model.as_deref());
@@ -1675,7 +1675,8 @@ pub(crate) fn auditoria_de_dependencias(st: Estado) -> tokio::task::JoinHandle<(
     tokio::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_secs(180)).await;
         loop {
-            let conversando = st.agent.as_ref().is_some_and(|a| a.conversa.conversando());
+            // F25.05: com jogo aberto a auditoria espera, como espera a conversa
+            let conversando = st.agent.as_ref().is_some_and(|a| a.conversa.deve_ceder());
             if !st.modos.panico() && !conversando {
                 let auto = st.runtime_preferences.lock().deps_auto_update;
                 let aud = st.dependencias.clone();
