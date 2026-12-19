@@ -67,6 +67,34 @@ impl Ov {
     }
 }
 
+/// A presença na mesa (F18.05) escondeu a janela: na volta, só ela a mostra de novo. Janela que você
+/// mesmo escondeu (bandeja, minimizada) continua como estava.
+static HIDDEN_BY_PRESENCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Aviso da presença na mesa: `ausente` esconde a janela; `presente` a mostra de novo (se foi a presença
+/// que escondeu) e mostra a saudação (REGRAS.md: presença só pausa e retoma, cumprimenta).
+pub fn on_presence(ov: Ov, ev: &serde_json::Value) {
+    use std::sync::atomic::Ordering;
+    let window = dioxus::desktop::window();
+    match ev["estado"].as_str() {
+        Some("ausente") => {
+            if window.is_visible() && !window.is_minimized() {
+                window.set_visible(false);
+                HIDDEN_BY_PRESENCE.store(true, Ordering::Relaxed);
+            }
+        }
+        Some("presente") => {
+            if HIDDEN_BY_PRESENCE.swap(false, Ordering::Relaxed) {
+                window.set_visible(true);
+            }
+            if let Some(t) = ev["texto"].as_str().filter(|t| !t.is_empty()) {
+                ov.toast(t.to_string());
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Aviso curto no rodapé da janela (some sozinho).
 pub fn show_toast(ov: Ov, msg: String) {
     ov.toast(msg);

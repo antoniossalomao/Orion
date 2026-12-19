@@ -607,6 +607,8 @@ impl Local for Interno {
             if n.st.modos.panico() {
                 return Err("modo pânico ligado".into());
             }
+            // F18.04: com a vigia de objetos ligada, o vídeo também alimenta o "Onde eu deixei?"
+            let sightings = n.st.vigia.as_ref().and_then(|v| v.avistamentos.clone());
             rt.spawn_blocking(move || {
                 let _gate = FACE_ENROLL_LOCK.lock();
                 if epoch != CAMERA_EPOCH.load(std::sync::atomic::Ordering::SeqCst) {
@@ -616,7 +618,7 @@ impl Local for Interno {
                     return Err("o Face ID está usando a câmera agora".into());
                 }
                 let effective = camera_settings(&cfg);
-                crate::camera_module::open(effective.camera_device as i32, effective.object_model)?;
+                crate::camera_module::open(effective.camera_device as i32, effective.object_model, sightings)?;
                 if epoch != CAMERA_EPOCH.load(std::sync::atomic::Ordering::SeqCst) {
                     crate::camera_module::close();
                     return Err("leitura encerrada".into());
@@ -961,6 +963,8 @@ fn abrir_janela(api: orion_client::net::Api, runtime: &tokio::runtime::Runtime, 
     let janela = crate::janela::Janela::new(api.clone(), dados.clone());
     // notificação e som dos avisos (Configurações › Geral › Avisos), com a janela aberta ou na bandeja
     crate::janela_avisos::iniciar(janela.clone(), runtime.handle());
+    // F18.05: presença na mesa esconde e mostra a janela, e cumprimenta na volta
+    crate::janela_avisos::iniciar_presenca(janela.clone(), runtime.handle());
     let desp = Despacho::novo();
     let bandeja = iniciar(api.clone(), runtime.handle().clone(), desp.clone());
     let mut init = runtime.block_on(janela.init());

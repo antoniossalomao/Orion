@@ -80,6 +80,8 @@ pub struct Store {
     clock: Clock,
     index: Mutex<vectors::VectorIndex>,
     pub reranker: Mutex<Option<Arc<dyn Reranker>>>,
+    /// Pesos da busca ajustados pela automelhoria de inteligência (F26.05); padrão = os de sempre.
+    tuning: Mutex<search::SearchTuning>,
     /// Há embedder: a busca vetorial está ligada.
     pub vectors_available: bool,
     /// Chave do banco cifrado: os backups saem cifrados com a mesma chave, nunca em claro.
@@ -120,6 +122,7 @@ impl Store {
             clock,
             index: Mutex::new(vectors::VectorIndex::default()),
             reranker: Mutex::new(None),
+            tuning: Mutex::new(search::SearchTuning::default()),
             #[cfg(feature = "sqlcipher")]
             key: None,
         };

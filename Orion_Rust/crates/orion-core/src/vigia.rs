@@ -5,6 +5,7 @@
 //! rede, nunca grava foto, nunca aprova ferramenta.
 
 use crate::camera::foto_jpeg;
+use crate::desk_presence::DeskCamera;
 use crate::presenca::{bloquear_tela, ocioso_segundos, sinais_do_sistema, Presenca, Sinais};
 use crate::rosto::Rostos;
 use crate::screen_memory::{tela_bloqueada, ScreenMemory};
@@ -77,8 +78,13 @@ pub struct Vigia {
     pub lock_enabled: bool,
     pub ler_sinais: Option<LerSinais>,
     pub bloquear: BloquearFn,
+    /// Presença na mesa pela câmera (F18.05). Com ela, a presença roda no laço rápido
+    /// (`tick_presenca`, a cada poucos segundos) e não mais na rodada de 60 s.
+    pub desk: Option<Arc<DeskCamera>>,
     ultima_camera: Mutex<f64>,
     ultima_poda: Mutex<String>,
+    /// Bluetooth lido no máximo a cada 60 s no laço rápido (no Windows cada leitura sobe um PowerShell).
+    ultimo_bt: Mutex<(f64, Option<bool>)>,
 }
 
 impl Vigia {
@@ -110,9 +116,57 @@ impl Vigia {
             lock_enabled,
             ler_sinais: None,
             bloquear: Arc::new(bloquear_tela),
+            desk: None,
             ultima_camera: Mutex::new(f64::NEG_INFINITY),
             ultima_poda: Mutex::new(String::new()),
+            ultimo_bt: Mutex::new((f64::NEG_INFINITY, None)),
         }
+    }
+
+    pub fn com_mesa(mut self, desk: Option<Arc<DeskCamera>>) -> Self {
+        self.desk = desk;
+        self
+    }
+
+    /// Laço rápido da presença na mesa (F18.05): teclado/mouse e tela por chamada direta, Bluetooth em
+    /// cache de 60 s e a câmera só quando falta o sinal do teclado. `None` sem presença na mesa.
+    pub fn tick_presenca(&self) -> Option<Value> {
+        let (pres, desk) = (self.presenca.as_ref()?, self.desk.as_ref()?);
+        let agora = (self.memory.clock())();
+        let mut sinais = match &self.ler_sinais {
+            Some(f) => f(),
+            None => {
+                let bt = {
+                    let mut c = self.ultimo_bt.lock();
+                    if agora - c.0 >= 60.0 {
+                        *c = (agora, crate::presenca::bt_perto(&self.bt_alvo));
+                    }
+                    c.1
+                };
+                Sinais { ocioso_s: ocioso_segundos(), bloqueada: tela_bloqueada(), bt_perto: bt, rosto_presente: None }
+            }
+        };
+        let presente = pres.estado() == "presente";
+        let sinal = desk.signal(agora, sinais.ocioso_s, presente, sinais.bloqueada);
+        sinais.rosto_presente = sinal.face;
+        // sem leitura confiável da câmera, vale o limite de minutos da presença antiga
+        let limite = if sinal.reliable { desk.cfg.away_s } else { pres.away_s };
+        let (estado, mudou) = pres.avaliar_com(sinais, limite);
+        let mut rel = json!({"presenca": estado, "acoes": []});
+        if mudou {
+            let mut acoes = acoes_de_presenca(&self.memory, self.ops.as_deref(), self.screen.as_deref(), estado, self.lock_enabled, &*self.bloquear);
+            // REGRAS.md: presença só pausa e retoma, cumprimenta; a janela esconde e mostra o Orion
+            if estado == "ausente" {
+                crate::desk_presence::left(agora);
+                acoes.push("avisos_segurados".into());
+            } else {
+                crate::desk_presence::back(agora);
+                acoes.push("cumprimentou".into());
+            }
+            tracing::info!(target: "orion.audit", "presenca_mudou estado={estado} origem=mesa acoes={acoes:?}");
+            rel["acoes"] = json!(acoes);
+        }
+        Some(rel)
     }
 
     pub fn tick(&self, suspensa: bool) -> Value {
@@ -139,7 +193,7 @@ impl Vigia {
                 rel["objetos"] = json!(olhar_uma_vez(self.dispositivo, det, av));
             }
         }
-        if let Some(pres) = &self.presenca {
+        if let Some(pres) = self.presenca.as_ref().filter(|_| self.desk.is_none()) {
             let sinais = match &self.ler_sinais {
                 Some(f) => f(),
                 None => sinais_padrao(&self.bt_alvo, self.rostos.as_deref(), self.dispositivo, pres.away_s),
@@ -225,5 +279,57 @@ mod tests {
         let r3 = v.tick(false);
         assert_eq!(*bloqueios.lock(), 1);
         assert!(r3["acoes"].as_array().unwrap().contains(&json!("tela_bloqueada")));
+    }
+
+    #[test]
+    fn presenca_na_mesa_esconde_ao_sair_e_cumprimenta_ao_voltar() {
+        use crate::desk_presence::{subscribe, DeskConfig, DeskEvent, Seen};
+        let _g = crate::desk_presence::TEST_EVENTS.lock();
+        let relogio = Arc::new(Mutex::new(1000.0f64));
+        let r = relogio.clone();
+        let store = Arc::new(Store::open_with(":memory:", None, Arc::new(move || *r.lock())).unwrap());
+        let tela = Arc::new(ScreenMemory::new(store.clone(), 60, 7, vec![], vec![], true, "por+eng"));
+        let rosto = Arc::new(Mutex::new(true));
+        let ro = rosto.clone();
+        let grab: crate::desk_presence::Grab = Arc::new(move || {
+            let seq = if *ro.lock() { 1 } else { 2 };
+            Ok(Arc::new(crate::camera::GrayFrame { w: 8, h: 8, luma: vec![128; 64], seq, rgb: None }))
+        });
+        let classify: crate::desk_presence::Classify = Arc::new(|f: &crate::camera::GrayFrame| if f.seq == 1 { Seen::Face } else { Seen::Nobody });
+        let mesa = DeskCamera::new(DeskConfig::new(90), grab, Arc::new(|| true), None).with_test_hooks(Arc::new(|_| {}), classify);
+        let ocioso = Arc::new(Mutex::new(Some(2.0f64)));
+        let oc = ocioso.clone();
+        let mut v = Vigia::new(store.clone(), None, Some(tela.clone()), 0, 0, None, None, Some(Arc::new(Presenca::new(10))), None, "", false).com_mesa(Some(Arc::new(mesa)));
+        v.ler_sinais = Some(Arc::new(move || Sinais { ocioso_s: *oc.lock(), bloqueada: Some(false), bt_perto: None, rosto_presente: None }));
+        let rx = subscribe();
+        // a rodada de 60 s não cuida mais da presença
+        assert_eq!(v.tick(false)["presenca"], Value::Null);
+        assert_eq!(v.tick_presenca().unwrap()["presenca"], json!("presente"));
+        // parado lendo, com rosto: continua presente
+        *ocioso.lock() = Some(60.0);
+        *relogio.lock() = 1060.0;
+        assert_eq!(v.tick_presenca().unwrap()["presenca"], json!("presente"));
+        // levantou: duas leituras vazias e o limite de 90 s
+        *rosto.lock() = false;
+        for (t, oc) in [(1085.0, 85.0), (1110.0, 110.0)] {
+            *relogio.lock() = t;
+            *ocioso.lock() = Some(oc);
+            v.tick_presenca();
+        }
+        assert_eq!(v.tick_presenca().unwrap()["presenca"], json!("ausente"));
+        assert!(tela.pausada());
+        assert!(crate::desk_presence::holding());
+        crate::desk_presence::hold_one();
+        // sentou: dois quadros com rosto
+        *rosto.lock() = true;
+        *relogio.lock() = 1200.0;
+        *ocioso.lock() = Some(200.0);
+        let rel = v.tick_presenca().unwrap();
+        assert_eq!(rel["presenca"], json!("presente"));
+        assert!(rel["acoes"].as_array().unwrap().contains(&json!("cumprimentou")));
+        assert!(!tela.pausada());
+        assert_eq!(rx.recv().unwrap(), DeskEvent::Left);
+        assert_eq!(rx.recv().unwrap(), DeskEvent::Back { held: 1, away_s: 90.0 });
+        crate::desk_presence::release();
     }
 }

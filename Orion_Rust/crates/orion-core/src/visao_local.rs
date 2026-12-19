@@ -1,7 +1,9 @@
-//! Detecção de objetos no computador e avistamentos só de rótulo (E11.3; REGRAS.md: a câmera só
-//! liga por pedido seu, e cada uso fica registrado).
+//! Detecção de objetos no computador e "Onde eu deixei?" (E11.3, F18.03, F18.04; REGRAS.md: a
+//! câmera só liga por pedido seu, e cada uso fica registrado).
 //!
-//! Só o par `(objeto, hora)` entra em `object_sightings` — nunca a foto, o recorte nem onde na sala.
+//! Em `object_sightings` entram só o rótulo, a hora, a confiança e a zona do quadro (uma casa de
+//! uma grade 3×3, como "à direita, embaixo"). Nunca a foto, o recorte, as coordenadas exatas nem a
+//! classe "pessoa". O quadro vive só na memória e morre ao fim da análise.
 
 use crate::camera::foto_jpeg;
 use orion_store::Store;
@@ -12,13 +14,28 @@ use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
+use std::time::Duration;
 
 pub const LIMIAR: f64 = 0.45;
 pub const IOU_MAX: f64 = 0.5;
 pub const ENTRADA: u32 = 640;
 pub const MIN_INTERVALO_S: f64 = 180.0;
+/// Mudança de zona regrava antes de `MIN_INTERVALO_S`, mas não mais que uma vez a cada isto (um
+/// objeto na divisa entre duas casas não enche o banco).
+pub const MIN_INTERVALO_ZONA_S: f64 = 15.0;
 pub const RETENCAO_DIAS: i64 = 7;
 pub const OBJECT_MODEL: &str = "object_detection_yolox_2022nov.onnx";
+
+/// Quadro do módulo de câmera aberto vale para a vigia se tiver no máximo isto; mais velho, a vigia
+/// tira a própria foto.
+pub const SHARED_FRAME_MAX_AGE: Duration = Duration::from_secs(2);
+
+/// Ponto de checagem da chave geral de privacidade da câmera (F18.06). Toda captura da vigia e todo
+/// registro de avistamento passam por aqui; enquanto a chave não existir na `main`, libera.
+/// F18.06: trocar o corpo pela leitura da chave quando ela entrar.
+pub fn capture_allowed() -> bool {
+    true
+}
 
 pub fn default_model() -> Option<PathBuf> {
     crate::vision_runtime::runtime_dir().map(|d| d.join(OBJECT_MODEL)).filter(|p| p.is_file())
@@ -36,11 +53,32 @@ pub const COCO_NOMES: [&str; 80] = [
     "scissors", "teddy bear", "hair drier", "toothbrush",
 ];
 
+/// Rótulos que cada objeto do "Onde eu deixei?" pode ter, do mais exato ao aproximado. O COCO (modelo
+/// padrão) só tem "cell phone" e "handbag"; chaves, carteira e fones pedem um modelo ONNX próprio
+/// com essas classes no metadado `names`.
+pub static CANDIDATOS: LazyLock<HashMap<&'static str, &'static [&'static str]>> = LazyLock::new(|| {
+    HashMap::from([
+        ("chaves", &["keys", "key"][..]),
+        ("chave", &["keys", "key"][..]),
+        ("carteira", &["wallet", "purse"][..]),
+        ("fones", &["headphones", "earphones", "earbuds", "headset"][..]),
+        ("fone", &["headphones", "earphones", "earbuds", "headset"][..]),
+        ("fones de ouvido", &["headphones", "earphones", "earbuds", "headset"][..]),
+        ("fone de ouvido", &["headphones", "earphones", "earbuds", "headset"][..]),
+        ("headphone", &["headphones", "headset"][..]),
+        ("celular", &["cell phone", "mobile phone", "phone"][..]),
+        ("telefone", &["cell phone", "mobile phone", "phone"][..]),
+        ("smartphone", &["cell phone", "mobile phone", "phone"][..]),
+    ])
+});
+
 pub static ALIAS: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
     HashMap::from([
-        ("chaves", "key"),
-        ("chave", "key"),
-        ("carteira", "handbag"),
+        ("chaves", "keys"),
+        ("chave", "keys"),
+        ("carteira", "wallet"),
+        ("fones", "headphones"),
+        ("fone", "headphones"),
         ("bolsa", "handbag"),
         ("mochila", "backpack"),
         ("mala", "suitcase"),
@@ -81,8 +119,87 @@ pub struct Deteccao {
 }
 
 pub fn nome_em_ingles(consulta: &str) -> String {
-    let limpo = consulta.trim().to_lowercase();
+    let limpo = limpar_consulta(consulta);
     ALIAS.get(limpo.as_str()).copied().unwrap_or(&limpo).to_string()
+}
+
+/// "minhas chaves" -> "chaves"; "o meu celular" -> "celular".
+fn limpar_consulta(consulta: &str) -> String {
+    let baixo = consulta.trim().trim_end_matches(['?', '.', '!']).to_lowercase();
+    let palavras: Vec<&str> = baixo.split_whitespace().collect();
+    let inicio = palavras.iter().take_while(|p| matches!(**p, "o" | "a" | "os" | "as" | "meu" | "minha" | "meus" | "minhas" | "my" | "the")).count();
+    palavras[inicio..].join(" ")
+}
+
+/// Rótulos a procurar no banco para o que a pessoa perguntou, do mais exato ao aproximado.
+pub fn candidatos(consulta: &str) -> Vec<String> {
+    let limpo = limpar_consulta(consulta);
+    let mut out: Vec<String> = CANDIDATOS.get(limpo.as_str()).map(|v| v.iter().map(|s| s.to_string()).collect()).unwrap_or_default();
+    for extra in [nome_em_ingles(&limpo), limpo] {
+        if !extra.is_empty() && !out.contains(&extra) {
+            out.push(extra);
+        }
+    }
+    out
+}
+
+/// Casa da grade 3×3 onde fica o centro da caixa, vista como na prévia espelhada da janela (o lado
+/// direito é o seu lado direito sentado de frente para a câmera). Coluna e linha vão de 1 a 3; 0
+/// quer dizer sem zona (registro antigo ou quadro sem tamanho).
+pub fn zona(bbox: (f64, f64, f64, f64), largura: f64, altura: f64) -> (i64, i64) {
+    if !(largura > 0.0 && altura > 0.0) {
+        return (0, 0);
+    }
+    let cx = 1.0 - ((bbox.0 + bbox.2) / 2.0 / largura).clamp(0.0, 1.0);
+    let cy = ((bbox.1 + bbox.3) / 2.0 / altura).clamp(0.0, 1.0);
+    let casa = |v: f64| ((v * 3.0).floor() as i64).clamp(0, 2) + 1;
+    (casa(cx), casa(cy))
+}
+
+/// Zona em palavras: "à direita, embaixo", "no centro", "à esquerda". Vazio sem zona.
+pub fn zona_em_palavras(coluna: i64, linha: i64) -> String {
+    let horizontal = match coluna {
+        1 => "à esquerda",
+        2 => "no centro",
+        3 => "à direita",
+        _ => return String::new(),
+    };
+    let vertical = match linha {
+        1 => Some("em cima"),
+        3 => Some("embaixo"),
+        _ => None,
+    };
+    match (coluna, vertical) {
+        (2, Some(v)) => format!("no centro, {v}"),
+        (_, Some(v)) => format!("{horizontal}, {v}"),
+        _ => horizontal.to_string(),
+    }
+}
+
+/// "agora há pouco", "há 22 minutos (às 15:40)", "há 3 h (às 12:05)", "em 16/12 às 15:40".
+pub fn quando_em_palavras(visto: f64, agora: f64) -> String {
+    let hora = crate::util::local(visto).format("%H:%M").to_string();
+    let passou = (agora - visto).max(0.0);
+    if passou < 60.0 {
+        "agora há pouco".into()
+    } else if passou < 3600.0 {
+        let m = (passou / 60.0).floor() as i64;
+        format!("há {m} {} (às {hora})", if m == 1 { "minuto" } else { "minutos" })
+    } else if passou < 86400.0 && crate::util::local(visto).date_naive() == crate::util::local(agora).date_naive() {
+        format!("há {} h (às {hora})", (passou / 3600.0).floor() as i64)
+    } else {
+        format!("em {}", crate::util::local(visto).format("%d/%m às %H:%M"))
+    }
+}
+
+/// Frase pronta para o chat a partir de um registro de `Avistamentos::ultimo`.
+pub fn resposta_onde(consulta: &str, achado: &Map<String, Value>, agora: f64) -> String {
+    let visto = achado.get("seen_at").and_then(Value::as_f64).unwrap_or(0.0);
+    let (x, y) = (achado.get("x").and_then(Value::as_i64).unwrap_or(0), achado.get("y").and_then(Value::as_i64).unwrap_or(0));
+    let onde = zona_em_palavras(x, y);
+    let objeto = limpar_consulta(consulta);
+    let lugar = if onde.is_empty() { String::new() } else { format!(", {onde} no quadro da câmera") };
+    format!("A última vez que a câmera viu {objeto} foi {}{lugar}.", quando_em_palavras(visto, agora))
 }
 
 pub fn iou(a: (f64, f64, f64, f64), b: (f64, f64, f64, f64)) -> f64 {
@@ -161,7 +278,7 @@ pub struct Detector {
 
 enum ObjectBackend {
     Ort(ort::session::Session, crate::vision_runtime::Accel, HashMap<usize, String>),
-    Tract(Arc<tract_onnx::prelude::TypedRunnableModel>),
+    Tract(Arc<tract_onnx::prelude::TypedRunnableModel>, HashMap<usize, String>),
 }
 
 impl Detector {
@@ -202,11 +319,27 @@ impl Detector {
                 Err(e) => {
                     tracing::info!("objetos: ONNX Runtime indisponível ({e}); usando Tract/CPU");
                     crate::vision_runtime::verify_model(path).map_err(anyhow::Error::msg)?;
-                    *guard=Some(ObjectBackend::Tract(tract_onnx::onnx().model_for_path(path)?.with_input_fact(0,f32::fact([1,3,ENTRADA as usize,ENTRADA as usize]).into())?.into_optimized()?.into_runnable()?));
+                    let model = tract_onnx::onnx().model_for_path(path)?;
+                    // o metadado `names` do ONNX vira as classes (modelo próprio com chaves, carteira, fones)
+                    let mut meta = HashMap::new();
+                    if let Some(names) = model.properties.get("onnx.metadata_props.names").and_then(|t| t.to_plain_array_view::<String>().ok().and_then(|v| v.iter().next().cloned())) {
+                        meta.insert("names".to_string(), names.clone());
+                    }
+                    let runnable = model.with_input_fact(0,f32::fact([1,3,ENTRADA as usize,ENTRADA as usize]).into())?.into_optimized()?.into_runnable()?;
+                    *guard=Some(ObjectBackend::Tract(runnable, nomes_do_modelo(&meta)));
                 }
             }
         }
         Ok(())
+    }
+
+    /// Classes que o modelo carregado conhece (carrega o modelo se preciso).
+    pub fn class_names(&self) -> Option<HashSet<String>> {
+        self.warm().ok()?;
+        let names = match self.model.lock().as_ref()? {
+            ObjectBackend::Ort(_, _, names) | ObjectBackend::Tract(_, names) => names.values().map(|n| n.to_lowercase()).collect(),
+        };
+        Some(names)
     }
 
     /// Letterbox mantém a proporção; as caixas voltam aos pixels do quadro original.
@@ -233,7 +366,7 @@ impl Detector {
         use tract_onnx::prelude::*;
         anyhow::ensure!(image.width() > 0 && image.height() > 0, "quadro de objetos vazio");
         self.warm()?;
-        let yolox = self.modelo_path.as_ref().and_then(|p| p.file_name()).is_some_and(|n| n == OBJECT_MODEL);
+        let yolox = self.modelo_path.as_ref().and_then(|p| p.file_name()).is_some_and(|n| n == OBJECT_MODEL || n.to_string_lossy().to_lowercase().contains("yolox"));
         let scale = (ENTRADA as f64 / image.width() as f64).min(ENTRADA as f64 / image.height() as f64);
         let (w, h) = (((image.width() as f64 * scale).floor() as u32).max(1), ((image.height() as f64 * scale).floor() as u32).max(1));
         let resized = image::imageops::resize(image, w, h, image::imageops::FilterType::Triangle);
@@ -251,11 +384,11 @@ impl Detector {
                 let (shape, values) = output[0].try_extract_tensor::<f32>()?;
                 (shape.iter().map(|&v| v as usize).collect::<Vec<_>>(), values.to_vec(), names.clone())
             }
-            ObjectBackend::Tract(model) => {
+            ObjectBackend::Tract(model, names) => {
                 let input = tract_ndarray::Array4::from_shape_vec((1,3,INPUT_SIDE,INPUT_SIDE),input)?;
                 let output=model.run(tvec!(Tensor::from(input).into()))?;
                 let out=output[0].to_plain_array_view::<f32>()?;
-                (out.shape().to_vec(), out.iter().copied().collect(), nomes_do_modelo(&HashMap::new()))
+                (out.shape().to_vec(), out.iter().copied().collect(), names.clone())
             }
         };
         drop(guard);
@@ -298,7 +431,7 @@ const INPUT_SIDE: usize = ENTRADA as usize;
 pub struct Avistamentos {
     pub memory: Arc<Store>,
     pub retencao_dias: i64,
-    ultimo_por_label: Mutex<HashMap<String, f64>>,
+    ultimo_por_label: Mutex<HashMap<String, (f64, (i64, i64))>>,
 }
 
 impl Avistamentos {
@@ -306,19 +439,32 @@ impl Avistamentos {
         Self { memory, retencao_dias: retencao_dias.clamp(1, RETENCAO_DIAS), ultimo_por_label: Mutex::new(HashMap::new()) }
     }
 
-    /// Grava cada rótulo no máximo uma vez a cada `MIN_INTERVALO_S`.
+    /// Grava cada rótulo no máximo uma vez a cada `MIN_INTERVALO_S`, sem zona.
     pub fn registrar(&self, deteccoes: &[Deteccao], agora: Option<f64>) -> usize {
+        self.registrar_no_quadro(deteccoes, None, agora)
+    }
+
+    /// Como `registrar`, com a zona 3×3 de cada objeto quando o tamanho do quadro é conhecido. A
+    /// zona é a da detecção mais confiante de cada rótulo.
+    pub fn registrar_no_quadro(&self, deteccoes: &[Deteccao], quadro: Option<(u32, u32)>, agora: Option<f64>) -> usize {
+        if !capture_allowed() {
+            return 0;
+        }
         let ts = agora.unwrap_or_else(|| (self.memory.clock())());
+        let mut ordenadas: Vec<&Deteccao> = deteccoes.iter().collect();
+        ordenadas.sort_by(|a, b| b.confidence.partial_cmp(&a.confidence).unwrap_or(std::cmp::Ordering::Equal));
         let mut gravados = 0;
         let mut vistos = HashSet::new();
-        for d in deteccoes {
+        for d in ordenadas {
             let nome = d.label.trim().to_lowercase();
             if nome.is_empty() || matches!(nome.as_str(), "person" | "pessoa") || !vistos.insert(nome.clone()) {
                 continue;
             }
+            let (x, y) = quadro.map(|(w, h)| zona(d.bbox, w as f64, h as f64)).unwrap_or((0, 0));
             {
                 let u = self.ultimo_por_label.lock();
-                if u.get(&nome).is_some_and(|ant| ts - ant < MIN_INTERVALO_S) {
+                // dentro do intervalo só grava de novo se o objeto mudou de zona
+                if u.get(&nome).is_some_and(|ant| ts - ant.0 < MIN_INTERVALO_S && (x == 0 || ant.1 == (x, y) || ts - ant.0 < MIN_INTERVALO_ZONA_S)) {
                     continue;
                 }
             }
@@ -326,37 +472,37 @@ impl Avistamentos {
                 .memory
                 .tx(|c| {
                     c.execute(
-                        "INSERT INTO object_sightings(ts, label, confidence) VALUES (?, ?, ?)",
-                        rusqlite::params![ts, nome, d.confidence],
+                        "INSERT INTO object_sightings(ts, label, confidence, x, y) VALUES (?, ?, ?, ?, ?)",
+                        rusqlite::params![ts, nome, d.confidence, x, y],
                     )?;
                     Ok(())
                 })
                 .is_ok();
             if ok {
-                self.ultimo_por_label.lock().insert(nome, ts);
+                self.ultimo_por_label.lock().insert(nome, (ts, (x, y)));
                 gravados += 1;
             }
         }
         gravados
     }
 
+    /// Último avistamento de qualquer rótulo que sirva para `objeto` (o mais recente entre eles).
     pub fn ultimo(&self, objeto: &str) -> Option<Map<String, Value>> {
-        let bruta = objeto.trim().to_lowercase();
-        let mut alvos = vec![nome_em_ingles(&bruta)];
-        if !alvos.contains(&bruta) {
-            alvos.push(bruta);
-        }
-        for a in alvos {
+        let mut melhor: Option<Map<String, Value>> = None;
+        for a in candidatos(objeto) {
             if let Ok(linhas) = self.memory.query(
                 "SELECT id, label, confidence, ts AS seen_at, ts, x, y FROM object_sightings WHERE label=? ORDER BY ts DESC LIMIT 1",
                 &[&a],
             ) {
                 if let Some(primeira) = linhas.into_iter().next() {
-                    return Some(primeira);
+                    let ts = |m: &Map<String, Value>| m.get("seen_at").and_then(Value::as_f64).unwrap_or(f64::NEG_INFINITY);
+                    if melhor.as_ref().is_none_or(|b| ts(&primeira) > ts(b)) {
+                        melhor = Some(primeira);
+                    }
                 }
             }
         }
-        None
+        melhor
     }
 
     pub fn recentes(&self, limite: i64) -> Vec<Map<String, Value>> {
@@ -377,15 +523,31 @@ impl Avistamentos {
     }
 }
 
-/// Tira um quadro, roda o detector local e grava só os rótulos; a foto morre aqui.
+/// Olha uma vez, roda o detector local e grava rótulo e zona; o quadro morre aqui. Se o módulo de
+/// câmera já está aberto, usa o quadro dele em vez de abrir o dispositivo de novo.
 pub fn olhar_uma_vez(dispositivo: i32, detector: &Detector, avistamentos: &Avistamentos) -> Vec<String> {
-    if !detector.disponivel() {
+    if !detector.disponivel() || !capture_allowed() {
         return vec![];
     }
-    let Ok(jpeg) = foto_jpeg(dispositivo, 8.0) else { return vec![] };
-    let achados = detector.detectar_jpeg(&jpeg);
-    avistamentos.registrar(&achados, None);
-    tracing::info!(target: "orion.audit", "camera_vigia_local dispositivo={dispositivo} objetos={}", achados.len());
+    // quadro do módulo de câmera aberto (publicado pela F18.05); só serve se vier com a cópia colorida
+    let (rgb, origem) = match crate::camera::shared_frame(SHARED_FRAME_MAX_AGE).and_then(|f| f.rgb.clone()) {
+        Some(rgb) => (rgb, "modulo"),
+        None => {
+            let Ok(jpeg) = foto_jpeg(dispositivo, 8.0) else { return vec![] };
+            let Ok(img) = image::load_from_memory(&jpeg) else { return vec![] };
+            (Arc::new(img.to_rgb8()), "foto")
+        }
+    };
+    let achados = match detector.detect_rgb(&rgb) {
+        Ok(v) => v,
+        Err(e) => {
+            tracing::warn!("detecção de objetos indisponível: {e}");
+            vec![]
+        }
+    };
+    avistamentos.registrar_no_quadro(&achados, Some((rgb.width(), rgb.height())), None);
+    drop(rgb);
+    tracing::info!(target: "orion.audit", "camera_vigia_local dispositivo={dispositivo} origem={origem} objetos={}", achados.len());
     let mut nomes: Vec<String> = achados.into_iter().map(|d| d.label).collect();
     nomes.sort();
     nomes.dedup();
@@ -429,4 +591,79 @@ mod tests {
         let cols: Vec<String> = store.query("PRAGMA table_info(object_sightings)", &[]).unwrap().into_iter().filter_map(|r| r["name"].as_str().map(String::from)).collect();
         assert_eq!(cols, vec!["id", "ts", "label", "confidence", "x", "y"]);
     }
+
+    #[test]
+    fn zona_segue_a_previa_espelhada() {
+        // caixa no canto esquerdo da imagem crua = seu lado direito na prévia espelhada
+        assert_eq!(zona((10.0, 400.0, 60.0, 470.0), 640.0, 480.0), (3, 3));
+        assert_eq!(zona((300.0, 220.0, 340.0, 260.0), 640.0, 480.0), (2, 2));
+        assert_eq!(zona((600.0, 0.0, 640.0, 40.0), 640.0, 480.0), (1, 1));
+        assert_eq!(zona((0.0, 0.0, 1.0, 1.0), 0.0, 480.0), (0, 0));
+        assert_eq!(zona_em_palavras(3, 3), "à direita, embaixo");
+        assert_eq!(zona_em_palavras(2, 2), "no centro");
+        assert_eq!(zona_em_palavras(1, 2), "à esquerda");
+        assert_eq!(zona_em_palavras(0, 0), "");
+    }
+
+    #[test]
+    fn candidatos_cobrem_chaves_carteira_fones_e_celular() {
+        assert_eq!(candidatos("minhas chaves?")[..2], ["keys".to_string(), "key".to_string()]);
+        assert!(candidatos("a carteira").contains(&"wallet".to_string()));
+        assert!(candidatos("meus fones").contains(&"headphones".to_string()));
+        assert_eq!(candidatos("celular")[0], "cell phone");
+        assert_eq!(candidatos("mochila"), vec!["backpack".to_string(), "mochila".to_string()]);
+    }
+
+    #[test]
+    fn avistamento_grava_zona_e_regrava_quando_o_objeto_muda_de_lugar() {
+        let store = Arc::new(Store::open(":memory:").unwrap());
+        let av = Avistamentos::new(store, 7);
+        let esquerda_crua = vec![Deteccao { label: "wallet".into(), confidence: 0.8, bbox: (10.0, 400.0, 60.0, 470.0) }];
+        assert_eq!(av.registrar_no_quadro(&esquerda_crua, Some((640, 480)), Some(1000.0)), 1);
+        assert_eq!(av.registrar_no_quadro(&esquerda_crua, Some((640, 480)), Some(1030.0)), 0);
+        let centro = vec![Deteccao { label: "wallet".into(), confidence: 0.8, bbox: (300.0, 220.0, 340.0, 260.0) }];
+        assert_eq!(av.registrar_no_quadro(&centro, Some((640, 480)), Some(1060.0)), 1);
+        let u = av.ultimo("minha carteira").unwrap();
+        assert_eq!((u["x"].as_i64(), u["y"].as_i64()), (Some(2), Some(2)));
+        let texto = resposta_onde("minha carteira", &u, 1060.0 + 22.0 * 60.0);
+        assert!(texto.starts_with("A última vez que a câmera viu carteira foi há 22 minutos (às "), "{texto}");
+        assert!(texto.ends_with(", no centro no quadro da câmera."), "{texto}");
+    }
+
+    #[test]
+    fn pessoa_nunca_vira_avistamento() {
+        let store = Arc::new(Store::open(":memory:").unwrap());
+        let av = Avistamentos::new(store, 7);
+        let p = vec![Deteccao { label: "person".into(), confidence: 0.99, bbox: (0.0, 0.0, 100.0, 100.0) }];
+        assert_eq!(av.registrar_no_quadro(&p, Some((640, 480)), Some(1.0)), 0);
+        assert!(av.recentes(10).is_empty());
+    }
+
+    #[test]
+    fn quando_em_palavras_cobre_minutos_e_agora() {
+        assert_eq!(quando_em_palavras(1000.0, 1030.0), "agora há pouco");
+        assert!(quando_em_palavras(1_700_000_000.0, 1_700_000_060.0).starts_with("há 1 minuto (às "));
+    }
+
+
+    /// Mede o custo de uma detecção (F18.03). Rode com um modelo de verdade:
+    /// `ORION_OBJECT_MODEL_BENCH=C:\modelos\yolox.onnx cargo test -p orion-core --release --lib medir_custo_da_deteccao -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn medir_custo_da_deteccao() {
+        let Some(path) = std::env::var_os("ORION_OBJECT_MODEL_BENCH").map(PathBuf::from) else { return };
+        let det = Detector::new(Some(path), 0.35);
+        let t = std::time::Instant::now();
+        det.warm().unwrap();
+        println!("carga: {:?} ({:?})", t.elapsed(), det.accel());
+        let img = image::RgbImage::from_fn(640, 480, |x, y| image::Rgb([(x % 256) as u8, (y % 256) as u8, ((x + y) % 256) as u8]));
+        let _ = det.detect_rgb(&img).unwrap();
+        let n = 10u32;
+        let t = std::time::Instant::now();
+        for _ in 0..n {
+            let _ = det.detect_rgb(&img).unwrap();
+        }
+        println!("detecção: {:?} por quadro", t.elapsed() / n);
+    }
+
 }

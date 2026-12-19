@@ -19,7 +19,7 @@ use chrono::{Datelike, Local};
 use futures::future::BoxFuture;
 use futures::{Stream, StreamExt};
 use orion_ai::gateway::Event as GwEvent;
-use orion_ai::router::{classificar, Rota};
+use orion_ai::router::{classificar_com, Rota};
 use orion_ai::ChatGateway;
 use orion_policy::{redact, Action, Context, PolicyEngine, Risk, Status, ToolCall};
 use orion_store::search::Hit;
@@ -165,6 +165,8 @@ pub struct Agent {
     pub rotas: Mutex<HashMap<String, u64>>,
     /// F13.04: turnos interativos em andamento; o trabalho em segundo plano cede a vez a eles.
     pub conversa: Arc<crate::preempcao::Preempcao>,
+    /// F26.05: pontos do roteador ajustados pela automelhoria de inteligência; `None` = os padrão.
+    pub aprendizado: Option<Arc<crate::learning::Live>>,
 }
 
 impl Agent {
@@ -195,6 +197,7 @@ impl Agent {
             revisoes: Mutex::new(HashMap::new()),
             rotas: Mutex::new(HashMap::new()),
             conversa: Arc::new(crate::preempcao::Preempcao::default()),
+            aprendizado: None,
         }
     }
 
@@ -598,7 +601,11 @@ impl Agent {
             let hits: Vec<Hit> = match &consulta {
                 Some(q) if orion_store::text::has_search_terms(q) => {
                     let (mem, q, k, esc) = (me.memory.clone(), q.clone(), me.cfg.memory_k, escopo.clone());
-                    tokio::task::spawn_blocking(move || orion_store::with_scope(esc, || mem.search(&q, k, &orion_store::search::Kind::ALL)))
+                    tokio::task::spawn_blocking(move || {
+                        // F26.01: o tempo da busca vira métrica da automelhoria (limite declarado aqui)
+                        let _m = crate::measure!("busca na memória do turno", 500);
+                        orion_store::with_scope(esc, || mem.search(&q, k, &orion_store::search::Kind::ALL))
+                    })
                         .await
                         .ok()
                         .and_then(|r| r.ok())
@@ -1068,6 +1075,12 @@ impl Agent {
     }
 
     async fn executar(&self, chamada: &ToolCall, ctx_arc: &Arc<Mutex<Context>>) -> String {
+        // F26.01: ferramenta que o modelo pediu e não existe vira evidência para a fila de automelhoria
+        // (só o nome; a fila sugere adicionar e nunca instala nada)
+        if self.tools.read().get(&chamada.name).is_none() {
+            let sessao = ctx_arc.lock().session_id.clone();
+            crate::self_improve::capture::missing_tool(&chamada.name, &sessao, file!(), line!());
+        }
         if !self.policy.tool_enabled(&chamada.name) || !self.source_allowed(&chamada.name) || self.cortada_pelo_panico(&chamada.name) {
             return error_with_guidance("ferramenta desligada ou modo pânico ativo".into());
         }
@@ -1170,7 +1183,8 @@ impl Agent {
             // retomada após aprovação: continua na camada do pedido original
             return self.camada.lock().get(session_id).map(|c| Rota { camada: c.clone(), motivo: "retomada após aprovação".into() });
         };
-        let rota = classificar(consulta, imagens);
+        let params = self.aprendizado.as_ref().map(|l| l.roteador()).unwrap_or_default();
+        let rota = classificar_com(consulta, imagens, &params);
         self.camada.lock().insert(session_id.into(), rota.camada.clone());
         *self.rotas.lock().entry(rota.camada.clone()).or_insert(0) += 1;
         tracing::debug!("roteamento: {} ({})", rota.camada, rota.motivo);

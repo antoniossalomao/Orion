@@ -120,6 +120,23 @@ pub fn ultima_entrada() -> Option<u32> {
     }
 }
 
+/// Segundos sem teclado nem mouse, por chamada direta (`GetLastInputInfo` e `GetTickCount`). A presença
+/// na mesa (F18.05) lê isto a cada poucos segundos; o caminho antigo subia um PowerShell por leitura.
+/// `None` fora do Windows.
+pub fn ocioso_segundos() -> Option<f64> {
+    #[cfg(windows)]
+    {
+        let ultima = imp::ultima_entrada()?;
+        // os dois contadores dão a volta juntos em ~49,7 dias: a subtração com volta acerta
+        let agora = unsafe { windows::Win32::System::SystemInformation::GetTickCount() };
+        Some(agora.wrapping_sub(ultima) as f64 / 1000.0)
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
 #[cfg(windows)]
 mod imp {
     use super::Quadro;
