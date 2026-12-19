@@ -149,6 +149,10 @@ pub fn default_tools() -> HashMap<String, ToolSpec> {
         t("listar_vigilancias", Read),
         t("consultar_audit_log", Read),
         t("checar_saude_sistema", Read),
+        // F25: processos, rede (destinos fixos) e ficha da máquina
+        t("listar_processos", Read),
+        t("diagnosticar_rede", Read),
+        t("informacoes_sistema", Read),
         t("checar_servicos_orion", Read),
         t("analisar_imagem", Read).external().read_path("path"),
         t("ler_texto_imagem", Read).external().read_path("path"),
@@ -182,6 +186,10 @@ pub fn default_tools() -> HashMap<String, ToolSpec> {
         t("gerenciar_tarefas", Write),
         t("notificar_usuario", Write),
         t("notificar_celular", Write),
+        // F25: volume exato, brilho, plano de energia, bloquear a tela e timer local
+        t("controlar_audio", Write),
+        t("ajustar_energia", Write),
+        t("timer", Write),
         t("criar_rascunho_email", Write),
         t("criar_evento", Write),
         t("gerar_imagem", Write),
@@ -207,6 +215,9 @@ pub fn default_tools() -> HashMap<String, ToolSpec> {
         // reescrita (fase 2)
         t("listar_fatos", Read),
         t("esquecer_fato", Destructive),
+        // F25: desligar ou suspender o computador e fechar um programa sempre confirmam
+        t("desligar_computador", Destructive),
+        t("encerrar_processo", Destructive),
         t("editar_fato", Write).confirm(),
         t("delegar", Exec),
     ];
@@ -225,6 +236,8 @@ pub fn default_rate_limits() -> HashMap<String, (u32, u64)> {
         ("navegador_ler", (60, 300)),
         ("navegador_agir", (30, 300)),
         ("enviar_teclas", (30, 60)),
+        ("encerrar_processo", (5, 300)),
+        ("desligar_computador", (3, 600)),
         ("gerar_imagem", (5, 600)), // protege a cota gratuita do provedor
         ("pesquisar_internet", (20, 300)),
     ]

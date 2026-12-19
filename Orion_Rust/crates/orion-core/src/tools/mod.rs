@@ -1,6 +1,7 @@
 //! Ferramentas nativas, todas sob a política de risco.
 
 pub mod audio;
+pub mod system_extra;
 pub mod builtin;
 pub mod calc;
 pub mod camera;
