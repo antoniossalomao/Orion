@@ -203,6 +203,8 @@ impl Auditoria {
 
     /// Baixa a base da RustSec e troca a local (bloqueia). Quem chama confere o pânico antes.
     pub fn atualizar_base(&self) -> Result<DbInfo, String> {
+        // F27.02: no modo offline nada sai do computador; a verificação segue com a base local
+        orion_ai::rede::exigir_online("o download da base do RustSec").map_err(|e| e.to_string())?;
         let mut m = orion_ai::saidas::medir("rustsec", "dependencias", "", 0, "arquivo");
         let bytes = orion_deps::update::download(orion_deps::update::ARCHIVE_URL, Duration::from_secs(60)).map_err(|e| format!("Não baixei a base: {e}"))?;
         m.bytes_in = bytes.len();
