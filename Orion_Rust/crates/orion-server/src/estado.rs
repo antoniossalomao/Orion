@@ -846,6 +846,8 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
             let vault_das_ferramentas = settings.vault_dir.clone().or_else(orion_vault::detect_vault_path);
             o.desktop.extend(desktop::desktop_tools(60.0, 8000));
             o.desktop.extend(fs_tools::fs_tools(vault_das_ferramentas.clone()));
+            // F25: as varreduras pulam as pastas bloqueadas (a política só vê a pasta pedida)
+            o.desktop.extend(files_extra::files_extra_tools(settings.blocked_roots.clone()));
             o.desktop.extend(system_tools::system_tools(15.0));
             o.desktop.extend(documents::document_tools(vault_das_ferramentas));
             o.desktop.extend(media::media_tools(15.0));
