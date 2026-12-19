@@ -136,3 +136,22 @@ async fn lembrete_e_agendamento_sao_urgentes() {
     jobs.tick().await;
     assert_eq!(m.ops.pending_notifications(50, true).unwrap()[0]["urgent"], 1);
 }
+
+/// F27.01: no pânico nada vai ao embedder, nem a consulta da busca nem o fato novo; a busca segue
+/// por palavra e o vetor espera na fila até sair.
+#[test]
+fn panico_deixa_a_busca_so_por_palavra() {
+    let d = tempfile::tempdir().unwrap();
+    let rel = Relogio::em(em(9, 23, 0));
+    let emb = FakeEmbedder::novo();
+    let store = Arc::new(Store::open_with(d.path().join("b.db"), Some(emb.clone()), rel.clock()).unwrap());
+    let modos = Modos::new(store.clone(), "", None);
+    modos.entrar_panico("cli").unwrap();
+    let antes = emb.chamadas();
+    store.add_fact("Antônio mora em Marília", "t", None).unwrap();
+    let achados = store.search("Marília", 5, &[orion_store::search::Kind::Fact]).unwrap();
+    assert_eq!(emb.chamadas(), antes, "embedder chamado em pânico");
+    assert!(!achados.is_empty(), "a busca por palavra continua");
+    modos.sair_panico("cli").unwrap();
+    assert_eq!(store.embed_pending(32).unwrap(), 1);
+}

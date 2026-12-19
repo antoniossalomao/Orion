@@ -332,7 +332,7 @@ impl Store {
     }
 
     fn vec_lists(&self, query: &str, kinds: &[Kind], amplo: usize) -> Result<Vec<Lista>> {
-        let Some(emb) = self.embedder.clone() else { return Ok(vec![]) };
+        let Some(emb) = self.embedder_ativo() else { return Ok(vec![]) };
         let consulta = match emb.embed_query(query) {
             Ok(v) => v,
             Err(e) => {

@@ -40,7 +40,7 @@ O Orion é um assistente pessoal de desktop para Windows. Técnico, direto e nã
 Três ideias guiam o projeto:
 
 - **Custo zero de API.** Só cotas gratuitas, modelos locais na GPU e as CLIs das assinaturas que você já tem (Claude Code e Codex).
-- **Você no controle.** O que executa ou apaga pede aprovação por botão. Voz, palmas e gestos nunca aprovam nada. O atalho de pânico corta rede, execução, tela e microfone.
+- **Você no controle.** O que executa ou apaga pede aprovação por botão. Voz, palmas e gestos nunca aprovam nada. O atalho de pânico corta nuvem, rede, execução, tela e microfone: só o modelo local responde.
 - **Local primeiro.** Voz, rosto, objetos, memória da tela e finanças ficam no computador. Cada chamada para fora fica registrada, sem o conteúdo.
 
 > *"Não é uma IA. É uma extensão do sistema nervoso."*
@@ -136,7 +136,7 @@ Fechar a janela não encerra o Orion: ele continua na bandeja. Guia completo em 
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Espaço</kbd> | Mini-janela e ilha de desktop |
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>O</kbd> | Captura rápida (tarefa, lembrete, gasto ou nota) |
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>I</kbd> | "Isso?": pergunta sobre o que está na tela |
-| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd> | Pânico: corta rede, execução, tela e microfone |
+| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd> | Pânico: corta nuvem, rede, execução, tela e microfone |
 | <kbd>Ctrl</kbd>+<kbd>K</kbd> | Paleta de comandos |
 
 Todas as telas e atalhos em [docs/guias/uso.md](docs/guias/uso.md).

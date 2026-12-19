@@ -9,7 +9,7 @@ use orion_store::Store;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-pub const CHAVE_PANICO: &str = "modo:panico";
+pub const CHAVE_PANICO: &str = orion_store::CHAVE_PANICO;
 pub const CHAVE_AUTONOMO: &str = "modo:autonomo";
 pub const CHAVE_DND: &str = "modo:nao_perturbe_ate";
 
