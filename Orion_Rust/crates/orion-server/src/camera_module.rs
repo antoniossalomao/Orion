@@ -181,6 +181,8 @@ fn run(stream: Arc<CameraStream>, stop: Arc<AtomicBool>, shared: Arc<Mutex<Share
         };
         seen = frame.seq;
         if stop.load(Ordering::Relaxed) { break; }
+        // a presença na mesa (F18.05) lê este quadro em vez de abrir a câmera, que está ocupada aqui
+        orion_core::camera::publish_shared_frame(frame.clone());
         // o vídeo é montado fora do lock; a análise entra só pelos resultados prontos
         let (preview_w, preview_h, preview) = preview(&frame);
         let mut sh = shared.lock();
@@ -221,6 +223,7 @@ fn run(stream: Arc<CameraStream>, stop: Arc<AtomicBool>, shared: Arc<Mutex<Share
         sh.snapshot = Some(snap);
     }
     // soltar o fluxo desliga a câmera
+    orion_core::camera::clear_shared_frame();
     drop(stream);
     stop.store(true, Ordering::Relaxed);
     if let Ok(thread) = objects { let _ = thread.join(); }

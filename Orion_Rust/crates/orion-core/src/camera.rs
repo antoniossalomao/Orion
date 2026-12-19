@@ -244,6 +244,61 @@ impl Drop for CameraStream {
     }
 }
 
+/// Último quadro de quem já está com a câmera aberta (o módulo de câmera da janela, por exemplo). Quem
+/// só precisa de um quadro de vez em quando (presença na mesa) lê daqui em vez de abrir o dispositivo
+/// de novo, que estaria ocupado. Fica só na memória e some quando o dono fecha a câmera (REGRAS.md: a
+/// câmera só liga por pedido seu, e cada uso fica registrado).
+static SHARED_FRAME: Mutex<Option<(Instant, Arc<GrayFrame>)>> = Mutex::new(None);
+
+/// Publica o quadro mais novo de um fluxo aberto. Custa só a cópia do `Arc`.
+pub fn publish_shared_frame(frame: Arc<GrayFrame>) {
+    *SHARED_FRAME.lock() = Some((Instant::now(), frame));
+}
+
+/// Esquece o quadro compartilhado (chamar ao fechar a câmera).
+pub fn clear_shared_frame() {
+    SHARED_FRAME.lock().take();
+}
+
+/// O quadro compartilhado, se for mais novo que `max_age`.
+pub fn shared_frame(max_age: Duration) -> Option<Arc<GrayFrame>> {
+    // F18.06: com a chave geral cortada, nenhum quadro sai daqui
+    if !camera_allowed() {
+        SHARED_FRAME.lock().take();
+        return None;
+    }
+    SHARED_FRAME.lock().as_ref().filter(|(at, _)| at.elapsed() <= max_age).map(|(_, f)| f.clone())
+}
+
+/// Abre a câmera, descarta `warmup` quadros (a exposição automática costuma entregar os primeiros
+/// escuros), decodifica só o último em cinza e fecha na hora. Nada vai a disco.
+pub fn capture_gray(device: i32, warmup: u32) -> Result<GrayFrame, CameraError> {
+    if !(0..=16).contains(&device) {
+        return Err(CameraError("índice de câmera inválido".into()));
+    }
+    let _in_use = begin_use(UseKind::Photo)?;
+    let mut camera = open_camera(device)?;
+    camera.open_stream().map_err(|e| CameraError(format!("falha ao abrir stream da webcam: {e}")))?;
+    let mut last = None;
+    for _ in 0..=warmup.min(30) {
+        match camera.frame() {
+            Ok(f) => last = Some(f),
+            Err(e) if last.is_none() => {
+                let _ = camera.stop_stream();
+                return Err(CameraError(format!("falha ao capturar quadro da webcam: {e}")));
+            }
+            Err(_) => break,
+        }
+    }
+    let _ = camera.stop_stream();
+    let raw = last.ok_or_else(|| CameraError("a webcam não entregou quadro".into()))?;
+    let rgb = raw.decode_image::<RgbFormat>().map_err(|e| CameraError(format!("falha ao decodificar quadro RGB: {e}")))?;
+    if !camera_allowed() {
+        return Err(CameraError(CUT_MESSAGE.into()));
+    }
+    Ok(GrayFrame::from_rgb(rgb, 0))
+}
+
 /// Captura um único quadro usando `nokhwa` (Media Foundation no Windows / nativo) e devolve em JPEG em memória.
 pub fn capturar_nokhwa(dispositivo: i32) -> Result<Vec<u8>, CameraError> {
     if !(0..=16).contains(&dispositivo) {
@@ -367,8 +422,12 @@ mod tests {
         let foto = foto_jpeg(0, 1.0).unwrap_err();
         let video = CameraStream::open(0, Duration::from_millis(50)).err().expect("vídeo recusado");
         let nativa = capturar_nokhwa(0).unwrap_err();
+        let cinza = capture_gray(0, 0).unwrap_err();
+        publish_shared_frame(Arc::new(GrayFrame::from_rgb(image::RgbImage::new(4, 4), 1)));
+        let compartilhado = shared_frame(Duration::from_secs(60));
         crate::camera_privacy::set_camera_allowed(true).unwrap();
-        for e in [foto, video, nativa] {
+        assert!(compartilhado.is_none(), "quadro compartilhado não sai com a chave cortada");
+        for e in [foto, video, nativa, cinza] {
             assert_eq!(e.0, CUT_MESSAGE);
         }
         assert!(!crate::camera_privacy::status().in_use, "nada ficou aberto");
