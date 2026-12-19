@@ -200,28 +200,38 @@ Na recarga do núcleo, as conexões MCP revisadas são reconstruídas com a mesm
 
 ## Saídas para fora do computador
 
-Toda chamada a um destino de fora grava uma linha em `external_calls` (sem o conteúdo). Os provedores ficam em `orion-ai/src/provedores.rs`.
+As chamadas dos provedores, serviços, ferramentas e canais gravam uma linha em `external_calls` (sem o conteúdo). Ficam fora do registro, conferido na auditoria F27.01 (19/12/2026): o atualizador, o Git do vault, o backup no Drive, o teste de chave do primeiro uso, o 2FA pelo Telegram, o `getUpdates` do Telegram, o download de modelos, o navegador guiado e os servidores MCP stdio sem `external`. Os provedores ficam em `orion-ai/src/provedores.rs`.
+
+**Modo offline (F27.02, `ORION_OFFLINE=true`):** nenhuma das saídas abaixo acontece. `Settings::aplicar_offline` desliga o que manda dado para fora (também o que as Configurações ou o primeiro uso ligaram), e `orion_ai::rede` recusa, antes de conectar e antes do DNS, todo destino que não seja loopback. O Git do vault não faz fetch, push, ls-remote nem clone, e o atualizador lê `offline` do `update.json`, que o Orion grava ao abrir. Ficam o modelo local (embarcado ou Ollama em loopback), Whisper, OCR, visão local e as ferramentas do computador; um comando de shell que você aprova continua podendo usar a rede. Prova em [testes/2026-12-19/AUDITORIA-F27.md](testes/2026-12-19/AUDITORIA-F27.md).
 
 | Destino | Para quê | Condição |
 |---|---|---|
 | Provedores de modelo (Gemini, Groq, OpenRouter, NVIDIA, Z.ai, Amazon Bedrock, Cohere, Cloudflare Workers AI, Hugging Face, Ollama nuvem, Vercel AI Gateway, Pollinations, SiliconFlow, LLM7, OVHcloud, Kilo Code, AionLabs, Gonka, OpenCode Zen ou endpoint com `url`) | Chat | Ordem em `ORION_PROVEDORES`; cota gratuita; chave com `orion chave <id>` |
-| Groq (Whisper) | Transcrição de voz e de mídia | Python: `ORION_TRANSCRIBE_API_KEY`; Rust: exige também `ORION_TRANSCRIBE_GROQ_FALLBACK=true` |
-| Gemini | Embeddings (`gemini-embedding-001`), visão, voz ao vivo, pesquisa com Google Search | Chave do Google AI Studio; voz ao vivo é opt-in |
+| Groq (Whisper) | Transcrição de voz e de mídia | `ORION_TRANSCRIBE_API_KEY` e `ORION_TRANSCRIBE_GROQ_FALLBACK=true`; o Whisper local tem preferência |
+| Gemini | Embeddings (`gemini-embedding-001`, no job e em **toda busca na memória**), visão, fala (motor padrão da voz, `ORION_VOICE_TTS_ENGINE=gemini`), imagem (`gerar_imagem`), pesquisa com Google Search | Chave do Google AI Studio (a do chat basta para ligar os embeddings); fala só com a voz ligada |
 | ElevenLabs | Voz (`ORION_VOICE_TTS_ENGINE=elevenlabs`) e transcrição | Chave `ORION_KEY_ELEVENLABS`; transcrição exige o opt-in de áudio |
 | Deepgram, AssemblyAI, Gladia | Transcrição (`ORION_TRANSCRIBE_PROVIDER`) | Chave `ORION_KEY_<ID>`; exige `ORION_TRANSCRIBE_GROQ_FALLBACK=true` |
 | Jina, Voyage, Cohere | Embeddings (`ORION_EMBED_PROVIDER`) e rerank da memória (`ORION_RERANK_PROVIDER`) | Chave `ORION_KEY_<ID>`; rerank é opt-in |
 | Stability, Pollinations | Imagem (`ORION_IMAGE_PROVIDER`) | Chave `ORION_KEY_<ID>`; só no pedido de imagem |
-| Brave Search | `pesquisar_internet` | Opt-in (`ORION_WEB_TOOLS`) |
+| Brave Search | `pesquisar_internet` e o monitor de preço | `pesquisar_internet`: opt-in (`ORION_WEB_TOOLS`); o monitor de preço chama a ferramenta direto, com a chave do Brave e a cota |
+| Qualquer host público | `buscar_url`, ler depois e o navegador guiado (Edge ou Chrome por CDP, cada pedido conferido pela netguard) | Opt-in (`ORION_WEB_TOOLS`); o navegador não grava em `external_calls` |
 | Open-Meteo (geocoding e previsão) | Tempo de hoje no briefing matinal (F12.07, `orion-core/src/briefing.rs`): sai só o nome da cidade (`ORION_WEATHER_CITY`); voltam números e o código do tempo, escritos pelo próprio Orion | Opt-in (`ORION_BRIEFING_WEATHER`, Configurações › Conectores e automações › Tempo no briefing); fora no pânico; cada uso vai ao registro de saídas |
 | github.com | Clone raso de repositório público ao criar projeto com `git_url` (sem credencial, sem hooks) | Pedido seu na criação do projeto; bloqueado no pânico |
 | github.com (base RustSec, F26.04) | Baixar o arquivo `.zip` da base pública de falhas do Rust (`rustsec/advisory-db`), cerca de 3 MB, para a auditoria de dependências (`orion-deps/src/update.rs`); não sai nada do computador além do pedido do arquivo | Só por clique em Configurações › Sistema › Dependências › Atualizar a base, ou com "Atualizar a base toda semana" ligado (`ORION_DEPS_AUTO_UPDATE`, desligado por padrão); bloqueado no pânico; cada uso vai ao registro de saídas. Verificar não usa rede (lê a base local ou a cópia do cargo-audit) |
 | api.github.com (F11.05) | Aba GitHub do painel do chat: PRs abertos, CI, arquivos alterados e comentários por linha do repositório `origin` do projeto; publica comentário e resposta que você escreveu (`orion-core/src/github.rs`, rotas `/github/prs…`) | Só ao abrir a aba ou clicar em Publicar; token `ORION_GITHUB_TOKEN` do cofre (D06), sem token só lê repositório público e não comenta; bloqueado no pânico; o que volta só aparece na tela, nunca entra no prompt |
-| Microsoft (edge-tts) | Fala das respostas | Corte com `ORION_VOICE_SPEAK=false`; só o texto da resposta sai |
-| Telegram | Canal do celular | Token e IDs permitidos; default-deny |
+| Microsoft (edge-tts) | Fala das respostas, como reserva da fala do Gemini (ou `ORION_VOICE_TTS_ENGINE=edge`) | Voz ligada e `edge-tts` no PATH; corte com `ORION_VOICE_SPEAK=false`; só o texto da resposta sai |
+| Telegram | Canal do celular; código do 2FA e aviso de senha errada antes do login | Token e IDs permitidos; default-deny; o polling continua no pânico, para aceitar `/panico sair` |
 | Servidores MCP (Google Workspace, navegador, outros) | Ferramentas externas | Conforme `mcp.json`; classe de risco do arquivo |
-| CLIs delegadas (`claude -p`, `codex exec`, `gemini -p`) | Tarefa pesada, com as assinaturas oficiais; também o Maestro (plano pelo agente escolhido em Configurações > Terminais, subtarefas por esforço) e os chats do canvas (Claude ou Codex, pasta temporária vazia, sem ferramentas) | Tempo-limite, pasta de trabalho definida, contador diário; no Maestro, plano com CLI só roda depois do botão Aprovar |
+| CLIs delegadas (`claude -p`, `codex exec`, `agy -p`) e a nuvem (`claude --cloud`, `codex cloud exec`, opt-in `ORION_NUVEM`) | Tarefa pesada, com as assinaturas oficiais; também o Maestro (plano pelo agente escolhido em Configurações > Terminais, subtarefas por esforço) e os chats do canvas (Claude ou Codex, pasta temporária vazia, sem ferramentas) | Tempo-limite, pasta de trabalho definida, contador diário; no Maestro, plano com CLI só roda depois do botão Aprovar |
 | Modelo local embarcado (`orion-llama.exe`) ou Ollama opcional | Reserva, sem ferramentas e sem saída de dados | `ORION_LOCAL_MODEL_PATH` para GGUF instalado; legado `ORION_LOCAL_MODEL`/loopback |
-| Hugging Face (pesos) | Instalar GGUF, Whisper e modelos de visão | Só seleção explícita no orion-setup; catálogo com revisão, tamanho e SHA-256 fixados |
+| Hugging Face (pesos) | Instalar GGUF, Whisper e modelos de visão | Seleção explícita no orion-setup ou na tela Modelos do app; catálogo com revisão, tamanho e SHA-256 fixados |
+| github.com (Releases) | Atualizador: feed assinado e arquivos novos; instalador online | Tarefa diária do Windows (12:30, como SYSTEM), ligada pelo instalador; sem opção na tela; desliga com o modo offline |
+| `origin` do vault (em geral github.com) | Sincronização do vault: fetch, junção e push | Ligada por padrão (`ORION_VAULT_SYNC`): ao abrir, a cada 15 min, ao fechar e antes de gravar nota; só se o vault tem `origin` |
+| Google (OAuth e Drive) | Backup diário no Google Drive | Escolhido no primeiro uso (`drive_backup`) |
+| Catálogos de plugins | Índice remoto e pacote | `ORION_PLUGIN_CATALOGS` (vazio por padrão); SHA-256 fixado no índice |
+| Servidores de autorização OAuth de MCP | Conectar conta de um servidor MCP remoto | Pedido seu na tela de conexões |
+| Sites de vídeo (yt-dlp) | `orion transcrever <link>` | Comando seu; o link passa pela netguard |
+| Provedor da chave | Botão "Testar" do primeiro uso | Pedido seu |
 | NuGet da Microsoft | ONNX Runtime DirectML e DirectML do motor de visão | Só seleção explícita no instalador; versão, tamanho e SHA-256 fixados |
 | Gateway de visão e CLIs de assinatura (`ORION_VISION_ORDER`) | Foto da câmera (`ver_camera`, `/camera`) e quadros da voz ao vivo, quando ligados | `ORION_CAMERA=true`; `ver_camera` sempre confirma; cada uso vai ao registro de saídas |
 | Pesquisa na web (Brave ou Google, conforme o provedor) | Só o nome do produto cadastrado no monitor de preço | Opt-in (`ORION_WEB_TOOLS`) e cota gratuita; o preço que volta é guardado |
