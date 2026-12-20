@@ -29,7 +29,7 @@ Antônio é o administrador: decide, aprova e pode desligar qualquer coisa. Nada
 | **Produto** | `orion.exe` em Rust com janelas em Dioxus (WebView2), worker `orion-llama.exe` e instalador `Orion Setup.exe` |
 | **Código da V1** | Completo desde 12/12/2026 ([CHANGELOG](../CHANGELOG.md)) |
 | **Release** | Ainda não publicado: falta a tag `v0.1.0` e o feed assinado |
-| **Depois da V1** | M2 inteiro no código (F11 menos a extensão do VS Code, F12, F13), M5 inteiro (F16, F17), memória da tela (F20) e utilidades de documentos (F25.06), todos de 16 e 17/12/2026; a F25 inteira (Spotify, modo jogo e 19 ferramentas de sistema, arquivos, PDF, imagem e mídia) em 19/12/2026 |
+| **Depois da V1** | M2 inteiro no código (F11, F12, F13; F12.05 em 20/12/2026), M5 inteiro (F16, F17), memória da tela (F20) e utilidades de documentos (F25.06), todos de 16 e 17/12/2026; a F25 inteira (Spotify, modo jogo e 19 ferramentas de sistema, arquivos, PDF, imagem e mídia) em 19/12/2026 |
 | **Aceite no Windows** | Pendente para quase tudo que entrou depois de 11/12/2026: o trabalho foi conferido no Linux (Xvfb, WebKitGTK, CLIs falsas) |
 | **Testes** | Testes novos pausados ([ADR 0007](decisoes/0007-testes-e-ci-pausados.md)); o CI de PR é `cargo check` no Windows (`pr-check.yml`) |
 
@@ -40,12 +40,12 @@ Legenda: **feito** (no código e conferido), **no código** (falta o aceite no W
 | Marco | Fases | Tema | Estado |
 |---|---|---|---|
 | M0 e M1 | F00 a F10, R1 | V1: fundação, janela, segurança, gateway, agente, chat, vault, Configurações, projetos, painel e instalador | **No código.** Falta o aceite no Windows e o release assinado ([roadmap da V1](roadmap/v1.md)) |
-| M2 | F11 a F13 | Trabalho e código: terminal, diff por blocos, árvore de arquivos, GitHub no app, revisão antes do commit, agenda em linguagem natural, fila resiliente, gatilho de pasta, briefing com tempo, uso real das assinaturas e preempção | **No código**, menos F11.07 (extensão do VS Code) e F12.05 (regras declarativas de Downloads) |
+| M2 | F11 a F13 | Trabalho e código: terminal, diff por blocos, árvore de arquivos, GitHub no app, revisão antes do commit, agenda em linguagem natural, fila resiliente, gatilho de pasta, briefing com tempo, uso real das assinaturas e preempção | **No código** (a extensão do VS Code saiu do plano em 20/12/2026) |
 | M3 | F14 | Telegram e controle remoto | **Parcial.** Cliente, mensagens e cartões de aprovação existem; faltam PIN para comandos críticos, Wake-on-LAN e fila com o PC suspenso |
 | M4 | F15 | Voz | **Parcial.** Captura, palmas, AEC3 e Whisper local existem; faltam Silero, a palavra "Orion" homologada, HUD, legendas e briefing em áudio |
 | M5 | F16 e F17 | Grafo da memória e efeitos | **No código.** Feito com WebGPU da WebView2, não com o crate `wgpu` (a janela é Dioxus), e física por grade com hash em vez de Barnes-Hut (a repulsão tem corte curto). Brilho dos nós, vidro e corte fora da tomada entraram; o brilho nas estrelas do céu ficou de fora |
 | M6 | F18 | Câmera e visão | **Parcial.** Câmera, rosto e gestos existem; faltam "onde eu deixei?", presença física e o painel de privacidade da câmera |
-| M7 | F19 | Extensões e MCP | **Parcial.** Cliente e servidor MCP feitos; faltam WASM, MCP Apps, catálogo e extensão de navegador |
+| M7 | F19 | Extensões e MCP | **Parcial.** Cliente e servidor MCP feitos; sandbox de plugins WASM (F19.03) no código, ainda fora do fluxo de instalação; extensão de navegador para o vault (F19.07) e o Orion como servidor de contexto do Claude Code, Cursor e Zed (F19.06) no código; faltam MCP Apps, catálogo e o aceite no Windows |
 | M8 | F20 a F25 | Tela, web, casa, finanças, estudo e utilidades | **Parcial.** Memória da tela com OCR do Windows (F20.02 a F20.04) e a F25 inteira no código (documentos, Spotify, modo jogo e as ferramentas de sistema, arquivos, PDF, imagem e mídia); faltam F21 a F24 e o aceite no Windows |
 | M9 | F26 e F27 | Automelhoria, auditoria final, 2.0 e macOS | **Começou.** Fila de automelhoria com evidência e pausa obrigatória (F26.01, F26.03) no código, opt-in; faltam o aceite no Windows, PR automático (F26.02), auditoria de dependências (F26.04) e a F27 |
 
@@ -67,7 +67,7 @@ Item por item, com o que foi feito e o que falta em cada um: [roadmap da V1](roa
 - Proteger a branch `main` (Settings › Branches, com o check `pr-check.yml` exigido; #111).
 - Chaves dos provedores (`orion chave <id>`) e de embeddings (`ORION_EMBED_API_KEY`), e de 15 a 30 perguntas reais para a avaliação pessoal.
 - Telegram: criar o bot, preencher token e IDs, desligar o bot antigo e testar; instalar o Tailscale e rodar `orion autostart`.
-- MCP: escolher os servidores (e-mail, agenda, navegador), copiar `mcp.example.json` para `mcp.json` e rodar `orion mcp-check`; registrar o Orion no Claude Code com `claude mcp add orion -- orion mcp-servidor`.
+- MCP: escolher os servidores (e-mail, agenda, navegador), copiar `mcp.example.json` para `mcp.json` e rodar `orion mcp-check`; conectar o Orion ao Claude Code, Cursor ou Zed com `orion mcp-servidor conectar <ferramenta>` (com o Orion aberto) e testar uma busca na ferramenta ([guia](guias/linha-de-comando.md#o-orion-no-claude-code-cursor-e-zed)).
 - Microfone e palmas: testar as teclas globais e calibrar as palmas, também com música tocando.
 - Modelo local: escolher o GGUF e o Whisper no instalador e validar no notebook.
 - Provas com equipamento: webcam, rosto (`orion rosto cadastrar`), modelo de objetos e presença por Bluetooth.
@@ -82,8 +82,7 @@ Ordem combinada depois da V1 ([registro de decisões](decisoes/registro.md)):
 
 1. Aceite no Windows do que entrou de 11 a 17/12/2026 (M2, M5, F20, F25.06).
 2. **F14 (M3):** PIN para comandos críticos do Telegram, Wake-on-LAN e fila com o PC suspenso. Explicada ao Antônio em 17/12/2026, aguarda o sim dele.
-3. O que ficou de fora do M2: F11.07 (extensão do VS Code) e F12.05 (regras declarativas de Downloads).
-4. Adiados: #111 (proteção da `main`), D05 e o plano de corte do PC antigo.
+3. Adiados: #111 (proteção da `main`), D05 e o plano de corte do PC antigo.
 
 ## Mapa da documentação
 

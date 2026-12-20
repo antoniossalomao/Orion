@@ -22,6 +22,7 @@ As escolhas feitas em **Configurações** prevalecem e a maioria vale na hora; c
 | `ORION_OFFLINE` | Modo offline (F27.02): nenhum byte sai do computador. Fica só o modelo local (ou um gateway em loopback, como o Ollama); provedores de nuvem, Telegram, web, voz na nuvem, embeddings remotos, MCP, catálogo de plugins, sincronização do vault, tempo no briefing e a checagem de atualização ficam desligados, mesmo que as Configurações os liguem. Comandos de shell que você aprova continuam podendo usar a rede. Padrão: desligado |
 | `ORION_MCP_CONFIG`, `ORION_MCP_ENABLED` | `mcp.json` com os servidores MCP (exemplo em `mcp.example.json`) |
 | `ORION_VAULT_DIR` | Vault do Obsidian, reindexado de hora em hora (vazio: não indexa) |
+| `ORION_BROWSER_BRIDGE`, `ORION_BROWSER_BRIDGE_PORT` | Ponte da extensão do navegador (F19.07): só em `127.0.0.1`, porta `47823` por padrão (1024 a 65535); grava capturas no vault. Também em Configurações › Memória e fontes. Padrão: desligada |
 | `ORION_JOBS_ENABLED`, `ORION_CONSOLIDATE` | Jobs em segundo plano (lembretes, backup, consolidação) |
 
 ## Voz

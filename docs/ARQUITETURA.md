@@ -42,7 +42,7 @@ orion-llama.exe   worker dos modelos GGUF (Vulkan), sem rede, limitado a 30% da 
 Orion Setup.exe   instalador em Dioxus (orion-setup)
 ```
 
-A janela não abre porta: pede ao processo principal, que chama as rotas do núcleo no mesmo processo (`orion_client::net::Api::local`). A tabela de qual janela fala com qual parte do núcleo está em [Orion_Rust/README.md](../Orion_Rust/README.md#como-as-janelas-falam-com-o-núcleo).
+A janela não abre porta: pede ao processo principal, que chama as rotas do núcleo no mesmo processo (`orion_client::net::Api::local`). A única porta que o produto pode abrir é a da **ponte da extensão do navegador** (F19.07, `orion-server/src/ponte_navegador.rs`): opt-in, só em `127.0.0.1` (padrão 47823), com `Host` e `Origin` conferidos e o código de pareamento (token de dispositivo do escopo `navegador` no `auth.db`, que não vale na API). Ela tem duas rotas (`/v1/ping` e `/v1/captura`) e só grava a nota de captura no vault, sem passar pelo modelo; sobe e para com os trabalhos de fundo do núcleo. A extensão (Manifest V3, Chrome e Edge) fica em `extensao-navegador/`. A tabela de qual janela fala com qual parte do núcleo está em [Orion_Rust/README.md](../Orion_Rust/README.md#como-as-janelas-falam-com-o-núcleo).
 
 ## Interface
 
@@ -85,9 +85,10 @@ O alvo está atingido na estrutura: núcleo, API e UI em Rust, um executável, s
 | `orion-sky` | Céu e constelação procedurais | — |
 | `orion-updater` | Feed minisign + SHA-256, `baixar_release`, `.bak`, rollback (`orion update`) | Falta chave, feed publicado e rollback automático |
 | `orion-deps` | Auditoria das dependências (F26.04): cruza o `Cargo.lock` com a base RustSec local (versão exata, plataforma, caminho de uso real pelo `cargo metadata --offline --filter-platform`, chamada à função afetada), calcula a correção e gera as sugestões da fila de automelhoria; `orion-core/src/dependencias.rs` decide quando roda e guarda o relatório | A etapa de RustSec da varredura da automelhoria usa este relatório (cai no `cargo audit` só sem base local); aceite no Windows pendente |
+| `orion-wasm` | Sandbox de plugins WebAssembly (F19.03): Wasmtime com Component Model e o contrato `wit/orion-plugin.wit`, sem WASI, 64 MB de memória e combustível por chamada; disco e configuração só pelo que foi concedido | Ainda não ligado ao manifesto de plugin, ao diálogo de permissões nem ao agente; aceite no Windows pendente |
 | `orion-testkit` | HTTP/embedder/relógio de teste | Somente dev-dependency |
 
-**Ainda não existem como crates:** grafo wgpu (o tema compartilhado é o `orion-ui` e o i18n Fluent fica no `orion-client`), evals, sync e WASM. Telegram usa cliente HTTP próprio no core, sem teloxide, e o MCP também é próprio (sem rmcp), por decisão. O estado de cada fase fica em [ORION.md](ORION.md).
+**Ainda não existem como crates:** grafo wgpu (o tema compartilhado é o `orion-ui` e o i18n Fluent fica no `orion-client`), evals e sync. Telegram usa cliente HTTP próprio no core, sem teloxide, e o MCP também é próprio (sem rmcp), por decisão. O estado de cada fase fica em [ORION.md](ORION.md).
 
 **Implementado em `Orion_Rust/` (PR #30, atualizado em 12/12/2026):** `orion.exe` monta o núcleo no processo (`orion-server/src/appmode.rs`, `Router::oneshot`) e abre a janela principal em Dioxus como filho (`orion_main::host`), atendida por `orion-server/src/janela*.rs`; `--background` fica escondido na bandeja (autostart opt-in) e a instância é única (`orion.lock` + `orion.mostrar`). `orion-platform` mantém bandeja e atalhos no laço de eventos da UI Windows. Fechar a janela esconde; Sair encerra núcleo e escuta. O atualizador é o subcomando `orion update`.
 
@@ -114,6 +115,10 @@ Equivalências de plataforma (Windows | macOS): início automático (registro ou
 ## Detalhes por subsistema
 
 Notas por área, com a data em que foram escritas. Onde citam a janela em iced, vale o mesmo comportamento na janela em Dioxus, que a substituiu em 11/12/2026.
+
+### Servidor de contexto MCP (20/12/2026)
+
+`orion mcp-servidor` é o processo que Claude Code, Cursor e Zed abrem por stdio (F19.06). Com credencial de ferramenta (`orion_client_…`, de `orion mcp-servidor conectar`, guardada no cofre do sistema), ele não abre o banco: repassa cada linha JSON-RPC ao app aberto pela ponte local de `orion-core/src/mcp_ponte.rs` (`\\.\pipe\orion-mcp-<hash da pasta de dados>` no Windows, com clientes remotos recusados; `<dados>/mcp.sock` com `0600` e conferência do usuário nos outros). A ponte é uma tarefa de fundo do núcleo (`iniciar_fundo`, para em `encerrar_fundo`), até 8 conexões, linha de até 1 MiB, e cada conexão começa com a credencial. Quem responde é o mesmo servidor de leitura `mcp_export::Export` do `/mcp-export/rpc`: credencial conferida a cada chamada, permissões, 60 por minuto, política com audit e pânico como corte. Com o app fechado, o proxy responde `initialize` e `ping` e devolve erro claro no resto, ou lê o banco direto quando ele não é cifrado. O token antigo (`omcp_`) segue no caminho de antes (`mcp_servidor::Consultas`).
 
 ### Visão local com GPU (02/11/2026)
 
