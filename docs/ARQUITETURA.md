@@ -115,6 +115,10 @@ Equivalências de plataforma (Windows | macOS): início automático (registro ou
 
 Notas por área, com a data em que foram escritas. Onde citam a janela em iced, vale o mesmo comportamento na janela em Dioxus, que a substituiu em 11/12/2026.
 
+### Servidor de contexto MCP (20/12/2026)
+
+`orion mcp-servidor` é o processo que Claude Code, Cursor e Zed abrem por stdio (F19.06). Com credencial de ferramenta (`orion_client_…`, de `orion mcp-servidor conectar`, guardada no cofre do sistema), ele não abre o banco: repassa cada linha JSON-RPC ao app aberto pela ponte local de `orion-core/src/mcp_ponte.rs` (`\\.\pipe\orion-mcp-<hash da pasta de dados>` no Windows, com clientes remotos recusados; `<dados>/mcp.sock` com `0600` e conferência do usuário nos outros). A ponte é uma tarefa de fundo do núcleo (`iniciar_fundo`, para em `encerrar_fundo`), até 8 conexões, linha de até 1 MiB, e cada conexão começa com a credencial. Quem responde é o mesmo servidor de leitura `mcp_export::Export` do `/mcp-export/rpc`: credencial conferida a cada chamada, permissões, 60 por minuto, política com audit e pânico como corte. Com o app fechado, o proxy responde `initialize` e `ping` e devolve erro claro no resto, ou lê o banco direto quando ele não é cifrado. O token antigo (`omcp_`) segue no caminho de antes (`mcp_servidor::Consultas`).
+
 ### Visão local com GPU (02/11/2026)
 
 `vision_runtime` compartilha um único ambiente ONNX Runtime e sessões prontas entre YuNet/SFace, MediaPipe Hands e YOLOX, com DirectML de alto desempenho no Windows, CoreML no Mac e alternativa CPU. Pesos conhecidos e DLLs Windows são conferidos pelo catálogo fixado; não há rede na inferência. O instalador oferece o conjunto de visão por escolha explícita (~298 MB transferidos), mantendo captura e Face ID desligados até uso/cadastro. A pasta do runtime é recuperada dos padrões locais escritos pelo instalador, sem alterar o ambiente do processo.
