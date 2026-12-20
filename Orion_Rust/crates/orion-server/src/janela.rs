@@ -531,6 +531,7 @@ impl Janela {
             v.insert("mem.sync".into(), json!(saved["vault_sync"].as_bool().unwrap_or(false)));
             crate::janela_cfg::valores_recurso(&saved, &mut v);
             crate::janela_avisos::valores_telegram(&saved, &mut v);
+            crate::janela_navegador::valores(&self.api, &saved, &mut v).await;
             v.insert("tone".into(), json!(tom_da_preferencia(saved["tone_directness"].as_u64().unwrap_or(2))));
             v.insert("tone_text".into(), json!(s(&saved, "tone_custom")));
         }
@@ -597,7 +598,7 @@ impl Janela {
                 // REGRAS.md: o clique é o pedido; palavra de ativação e palmas pedem o microfone ligado junto
                 let mut patch = Map::new();
                 patch.insert(campo.into(), json!(on));
-                if on && campo != "vault_sync" {
+                if on && !["vault_sync", "browser_bridge"].contains(&campo) {
                     patch.insert("voice_enabled".into(), json!(true));
                 }
                 return self.preferencias(Value::Object(patch)).await;
@@ -705,6 +706,9 @@ impl Janela {
     }
 
     async fn cfg_action(&self, name: &str, arg: &Value) -> Result<Value, String> {
+        if let Some(r) = crate::janela_navegador::acao(&self.api, name).await {
+            return r;
+        }
         if let Some(r) = crate::janela_cfg::acao(&self.api, &self.dados, name, arg).await {
             return r;
         }
@@ -921,6 +925,7 @@ fn plano_cfg(key: &str) -> Plano {
         "voice.wake" => Plano::Runtime("wake_enabled"),
         "voice.claps" => Plano::Runtime("clap_enabled"),
         "mem.sync" => Plano::Runtime("vault_sync"),
+        "nav.ponte" => Plano::Runtime("browser_bridge"),
         "sys.boot" => Plano::Inicio,
         "call" => Plano::Apelido,
         "maestro" => Plano::Maestro,
@@ -1062,17 +1067,23 @@ struct Reunido {
     private_confirm: bool,
     /// Modelo que respondeu (`tier` do fluxo), mostrado sob a resposta.
     model: String,
+    /// Interfaces de MCP App que as ferramentas do turno criaram (F19.04).
+    apps: Vec<String>,
 }
 
 impl Reunido {
     fn json(&self, conv: &str) -> Value {
-        json!({"conv":conv,"text":self.text,"tools":self.tools.iter().map(|t| t.1.clone()).collect::<Vec<_>>(),"approval":self.approval,"private_confirm":self.private_confirm,"model":self.model})
+        json!({"conv":conv,"text":self.text,"tools":self.tools.iter().map(|t| t.1.clone()).collect::<Vec<_>>(),"approval":self.approval,"private_confirm":self.private_confirm,"model":self.model,"apps":self.apps})
     }
 
     fn tool(&mut self, v: &Value) {
         let label = ["label", "name"].iter().find_map(|k| v.get(*k).and_then(Value::as_str)).unwrap_or("ferramenta");
         let call = s(v, "call_id").to_string();
         let detail = s(v, "summary").to_string();
+        let app = s(v, "app");
+        if app.len() == 32 && app.bytes().all(|b| b.is_ascii_hexdigit()) && !self.apps.iter().any(|a| a == app) {
+            self.apps.push(app.to_string());
+        }
         if let Some(t) = self.tools.iter_mut().find(|t| !call.is_empty() && t.0 == call) {
             if !detail.is_empty() {
                 t.1["detail"] = json!(detail);

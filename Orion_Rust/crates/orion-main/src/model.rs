@@ -332,11 +332,13 @@ pub struct Message {
     pub private: Option<PrivateAsk>,
     /// Modelo que respondeu, como o núcleo informou (vazio se não informou).
     pub model: String,
+    /// Interfaces de MCP App que as ferramentas do turno mostraram (F19.04), por id.
+    pub apps: Vec<String>,
 }
 
 impl Message {
     pub fn user(text: &str) -> Self {
-        Self { role: Role::User, text: text.to_string(), tools: vec![], approval: None, private: None, model: String::new() }
+        Self { role: Role::User, text: text.to_string(), tools: vec![], approval: None, private: None, model: String::new(), apps: vec![] }
     }
 
     /// Resposta do núcleo a `enviar`: `{"text":"…","tools":[{"name","detail"}],"approval":{"id","title","detail"},"private_confirm":bool}`.
@@ -348,7 +350,7 @@ impl Message {
 
     /// Mensagem de erro do lado da janela (sem ferramentas nem aprovação).
     pub fn error(text: String) -> Self {
-        Self { role: Role::Assistant, text, tools: vec![], approval: None, private: None, model: String::new() }
+        Self { role: Role::Assistant, text, tools: vec![], approval: None, private: None, model: String::new(), apps: vec![] }
     }
 
     /// Mensagem do histórico: como a resposta, com `"role":"user"` para as do usuário.
@@ -365,7 +367,11 @@ impl Message {
             review: Review::from_json(&a["review"]),
         });
         let role = if v["role"].as_str() == Some("user") { Role::User } else { Role::Assistant };
-        Self { role, text: v["text"].as_str().unwrap_or("").into(), tools, approval, private: None, model: model_label(v["model"].as_str().unwrap_or("")) }
+        let apps = v["apps"]
+            .as_array()
+            .map(|a| a.iter().filter_map(Value::as_str).filter(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())).take(8).map(String::from).collect())
+            .unwrap_or_default();
+        Self { role, text: v["text"].as_str().unwrap_or("").into(), tools, approval, private: None, model: model_label(v["model"].as_str().unwrap_or("")), apps }
     }
 }
 
@@ -530,6 +536,8 @@ mod tests {
         assert_eq!(m.approval.as_ref().unwrap().decision, None);
         let vazio = Message::from_reply(&json!({"text":"Oi"}), "oi");
         assert!(vazio.tools.is_empty() && vazio.approval.is_none() && vazio.private.is_none());
+        let com_app = Message::from_reply(&json!({"text":"","apps":["0123456789abcdef0123456789abcdef","<script>",1]}), "oi");
+        assert_eq!(com_app.apps, vec!["0123456789abcdef0123456789abcdef"], "só ids de interface");
     }
 
     #[test]

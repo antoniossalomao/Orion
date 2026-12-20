@@ -42,7 +42,7 @@ orion-llama.exe   worker dos modelos GGUF (Vulkan), sem rede, limitado a 30% da 
 Orion Setup.exe   instalador em Dioxus (orion-setup)
 ```
 
-A janela não abre porta: pede ao processo principal, que chama as rotas do núcleo no mesmo processo (`orion_client::net::Api::local`). A tabela de qual janela fala com qual parte do núcleo está em [Orion_Rust/README.md](../Orion_Rust/README.md#como-as-janelas-falam-com-o-núcleo).
+A janela não abre porta: pede ao processo principal, que chama as rotas do núcleo no mesmo processo (`orion_client::net::Api::local`). A única porta que o produto pode abrir é a da **ponte da extensão do navegador** (F19.07, `orion-server/src/ponte_navegador.rs`): opt-in, só em `127.0.0.1` (padrão 47823), com `Host` e `Origin` conferidos e o código de pareamento (token de dispositivo do escopo `navegador` no `auth.db`, que não vale na API). Ela tem duas rotas (`/v1/ping` e `/v1/captura`) e só grava a nota de captura no vault, sem passar pelo modelo; sobe e para com os trabalhos de fundo do núcleo. A extensão (Manifest V3, Chrome e Edge) fica em `extensao-navegador/`. A tabela de qual janela fala com qual parte do núcleo está em [Orion_Rust/README.md](../Orion_Rust/README.md#como-as-janelas-falam-com-o-núcleo).
 
 ## Interface
 
@@ -67,7 +67,7 @@ O alvo está atingido na estrutura: núcleo, API e UI em Rust, um executável, s
 | `orion-ai` | Gateway, APIs, CLIs diretas, router, embeddings remotos, cotas | Sem ACP/e5/BGE local; 84 testes de integração |
 | `orion-core` | Agente, ferramentas, auth, jobs, projetos, canais, visão, extensões, rotinas e automelhoria (`self_improve`: fila com evidência e pausa obrigatória, F26) | Portes agrupados; 167 testes de integração, muitos contratos ainda sem paridade |
 | `orion-server` | CLI/API Axum, montagem dos serviços e `appmode` (núcleo no processo do app) | HTTP só com `--features http`; rotas sem testes próprios (há `appmode::tests`) |
-| `orion-mcp` | JSON-RPC stdio/HTTP próprio, cliente/servidor | Sem rmcp; 23 declarações de testes de integração |
+| `orion-mcp` | JSON-RPC stdio/HTTP próprio, cliente/servidor; regras de MCP Apps (`apps.rs`, F19.04): o que a ferramenta anuncia, o HTML aceito, a política de conteúdo e os pedidos da interface | Sem rmcp; 23 declarações de testes de integração, mais 6 de MCP Apps |
 | `orion-platform` | Bandeja e hotkeys Windows; estilo da janela e Mica pelo DWM (`janela.rs`); leitura do bloqueio de tela pelo WTS | Sem trait de plataforma completo, nem backend macOS; outras chamadas de SO ainda no core/setup |
 | `orion-term` | Terminal ao vivo do painel do chat (F11.02): sessões do PowerShell num pseudo-console (ConPTY via `portable-pty`), com leitura, escrita, tamanho e fechamento; a tela (ANSI pelo `vt100`) é desenhada em `orion-main/src/term.rs` | Só a janela fala com ele, pelas rotas `/terminal/vivo` (REGRAS.md: terminal ao vivo é você digitando); sem rede; aceite no Windows pendente |
 | `orion-voice` | cpal, energia, palmas, oww-rs, Whisper, AEC3/playback | Sem Silero; wake word final/hardware pendentes |
@@ -85,9 +85,10 @@ O alvo está atingido na estrutura: núcleo, API e UI em Rust, um executável, s
 | `orion-sky` | Céu e constelação procedurais | — |
 | `orion-updater` | Feed minisign + SHA-256, `baixar_release`, `.bak`, rollback (`orion update`) | Falta chave, feed publicado e rollback automático |
 | `orion-deps` | Auditoria das dependências (F26.04): cruza o `Cargo.lock` com a base RustSec local (versão exata, plataforma, caminho de uso real pelo `cargo metadata --offline --filter-platform`, chamada à função afetada), calcula a correção e gera as sugestões da fila de automelhoria; `orion-core/src/dependencias.rs` decide quando roda e guarda o relatório | A etapa de RustSec da varredura da automelhoria usa este relatório (cai no `cargo audit` só sem base local); aceite no Windows pendente |
+| `orion-wasm` | Sandbox de plugins WebAssembly (F19.03): Wasmtime com Component Model e o contrato `wit/orion-plugin.wit`, sem WASI, 64 MB de memória e combustível por chamada; disco e configuração só pelo que foi concedido | Ainda não ligado ao manifesto de plugin, ao diálogo de permissões nem ao agente; aceite no Windows pendente |
 | `orion-testkit` | HTTP/embedder/relógio de teste | Somente dev-dependency |
 
-**Ainda não existem como crates:** grafo wgpu (o tema compartilhado é o `orion-ui` e o i18n Fluent fica no `orion-client`), evals, sync e WASM. Telegram usa cliente HTTP próprio no core, sem teloxide, e o MCP também é próprio (sem rmcp), por decisão. O estado de cada fase fica em [ORION.md](ORION.md).
+**Ainda não existem como crates:** grafo wgpu (o tema compartilhado é o `orion-ui` e o i18n Fluent fica no `orion-client`), evals e sync. Telegram usa cliente HTTP próprio no core, sem teloxide, e o MCP também é próprio (sem rmcp), por decisão. O estado de cada fase fica em [ORION.md](ORION.md).
 
 **Implementado em `Orion_Rust/` (PR #30, atualizado em 12/12/2026):** `orion.exe` monta o núcleo no processo (`orion-server/src/appmode.rs`, `Router::oneshot`) e abre a janela principal em Dioxus como filho (`orion_main::host`), atendida por `orion-server/src/janela*.rs`; `--background` fica escondido na bandeja (autostart opt-in) e a instância é única (`orion.lock` + `orion.mostrar`). `orion-platform` mantém bandeja e atalhos no laço de eventos da UI Windows. Fechar a janela esconde; Sair encerra núcleo e escuta. O atualizador é o subcomando `orion update`.
 
@@ -114,6 +115,10 @@ Equivalências de plataforma (Windows | macOS): início automático (registro ou
 ## Detalhes por subsistema
 
 Notas por área, com a data em que foram escritas. Onde citam a janela em iced, vale o mesmo comportamento na janela em Dioxus, que a substituiu em 11/12/2026.
+
+### Servidor de contexto MCP (20/12/2026)
+
+`orion mcp-servidor` é o processo que Claude Code, Cursor e Zed abrem por stdio (F19.06). Com credencial de ferramenta (`orion_client_…`, de `orion mcp-servidor conectar`, guardada no cofre do sistema), ele não abre o banco: repassa cada linha JSON-RPC ao app aberto pela ponte local de `orion-core/src/mcp_ponte.rs` (`\\.\pipe\orion-mcp-<hash da pasta de dados>` no Windows, com clientes remotos recusados; `<dados>/mcp.sock` com `0600` e conferência do usuário nos outros). A ponte é uma tarefa de fundo do núcleo (`iniciar_fundo`, para em `encerrar_fundo`), até 8 conexões, linha de até 1 MiB, e cada conexão começa com a credencial. Quem responde é o mesmo servidor de leitura `mcp_export::Export` do `/mcp-export/rpc`: credencial conferida a cada chamada, permissões, 60 por minuto, política com audit e pânico como corte. Com o app fechado, o proxy responde `initialize` e `ping` e devolve erro claro no resto, ou lê o banco direto quando ele não é cifrado. O token antigo (`omcp_`) segue no caminho de antes (`mcp_servidor::Consultas`).
 
 ### Visão local com GPU (02/11/2026)
 
@@ -215,13 +220,14 @@ As chamadas dos provedores, serviços, ferramentas e canais gravam uma linha em 
 | Stability, Pollinations | Imagem (`ORION_IMAGE_PROVIDER`) | Chave `ORION_KEY_<ID>`; só no pedido de imagem |
 | Brave Search | `pesquisar_internet` e o monitor de preço | `pesquisar_internet`: opt-in (`ORION_WEB_TOOLS`); o monitor de preço chama a ferramenta direto, com a chave do Brave e a cota |
 | Qualquer host público | `buscar_url`, ler depois e o navegador guiado (Edge ou Chrome por CDP, cada pedido conferido pela netguard) | Opt-in (`ORION_WEB_TOOLS`); o navegador não grava em `external_calls` |
-| Open-Meteo (geocoding e previsão) | Tempo de hoje no briefing matinal (F12.07, `orion-core/src/briefing.rs`): sai só o nome da cidade (`ORION_WEATHER_CITY`); voltam números e o código do tempo, escritos pelo próprio Orion | Opt-in (`ORION_BRIEFING_WEATHER`, Configurações › Conectores e automações › Tempo no briefing); fora no pânico; cada uso vai ao registro de saídas |
+| Open-Meteo (geocoding e previsão) | Tempo de hoje no briefing matinal (F12.07, `orion-core/src/briefing.rs`): sai só o nome da cidade (`ORION_WEATHER_CITY`); voltam números e o código do tempo, escritos pelo próprio Orion | Opt-in (`ORION_BRIEFING_WEATHER`, Configurações › Conectores e extensões › Tempo no briefing); fora no pânico; cada uso vai ao registro de saídas |
 | github.com | Clone raso de repositório público ao criar projeto com `git_url` (sem credencial, sem hooks) | Pedido seu na criação do projeto; bloqueado no pânico |
 | github.com (base RustSec, F26.04) | Baixar o arquivo `.zip` da base pública de falhas do Rust (`rustsec/advisory-db`), cerca de 3 MB, para a auditoria de dependências (`orion-deps/src/update.rs`); não sai nada do computador além do pedido do arquivo | Só por clique em Configurações › Sistema › Dependências › Atualizar a base, ou com "Atualizar a base toda semana" ligado (`ORION_DEPS_AUTO_UPDATE`, desligado por padrão); bloqueado no pânico; cada uso vai ao registro de saídas. Verificar não usa rede (lê a base local ou a cópia do cargo-audit) |
 | api.github.com (F11.05) | Aba GitHub do painel do chat: PRs abertos, CI, arquivos alterados e comentários por linha do repositório `origin` do projeto; publica comentário e resposta que você escreveu (`orion-core/src/github.rs`, rotas `/github/prs…`) | Só ao abrir a aba ou clicar em Publicar; token `ORION_GITHUB_TOKEN` do cofre (D06), sem token só lê repositório público e não comenta; bloqueado no pânico; o que volta só aparece na tela, nunca entra no prompt |
 | Microsoft (edge-tts) | Fala das respostas, como reserva da fala do Gemini (ou `ORION_VOICE_TTS_ENGINE=edge`) | Voz ligada e `edge-tts` no PATH; corte com `ORION_VOICE_SPEAK=false`; só o texto da resposta sai |
 | Telegram | Canal do celular; código do 2FA e aviso de senha errada antes do login | Token e IDs permitidos; default-deny; o polling continua no pânico, para aceitar `/panico sair` |
 | Servidores MCP (Google Workspace, navegador, outros) | Ferramentas externas | Conforme `mcp.json`; classe de risco do arquivo |
+| Servidores MCP do catálogo (GitHub em `api.githubcopilot.com`, Linear em `mcp.linear.app`) | Ferramentas do conector que você adicionou (F19.05) | Só depois de você adicionar em Configurações › Conectores e extensões; token no cofre do SO; classes do catálogo; cada chamada no registro de saídas |
 | CLIs delegadas (`claude -p`, `codex exec`, `agy -p`) e a nuvem (`claude --cloud`, `codex cloud exec`, opt-in `ORION_NUVEM`) | Tarefa pesada, com as assinaturas oficiais; também o Maestro (plano pelo agente escolhido em Configurações > Terminais, subtarefas por esforço) e os chats do canvas (Claude ou Codex, pasta temporária vazia, sem ferramentas) | Tempo-limite, pasta de trabalho definida, contador diário; no Maestro, plano com CLI só roda depois do botão Aprovar |
 | Modelo local embarcado (`orion-llama.exe`) ou Ollama opcional | Reserva, sem ferramentas e sem saída de dados | `ORION_LOCAL_MODEL_PATH` para GGUF instalado; legado `ORION_LOCAL_MODEL`/loopback |
 | Hugging Face (pesos) | Instalar GGUF, Whisper e modelos de visão | Seleção explícita no orion-setup ou na tela Modelos do app; catálogo com revisão, tamanho e SHA-256 fixados |

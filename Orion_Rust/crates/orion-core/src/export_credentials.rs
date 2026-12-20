@@ -75,6 +75,12 @@ impl ExportCredentials {
         self.memory.tx(|c| Ok(c.execute("UPDATE export_clients SET revoked=1 WHERE id=?", [id])? == 1))
     }
 
+    /// Revoga todas as credenciais ativas com este nome; devolve quantas. Serve para trocar a
+    /// credencial de uma ferramenta sem deixar a antiga valendo (F19.06).
+    pub fn revogar_por_nome(&self, name: &str) -> Result<usize, orion_store::StoreError> {
+        self.memory.tx(|c| Ok(c.execute("UPDATE export_clients SET revoked=1 WHERE name=? AND revoked=0", [name])?))
+    }
+
     /// Cada cliente tem sua própria janela, além do teto global da política;
     /// só IDs internos entram em memória (REGRAS.md: segredos nunca em log, audit ou processo filho).
     pub fn allow_request(&self, client_id: &str) -> bool {
