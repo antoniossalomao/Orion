@@ -15,6 +15,8 @@ pub mod extensoes;
 pub mod geral;
 pub mod github;
 pub mod imagens;
+pub mod mcp_apps;
+pub mod conectores;
 pub mod integracoes;
 pub mod memoria;
 pub mod modelos;
@@ -284,6 +286,10 @@ pub fn router(st: Estado) -> Router {
         .route("/mcp/connections/:id", axum::routing::put(reconfigurar).delete(desconectar))
         .route("/mcp/connections/:id/disable", post(desligar_conexao))
         .route("/mcp/connections/:id/test", post(testar_conexao))
+        .route("/mcp/apps/:id", get(mcp_apps::app_obter))
+        .route("/mcp/apps/:id/rpc", post(mcp_apps::app_rpc))
+        .route("/mcp/catalogo", get(conectores::catalogo_listar))
+        .route("/mcp/catalogo/:id", post(conectores::catalogo_adicionar))
         .route("/accounts", get(contas_listar).post(conta_criar))
         .route("/accounts/:id/authorize", post(conta_autorizar))
         .route("/accounts/:id/revoke", post(conta_revogar))

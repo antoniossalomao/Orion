@@ -134,6 +134,28 @@ pub fn ask(action: &str) -> Option<Ask> {
             fields: &[SENHA],
             ok: "Continuar",
         },
+        // F19.05: conectores do catálogo; o segredo vai para o cofre do sistema e não volta à tela
+        "cat.github" => Ask {
+            title: "Adicionar o GitHub",
+            note: "Servidor oficial do GitHub (api.githubcopilot.com). Crie um token de acesso pessoal em github.com › Settings › Developer settings, só com o que o Orion deve ler. Leitura roda direto; criar ou mudar algo pede sua confirmação no chat.",
+            fields: &[Field { key: "token", label: "Token de acesso pessoal", placeholder: "github_pat_…", secret: true }],
+            ok: "Adicionar",
+        },
+        "cat.linear" => Ask {
+            title: "Adicionar o Linear",
+            note: "Servidor oficial do Linear (mcp.linear.app). Crie a chave em Linear › Settings › Security & access › Personal API keys. Leitura roda direto; criar ou mudar algo pede sua confirmação no chat.",
+            fields: &[Field { key: "token", label: "Chave de API", placeholder: "lin_api_…", secret: true }],
+            ok: "Adicionar",
+        },
+        "cat.postgres" => Ask {
+            title: "Adicionar o PostgreSQL",
+            note: "Postgres MCP Pro em modo restrito (só leitura), rodando neste computador. Instale com uv tool install postgres-mcp e informe o caminho completo do postgres-mcp.exe. O endereço do banco vai para o cofre do sistema. Cada consulta SQL pede sua confirmação no chat.",
+            fields: &[
+                Field { key: "programa", label: "Programa", placeholder: "C:\\Users\\você\\.local\\bin\\postgres-mcp.exe", secret: false },
+                Field { key: "endereco", label: "Endereço do banco", placeholder: "postgresql://usuario:senha@servidor:5432/banco", secret: true },
+            ],
+            ok: "Adicionar",
+        },
         "mcp.add" => Ask {
             title: "Adicionar servidor MCP",
             note: "Comando local: caminho completo do programa e os argumentos. O Orion vai executar esse comando neste computador; só adicione o que você confia. Endereço: https (http só em localhost).",
@@ -313,9 +335,14 @@ const MEMORIA: Page = Page {
 
 const CONECTORES: Page = Page {
     id: "conectores",
-    label: "Conectores e automações",
-    keywords: "mcp skills plugins wasm importar claude codex telegram rotinas downloads briefing pesquisa agenda revisão",
+    label: "Conectores e extensões",
+    keywords: "mcp skills plugins wasm importar claude codex telegram rotinas downloads briefing pesquisa agenda revisão catálogo github slack postgresql notion linear conectores extensões",
     sections: &[
+        sec("Catálogo de conectores", &[
+            Lede("Servidores MCP oficiais, prontos para adicionar. A chave fica no cofre do sistema; leitura roda direto e o resto pede sua confirmação no chat."),
+            Status("cat.lista", "Abra de novo para ver o catálogo."),
+            row("Adicionar do catálogo", "Slack e Notion entram quando a janela fizer login OAuth", Btns(&[("cat.github", "GitHub", Normal), ("cat.linear", "Linear", Normal), ("cat.postgres", "PostgreSQL", Normal)])),
+        ]),
         sec("Servidores MCP", &[
             Lede("Por comando local (stdio) ou endereço (HTTP). As ferramentas de cada servidor aparecem no chat."),
             Status("mcp.lista", "Nenhum servidor configurado. Adicione para as ferramentas aparecerem no chat."),
@@ -715,9 +742,18 @@ mod tests {
                 }
             }
         }
-        for k in ["mcp.lista", "voz.estado", "cam.luz", "sys.atalhos", "sys.atualizacao", "sys.backup"] {
+        for k in ["mcp.lista", "cat.lista", "voz.estado", "cam.luz", "sys.atalhos", "sys.atualizacao", "sys.backup"] {
             assert!(pages().flat_map(|p| p.sections.iter().flat_map(|s| s.items.iter())).any(|i| matches!(i, Status(x, _) if *x == k)), "{k} sem lugar");
         }
+    }
+
+    #[test]
+    fn catalogo_de_conectores_pede_o_segredo_escondido() {
+        assert_eq!(ask("cat.github").unwrap().fields.iter().map(|f| (f.key, f.secret)).collect::<Vec<_>>(), [("token", true)]);
+        assert_eq!(ask("cat.linear").unwrap().fields.iter().map(|f| (f.key, f.secret)).collect::<Vec<_>>(), [("token", true)]);
+        assert_eq!(ask("cat.postgres").unwrap().fields.iter().map(|f| (f.key, f.secret)).collect::<Vec<_>>(), [("programa", false), ("endereco", true)]);
+        assert!(ask("cat.slack").is_none() && ask("cat.notion").is_none(), "OAuth ainda não entra pela janela");
+        assert_eq!(pages().find(|p| p.id == "conectores").unwrap().label, "Conectores e extensões");
     }
 
     #[test]

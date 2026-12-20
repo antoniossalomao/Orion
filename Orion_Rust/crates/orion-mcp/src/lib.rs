@@ -3,6 +3,7 @@
 //! `resources/*` e `prompts/*`. Pedidos do servidor ao cliente (sampling, roots, elicitation)
 //! são recusados: o servidor MCP é fonte de dado, nunca de comando (REGRAS.md: MCP).
 
+pub mod apps;
 pub mod server;
 
 use futures::StreamExt;
@@ -75,6 +76,9 @@ pub struct ToolInfo {
     pub name: String,
     pub description: Option<String>,
     pub input_schema: Value,
+    /// `_meta` que o servidor anunciou (`Null` sem ele): texto não confiável, lido só por
+    /// [`apps::ui_da_ferramenta`] (F19.04).
+    pub meta: Value,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -88,6 +92,8 @@ pub struct CallResult {
     pub content: Vec<Value>,
     pub structured: Option<Value>,
     pub is_error: bool,
+    /// `_meta` do resultado (`Null` sem ele); a interface de um MCP App o recebe junto (F19.04).
+    pub meta: Value,
 }
 
 impl CallResult {
@@ -233,7 +239,7 @@ impl McpClient {
         let r = c
             .request(
                 "initialize",
-                json!({"protocolVersion": TESTED_PROTOCOLS[0], "capabilities": {}, "clientInfo": {"name": "orion", "version": env!("CARGO_PKG_VERSION")}}),
+                json!({"protocolVersion": TESTED_PROTOCOLS[0], "capabilities": apps::capacidade_do_cliente(), "clientInfo": {"name": "orion", "version": env!("CARGO_PKG_VERSION")}}),
                 timeout,
             )
             .await?;
@@ -423,7 +429,12 @@ impl McpClient {
             .map(|a| {
                 a.iter()
                     .filter_map(|t| {
-                        Some(ToolInfo { name: t["name"].as_str()?.to_string(), description: t["description"].as_str().map(String::from), input_schema: t.get("inputSchema").cloned().unwrap_or(Value::Null) })
+                        Some(ToolInfo {
+                            name: t["name"].as_str()?.to_string(),
+                            description: t["description"].as_str().map(String::from),
+                            input_schema: t.get("inputSchema").cloned().unwrap_or(Value::Null),
+                            meta: t.get("_meta").filter(|m| m.is_object()).cloned().unwrap_or(Value::Null),
+                        })
                     })
                     .collect()
             })
@@ -433,13 +444,25 @@ impl McpClient {
 
     pub async fn call_tool(&self, name: &str, arguments: Map<String, Value>, timeout: Duration) -> R<CallResult> {
         let r = self.request("tools/call", json!({"name": name, "arguments": arguments}), timeout).await?;
-        Ok(CallResult { content: r["content"].as_array().cloned().unwrap_or_default(), structured: r.get("structuredContent").filter(|v| !v.is_null()).cloned(), is_error: r["isError"].as_bool().unwrap_or(false) })
+        Ok(CallResult {
+            content: r["content"].as_array().cloned().unwrap_or_default(),
+            structured: r.get("structuredContent").filter(|v| !v.is_null()).cloned(),
+            is_error: r["isError"].as_bool().unwrap_or(false),
+            meta: r.get("_meta").filter(|m| m.is_object()).cloned().unwrap_or(Value::Null),
+        })
     }
 
     pub async fn list_resources(&self, cursor: Option<&str>) -> R<ResourcesPage> {
         let p = cursor.map(|c| json!({"cursor": c})).unwrap_or_else(|| json!({}));
         let r = self.request("resources/list", p, self.timeout).await?;
         Ok(ResourcesPage { uris: r["resources"].as_array().map(|a| a.iter().filter_map(|x| x["uri"].as_str().map(String::from)).collect()).unwrap_or_default(), next_cursor: r["nextCursor"].as_str().map(String::from) })
+    }
+
+    /// Conteúdos crus de `resources/read` (`uri`, `mimeType`, `text` ou `blob`, `_meta`), para quem
+    /// precisa do tipo, como a interface de um MCP App (F19.04).
+    pub async fn read_resource_contents(&self, uri: &str) -> R<Vec<Value>> {
+        let r = self.request("resources/read", json!({"uri": uri}), self.timeout).await?;
+        Ok(r["contents"].as_array().cloned().unwrap_or_default())
     }
 
     /// Textos do recurso (`None` para conteúdo binário).
