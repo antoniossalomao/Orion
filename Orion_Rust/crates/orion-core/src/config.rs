@@ -228,6 +228,11 @@ pub struct Settings {
     pub self_improve_repo: Option<PathBuf>,
     /// O Orion sincroniza o vault inteiro com o GitHub (pull, commit e push) sozinho.
     pub vault_sync: bool,
+    /// F19.07: ponte da extensão do navegador (ORION_BROWSER_BRIDGE). Escuta só em 127.0.0.1 e só
+    /// grava capturas no vault; desligada por padrão.
+    pub browser_bridge: bool,
+    /// F19.07: porta da ponte da extensão (ORION_BROWSER_BRIDGE_PORT), de 1024 a 65535.
+    pub browser_bridge_port: u16,
     /// ORION_INJECTION_GUARD: classificador de injeção de prompt no conteúdo externo (ligado por padrão).
     pub injection_guard: bool,
     /// ORION_INJECTION_MODEL: pasta com `model_quantized.onnx` e `tokenizer.json` do ModernBERT (F04.09). Vazio = `<recursos>/injection`.
@@ -655,6 +660,8 @@ impl Settings {
             vault_diario: e.b("vault_diario", false)?,
             self_improve_repo: e.path_opt("automelhoria_repo"),
             vault_sync: e.b("vault_sync", true)?,
+            browser_bridge: e.b("browser_bridge", false)?,
+            browser_bridge_port: e.num("browser_bridge_port", crate::captura_navegador::PORTA_PADRAO, Some(1024), None)?,
             injection_guard: e.b("injection_guard", true)?,
             injection_model: e.path_opt("injection_model"),
             capture_folder,

@@ -42,7 +42,7 @@ orion-llama.exe   worker dos modelos GGUF (Vulkan), sem rede, limitado a 30% da 
 Orion Setup.exe   instalador em Dioxus (orion-setup)
 ```
 
-A janela não abre porta: pede ao processo principal, que chama as rotas do núcleo no mesmo processo (`orion_client::net::Api::local`). A tabela de qual janela fala com qual parte do núcleo está em [Orion_Rust/README.md](../Orion_Rust/README.md#como-as-janelas-falam-com-o-núcleo).
+A janela não abre porta: pede ao processo principal, que chama as rotas do núcleo no mesmo processo (`orion_client::net::Api::local`). A única porta que o produto pode abrir é a da **ponte da extensão do navegador** (F19.07, `orion-server/src/ponte_navegador.rs`): opt-in, só em `127.0.0.1` (padrão 47823), com `Host` e `Origin` conferidos e o código de pareamento (token de dispositivo do escopo `navegador` no `auth.db`, que não vale na API). Ela tem duas rotas (`/v1/ping` e `/v1/captura`) e só grava a nota de captura no vault, sem passar pelo modelo; sobe e para com os trabalhos de fundo do núcleo. A extensão (Manifest V3, Chrome e Edge) fica em `extensao-navegador/`. A tabela de qual janela fala com qual parte do núcleo está em [Orion_Rust/README.md](../Orion_Rust/README.md#como-as-janelas-falam-com-o-núcleo).
 
 ## Interface
 
