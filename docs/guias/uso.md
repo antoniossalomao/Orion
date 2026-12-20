@@ -5,7 +5,7 @@
 ## O que o Orion faz
 
 - **Conversa com ferramentas:** chat em streaming com Markdown, anexos (até 8 por mensagem), ferramentas do computador e da web sob política de risco, cartão de aprovação no próprio chat, comandos de barra e painel de contexto com projeto, branch, arquivos, diff, terminal e artefatos.
-- **Ferramentas próprias:** arquivos, comandos, documentos (txt, md, html, csv, docx, xlsx, pdf e pptx), calculadora exata (`calcular`, sem shell), navegador guiado, visão e organizador de Downloads e Área de Trabalho com desfazer de 7 dias.
+- **Ferramentas próprias:** arquivos, comandos, documentos (txt, md, html, csv, docx, xlsx, pdf e pptx), calculadora exata (`calcular`, sem shell), navegador guiado, visão e organizador de Downloads e Área de Trabalho (regras suas em `regras_downloads.yaml` e, com `por_tipo`, separação por tipo em subpastas como Imagens e Documentos) com desfazer de 7 dias.
 - **Custo zero de API:** só cotas gratuitas (Gemini, Groq, OpenRouter e outros), modelo local GGUF e as CLIs das assinaturas oficiais (no chat, Claude Code e Codex). O gateway troca de provedor quando um falha, e o uso aparece em Configurações › Uso.
 - **Memória no vault:** fatos com fonte e data, busca por palavra-chave e por vetor, notas do Obsidian indexadas, grafo da memória e sincronização do vault com o GitHub.
 - **Aprovação por classe de risco:** o que executa ou apaga pede aprovação por botão, e pastas do sistema pedem aprovação a cada vez; voz, palmas e gestos nunca aprovam. Segredos são barrados antes de gravar no vault. O pânico (Ctrl+Alt+P) corta nuvem, rede, execução, tela e escuta: só o modelo local responde, a busca fica só por palavra e o Telegram só aceita `/panico`.

@@ -6,6 +6,7 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 
 ### Adicionado
 
+- **Downloads separados por tipo (F12.05):** em `regras_downloads.yaml`, a linha `por_tipo: ~/Downloads` manda o que nenhuma regra sua pegou para subpastas por tipo (Imagens, Documentos, Planilhas, Vídeos, Áudio, Compactados, Instaladores e outras), e uma regra pode usar `tipo: imagens` no lugar da lista de extensões. Suas regras vêm antes; executáveis e arquivos sem tipo conhecido ficam onde estão; nada é apagado e tudo pode ser desfeito. Vale depois de `orion downloads conceder`, como antes.
 - **Orion no macOS (F27.05):** o Orion compila no Mac (11 ou mais novo, Apple Silicon e Intel) e sai como `Orion.app` num `.dmg` (workflow "Compila no macOS"; no release, universal e junto do instalador do Windows). As chaves de API vão para o Keychain. Ainda sem voz, IA local, bandeja e atualização automática no Mac. Assinatura Developer ID e notarização entram quando os segredos da conta Apple estiverem no GitHub; até lá, a primeira abertura pede botão direito › Abrir.
 - **Preparação da 2.0 (F27.04):** guia de [migração](docs/guias/migracao.md) (0.1 para 2.0 no Windows e Windows para Mac pelo backup cifrado), `scripts/preparar_versao.py` para trocar a versão e fechar o CHANGELOG, e notas do release tiradas do CHANGELOG. `orion --version` mostra a versão.
 - **Spotify pelo chat (F25.04):** "o que está tocando?", "pula essa", "pausa", "toca este link" ou "busca lofi no Spotify": o Orion controla o Spotify instalado no computador, sem conta e sem internet do Orion. "Modo foco por 50 minutos" abre a trilha de foco (a playlist "Deep Focus", ou a sua em `ORION_SPOTIFY_FOCUS`) e, no fim, pausa a música e avisa.
@@ -67,6 +68,10 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 ### Corrigido
 
 - **Pânico e automelhoria:** o modo pânico agora interrompe e impede a automelhoria também pela pausa obrigatória (F26.03); a leitura do estado do pânico ali esperava outro formato e não via o pânico ligado.
+
+### Removido
+
+- **Extensão do VS Code (F11.07)** saiu do plano: não será feita.
 
 ## [0.1.0] — 2026-12-12 · V1
 
