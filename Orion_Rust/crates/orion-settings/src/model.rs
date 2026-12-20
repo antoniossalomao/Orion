@@ -312,7 +312,7 @@ const USO: Page = Page {
 const MEMORIA: Page = Page {
     id: "memoria",
     label: "Memória e fontes",
-    keywords: "vault fatos grafo pasta commit diário calendário email web repositório sincronizar backup",
+    keywords: "vault fatos grafo pasta commit diário calendário email web repositório sincronizar backup extensão navegador chrome edge captura",
     sections: &[
         sec("Memória no vault", &[
             Lede("A memória é o vault: notas ligadas por wikilinks."),
@@ -321,6 +321,12 @@ const MEMORIA: Page = Page {
             row("Sincronizar o vault com o GitHub", "Pull, commit e push sozinho: ao abrir, a cada 15 minutos e ao fechar", Switch("mem.sync", true)),
             row("Backup do vault", "Gera um zip na pasta de backups, sem o .git", Btns(&[("vault.backup", "Gerar zip", Normal)])),
             row("Grafo", "Abre o grafo das notas do vault", Btns(&[("graph.open", "Abrir", Normal)])),
+        ]),
+        sec("Extensão do navegador", &[
+            Lede("Salva a página aberta ou o texto selecionado na caixa de entrada do vault com um clique, pela extensão do Orion no Chrome ou no Edge. A extensão fala só com este computador e só com o código gerado aqui. O que ela manda vira nota e não vai ao modelo."),
+            row("Ponte da extensão", "Escuta só em 127.0.0.1. Desligue para cortar na hora.", Switch("nav.ponte", false)),
+            Status("nav.estado", "Desligada."),
+            row("Código da extensão", "Gera um código novo e copia para colar nas opções da extensão. O anterior deixa de valer.", Btns(&[("nav.parear", "Gerar e copiar", Normal), ("nav.desparear", "Desparear", Danger)])),
         ]),
         sec("Fontes", &[
             Lede("Só fontes ligadas entram na busca de memória e nas ferramentas relacionadas."),

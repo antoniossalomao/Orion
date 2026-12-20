@@ -174,7 +174,7 @@ Detalhes em [docs/ARQUITETURA.md](docs/ARQUITETURA.md).
 | Marco | Tema | Estado |
 |---|---|---|
 | **M0 e M1** | V1: janela, segurança, chat, memória, instalador | ✅ no código · aceite no Windows e release pendentes |
-| **M2** | Terminal, diff, GitHub, rotinas, cotas | ✅ no código · falta a extensão do VS Code |
+| **M2** | Terminal, diff, GitHub, rotinas, cotas | ✅ no código · aceite no Windows pendente |
 | **M3** | Telegram e controle remoto | 🟡 parcial |
 | **M4** | Voz completa | 🟡 parcial |
 | **M5** | Grafo da memória na GPU e efeitos | ✅ no código, via WebGPU |

@@ -49,7 +49,7 @@ preferences! {
     nuvem: bool, codex_env: String, nuvem_dir: String,
     skills_enabled: bool, skills_dir: Option<PathBuf>, plugins_enabled: bool, plugins_dir: Option<PathBuf>,
     mcp_enabled: bool, mcp_config: Option<PathBuf>,
-    vault_dir: Option<PathBuf>, vault_sync: bool, backup_dir: Option<PathBuf>, backup_keep: usize, subagents_max: usize,
+    vault_dir: Option<PathBuf>, vault_sync: bool, browser_bridge: bool, browser_bridge_port: u16, backup_dir: Option<PathBuf>, backup_keep: usize, subagents_max: usize,
     rerank: bool, memory_soft_forgetting: bool, rerank_model_dir: String, extra_safe_roots: Vec<PathBuf>, blocked_roots: Vec<PathBuf>, repos: Vec<PathBuf>,
     tone_directness: u8, tone_formality: u8, tone_custom: String,
     gateway_model_fast: String, gateway_model_heavy: String, vision_model: String,
@@ -155,6 +155,7 @@ impl RuntimePreferences {
             (self.tone_directness as f64, 0.0, 4.0, "tone_directness"),
             (self.tone_formality as f64, 0.0, 4.0, "tone_formality"),
             (self.local_model_keep_min as f64, 0.0, 60.0, "local_model_keep_min"),
+            (self.browser_bridge_port as f64, 1024.0, 65535.0, "browser_bridge_port"),
         ] {
             anyhow::ensure!(
                 value.is_finite() && (min..=max).contains(&value),

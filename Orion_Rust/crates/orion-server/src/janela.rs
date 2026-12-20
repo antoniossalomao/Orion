@@ -531,6 +531,7 @@ impl Janela {
             v.insert("mem.sync".into(), json!(saved["vault_sync"].as_bool().unwrap_or(false)));
             crate::janela_cfg::valores_recurso(&saved, &mut v);
             crate::janela_avisos::valores_telegram(&saved, &mut v);
+            crate::janela_navegador::valores(&self.api, &saved, &mut v).await;
             v.insert("tone".into(), json!(tom_da_preferencia(saved["tone_directness"].as_u64().unwrap_or(2))));
             v.insert("tone_text".into(), json!(s(&saved, "tone_custom")));
         }
@@ -597,7 +598,7 @@ impl Janela {
                 // REGRAS.md: o clique é o pedido; palavra de ativação e palmas pedem o microfone ligado junto
                 let mut patch = Map::new();
                 patch.insert(campo.into(), json!(on));
-                if on && campo != "vault_sync" {
+                if on && !["vault_sync", "browser_bridge"].contains(&campo) {
                     patch.insert("voice_enabled".into(), json!(true));
                 }
                 return self.preferencias(Value::Object(patch)).await;
@@ -705,6 +706,9 @@ impl Janela {
     }
 
     async fn cfg_action(&self, name: &str, arg: &Value) -> Result<Value, String> {
+        if let Some(r) = crate::janela_navegador::acao(&self.api, name).await {
+            return r;
+        }
         if let Some(r) = crate::janela_cfg::acao(&self.api, &self.dados, name, arg).await {
             return r;
         }
@@ -921,6 +925,7 @@ fn plano_cfg(key: &str) -> Plano {
         "voice.wake" => Plano::Runtime("wake_enabled"),
         "voice.claps" => Plano::Runtime("clap_enabled"),
         "mem.sync" => Plano::Runtime("vault_sync"),
+        "nav.ponte" => Plano::Runtime("browser_bridge"),
         "sys.boot" => Plano::Inicio,
         "call" => Plano::Apelido,
         "maestro" => Plano::Maestro,
