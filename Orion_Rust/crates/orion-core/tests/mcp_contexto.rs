@@ -5,7 +5,7 @@
 use orion_core::export_credentials::ExportCredentials;
 use orion_core::mcp_contexto::{self as contexto, Ferramenta};
 use orion_core::mcp_export::{registrar_specs, Export};
-use orion_core::mcp_ponte::{self as ponte, Apresentacao};
+use orion_core::mcp_ponte as ponte;
 use orion_core::projects::Projects;
 use orion_policy::{PathGuard, PolicyEngine};
 use orion_store::ops::Operations;
@@ -18,6 +18,8 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 struct Banco {
     m: Arc<Store>,
     projeto: String,
+    // a pasta da ponte nos testes do proxy (só Unix)
+    #[cfg_attr(not(unix), allow(dead_code))]
     d: tempfile::TempDir,
 }
 
@@ -288,6 +290,7 @@ async fn proxy_responde_sem_o_app_e_religa_quando_ele_abre() {
 #[cfg(unix)]
 #[tokio::test]
 async fn proxy_com_credencial_revogada_explica_como_reconectar() {
+    use orion_core::mcp_ponte::Apresentacao;
     let b = banco();
     let ex = export(&b.m);
     let c = contexto::conectar(&ex.creds, Ferramenta::Cursor, None, &padrao(), 30).unwrap();
