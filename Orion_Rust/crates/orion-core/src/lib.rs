@@ -22,6 +22,7 @@ pub mod dependencias;
 pub mod logcrypt;
 pub mod captura_rapida;
 pub mod capture;
+pub mod captura_navegador;
 pub mod channels;
 pub mod commit_review;
 pub mod config;

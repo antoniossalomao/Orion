@@ -19,6 +19,7 @@ mod janela_camera;
 mod janela_voz;
 mod janela_uso;
 mod janela_cfg;
+mod janela_navegador;
 mod ilha;
 mod segundo_plano;
 mod camera_module;
@@ -27,6 +28,7 @@ mod diary;
 mod resumos;
 mod vault_auditoria;
 mod vault_sync;
+mod ponte_navegador;
 mod onboarding;
 mod onboarding_drive;
 mod onboarding_hello;
@@ -547,6 +549,10 @@ fn iniciar_fundo(st: &estado::Estado) -> Option<tokio::task::JoinHandle<()>> {
     // F19.06: a ponte local do servidor de contexto MCP (Claude Code, Cursor, Zed); só leitura, com
     // credencial por ferramenta; para junto com os laços em `encerrar_fundo`
     st.rotinas_fundo.lock().push(tokio::spawn(orion_core::mcp_ponte::ouvir(st.export.clone(), orion_core::mcp_ponte::endereco(&st.settings.data_dir))));
+    // F19.07: a ponte da extensão do navegador (só se ligada); para junto com os laços das rotinas
+    if let Some(h) = ponte_navegador::iniciar(st) {
+        st.rotinas_fundo.lock().push(h);
+    }
     // F26: coleta, monitor da pausa e varredura (cada um confere se a automelhoria está ligada)
     st.automelhoria.start();
     // F26.02: PR automático, dentro da vez dada pela pausa

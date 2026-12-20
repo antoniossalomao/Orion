@@ -5,13 +5,14 @@
 ## O que o Orion faz
 
 - **Conversa com ferramentas:** chat em streaming com Markdown, anexos (até 8 por mensagem), ferramentas do computador e da web sob política de risco, cartão de aprovação no próprio chat, comandos de barra e painel de contexto com projeto, branch, arquivos, diff, terminal e artefatos.
-- **Ferramentas próprias:** arquivos, comandos, documentos (txt, md, html, csv, docx, xlsx, pdf e pptx), calculadora exata (`calcular`, sem shell), navegador guiado, visão e organizador de Downloads e Área de Trabalho com desfazer de 7 dias.
+- **Ferramentas próprias:** arquivos, comandos, documentos (txt, md, html, csv, docx, xlsx, pdf e pptx), calculadora exata (`calcular`, sem shell), navegador guiado, visão e organizador de Downloads e Área de Trabalho (regras suas em `regras_downloads.yaml` e, com `por_tipo`, separação por tipo em subpastas como Imagens e Documentos) com desfazer de 7 dias.
 - **Custo zero de API:** só cotas gratuitas (Gemini, Groq, OpenRouter e outros), modelo local GGUF e as CLIs das assinaturas oficiais (no chat, Claude Code e Codex). O gateway troca de provedor quando um falha, e o uso aparece em Configurações › Uso.
 - **Memória no vault:** fatos com fonte e data, busca por palavra-chave e por vetor, notas do Obsidian indexadas, grafo da memória e sincronização do vault com o GitHub.
 - **Aprovação por classe de risco:** o que executa ou apaga pede aprovação por botão, e pastas do sistema pedem aprovação a cada vez; voz, palmas e gestos nunca aprovam. Segredos são barrados antes de gravar no vault. O pânico (Ctrl+Alt+P) corta nuvem, rede, execução, tela e escuta: só o modelo local responde, a busca fica só por palavra e o Telegram só aceita `/panico`.
 - **Maestro:** canvas infinito com chats, notas e páginas ligados por setas, e missões que o Maestro divide em subtarefas para as CLIs.
 - **Voz e visão locais:** palavra "Orion" e duas palmas (sempre locais; o instalador as liga e Configurações desliga), ditado por Whisper local, voz ao vivo, Face ID com YuNet e SFace, objetos e gestos na GPU.
 - **Sempre à mão:** bandeja, ilha de desktop no topo da tela, mini-janela, captura rápida e atalhos globais.
+- **Salvar do navegador:** a extensão do Orion para Chrome e Edge guarda a página aberta ou o texto selecionado na caixa de entrada do vault (veja [Extensão do navegador](#extensão-do-navegador)).
 - **Rotinas:** por frase, palmas, tecla, Telegram, horário (`gatilhos: [{tipo: horario, valor: "08:45"}]`) ou mudança numa pasta (`{tipo: pasta, valor: "~/Downloads"}`), sempre depois da sua concessão; o resultado chega como aviso no app e no Telegram.
 - **Canal do celular:** Telegram (texto, voz, foto e botões de aprovação, `/status`, `/nuvem`, `/briefing voz`), só para os IDs permitidos.
 
@@ -48,8 +49,37 @@ A barra lateral traz Nova conversa, Memória e Maestro; o item **Mais** abre Bus
 **Configurações** (nove páginas em três grupos):
 
 - **Você:** Geral (idioma, aparência, conversa, estilo das respostas, avisos no Windows, som e Telegram), Conta (como o Orion te chama, foto, sair) e Privacidade (ferramentas, modo autônomo com senha, pastas confiáveis e bloqueadas, o que roda sem aprovação, o que nunca sai do computador, parada e dados).
-- **Orion:** Modelos (modelo padrão do chat, ordem das APIs gratuitas, chaves de API, modelo local e quanto tempo ele fica carregado), Uso (cotas das APIs e das assinaturas), Memória e fontes (vault, fatos, conversas e fontes como calendário, e-mail, repositórios e web) e Conectores e automações (servidores MCP, skills e automações).
+- **Orion:** Modelos (modelo padrão do chat, ordem das APIs gratuitas, chaves de API, modelo local e quanto tempo ele fica carregado), Uso (cotas das APIs e das assinaturas), Memória e fontes (vault, fatos, conversas, extensão do navegador e fontes como calendário, e-mail, repositórios e web) e Conectores e automações (servidores MCP, skills e automações).
 - **Este computador:** Voz e câmera (voz, palavra Orion, palmas, Face ID, presença) e Sistema (RAM em uso, janela, Maestro, atualizações e backup, avançado, sobre).
+
+## Extensão do navegador
+
+A extensão do Orion (pasta `extensao-navegador/` do repositório) salva no vault, com um clique, a página aberta ou o texto selecionado no Chrome ou no Edge. A nota cai na pasta de captura do vault (a caixa de entrada, `00 Inbox` por padrão) com o título, o endereço e o texto; a seleção vai como citação. O texto de uma página vai até 60 mil caracteres; o que passa disso é cortado, com aviso na nota.
+
+**Instalar sem loja (modo de desenvolvedor):**
+
+1. Copie a pasta `extensao-navegador` do repositório para um lugar fixo do computador (o navegador lê a extensão de lá; se apagar a pasta, a extensão some).
+2. No Chrome, abra `chrome://extensions`; no Edge, `edge://extensions`.
+3. Ligue **Modo do desenvolvedor** (no canto superior direito no Chrome; na coluna da esquerda no Edge).
+4. Clique em **Carregar sem compactação** e escolha a pasta `extensao-navegador`.
+5. Fixe o ícone do Orion na barra (ícone de quebra-cabeça › alfinete).
+
+O Chrome pode mostrar, ao abrir, um aviso sobre extensões no modo de desenvolvedor: é o esperado para extensão fora da loja. Para atualizar, troque os arquivos da pasta e clique em **Recarregar** no cartão da extensão.
+
+**Parear com o Orion:**
+
+1. No Orion, Configurações › Memória e fontes › Extensão do navegador: ligue **Ponte da extensão**. A linha de estado mostra "Escutando em 127.0.0.1:47823".
+2. Clique em **Gerar e copiar**. O código (começa com `orion-token-`) vai para a área de transferência; o código anterior deixa de valer.
+3. Na extensão, botão direito no ícone › **Opções**: cole o código, confira a porta (47823, a menos que você tenha trocado `ORION_BROWSER_BRIDGE_PORT`), clique em **Salvar** e depois em **Testar conexão**.
+
+**Usar:**
+
+- **Clique no ícone** ou **Alt+Shift+O:** salva a seleção, se houver; senão, a página.
+- **Botão direito** na página › "Salvar página no Orion", ou no texto selecionado › "Salvar seleção no Orion".
+- O ícone mostra ✓ quando a nota foi gravada e ! quando não; passe o mouse sobre ele para ler o motivo (ponte desligada, código inválido, vault não definido, segredo ou dado pessoal no texto, pânico).
+- Páginas internas do navegador (`chrome://`, `edge://`, a loja de extensões) e arquivos locais não são salvos.
+
+**Segurança:** a ponte começa desligada e só escuta em 127.0.0.1, então nada de fora do computador a alcança. Página da web nenhuma consegue usá-la, mesmo sabendo o código: o Orion só aceita pedidos da extensão (ou de um programa sem origem de navegador, como o `curl`) e só com o código. O código vale só para gravar capturas; não abre a API do Orion nem as conversas. O que a extensão manda vira nota e nunca vai ao modelo. Texto com senha, token, CPF, cartão ou conta não vira nota. Modo pânico para a ponte. **Desparear** (ou gerar um código novo) corta o código na hora; desligar a ponte fecha a porta.
 
 ## Atalhos
 
@@ -58,6 +88,7 @@ A barra lateral traz Nova conversa, Memória e Maestro; o item **Mais** abre Bus
 | Ctrl+Alt+Espaço | Global | Mini-janela / ilha |
 | Ctrl+Alt+O | Global | Captura rápida |
 | Ctrl+Alt+I | Global | "Isso?": fotografa a tela e pergunta sobre ela (a imagem só sai do PC quando você envia a pergunta) |
+| Alt+Shift+O | Chrome e Edge, com a extensão do Orion | Salva a seleção, ou a página, no vault |
 | Ctrl+Alt+P | Global | Pânico |
 | Ctrl K | Janela | Paleta |
 | Ctrl , | Janela | Configurações |

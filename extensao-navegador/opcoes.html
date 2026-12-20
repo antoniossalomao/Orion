@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Orion: salvar no vault</title>
+  <style>
+    body { font: 14px system-ui, sans-serif; margin: 16px; min-width: 360px; color: #111; }
+    label { display: block; margin: 12px 0 4px; font-weight: 600; }
+    input { width: 100%; box-sizing: border-box; padding: 6px 8px; font: inherit; }
+    p { color: #555; margin: 4px 0; }
+    .botoes { margin-top: 16px; display: flex; gap: 8px; }
+    button { padding: 6px 12px; font: inherit; cursor: pointer; }
+    #situacao { margin-top: 12px; min-height: 1.4em; }
+    .ok { color: #2e7d32; } .erro { color: #c62828; }
+    @media (prefers-color-scheme: dark) { body { background: #111; color: #eee; } p { color: #aaa; } }
+  </style>
+</head>
+<body>
+  <p>No Orion, ligue a ponte e gere o código em Configurações › Memória e fontes › Extensão do navegador. O código já sai copiado: cole aqui.</p>
+  <label for="codigo">Código da extensão</label>
+  <input id="codigo" type="password" autocomplete="off" spellcheck="false" placeholder="orion-token-...">
+  <label for="porta">Porta</label>
+  <input id="porta" type="number" min="1024" max="65535" placeholder="47823">
+  <p>A extensão só fala com 127.0.0.1 (este computador).</p>
+  <div class="botoes">
+    <button id="salvar">Salvar</button>
+    <button id="testar">Testar conexão</button>
+  </div>
+  <div id="situacao" role="status"></div>
+  <script type="module" src="opcoes.js"></script>
+</body>
+</html>

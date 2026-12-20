@@ -185,15 +185,7 @@ pub async fn automation_save(
     if file.name == "downloads" {
         let mut rules: orion_core::downloads::Regras =
             serde_json::from_value(value).map_err(|e| ApiError::new(422, e.to_string()))?;
-        if rules.regras.is_empty()
-            || rules.regras.len() > 50
-            || rules.pasta.as_ref().is_some_and(|p| p.len() > 400)
-        {
-            return erro(422, "regras inválidas");
-        }
-        for rule in &mut rules.regras {
-            rule.validar().map_err(|e| ApiError::new(422, e))?;
-        }
+        rules.validar().map_err(|e| ApiError::new(422, e))?;
     } else {
         let routine: orion_core::rotinas::Rotina =
             serde_json::from_value(value).map_err(|e| ApiError::new(422, e.to_string()))?;
