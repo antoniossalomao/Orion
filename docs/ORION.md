@@ -29,7 +29,7 @@ Antônio é o administrador: decide, aprova e pode desligar qualquer coisa. Nada
 | **Produto** | `orion.exe` em Rust com janelas em Dioxus (WebView2), worker `orion-llama.exe` e instalador `Orion Setup.exe` |
 | **Código da V1** | Completo desde 12/12/2026 ([CHANGELOG](../CHANGELOG.md)) |
 | **Release** | Ainda não publicado: falta a tag `v0.1.0` e o feed assinado |
-| **Depois da V1** | M2 inteiro no código (F11 menos a extensão do VS Code, F12, F13), M5 inteiro (F16, F17), memória da tela (F20) e utilidades de documentos (F25.06), todos de 16 e 17/12/2026; a F25 inteira (Spotify, modo jogo e 19 ferramentas de sistema, arquivos, PDF, imagem e mídia) em 19/12/2026 |
+| **Depois da V1** | M2 inteiro no código (F11, F12, F13; F12.05 em 20/12/2026), M5 inteiro (F16, F17), memória da tela (F20) e utilidades de documentos (F25.06), todos de 16 e 17/12/2026; a F25 inteira (Spotify, modo jogo e 19 ferramentas de sistema, arquivos, PDF, imagem e mídia) em 19/12/2026 |
 | **Aceite no Windows** | Pendente para quase tudo que entrou depois de 11/12/2026: o trabalho foi conferido no Linux (Xvfb, WebKitGTK, CLIs falsas) |
 | **Testes** | Testes novos pausados ([ADR 0007](decisoes/0007-testes-e-ci-pausados.md)); o CI de PR é `cargo check` no Windows (`pr-check.yml`) |
 
@@ -40,7 +40,7 @@ Legenda: **feito** (no código e conferido), **no código** (falta o aceite no W
 | Marco | Fases | Tema | Estado |
 |---|---|---|---|
 | M0 e M1 | F00 a F10, R1 | V1: fundação, janela, segurança, gateway, agente, chat, vault, Configurações, projetos, painel e instalador | **No código.** Falta o aceite no Windows e o release assinado ([roadmap da V1](roadmap/v1.md)) |
-| M2 | F11 a F13 | Trabalho e código: terminal, diff por blocos, árvore de arquivos, GitHub no app, revisão antes do commit, agenda em linguagem natural, fila resiliente, gatilho de pasta, briefing com tempo, uso real das assinaturas e preempção | **No código**, menos F11.07 (extensão do VS Code) e F12.05 (regras declarativas de Downloads) |
+| M2 | F11 a F13 | Trabalho e código: terminal, diff por blocos, árvore de arquivos, GitHub no app, revisão antes do commit, agenda em linguagem natural, fila resiliente, gatilho de pasta, briefing com tempo, uso real das assinaturas e preempção | **No código** (a extensão do VS Code saiu do plano em 20/12/2026) |
 | M3 | F14 | Telegram e controle remoto | **Parcial.** Cliente, mensagens e cartões de aprovação existem; faltam PIN para comandos críticos, Wake-on-LAN e fila com o PC suspenso |
 | M4 | F15 | Voz | **Parcial.** Captura, palmas, AEC3 e Whisper local existem; faltam Silero, a palavra "Orion" homologada, HUD, legendas e briefing em áudio |
 | M5 | F16 e F17 | Grafo da memória e efeitos | **No código.** Feito com WebGPU da WebView2, não com o crate `wgpu` (a janela é Dioxus), e física por grade com hash em vez de Barnes-Hut (a repulsão tem corte curto). Brilho dos nós, vidro e corte fora da tomada entraram; o brilho nas estrelas do céu ficou de fora |
@@ -82,8 +82,7 @@ Ordem combinada depois da V1 ([registro de decisões](decisoes/registro.md)):
 
 1. Aceite no Windows do que entrou de 11 a 17/12/2026 (M2, M5, F20, F25.06).
 2. **F14 (M3):** PIN para comandos críticos do Telegram, Wake-on-LAN e fila com o PC suspenso. Explicada ao Antônio em 17/12/2026, aguarda o sim dele.
-3. O que ficou de fora do M2: F11.07 (extensão do VS Code) e F12.05 (regras declarativas de Downloads).
-4. Adiados: #111 (proteção da `main`), D05 e o plano de corte do PC antigo.
+3. Adiados: #111 (proteção da `main`), D05 e o plano de corte do PC antigo.
 
 ## Mapa da documentação
 
