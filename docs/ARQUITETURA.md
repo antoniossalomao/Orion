@@ -85,9 +85,10 @@ O alvo está atingido na estrutura: núcleo, API e UI em Rust, um executável, s
 | `orion-sky` | Céu e constelação procedurais | — |
 | `orion-updater` | Feed minisign + SHA-256, `baixar_release`, `.bak`, rollback (`orion update`) | Falta chave, feed publicado e rollback automático |
 | `orion-deps` | Auditoria das dependências (F26.04): cruza o `Cargo.lock` com a base RustSec local (versão exata, plataforma, caminho de uso real pelo `cargo metadata --offline --filter-platform`, chamada à função afetada), calcula a correção e gera as sugestões da fila de automelhoria; `orion-core/src/dependencias.rs` decide quando roda e guarda o relatório | A etapa de RustSec da varredura da automelhoria usa este relatório (cai no `cargo audit` só sem base local); aceite no Windows pendente |
+| `orion-wasm` | Sandbox de plugins WebAssembly (F19.03): Wasmtime com Component Model e o contrato `wit/orion-plugin.wit`, sem WASI, 64 MB de memória e combustível por chamada; disco e configuração só pelo que foi concedido | Ainda não ligado ao manifesto de plugin, ao diálogo de permissões nem ao agente; aceite no Windows pendente |
 | `orion-testkit` | HTTP/embedder/relógio de teste | Somente dev-dependency |
 
-**Ainda não existem como crates:** grafo wgpu (o tema compartilhado é o `orion-ui` e o i18n Fluent fica no `orion-client`), evals, sync e WASM. Telegram usa cliente HTTP próprio no core, sem teloxide, e o MCP também é próprio (sem rmcp), por decisão. O estado de cada fase fica em [ORION.md](ORION.md).
+**Ainda não existem como crates:** grafo wgpu (o tema compartilhado é o `orion-ui` e o i18n Fluent fica no `orion-client`), evals e sync. Telegram usa cliente HTTP próprio no core, sem teloxide, e o MCP também é próprio (sem rmcp), por decisão. O estado de cada fase fica em [ORION.md](ORION.md).
 
 **Implementado em `Orion_Rust/` (PR #30, atualizado em 12/12/2026):** `orion.exe` monta o núcleo no processo (`orion-server/src/appmode.rs`, `Router::oneshot`) e abre a janela principal em Dioxus como filho (`orion_main::host`), atendida por `orion-server/src/janela*.rs`; `--background` fica escondido na bandeja (autostart opt-in) e a instância é única (`orion.lock` + `orion.mostrar`). `orion-platform` mantém bandeja e atalhos no laço de eventos da UI Windows. Fechar a janela esconde; Sair encerra núcleo e escuta. O atualizador é o subcomando `orion update`.
 
