@@ -1,0 +1,45 @@
+// Contrato entre o Orion e um plugin WebAssembly (F19.03).
+//
+// O plugin só enxerga o que está aqui. Não existe WASI: nada de arquivos, rede, relógio ou
+// variáveis de ambiente por conta própria. Um componente que importe qualquer outra coisa
+// (wasi:sockets, wasi:filesystem, ...) é recusado antes de rodar.
+// (REGRAS.md: plugin é pacote sem poder próprio)
+package orion:plugin@0.1.0;
+
+// Funções que o Orion oferece ao plugin.
+interface host {
+  enum log-level {
+    debug,
+    info,
+    warn,
+    error,
+  }
+
+  // Valor de configuração concedido a este plugin; sem concessão, `none`.
+  // (roadmap: ler_configuracao_especifica)
+  get-config: func(key: string) -> option<string>;
+
+  // Registra uma linha de log. O Orion mascara segredos e dados pessoais antes de guardar.
+  // (roadmap: log_mascarado)
+  log-masked: func(level: log-level, message: string);
+
+  // Lê um arquivo dentro de uma pasta concedida pelo Antônio. Fora dela, ou sem concessão,
+  // devolve erro que começa com "sandbox:".
+  read-file: func(path: string) -> result<list<u8>, string>;
+}
+
+world plugin {
+  import host;
+
+  record metadata {
+    name: string,
+    version: string,
+    description: string,
+  }
+
+  // Nome, versão e descrição do plugin. (roadmap: informar_metadados)
+  export describe: func() -> metadata;
+
+  // Executa o plugin com uma entrada de texto (normalmente JSON). (roadmap: executar)
+  export run: func(input: string) -> result<string, string>;
+}

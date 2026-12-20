@@ -1,0 +1,20 @@
+[package]
+name = "orion-wasm"
+description = "Sandbox de plugins WebAssembly (Wasmtime, Component Model e WIT): sem WASI, sem rede, com combustível e teto de memória"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Sem WASI, sem async, sem cache em disco e sem compilação paralela: só o que o sandbox usa (F19.03).
+wasmtime = { version = "51", default-features = false, features = ["runtime", "cranelift", "component-model", "std", "anyhow"] }
+orion-policy.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+# Os plugins de teste são componentes escritos em texto (WAT); só os testes precisam do parser.
+wasmtime = { version = "51", default-features = false, features = ["runtime", "cranelift", "component-model", "std", "anyhow", "wat"] }
+tempfile.workspace = true
+wat = "1"
