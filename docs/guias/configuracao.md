@@ -24,6 +24,8 @@ As escolhas feitas em **Configurações** prevalecem e a maioria vale na hora; c
 | `ORION_VAULT_DIR` | Vault do Obsidian, reindexado de hora em hora (vazio: não indexa) |
 | `ORION_BROWSER_BRIDGE`, `ORION_BROWSER_BRIDGE_PORT` | Ponte da extensão do navegador (F19.07): só em `127.0.0.1`, porta `47823` por padrão (1024 a 65535); grava capturas no vault. Também em Configurações › Memória e fontes. Padrão: desligada |
 | `ORION_JOBS_ENABLED`, `ORION_CONSOLIDATE` | Jobs em segundo plano (lembretes, backup, consolidação) |
+| `ORION_GOOGLE_CLIENT_ID`, `ORION_GOOGLE_CLIENT_SECRET` | Google Calendar da página Vida (F23.03): o seu cliente OAuth do tipo "App para computador" (Google Cloud, Google Calendar API ligada). Melhor colar em Mais › Vida › Agenda, que guarda no cofre do sistema. Sem ele, a agenda fica desligada |
+| `ORION_DIARY_AT` | Horário (HH:MM) da nota do dia no vault e da pergunta do diário noturno (F23.05). Vazio: sem nota e sem pergunta |
 
 ## Voz
 

@@ -19,7 +19,7 @@
 
 ## Guia das telas
 
-A barra lateral traz Nova conversa, Memória e Maestro; o item **Mais** abre Buscar (Ctrl K), Aprovações, Projetos, Rotinas, Segundo plano, Web, Conhecimento e Arquivadas. Abaixo ficam seus projetos (clique para abrir uma conversa nele) e as conversas recentes (Fixadas, Hoje, Ontem, Mais antigos). O menu da conta, no rodapé, abre Configurações (Ctrl ,), Privacidade e autonomia, Atalhos e Sair.
+A barra lateral traz Nova conversa, Memória e Maestro; o item **Mais** abre Buscar (Ctrl K), Aprovações, Projetos, Rotinas, Segundo plano, Vida, Web, Conhecimento e Arquivadas. Abaixo ficam seus projetos (clique para abrir uma conversa nele) e as conversas recentes (Fixadas, Hoje, Ontem, Mais antigos). O menu da conta, no rodapé, abre Configurações (Ctrl ,), Privacidade e autonomia, Atalhos e Sair.
 
 | Tela | Para que serve |
 |---|---|
@@ -34,6 +34,7 @@ A barra lateral traz Nova conversa, Memória e Maestro; o item **Mais** abre Bus
 | **Web** | Três abas. **Pesquisa profunda:** um tema e a profundidade (6, 12 ou 20 páginas); o Orion busca, lê, segue os links que importam e escreve um dossiê com fontes em `Pesquisas/` no vault; acompanhe, cancele e leia o dossiê ali. **Navegador ao vivo:** a página que o navegador guiado está vendo, os passos e as notas (Copiar, Limpar). **Monitores:** páginas vigiadas (endereço, intervalo e trecho opcional); quando o texto muda, chega um aviso. Precisa das Ferramentas da web. |
 | **Conhecimento** | Fatos que o Orion aprendeu, agrupados e com a fonte. Editar ou esquecer muda a nota no vault. |
 | **Arquivadas** | Conversas arquivadas a pedido: desarquivar devolve à lista; apagar é de vez. |
+| **Vida** | Finanças (gastos do mês, contas abertas e **Importar OFX ou CSV**: prévia com categoria, conferência com o que você lançou à mão e Lançar só o que marcou), Agenda (Google Calendar: cole o ID do cliente OAuth, Conectar, próximos 14 dias, Novo evento com Confirmar), Preços (produto pela página da loja ou pela busca, histórico e aviso de menor preço) e Diário (pergunta da noite, humor dos últimos 30 dias e cápsula do tempo). Nada daqui vai a provedor de nuvem, fora a agenda que você conectou. |
 
 **Comandos de barra** (primeira palavra da mensagem, respondidos sem passar pelo modelo): `/mcp` (servidores e ferramentas bloqueadas), `/skill`, `/nuvem` (lista; `/nuvem claude <tarefa>` ou `/nuvem codex <tarefa>` abre uma), `/maestro <pedido>`, `/voz` e `/ajuda`. O que o modelo escreve nunca vira comando.
 

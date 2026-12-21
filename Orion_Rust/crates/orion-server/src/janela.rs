@@ -207,6 +207,9 @@ impl Janela {
                 if let Some(r) = self.github_op(other, &arg).await {
                     return r;
                 }
+                if let Some(r) = self.vida_op(other, &arg).await {
+                    return r;
+                }
                 if let Some(r) = self.web_op(other, &arg).await {
                     return r;
                 }

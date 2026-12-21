@@ -128,12 +128,21 @@ pub fn extrair_preco(texto: &str) -> Option<i64> {
     parse_valor(&PRECO.captures(texto)?[1]).ok()
 }
 
-/// "alvo" quando cruza o preço-alvo para baixo; "queda" quando cai 5% ou mais desde a última.
+/// "alvo" quando cruza o preço-alvo para baixo; "minima" quando fica abaixo de tudo o que já foi visto (com
+/// pelo menos 3 leituras antes, para não avisar à toa no começo); "queda" quando cai 5% ou mais desde a última.
 pub fn avaliar_preco(last: Option<i64>, novo: i64, alvo: Option<i64>) -> Option<&'static str> {
+    avaliar_preco_historico(last, None, 0, novo, alvo)
+}
+
+/// Como `avaliar_preco`, sabendo o menor preço já visto e quantas leituras houve (F23.04).
+pub fn avaliar_preco_historico(last: Option<i64>, minimo: Option<i64>, leituras: usize, novo: i64, alvo: Option<i64>) -> Option<&'static str> {
     if let Some(a) = alvo {
         if novo <= a && last.is_none_or(|l| l > a) {
             return Some("alvo");
         }
+    }
+    if leituras >= 3 && minimo.is_some_and(|m| novo < m) {
+        return Some("minima");
     }
     if last.is_some_and(|l| novo as f64 <= l as f64 * 0.95) {
         return Some("queda");
@@ -294,10 +303,27 @@ impl Financas {
     }
 }
 
-/// Monitor de preço (E10.5). `pesquisar(consulta) -> texto` é injetado: a busca cobra cota (REGRAS.md:
-/// custo zero (sem API paga)) e é quem decide se pode rodar; aqui só se compara o preço.
+/// Lê o preço (em centavos) na página do produto (F23.04).
+pub type LerPagina = Arc<dyn Fn(&str) -> Result<i64, String> + Send + Sync>;
+
+/// Leituras guardadas por item (180 dias de uma leitura por dia).
+const MAX_HISTORICO_PRECO: usize = 180;
+/// Itens no monitor.
+pub const MAX_PRECOS: usize = 50;
+
+/// Monitor de preço (E10.5 e F23.04). Cada item é vigiado pela busca (`pesquisar(consulta) -> texto`, que
+/// cobra cota: REGRAS.md: custo zero (sem API paga), e é quem decide se pode rodar) ou pela página do produto
+/// (`ler_pagina(url) -> centavos`, com a barreira de rede dos monitores de páginas). Aqui só se compara o preço.
 pub struct Precos {
     memory: Arc<Store>,
+}
+
+/// "20261221:12990;20261222:12490" → [(dia, centavos)].
+pub fn historico_preco(bruto: &str) -> Vec<(i64, i64)> {
+    bruto.split(';').filter_map(|h| {
+        let (d, c) = h.split_once(':')?;
+        Some((d.parse().ok()?, c.parse().ok()?))
+    }).collect()
 }
 
 impl Precos {
@@ -305,7 +331,16 @@ impl Precos {
         Precos { memory }
     }
 
+    fn cabe_mais(&self) -> R<()> {
+        let n = self.memory.query("SELECT COUNT(*) AS n FROM price_watch", &[])?.first().map(|r| i(r, "n")).unwrap_or(0);
+        if n as usize >= MAX_PRECOS {
+            return erro(format!("o monitor já tem {MAX_PRECOS} itens; remova um antes"));
+        }
+        Ok(())
+    }
+
     pub fn adicionar(&self, item: &str, consulta: &str, alvo: Option<i64>) -> R<Value> {
+        self.cabe_mais()?;
         let (it, q): (String, String) = (item.chars().take(120).collect(), consulta.chars().take(200).collect());
         let rid = self.memory.tx(|c| {
             c.execute("INSERT INTO price_watch(item, query, target_cents) VALUES (?,?,?)", orion_store::rusqlite::params![it, q, alvo])?;
@@ -314,34 +349,120 @@ impl Precos {
         Ok(json!({"id": rid, "item": item, "alvo_cents": alvo}))
     }
 
-    pub fn listar(&self) -> R<Vec<Value>> {
-        let rows = self.memory.query("SELECT * FROM price_watch ORDER BY id", &[])?;
-        Ok(rows.iter().map(|r| json!({"id": r["id"], "item": r["item"], "alvo_cents": r["target_cents"], "ultimo_cents": r["last_cents"], "ativo": i(r, "active") != 0})).collect())
+    /// F23.04: vigia a página do produto (o endereço passa pela barreira de rede a cada leitura).
+    pub fn adicionar_url(&self, item: &str, url: &str, alvo: Option<i64>) -> R<Value> {
+        self.cabe_mais()?;
+        let url = crate::precos_web::url_valida(url).map_err(VidaError)?;
+        let it: String = item.chars().take(120).collect();
+        let rid = self.memory.tx(|c| {
+            c.execute("INSERT INTO price_watch(item, query, url, target_cents) VALUES (?,'',?,?)", orion_store::rusqlite::params![it, url, alvo])?;
+            Ok(c.last_insert_rowid())
+        })?;
+        Ok(json!({"id": rid, "item": item, "url": url, "alvo_cents": alvo}))
     }
 
-    /// Uma consulta por item por dia. Devolve os alertas (queda ou alvo atingido).
-    pub fn verificar(&self, pesquisar: &dyn Fn(&str) -> Option<String>, agora: f64) -> R<Vec<Value>> {
+    pub fn listar(&self) -> R<Vec<Value>> {
+        let rows = self.memory.query("SELECT * FROM price_watch ORDER BY id", &[])?;
+        Ok(rows
+            .iter()
+            .map(|r| {
+                let h: Vec<Value> = historico_preco(s(r, "history")).iter().map(|(d, c)| json!({"dia": d, "cents": c})).collect();
+                json!({
+                    "id": r["id"], "item": r["item"], "consulta": r["query"], "url": r.get("url").cloned().unwrap_or(Value::Null),
+                    "alvo_cents": r["target_cents"], "ultimo_cents": r["last_cents"], "minimo_cents": r.get("min_cents").cloned().unwrap_or(Value::Null),
+                    "ativo": i(r, "active") != 0, "verificado": i(r, "checked_on"), "erro": s(r, "error"), "historico": h,
+                })
+            })
+            .collect())
+    }
+
+    pub fn remover(&self, id: i64) -> R<()> {
+        let n = self.memory.tx(|c| Ok(c.execute("DELETE FROM price_watch WHERE id=?", [id])?))?;
+        if n == 0 {
+            return erro("item não encontrado");
+        }
+        Ok(())
+    }
+
+    pub fn ligar(&self, id: i64, on: bool) -> R<()> {
+        let n = self.memory.tx(|c| Ok(c.execute("UPDATE price_watch SET active=? WHERE id=?", orion_store::rusqlite::params![on as i64, id])?))?;
+        if n == 0 {
+            return erro("item não encontrado");
+        }
+        Ok(())
+    }
+
+    /// Uma leitura por item por dia (ou só o item `forcar`, agora). Devolve os alertas (alvo, mínima ou queda).
+    /// Item com endereço usa `ler_pagina`; sem endereço, a busca. Quem não for injetado fica para depois.
+    pub fn verificar_com(
+        &self,
+        pesquisar: Option<&dyn Fn(&str) -> Option<String>>,
+        ler_pagina: Option<&dyn Fn(&str) -> Result<i64, String>>,
+        agora: f64,
+        forcar: Option<i64>,
+    ) -> R<Vec<Value>> {
         let hoje: i64 = dia_de(agora).format("%Y%m%d").to_string().parse().unwrap_or(0);
+        let rows = match forcar {
+            Some(id) => self.memory.query("SELECT * FROM price_watch WHERE id=?", &[&id])?,
+            None => self.memory.query("SELECT * FROM price_watch WHERE active=1 AND checked_on<?", &[&hoje])?,
+        };
         let mut alertas = vec![];
-        for r in self.memory.query("SELECT * FROM price_watch WHERE active=1 AND checked_on<?", &[&hoje])? {
+        for r in rows {
             let id = i(&r, "id");
-            let texto = pesquisar(s(&r, "query"));
-            let novo = texto.as_deref().and_then(extrair_preco);
-            self.memory.tx(|c| Ok(c.execute("UPDATE price_watch SET checked_on=? WHERE id=?", orion_store::rusqlite::params![hoje, id]).map(|_| ())?))?;
-            let Some(novo) = novo else { continue };
+            let url = s(&r, "url").to_string();
+            let lido: Result<i64, String> = if url.is_empty() {
+                let Some(pq) = pesquisar else { continue };
+                pq(s(&r, "query")).as_deref().and_then(extrair_preco).ok_or_else(|| "a busca não trouxe preço".to_string())
+            } else {
+                let Some(lp) = ler_pagina else { continue };
+                lp(&url)
+            };
+            let novo = match lido {
+                Ok(n) => n,
+                Err(e) => {
+                    let e: String = e.chars().take(200).collect();
+                    self.memory.tx(|c| Ok(c.execute("UPDATE price_watch SET checked_on=?, error=? WHERE id=?", orion_store::rusqlite::params![hoje, e, id]).map(|_| ())?))?;
+                    continue;
+                }
+            };
             let last = r.get("last_cents").and_then(Value::as_i64);
-            let motivo = avaliar_preco(last, novo, r.get("target_cents").and_then(Value::as_i64));
-            let mut historico: Vec<String> = s(&r, "history").split(';').filter(|h| !h.is_empty()).map(String::from).collect();
+            let mut historico = historico_preco(s(&r, "history"));
+            let minimo = r.get("min_cents").and_then(Value::as_i64).or_else(|| historico.iter().map(|(_, c)| *c).min());
+            let motivo = avaliar_preco_historico(last, minimo, historico.len(), novo, r.get("target_cents").and_then(Value::as_i64));
+            // a leitura de hoje substitui a de hoje (Verificar agora várias vezes no mesmo dia)
+            historico.retain(|(d, _)| *d != hoje);
+            historico.push((hoje, novo));
             let n = historico.len();
-            historico = historico.split_off(n.saturating_sub(29));
-            historico.push(format!("{hoje}:{novo}"));
-            let h = historico.join(";");
-            self.memory.tx(|c| Ok(c.execute("UPDATE price_watch SET last_cents=?, history=? WHERE id=?", orion_store::rusqlite::params![novo, h, id]).map(|_| ())?))?;
+            let historico = historico.split_off(n.saturating_sub(MAX_HISTORICO_PRECO));
+            let h = historico.iter().map(|(d, c)| format!("{d}:{c}")).collect::<Vec<_>>().join(";");
+            let novo_min = minimo.map_or(novo, |m| m.min(novo));
+            self.memory.tx(|c| {
+                Ok(c.execute("UPDATE price_watch SET last_cents=?, history=?, min_cents=?, checked_on=?, error='' WHERE id=?", orion_store::rusqlite::params![novo, h, novo_min, hoje, id]).map(|_| ())?)
+            })?;
             if let Some(m) = motivo {
-                alertas.push(json!({"id": id, "item": r["item"], "motivo": m, "cents": novo}));
+                alertas.push(json!({"id": id, "item": r["item"], "motivo": m, "cents": novo, "antes_cents": last}));
             }
         }
         Ok(alertas)
+    }
+
+    /// Só pela busca (o comportamento de antes da F23.04).
+    pub fn verificar(&self, pesquisar: &dyn Fn(&str) -> Option<String>, agora: f64) -> R<Vec<Value>> {
+        self.verificar_com(Some(pesquisar), None, agora, None)
+    }
+}
+
+/// Texto do aviso de preço.
+pub fn texto_alerta_preco(a: &Value) -> String {
+    let item = a["item"].as_str().unwrap_or("");
+    let valor = reais(a["cents"].as_i64().unwrap_or(0));
+    match a["motivo"].as_str().unwrap_or("") {
+        "alvo" => format!("{item}: alvo atingido, {valor}"),
+        "minima" => format!("{item}: menor preço já visto, {valor}"),
+        _ => match a["antes_cents"].as_i64() {
+            Some(antes) => format!("{item}: caiu de {} para {valor}", reais(antes)),
+            None => format!("{item}: caiu para {valor}"),
+        },
     }
 }
 
@@ -542,11 +663,27 @@ pub struct VidaJobs {
     weekly_at: String,
     precos: Option<Arc<Precos>>,
     pesquisar: Option<Arc<dyn Fn(&str) -> Option<String> + Send + Sync>>,
+    /// F23.04: preço lido na página do produto (barreira de rede dos monitores de páginas).
+    ler_pagina: Option<LerPagina>,
+    /// F23.05: diário reflexivo (pergunta da noite e a reflexão na nota do dia).
+    diario: Option<Arc<crate::diario::Diario>>,
 }
 
 impl VidaJobs {
     pub fn new(memory: Arc<Store>, financas: Arc<Financas>, ops: Arc<Operations>, vault: Option<PathBuf>, repos: Vec<PathBuf>, diary_at: &str, weekly_at: &str) -> Self {
-        VidaJobs { memory, financas, ops, vault, repos, diary_at: diary_at.into(), weekly_at: weekly_at.into(), precos: None, pesquisar: None }
+        VidaJobs { memory, financas, ops, vault, repos, diary_at: diary_at.into(), weekly_at: weekly_at.into(), precos: None, pesquisar: None, ler_pagina: None, diario: None }
+    }
+
+    /// F23.04: itens com endereço são lidos na página.
+    pub fn com_paginas(mut self, ler: LerPagina) -> Self {
+        self.ler_pagina = Some(ler);
+        self
+    }
+
+    /// F23.05: a nota do dia leva a reflexão, e a noite traz a pergunta do diário.
+    pub fn com_diario(mut self, d: Arc<crate::diario::Diario>) -> Self {
+        self.diario = Some(d);
+        self
     }
 
     pub fn com_precos(mut self, p: Arc<Precos>, pesquisar: Arc<dyn Fn(&str) -> Option<String> + Send + Sync>) -> Self {
@@ -564,14 +701,25 @@ impl VidaJobs {
             let _ = ops.notify(k, t, Some(r), false);
         })?;
         let mut out = json!({"avisos": avisos, "diario": null, "revisao": null, "precos": []});
-        if let (Some(p), Some(pq)) = (&self.precos, &self.pesquisar) {
-            if permitido() {
-                let alertas = p.verificar(&|q| pq(q), agora)?;
+        if let Some(p) = &self.precos {
+            if (self.pesquisar.is_some() || self.ler_pagina.is_some()) && permitido() {
+                let busca: Option<&dyn Fn(&str) -> Option<String>> = self.pesquisar.as_deref().map(|f| f as &dyn Fn(&str) -> Option<String>);
+                let pagina: Option<&dyn Fn(&str) -> Result<i64, String>> = self.ler_pagina.as_deref().map(|f| f as &dyn Fn(&str) -> Result<i64, String>);
+                let alertas = p.verificar_com(busca, pagina, agora, None)?;
                 for a in &alertas {
-                    let txt = format!("{}: {} para {}", a["item"].as_str().unwrap_or(""), if a["motivo"] == "alvo" { "alvo atingido" } else { "caiu" }, reais(a["cents"].as_i64().unwrap_or(0)));
-                    let _ = self.ops.notify("preco", &txt, Some(&format!("preco:{}:{}", a["id"], dt.format("%Y%m%d"))), false);
+                    let _ = self.ops.notify("preco", &texto_alerta_preco(a), Some(&format!("preco:{}:{}", a["id"], dt.format("%Y%m%d"))), false);
                 }
                 out["precos"] = json!(alertas);
+            }
+        }
+        // F23.05: no horário do diário, uma pergunta por noite (só avisa; se já escreveu hoje, nada)
+        let hoje_n: i64 = dt.format("%Y%m%d").to_string().parse().unwrap_or(0);
+        if let Some(d) = &self.diario {
+            if !self.diary_at.is_empty() && passou(dt, &self.diary_at) && self.memory.counter_get("vida:diario_pergunta") < hoje_n {
+                if d.entrada(dt.date_naive())?.is_none() {
+                    let _ = self.ops.notify("diario", &format!("Diário: {} (Mais › Vida › Diário)", crate::diario::Diario::pergunta(dt.date_naive())), Some(&format!("diario:{hoje_n}")), false);
+                }
+                self.memory.counter_set("vida:diario_pergunta", hoje_n)?;
             }
         }
         let Some(vault) = &self.vault else { return Ok(out) };
@@ -591,8 +739,13 @@ impl VidaJobs {
     }
 
     fn diario(&self, vault: &Path, dia: NaiveDate) -> R<String> {
-        let (total, por) = self.financas.gastos_do_dia(dia)?;
-        let texto = montar_diario(dia, &commits_do_dia(&self.repos, dia), total, &por, None);
+        let texto = match &self.diario {
+            Some(d) => d.nota_do_dia(dia)?,
+            None => {
+                let (total, por) = self.financas.gastos_do_dia(dia)?;
+                montar_diario(dia, &commits_do_dia(&self.repos, dia), total, &por, None)
+            }
+        };
         Ok(escrever_no_vault(vault, "Diário", &dia.to_string(), &texto)?.display().to_string())
     }
 }
