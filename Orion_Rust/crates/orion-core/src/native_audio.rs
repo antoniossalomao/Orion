@@ -45,7 +45,7 @@ pub fn whisper_confirmation(model: &Path, gpu: bool) -> Result<crate::wake_whisp
         return Err("modelo Whisper da palavra ausente".to_string());
     }
     let whisper = Arc::new(orion_voice::LocalWhisper::load(model, gpu).map_err(|e| e.to_string())?);
-    Ok(Arc::new(move |pcm| whisper.transcribe_short(pcm).ok()))
+    Ok(Arc::new(move |pcm: &[u8]| whisper.transcribe_short(pcm).ok()))
 }
 
 /// Palavra "Orion" por Whisper local (modelo `base` quantizado): sem treino, tolera variações de pronúncia.
