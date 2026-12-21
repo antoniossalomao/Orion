@@ -354,12 +354,13 @@ fn ItemView(
             rsx! { ItemView { item: *inner, values, link, act, confirm, asking } }
         }
         Item::Matrix(rows) => rsx! {
-            div { class: "matrix",
-                div { class: "mh", span { "Evento" } span { "Windows" } span { "Som" } span { "Telegram" } }
+            // M3 adiada: sem o Telegram a matriz mostra só Windows e Som (crate::model::TELEGRAM_LIGADO)
+            div { class: if crate::model::TELEGRAM_LIGADO { "matrix" } else { "matrix sem-tg" },
+                div { class: "mh", span { "Evento" } span { "Windows" } span { "Som" } if crate::model::TELEGRAM_LIGADO { span { "Telegram" } } }
                 for (label, cells) in rows.iter() {
                     div { class: "mr", key: "{label}",
                         span { class: "ml", "{label}" }
-                        for (n, c) in cells.iter().enumerate() {
+                        for (n, c) in cells.iter().enumerate().take(if crate::model::TELEGRAM_LIGADO { 3 } else { 2 }) {
                             span { class: "mc", key: "{n}",
                                 if let Some(k) = c {
                                     Switch { key_name: *k, default: true, values, link: link.clone() }

@@ -1197,6 +1197,11 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         _ => None,
     };
     let telegram = match (&agent, Some(settings.telegram_token.clone()).filter(|t| !t.is_empty()).or_else(|| get_secret("ORION_TELEGRAM_TOKEN"))) {
+        // M3 adiada: o bot fica fora mesmo com token e IDs salvos (orion_core::channels::TELEGRAM_LIGADO)
+        (_, Some(_)) if !orion_core::channels::TELEGRAM_LIGADO => {
+            tracing::info!("telegram fora por enquanto (M3 adiada)");
+            None
+        }
         (Some(a), Some(token)) if settings.telegram_enabled && !settings.telegram_allowed_users.is_empty() => {
             let cap = settings.vault_dir.as_ref().map(|v| Arc::new(orion_core::capture::Capturer::new(v.clone(), &settings.capture_folder)));
             match orion_core::channels::telegram::TelegramChannel::new(
