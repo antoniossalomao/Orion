@@ -89,7 +89,7 @@ M1 (v1 Base) ──► M2 (Trabalho & Código: F11-F13)
 - [~] **F15.02** Detector heurístico de duas palmas (`ClapDetector`) com janela configurada entre 150 ms e 700 ms.
 - [~] **F15.03** Cancelamento de eco acústico (AEC3) e barge-in ativado por voz: interrupção suave do TTS ao detectar fala do usuário.
 - [~] **F15.04** Transcrição local offline com `whisper-rs` (whisper.cpp) com suporte a CPU e GPU Vulkan.
-- [ ] **F15.05** Integração de VAD neural via `silero-vad` (ONNX) para segmentação perfeita de voz sem cortes em ambientes ruidosos.
+- [~] **F15.05** Integração de VAD neural via `silero-vad` (ONNX) para segmentação perfeita de voz sem cortes em ambientes ruidosos. *(21/12/2026: `orion-voice/src/vad.rs` roda o Silero 6.3 (contexto de 64 amostras e estado recorrente, igual à referência oficial) com histerese de 0,65 por 3 quadros para entrar e 0,35 para sair; decide o que é fala no detector da palavra (música alta não vai mais ao Whisper) e no fim do pedido. Modelo do wheel oficial do PyPI com SHA-256 fixado, instalado pelo orion-setup ou por clique em Configurações › Voz e câmera; sem modelo, sem motor ONNX ou com `ORION_WAKE_VAD=energia`, fica o VAD de energia. Falta: teste com microfone real e música no Windows; a legenda ao vivo (F15.08) e o ditado ainda usam a energia.)*
 - [ ] **F15.06** Treinamento e homologação do modelo acústico definitivo para a palavra de ativação "Orion", alcançando recall > 95% e falsos positivos < 0,5/hora.
 - [ ] **F15.07** Mini barra de voz flutuante (*HUD*) com animação de onda sonora espectral reativa ao microfone.
 - [ ] **F15.08** Overlay transparente de legendas em tempo real sobre a tela para traduções ao vivo ou reuniões.

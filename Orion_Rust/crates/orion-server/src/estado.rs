@@ -378,7 +378,7 @@ fn discover_stt_model(settings: &Settings) -> Option<std::path::PathBuf> {
 }
 
 #[cfg(windows)]
-fn discover_model(settings: &Settings, kind: &str) -> Option<std::path::PathBuf> {
+pub(crate) fn discover_model(settings: &Settings, kind: &str) -> Option<std::path::PathBuf> {
     let mut dirs = vec![settings.data_dir.join("modelos")];
     if let Some(d) = settings.local_model_path.as_ref().and_then(|p| p.parent()) {
         dirs.push(d.to_path_buf());
@@ -394,7 +394,8 @@ fn discover_model(settings: &Settings, kind: &str) -> Option<std::path::PathBuf>
     for artifact in orion_local::catalog::all().into_iter().filter(|a| a.kind == kind) {
         for dir in &dirs {
             let path = dir.join(&artifact.filename);
-            if path.metadata().is_ok_and(|m| m.len() == artifact.bytes) {
+            // pacote extraído (Silero, de dentro do wheel) tem o tamanho do arquivo final, não o do pacote
+            if path.metadata().is_ok_and(|m| m.len() == artifact.final_digest().1) {
                 return Some(path);
             }
         }
@@ -1520,12 +1521,25 @@ fn listen_from_settings(
         let mut wake_on = settings.wake_enabled;
         let mut wake_aviso: Option<String> = None;
         let mut detector: Box<dyn Detector> = Box::new(DetectorInerte);
+        // F15.05: Silero local decide o que é fala (sem modelo ou sem motor ONNX, fica a energia). Uma
+        // sessão por fluxo: o estado recorrente do detector da palavra e o do fim do pedido são separados.
+        let silero_model = if settings.wake_vad == "silero" { discover_model(settings, "vad") } else { None };
+        let silero = || -> Option<Box<dyn SpeechVad>> {
+            let model = silero_model.as_ref()?;
+            match orion_core::vad_silero::Silero::load(model) {
+                Ok(v) => Some(Box::new(v)),
+                Err(e) => {
+                    tracing::info!("VAD Silero indisponível ({e}); usando energia");
+                    None
+                }
+            }
+        };
         if wake_on {
             if settings.wake_engine == "whisper" {
                 // Padrão: Whisper local (base quantizado) com VAD antes; dispensa modelo treinado.
                 match settings.wake_model.clone().or_else(|| discover_model(settings, "wake-stt")) {
                     Some(model) => match orion_core::native_audio::whisper_wake(&model, settings.local_stt_gpu) {
-                        Ok(d) => detector = Box::new(d),
+                        Ok(d) => detector = Box::new(match silero() { Some(vad) => d.with_vad(vad), None => d }),
                         Err(e) => {
                             tracing::warn!("palavra de ativação desligada: {e}");
                             wake_aviso = Some(format!("palavra de ativação desligada: {e}"));
@@ -1597,6 +1611,9 @@ fn listen_from_settings(
             *listener.interruptible_player.lock() = Some(Arc::new(move |mp3, noise_threshold, abort| {
                 orion_voice::play_interruptible(mp3, &device, delay, noise_threshold, abort).map_err(|_| "reprodução com AEC3 indisponível".into())
             }));
+        }
+        if wake_on {
+            *listener.vad.lock() = silero();
         }
         if let Some(aviso) = wake_aviso {
             listener.stats.lock().ultimo_erro = aviso;

@@ -32,7 +32,7 @@ impl Resampler {
     }
 }
 
-/// VAD por energia calibrado com o ruído ambiente, alternativa sem modelo Silero.
+/// VAD por energia calibrado com o ruído ambiente: reserva quando o Silero (`vad::SileroVad`) não está instalado.
 pub struct EnergyVad {
     pub threshold: f64,
 }
@@ -81,6 +81,8 @@ mod duplex;
 #[cfg(windows)]
 pub use duplex::{play_audio,play_interruptible};
 pub mod level;
+pub mod vad;
+pub use vad::{SileroVad, SpeechGate};
 
 /// Interrupção exige fala sustentada após o AEC, nunca um pico isolado ou palmas.
 pub struct BargeInGate {

@@ -1,6 +1,6 @@
 [package]
 name = "orion-voice"
-description = "Áudio local: cpal, energia, openWakeWord e whisper.cpp"
+description = "Áudio local: cpal, energia, Silero VAD, openWakeWord e whisper.cpp"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -14,6 +14,8 @@ vulkan = ["whisper-rs/vulkan"]
 anyhow.workspace = true
 orion-local.workspace = true
 hound = "3.5"
+# Mesma versão fixada do `orion-core`: a sessão ONNX do Silero vem de lá, já com o modelo conferido.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-24"] }
 
 [target.'cfg(windows)'.dependencies]
 cpal.workspace = true
