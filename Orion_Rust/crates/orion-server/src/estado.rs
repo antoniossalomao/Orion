@@ -1163,10 +1163,12 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         Arc::new(orion_core::vida::VidaCanal::new(memory.clone(), financas.clone(), precos.clone(), foco.clone(), revisao, ops.clone(), gateway_local.clone()));
     let vigia = vigia_from_settings(&settings, memory.clone(), tela.clone(), ops.clone(), detector.clone(), avistamentos.clone());
     let legenda = if settings.subtitles {
-        settings.subtitle_model.as_ref().and_then(|modelo| match orion_core::legenda::criar_transcritor(&modelo.to_string_lossy()) {
+        // F15.08: sem modelo próprio da legenda, usa o Whisper local do ditado
+        settings.subtitle_model.as_ref().or(settings.local_stt_model.as_ref()).and_then(|modelo| match orion_core::legenda::criar_transcritor(&modelo.to_string_lossy(), settings.subtitle_translate) {
             Ok(tr) => {
-                let leg = Arc::new(orion_core::legenda::Legenda::new(tr, 200.0));
-                Some(leg)
+                let mut leg = orion_core::legenda::Legenda::new(tr, 200.0);
+                leg.traduzindo = settings.subtitle_translate;
+                Some(Arc::new(leg))
             }
             Err(e) => {
                 tracing::warn!("legenda desligada: {e}");

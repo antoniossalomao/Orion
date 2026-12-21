@@ -95,7 +95,12 @@ impl Microphone {
         if self.failed.load(Ordering::SeqCst) {
             return None;
         }
-        self.frames.recv_timeout(Duration::from_millis(250)).ok()
+        let frame = self.frames.recv_timeout(Duration::from_millis(250)).ok();
+        if let Some(f) = &frame {
+            // F15.07: a barra de voz flutuante só pede o nível enquanto aparece
+            crate::level::publish_mic_frame(f);
+        }
+        frame
     }
     pub fn discard(&self) {
         while self.frames.try_recv().is_ok() {}
@@ -172,6 +177,10 @@ impl LocalWhisper {
         Ok(state.as_iter().map(|s| s.to_string()).collect::<Vec<_>>().join("").trim().to_string())
     }
     pub fn transcribe(&self, audio: Vec<u8>) -> anyhow::Result<String> {
+        self.transcribe_with(audio, false)
+    }
+    /// Com `translate`, o Whisper detecta o idioma e escreve em inglês (legenda traduzida, F15.08), no computador.
+    pub fn transcribe_with(&self, audio: Vec<u8>, translate: bool) -> anyhow::Result<String> {
         let mut reader = hound::WavReader::new(std::io::Cursor::new(audio)).context("Whisper local exige WAV PCM; converta o áudio comprimido antes")?;
         let spec = reader.spec();
         anyhow::ensure!(spec.sample_rate == 16000 && spec.channels == 1 && spec.bits_per_sample == 16, "Whisper local exige PCM mono 16 kHz/16 bits");
@@ -185,8 +194,8 @@ impl LocalWhisper {
         params.set_no_context(true);
         params.set_single_segment(samples.len() <= 16000 * 28);
         params.set_temperature_inc(0.0);
-        params.set_language(Some("pt"));
-        params.set_translate(false);
+        params.set_language(Some(if translate { "auto" } else { "pt" }));
+        params.set_translate(translate);
         params.set_print_special(false);
         params.set_print_progress(false);
         params.set_print_realtime(false);

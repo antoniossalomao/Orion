@@ -346,10 +346,13 @@ impl WakeListener {
             let Some(h) = &h_utt else { return };
             let wav_vec = wav.to_vec();
             let (ag, tr, sp, vs, tc) = (ag.clone(), tr.clone(), sp.clone(), vs.clone(), tc.clone());
+            // F15.07: a barra de voz flutuante acompanha o turno; o guarda zera a fase em qualquer saída
+            let _turno = orion_voice::level::WakeTurnGuard;
             h.block_on(async move {
                 if me.pausada() || me.suspensa.load(Ordering::SeqCst) {
                     return;
                 }
+                orion_voice::level::set_wake_turn("transcribing");
                 let texto = match tr.transcribe(wav_vec, "wake.wav", "audio/wav").await {
                     Ok(t) => t.trim().to_string(),
                     Err(e) => {
@@ -375,6 +378,7 @@ impl WakeListener {
                     v.inc_turnos();
                 }
                 tracing::info!(target: "orion.audit", "wake_turno caracteres={}", texto.chars().count());
+                orion_voice::level::set_wake_turn("thinking");
                 let mut pedacos = String::new();
                 let mut pediu_aprovacao = false;
                 let mut stream = ag.run_interativo(TurnRequest { channel: "voice".into(), text: texto, ..Default::default() });
@@ -397,6 +401,7 @@ impl WakeListener {
                     return;
                 }
                 if let (false, Some(s)) = (resposta.is_empty(), &sp) {
+                    orion_voice::level::set_wake_turn("speaking");
                     // Fala em trechos: a primeira frase toca enquanto a próxima é sintetizada em outra tarefa.
                     let trechos = crate::voice::speech_chunks(&resposta, 400);
                     let sintetizar = |texto: String| {
@@ -559,7 +564,10 @@ impl WakeListener {
                 if let Some(claps) = &self.claps {
                     claps.lock().reset();
                 }
-                if let Some(wav) = self.gravar_pedido(src, pre_roll) {
+                orion_voice::level::set_wake_turn("recording");
+                let pedido = self.gravar_pedido(src, pre_roll);
+                orion_voice::level::set_wake_turn("");
+                if let Some(wav) = pedido {
                     src.close();
                     (self.on_utterance.lock())(&wav);
                 } else {
