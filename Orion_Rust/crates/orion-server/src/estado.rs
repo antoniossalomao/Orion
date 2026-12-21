@@ -88,6 +88,8 @@ pub struct AppState {
     /// `None` sem token, sem usuários ou sem gateway.
     pub telegram: Option<Arc<orion_core::channels::telegram::TelegramChannel>>,
     pub financas: Arc<orion_core::vida::Financas>,
+    /// Estudo (F24): cartões, revisões com FSRS e o modo tutor por conversa. Tudo local.
+    pub study: Arc<orion_core::study::Study>,
     pub precos: Arc<orion_core::vida::Precos>,
     pub foco: Arc<orion_core::vida::Foco>,
     pub vida_canal: Arc<orion_core::vida::VidaCanal>,
@@ -1141,6 +1143,7 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         }
     };
     let financas = Arc::new(orion_core::vida::Financas::new(memory.clone()));
+    let study = Arc::new(orion_core::study::Study::new(memory.clone()));
     let precos = Arc::new(orion_core::vida::Precos::new(memory.clone()));
     let foco = Arc::new(orion_core::vida::Foco::new(settings.focus_distractions.split(';').filter(|d| !d.trim().is_empty()).map(String::from).collect()));
     let revisao = Arc::new(orion_core::vida::Revisao::new(settings.vault_dir.clone()));
@@ -1456,6 +1459,7 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         tela,
         telegram,
         financas,
+        study,
         precos,
         foco,
         vida_canal,

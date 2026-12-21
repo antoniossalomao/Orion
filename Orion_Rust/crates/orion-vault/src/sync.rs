@@ -404,6 +404,13 @@ impl VaultManager {
         })
     }
 
+    /// Cópia das notas indexadas, em ordem de caminho (F24: estudo e mapa de lacunas). Chame `index_all` antes.
+    pub fn notes(&self) -> Vec<ParsedNote> {
+        let mut v: Vec<ParsedNote> = self.notes_cache.read().values().cloned().collect();
+        v.sort_by(|a, b| a.metadata.rel_path.cmp(&b.metadata.rel_path));
+        v
+    }
+
     /// Busca textual rápida no cache de notas parseadas.
     pub fn search(&self, query: &str) -> Vec<ParsedNote> {
         let q = query.to_lowercase();

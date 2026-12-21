@@ -17,6 +17,7 @@ pub mod chatmd;
 pub mod efeitos;
 pub mod ilha;
 pub mod conhecimento;
+pub mod study;
 pub mod extras;
 pub mod github;
 pub mod link;

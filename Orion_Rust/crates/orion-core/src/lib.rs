@@ -48,6 +48,7 @@ pub mod jobs;
 pub mod learning;
 pub mod progresso;
 pub mod subagente;
+pub mod study;
 pub mod legenda;
 pub mod ler_depois;
 pub mod canvas;
