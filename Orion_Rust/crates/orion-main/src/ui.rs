@@ -786,6 +786,17 @@ fn sample_chat() -> Vec<Message> {
             approval: Some(crate::model::Approval { id: "ap-1".into(), title: "Criar o crate orion-main".into(), detail: "Orion_Rust/crates/orion-main/".into(), decision: None, review: None }),
             private: None,
             model: "Claude Opus 5.5".into(),
+            apps: vec![],
+        },
+        Message::user("Como está o tempo em Marília hoje?"),
+        Message {
+            role: Role::Assistant,
+            text: "O servidor de clima mostrou o painel abaixo.".into(),
+            tools: vec![crate::model::Tool { name: "Previsão do tempo".into(), detail: "Concluída".into(), done: true }],
+            approval: None,
+            private: None,
+            model: "Claude Opus 5.5".into(),
+            apps: vec![crate::link::PREVIEW_APP.into()],
         },
     ]
 }
@@ -1297,6 +1308,9 @@ fn Bubble(ctx: Ctx, index: usize, m: Message) -> Element {
                         }
                     }
                 }
+            }
+            for app in m.apps.iter() {
+                crate::mcp_app::McpApp { key: "{app}", link: ctx.link, en, draft: ctx.draft, id: app.clone() }
             }
             if let Some(a) = m.approval.clone() {
                 div { class: "appr",

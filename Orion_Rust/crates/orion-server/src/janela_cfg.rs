@@ -156,6 +156,9 @@ pub async fn valores(api: &Api, dados: &Path, saved: &Value, v: &mut Map<String,
     if let Ok(c) = api.get("/mcp/connections").await {
         v.insert("mcp.lista".into(), linhas_mcp(&c));
     }
+    if let Ok(c) = api.get("/mcp/catalogo").await {
+        v.insert("cat.lista".into(), linhas_catalogo(&c));
+    }
     if let Ok(sk) = api.get("/skills").await {
         v.insert("skills.lista".into(), lista_skills(&sk));
     }
@@ -343,6 +346,7 @@ pub async fn acao(api: &Api, dados: &Path, name: &str, arg: &Value) -> Option<Re
             }
         }
         "mcp.add" => adicionar_mcp(api, s(arg, "id"), s(arg, "target")).await,
+        "cat.github" | "cat.linear" | "cat.postgres" => adicionar_do_catalogo(api, &name["cat.".len()..], arg).await,
         "import.scan" => importar(api).await,
         "skill.set" => {
             let on = arg["on"].as_bool().unwrap_or(false);
@@ -554,6 +558,37 @@ async fn adicionar_mcp(api: &Api, nome: &str, alvo: &str) -> Result<Value, Strin
         out["values"] = json!({"mcp.lista": linhas_mcp(&l)});
     }
     Ok(out)
+}
+
+/// F19.05: adiciona um conector do catálogo. Os campos (com o segredo) vão direto ao núcleo, que grava o
+/// segredo no cofre; a resposta e a tela nunca o trazem de volta.
+async fn adicionar_do_catalogo(api: &Api, id: &str, arg: &Value) -> Result<Value, String> {
+    let campos = json!({"token": s(arg, "token"), "programa": s(arg, "programa"), "endereco": s(arg, "endereco")});
+    let r = api.post(&format!("/mcp/catalogo/{id}"), json!({"campos": campos})).await.map_err(|e| match e.as_str() {
+        x if x.contains("connection_id_conflict") => "Esse conector já foi adicionado (ou o limite de 32 servidores foi atingido).".to_string(),
+        x if x.contains("credential_store_unavailable") => "O cofre do sistema não respondeu; nada foi guardado.".to_string(),
+        _ => e,
+    })?;
+    let nome = match id {
+        "github" => "GitHub",
+        "linear" => "Linear",
+        "postgres" => "PostgreSQL",
+        _ => id,
+    };
+    let n = r["ferramentas"].as_u64().unwrap_or(0);
+    let toast = match s(&r, "state") {
+        "connected" => format!("{nome} conectado: {n} ferramentas no chat."),
+        "failed" => format!("{nome} foi adicionado, mas não conectou ({}). Confira a chave e teste de novo.", s(&r, "error")),
+        _ => format!("{nome} adicionado."),
+    };
+    let mut values = Map::new();
+    if let Ok(l) = api.get("/mcp/connections").await {
+        values.insert("mcp.lista".into(), linhas_mcp(&l));
+    }
+    if let Ok(c) = api.get("/mcp/catalogo").await {
+        values.insert("cat.lista".into(), linhas_catalogo(&c));
+    }
+    Ok(json!({"toast": toast, "values": values}))
 }
 
 async fn importar(api: &Api) -> Result<Value, String> {
@@ -850,6 +885,30 @@ pub fn linhas_mcp(v: &Value) -> Value {
     )
 }
 
+/// `/mcp/catalogo` → uma linha por conector: o que é e se já está no Orion, disponível ou à espera do OAuth.
+pub fn linhas_catalogo(v: &Value) -> Value {
+    Value::Array(
+        v.as_array()
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+            .iter()
+            .filter(|c| !s(c, "id").is_empty())
+            .map(|c| {
+                let (badge, tone) = match (c["adicionado"].as_bool() == Some(true), s(c, "estado"), c["disponivel"].as_bool() == Some(true)) {
+                    (true, "connected", _) => ("conectado", "ok"),
+                    (true, "failed", _) => ("falhou", "warn"),
+                    (true, _, _) => ("adicionado", "plain"),
+                    (false, _, true) => ("disponível", "plain"),
+                    (false, _, false) => ("precisa de OAuth", "plain"),
+                };
+                let motivo = s(c, "motivo");
+                let desc = if motivo.is_empty() || c["adicionado"].as_bool() == Some(true) { s(c, "descricao").to_string() } else { format!("{} {motivo}", s(c, "descricao")) };
+                json!({"title": s(c, "nome"), "desc": desc, "badge": badge, "tone": tone})
+            })
+            .collect(),
+    )
+}
+
 /// `/skills` → interruptores das skills que a fonte deixou ligáveis.
 pub fn lista_skills(v: &Value) -> Value {
     Value::Array(
@@ -1012,6 +1071,30 @@ mod tests {
         // `local.keep` não é interruptor: tem plano próprio (Manter carregado) em `janela::plano_cfg`
         for k in v.keys().filter(|k| *k != "local.keep") {
             assert!(e_recurso(k), "{k} sem plano");
+        }
+    }
+
+    #[test]
+    fn catalogo_vira_linhas_sem_segredo() {
+        let l = linhas_catalogo(&json!([
+            {"id":"github","nome":"GitHub","descricao":"Repos.","disponivel":true,"adicionado":true,"estado":"connected","motivo":""},
+            {"id":"linear","nome":"Linear","descricao":"Issues.","disponivel":true,"adicionado":false,"estado":null,"motivo":""},
+            {"id":"slack","nome":"Slack","descricao":"Canais.","disponivel":false,"adicionado":false,"motivo":"Precisa de OAuth."},
+            {"id":"","nome":"?"}]));
+        let a = l.as_array().unwrap();
+        assert_eq!(a.len(), 3);
+        assert_eq!((a[0]["badge"].as_str(), a[0]["tone"].as_str()), (Some("conectado"), Some("ok")));
+        assert_eq!(a[1]["badge"], "disponível");
+        assert_eq!(a[2]["badge"], "precisa de OAuth");
+        assert_eq!(a[2]["desc"], "Canais. Precisa de OAuth.");
+        // os botões do catálogo nas Configurações batem com o catálogo do núcleo
+        for b in ["github", "linear", "postgres"] {
+            let c = orion_core::extensions::conectores::conector(b).unwrap();
+            assert!(c.disponivel(), "{b}");
+            assert!(orion_settings::model::ask(&format!("cat.{b}")).is_some(), "{b} sem diálogo");
+        }
+        for c in orion_core::extensions::conectores::catalogo().iter().filter(|c| !c.disponivel()) {
+            assert!(orion_settings::model::ask(&format!("cat.{}", c.id)).is_none(), "{} sem OAuth não tem botão", c.id);
         }
     }
 
