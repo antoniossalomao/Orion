@@ -32,7 +32,7 @@ M1 (v1 Base) ──► M2 (Trabalho & Código: F11-F13)
 | Marco | Fases | Foco Principal | Saída Esperada |
 |---|---|---|---|
 | **M2** | F11 a F13 | Trabalho, Ferramentas de Código e Controle | Terminal ConPTY nativo, visualizador de diff em bloco, agendador em linguagem natural e orçamento integrado de CLIs oficiais. *No código desde 16 e 17/12/2026 (F12.05 em 20/12/2026); falta o aceite no Windows.* |
-| **M3** | F14 | Canal Remoto Telegram e Acesso Externo | Controle remoto seguro do PC pelo Telegram, aprovações fora de banda no celular e acionamento por Wake-on-LAN. |
+| **M3** | F14 | Canal Remoto Telegram e Acesso Externo | Controle remoto seguro do PC pelo Telegram, aprovações fora de banda no celular e acionamento por Wake-on-LAN. **Adiado em 20/12/2026; Telegram desligado.** |
 | **M4** | F15 | Voz Completa e Sentidos Acústicos | Detecção contínua da palavra de ativação "Orion", Silero VAD, cancelamento de eco acústico (AEC3), barge-in suave e podcast matinal. |
 | **M5** | F16 e F17 | Grafo 3D da Memória e Shaders | Visualização tridimensional da memória via `wgpu` e compute shaders (Barnes-Hut), efeitos de bloom e blur de vidro em WGSL. *Feito em 17/12/2026 com WebGPU da WebView2 e física por grade com hash; falta o aceite no Windows.* |
 | **M6** | F18 | Câmera, Presença e Visão Espacial | Detecção em tempo real via YOLO ONNX local, biometria facial clássica Haar/LBPH, rastreamento "Onde deixei meus objetos?". |
@@ -75,6 +75,9 @@ M1 (v1 Base) ──► M2 (Trabalho & Código: F11-F13)
 ---
 
 ### F14: Telegram e Controle Remoto Seguro (Marco M3)
+
+> **Adiado em 20/12/2026.** O Telegram está desligado por enquanto: o bot não sobe e a janela não mostra as opções dele (interruptor, coluna de avisos, campos do primeiro uso). O código continua no repositório; religar é trocar `TELEGRAM_LIGADO` para `true` em `orion-core/src/channels/mod.rs` e em `orion-ui/src/lib.rs`.
+
 - [~] **F14.01** Cliente Telegram baseado em HTTP assíncrono em `orion-core/src/channels/telegram.rs` com lista de IDs restrita (default-deny).
 - [~] **F14.02** Envio e recebimento de mensagens de texto, comandos, fotos da câmera e áudio de resposta via voz edge-tts.
 - [~] **F14.03** Cartões de aprovação fora de banda com botões *Aprovar* e *Negar* no Telegram.

@@ -132,6 +132,10 @@ fn opcionais(s: &Settings) -> Vec<Checagem> {
         ("Telegram", !s.telegram_allowed_users.is_empty(), s.telegram_token.as_str(), "ORION_TELEGRAM_TOKEN", format!("usuários liberados mas sem token{}", ver("6"))),
     ];
     for (nome, ligado, campo, cofre, falta) in precisa {
+        // M3 adiada: o Telegram está fora, então o diagnóstico não cobra token nem usuários dele
+        if nome == "Telegram" && !crate::channels::TELEGRAM_LIGADO {
+            continue;
+        }
         if chave(campo, cofre) {
             out.push(c(nome, Nivel::Ok, "chave presente"));
         } else if ligado {
