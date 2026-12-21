@@ -44,6 +44,30 @@ pub fn events() -> tokio::sync::mpsc::UnboundedReceiver<Value> {
     rx
 }
 
+/// Id da interface de MCP App da prévia (F19.04).
+pub const PREVIEW_APP: &str = "0000000000000000000000000000c11a";
+
+/// Painel de exemplo da prévia: fala o protocolo de MCP Apps como um servidor faria.
+const PREVIEW_APP_HTML: &str = r#"<style>
+body{margin:0;font:14px/1.5 system-ui,sans-serif;color:#e6e6e6;background:transparent}
+.c{padding:14px 16px}.l{color:#8c8c8c;font-size:12px}.t{font-size:30px;font-weight:600;letter-spacing:-.5px}
+.r{display:flex;gap:8px;margin-top:12px}button{background:#141414;color:#e6e6e6;border:1px solid #2a2a2a;border-radius:8px;padding:6px 10px;font:inherit;cursor:pointer}
+button:hover{border-color:#3d6b74}
+</style>
+<div class="c"><div class="l">Marília · agora</div><div class="t" id="t">–</div><div class="l" id="d"></div>
+<div class="r"><button id="a">Atualizar</button><button id="m">Resumir no chat</button><button id="k">Ver a fonte</button></div></div>
+<script>
+let n=0;const p={};
+const req=(method,params)=>new Promise((ok,er)=>{const id=++n;p[id]={ok,er};parent.postMessage({jsonrpc:'2.0',id,method,params},'*')});
+const ver=(r)=>{const s=(r&&r.structuredContent)||{};document.getElementById('t').textContent=(s.temperatura??'–')+' °C';document.getElementById('d').textContent=s.descricao||''};
+addEventListener('message',(e)=>{const m=e.data||{};if(m.id&&p[m.id]){m.error?p[m.id].er(m.error):p[m.id].ok(m.result);delete p[m.id];return}if(m.method==='ui/notifications/tool-result')ver(m.params)});
+const medir=()=>parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/size-changed',params:{height:Math.ceil(document.documentElement.getBoundingClientRect().height)}},'*');
+req('ui/initialize',{protocolVersion:'2026-01-26',appCapabilities:{},clientInfo:{name:'clima',version:'1.0'}}).then(()=>{parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/initialized'},'*');new ResizeObserver(medir).observe(document.documentElement)});
+document.getElementById('a').onclick=()=>req('tools/call',{name:'previsao',arguments:{cidade:'Marília'}}).then(ver).catch((e)=>{document.getElementById('d').textContent=e.message});
+document.getElementById('m').onclick=()=>req('ui/message',{role:'user',content:{type:'text',text:'Resuma a previsão de hoje para Marília.'}});
+document.getElementById('k').onclick=()=>req('ui/open-link',{url:'https://open-meteo.com/'});
+</script>"#;
+
 /// Cliente da interface. Em `Preview` (sem processo principal) responde com dados de exemplo.
 #[derive(Clone)]
 pub struct Link {
@@ -163,6 +187,29 @@ impl Link {
             "captura" => {
                 sleep(Duration::from_millis(150)).await;
                 Value::Null
+            }
+            // F19.04: interface de exemplo (um painel de clima); o núcleo real monta o documento com
+            // `orion_mcp::apps::documento_seguro` e decide cada pedido
+            "mcp_app" => json!({
+                "id": PREVIEW_APP, "servidor": "clima", "ferramenta": "previsao", "uri": "ui://clima/painel",
+                "documento": format!("<!DOCTYPE html><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'\"><meta name=\"color-scheme\" content=\"dark\">{PREVIEW_APP_HTML}"),
+                "borda": null, "dominios_negados": ["https://api.clima.exemplo"],
+                "entrada": {"cidade": "Marília"},
+                "resultado": {"content": [{"type": "text", "text": "24 °C"}], "structuredContent": {"temperatura": 24, "descricao": "Parcialmente nublado"}, "isError": false},
+                "altura": {"min": 80, "max": 1200, "inicial": 200},
+            }),
+            "mcp_app_rpc" => {
+                let p = &arg["params"];
+                match arg["method"].as_str().unwrap_or("") {
+                    "ui/initialize" => json!({"result": {"protocolVersion": "2026-01-26", "hostInfo": {"name": "Orion"}, "hostCapabilities": {}, "hostContext": {"theme": "dark", "displayMode": "inline"}}}),
+                    "tools/call" => {
+                        sleep(Duration::from_millis(300)).await;
+                        json!({"result": {"content": [{"type": "text", "text": "26 °C"}], "structuredContent": {"temperatura": 26, "descricao": "Sol entre nuvens"}, "isError": false}})
+                    }
+                    "ui/message" => json!({"result": {}, "acao": {"tipo": "rascunho", "texto": p["content"]["text"]}}),
+                    "ui/open-link" => json!({"result": {}, "acao": {"tipo": "link", "url": p["url"]}}),
+                    _ => json!({"error": {"code": -32601, "message": "método não suportado pelo Orion"}}),
+                }
             }
             _ => Value::Null,
         })

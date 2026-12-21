@@ -49,7 +49,7 @@ A barra lateral traz Nova conversa, Memória e Maestro; o item **Mais** abre Bus
 **Configurações** (nove páginas em três grupos):
 
 - **Você:** Geral (idioma, aparência, conversa, estilo das respostas, avisos no Windows, som e Telegram), Conta (como o Orion te chama, foto, sair) e Privacidade (ferramentas, modo autônomo com senha, pastas confiáveis e bloqueadas, o que roda sem aprovação, o que nunca sai do computador, parada e dados).
-- **Orion:** Modelos (modelo padrão do chat, ordem das APIs gratuitas, chaves de API, modelo local e quanto tempo ele fica carregado), Uso (cotas das APIs e das assinaturas), Memória e fontes (vault, fatos, conversas, extensão do navegador e fontes como calendário, e-mail, repositórios e web) e Conectores e automações (servidores MCP, skills e automações).
+- **Orion:** Modelos (modelo padrão do chat, ordem das APIs gratuitas, chaves de API, modelo local e quanto tempo ele fica carregado), Uso (cotas das APIs e das assinaturas), Memória e fontes (vault, fatos, conversas, extensão do navegador e fontes como calendário, e-mail, repositórios e web) e Conectores e extensões (catálogo de conectores, servidores MCP, skills e automações).
 - **Este computador:** Voz e câmera (voz, palavra Orion, palmas, Face ID, presença) e Sistema (RAM em uso, janela, Maestro, atualizações e backup, avançado, sobre).
 
 ## Extensão do navegador
