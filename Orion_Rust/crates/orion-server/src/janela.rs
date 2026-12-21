@@ -150,6 +150,11 @@ impl Janela {
                 r
             }
             "grafo" => self.grafo().await,
+            // F15.09: briefing em áudio na tela Início (gerar e ouvir esperam: narrar e tocar levam minutos)
+            "briefing_audio" => self.api.get("/briefing/audio").await,
+            "briefing_audio_gerar" => self.api.post_long("/briefing/audio", json!({})).await,
+            "briefing_audio_ouvir" => self.api.post_long("/briefing/audio/ouvir", json!({})).await,
+            "briefing_audio_parar" => self.api.post("/briefing/audio/parar", json!({})).await,
             "editar" => {
                 let assinatura = arg.get("assinatura").filter(|a| a.is_object()).cloned();
                 self.editar(s(&arg, "conv"), s(&arg, "original"), arg["ordem"].as_u64(), s(&arg, "text"), assinatura).await
@@ -200,6 +205,9 @@ impl Janela {
                     return r;
                 }
                 if let Some(r) = self.github_op(other, &arg).await {
+                    return r;
+                }
+                if let Some(r) = self.vida_op(other, &arg).await {
                     return r;
                 }
                 if let Some(r) = self.web_op(other, &arg).await {
@@ -545,6 +553,7 @@ impl Janela {
             crate::janela_cfg::valores_recurso(&saved, &mut v);
             crate::janela_avisos::valores_telegram(&saved, &mut v);
             crate::janela_navegador::valores(&self.api, &saved, &mut v).await;
+            crate::janela_casa::valores(&self.api, &saved, &mut v).await;
             v.insert("tone".into(), json!(tom_da_preferencia(saved["tone_directness"].as_u64().unwrap_or(2))));
             v.insert("tone_text".into(), json!(s(&saved, "tone_custom")));
         }
@@ -612,7 +621,8 @@ impl Janela {
                 // (a barra de voz e as legendas não: nenhuma delas liga a voz do Orion)
                 let mut patch = Map::new();
                 patch.insert(campo.into(), json!(on));
-                if on && !["vault_sync", "browser_bridge", "meetings", "voice_hud", "subtitles", "subtitle_overlay", "subtitle_translate"].contains(&campo) {
+                // só a palavra de ativação e as palmas precisam do microfone
+                if on && ["wake_enabled", "clap_enabled"].contains(&campo) {
                     patch.insert("voice_enabled".into(), json!(true));
                 }
                 return self.preferencias(Value::Object(patch)).await;
@@ -721,6 +731,9 @@ impl Janela {
 
     async fn cfg_action(&self, name: &str, arg: &Value) -> Result<Value, String> {
         if let Some(r) = crate::janela_navegador::acao(&self.api, name).await {
+            return r;
+        }
+        if let Some(r) = crate::janela_casa::acao(&self.api, name, arg).await {
             return r;
         }
         if let Some(r) = crate::janela_cfg::acao(&self.api, &self.dados, name, arg).await {
@@ -947,6 +960,9 @@ fn plano_cfg(key: &str) -> Plano {
         "mem.sync" => Plano::Runtime("vault_sync"),
         "nav.ponte" => Plano::Runtime("browser_bridge"),
         "reu.detect" => Plano::Runtime("meetings"),
+        k if crate::janela_casa::INTERRUPTORES.iter().any(|(c, _)| *c == k) => {
+            Plano::Runtime(crate::janela_casa::INTERRUPTORES.iter().find(|(c, _)| *c == k).map(|(_, campo)| *campo).unwrap_or("home_bridge"))
+        }
         "sys.boot" => Plano::Inicio,
         "call" => Plano::Apelido,
         "maestro" => Plano::Maestro,
@@ -1272,6 +1288,8 @@ mod tests {
         assert_eq!(plano_cfg("voice.hud"), Plano::Runtime("voice_hud"));
         assert_eq!(plano_cfg("sub.on"), Plano::Runtime("subtitles"));
         assert_eq!(plano_cfg("sub.translate"), Plano::Runtime("subtitle_translate"));
+        assert_eq!(plano_cfg("casa.alexa"), Plano::Runtime("alexa_gateway"));
+        assert_eq!(plano_cfg("casa.phonelink"), Plano::Runtime("phone_link"));
         assert_eq!(plano_cfg("src.repos"), Plano::Fonte("repo"));
         assert_eq!(plano_cfg("mem.facts"), Plano::Fonte("facts"));
         assert_eq!(plano_cfg("src.vault"), Plano::Fonte("vault"));

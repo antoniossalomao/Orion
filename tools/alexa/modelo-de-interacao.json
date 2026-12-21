@@ -1,0 +1,67 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "assistente orion",
+      "intents": [
+        {
+          "name": "LigarIntent",
+          "slots": [{ "name": "aparelho", "type": "APARELHO" }],
+          "samples": [
+            "ligar {aparelho}",
+            "liga {aparelho}",
+            "ligue {aparelho}",
+            "acender {aparelho}",
+            "acende {aparelho}",
+            "acenda {aparelho}",
+            "para ligar {aparelho}",
+            "para acender {aparelho}"
+          ]
+        },
+        {
+          "name": "DesligarIntent",
+          "slots": [{ "name": "aparelho", "type": "APARELHO" }],
+          "samples": [
+            "desligar {aparelho}",
+            "desliga {aparelho}",
+            "desligue {aparelho}",
+            "apagar {aparelho}",
+            "apaga {aparelho}",
+            "apague {aparelho}",
+            "para desligar {aparelho}",
+            "para apagar {aparelho}"
+          ]
+        },
+        {
+          "name": "PerguntarIntent",
+          "slots": [{ "name": "pedido", "type": "AMAZON.SearchQuery" }],
+          "samples": [
+            "pergunte {pedido}",
+            "perguntar {pedido}",
+            "me diga {pedido}",
+            "me fala {pedido}",
+            "quero saber {pedido}"
+          ]
+        },
+        { "name": "AMAZON.HelpIntent", "samples": [] },
+        { "name": "AMAZON.StopIntent", "samples": [] },
+        { "name": "AMAZON.CancelIntent", "samples": [] },
+        { "name": "AMAZON.NavigateHomeIntent", "samples": [] },
+        { "name": "AMAZON.FallbackIntent", "samples": [] }
+      ],
+      "types": [
+        {
+          "name": "APARELHO",
+          "values": [
+            { "name": { "value": "a luz do escritório" } },
+            { "name": { "value": "a luz da sala" } },
+            { "name": { "value": "a luz do quarto" } },
+            { "name": { "value": "o ventilador" } },
+            { "name": { "value": "a tomada" } },
+            { "name": { "value": "a cafeteira" } },
+            { "name": { "value": "o abajur" } }
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -26,7 +26,7 @@ pub fn run(launch: Launch) {
     dioxus::LaunchBuilder::desktop().with_cfg(cfg).with_context(launch).launch(App);
 }
 
-const ICONS: [(&str, &str); 9] = [
+const ICONS: [(&str, &str); 10] = [
     ("geral", "M12 8.5a3.5 3.5 0 100 7 3.5 3.5 0 000-7zM19 12l2-1.2-1.5-2.6-2.3.6a7 7 0 00-1.6-.9L15 5.5h-3l-.6 2.4a7 7 0 00-1.6.9l-2.3-.6L6 10.8 8 12l-2 1.2 1.5 2.6 2.3-.6c.5.4 1 .7 1.6.9l.6 2.4h3l.6-2.4c.6-.2 1.1-.5 1.6-.9l2.3.6L21 13.2z"),
     ("conta", "M12 12a4 4 0 100-8 4 4 0 000 8zM4.5 20a7.5 7.5 0 0115 0"),
     ("privacidade", "M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.500-7-10V6z"),
@@ -35,6 +35,7 @@ const ICONS: [(&str, &str); 9] = [
     ("memoria", "M6 7a2 2 0 100-4 2 2 0 000 4zM18 11a2 2 0 100-4 2 2 0 000 4zM9 21a2 2 0 100-4 2 2 0 000 4zM7.500 6.500l9 2.500M16.800 10.500l-6.500 7M7 7l1.500 10"),
     ("conectores", "M9 4v4M15 4v4M7 8h10v4a5 5 0 01-10 0zM12 17v4"),
     ("voz", "M4 12v0M8 8v8M12 4v16M16 8v8M20 12v0"),
+    ("casa", "M4 11l8-7 8 7M6 9.500V20h12V9.500M10 20v-5h4v5"),
     ("sistema", "M4 5h16v11H4zM9 20h6M12 16v4"),
 ];
 

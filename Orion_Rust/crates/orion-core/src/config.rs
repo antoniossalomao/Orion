@@ -248,6 +248,25 @@ pub struct Settings {
     pub browser_bridge: bool,
     /// F19.07: porta da ponte da extensão (ORION_BROWSER_BRIDGE_PORT), de 1024 a 65535.
     pub browser_bridge_port: u16,
+    /// F22.01/F22.04: ponte da casa (ORION_HOME_BRIDGE): escuta só no IP do Tailscale deste PC, para os
+    /// seus outros PCs (sincronia de fatos) e os atalhos do celular, cada um com código próprio. Desligada.
+    pub home_bridge: bool,
+    /// F22: porta da ponte da casa (ORION_HOME_BRIDGE_PORT), de 1024 a 65535.
+    pub home_bridge_port: u16,
+    /// F22.03: gateway da skill privada da Alexa (ORION_ALEXA_GATEWAY), só em 127.0.0.1, exposto pelo
+    /// Tailscale Funnel. Desligado.
+    pub alexa_gateway: bool,
+    /// F22.03: porta do gateway da Alexa (ORION_ALEXA_PORT).
+    pub alexa_port: u16,
+    /// F22.03: id da sua skill (`amzn1.ask.skill.…`); pedido de outra skill é recusado.
+    pub alexa_skill_id: String,
+    /// F22.03: perguntas ao Orion pela Alexa, num turno só de leitura (ORION_ALEXA_QUESTIONS). Desligado:
+    /// quem estiver perto do Echo pode perguntar.
+    pub alexa_questions: bool,
+    /// F22.02: endereço do Home Assistant (ORION_HOME_ASSISTANT_URL); o token fica no cofre do sistema.
+    pub home_assistant_url: String,
+    /// F22.05: ler as notificações do celular que chegam pelo Phone Link (ORION_PHONE_LINK). Desligado.
+    pub phone_link: bool,
     /// ORION_INJECTION_GUARD: classificador de injeção de prompt no conteúdo externo (ligado por padrão).
     pub injection_guard: bool,
     /// ORION_INJECTION_MODEL: pasta com `model_quantized.onnx` e `tokenizer.json` do ModernBERT (F04.09). Vazio = `<recursos>/injection`.
@@ -256,6 +275,11 @@ pub struct Settings {
     pub briefing_at: String,
     /// F12.07: previsão do tempo de `weather_city` no briefing (Open-Meteo; opt-in).
     pub briefing_weather: bool,
+    /// F15.09: depois do briefing da manhã, a versão em áudio, narrada pela voz instalada no computador
+    /// (sem rede; opt-in).
+    pub briefing_audio: bool,
+    /// F15.09: nome da voz do sistema para o briefing em áudio; vazio escolhe uma voz pt-BR masculina.
+    pub briefing_audio_voice: String,
     /// F26.04: baixar de novo a base RustSec da auditoria de dependências quando passar de uma semana
     /// (destino fixo no GitHub; opt-in). Verificar não usa rede e roda sempre.
     pub deps_auto_update: bool,
@@ -686,11 +710,21 @@ impl Settings {
             vault_sync: e.b("vault_sync", true)?,
             browser_bridge: e.b("browser_bridge", false)?,
             browser_bridge_port: e.num("browser_bridge_port", crate::captura_navegador::PORTA_PADRAO, Some(1024), None)?,
+            home_bridge: e.b("home_bridge", false)?,
+            home_bridge_port: e.num("home_bridge_port", crate::casa::PORTA_PONTE, Some(1024), None)?,
+            alexa_gateway: e.b("alexa_gateway", false)?,
+            alexa_port: e.num("alexa_port", crate::casa::PORTA_ALEXA, Some(1024), None)?,
+            alexa_skill_id: e.s("alexa_skill_id", "").trim().to_string(),
+            alexa_questions: e.b("alexa_questions", false)?,
+            home_assistant_url: e.s("home_assistant_url", "").trim().to_string(),
+            phone_link: e.b("phone_link", false)?,
             injection_guard: e.b("injection_guard", true)?,
             injection_model: e.path_opt("injection_model"),
             capture_folder,
             briefing_at: hora("ORION_BRIEFING_AT", e.s("briefing_at", ""), "precisa estar no formato HH:MM (ex.: 07:30)")?,
             briefing_weather: e.b("briefing_weather", false)?,
+            briefing_audio: e.b("briefing_audio", false)?,
+            briefing_audio_voice: e.s("briefing_audio_voice", ""),
             deps_auto_update: e.b("deps_auto_update", false)?,
             briefing_calendar_email: e.s("briefing_calendar_email", ""),
             briefing_calendar_tool: e.s("briefing_calendar_tool", "google__get_events"),
@@ -779,6 +813,9 @@ impl Settings {
         self.telegram_2fa = false;
         self.telegram_voice_reply = false;
         self.vault_sync = false;
+        // F22: a ponte da casa e a Alexa passam pela internet (Tailscale, Funnel, certificado da Amazon)
+        self.home_bridge = false;
+        self.alexa_gateway = false;
         self.briefing_weather = false;
         self.voice_speak = false;
         self.voice_live_enabled = false;

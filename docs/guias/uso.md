@@ -13,16 +13,17 @@
 - **Voz e visão locais:** palavra "Orion" e duas palmas (sempre locais; o instalador as liga e Configurações desliga), ditado por Whisper local, voz ao vivo, Face ID com YuNet e SFace, objetos e gestos na GPU.
 - **Sempre à mão:** bandeja, ilha de desktop no topo da tela, mini-janela, captura rápida e atalhos globais.
 - **Salvar do navegador:** a extensão do Orion para Chrome e Edge guarda a página aberta ou o texto selecionado na caixa de entrada do vault (veja [Extensão do navegador](#extensão-do-navegador)).
+- **Briefing em áudio:** o briefing da manhã narrado pela voz do computador, como um podcast curto, com vinheta; ouça na tela Início (veja [Configurações](configuracao.md)).
 - **Rotinas:** por frase, palmas, tecla, horário (`gatilhos: [{tipo: horario, valor: "08:45"}]`) ou mudança numa pasta (`{tipo: pasta, valor: "~/Downloads"}`), sempre depois da sua concessão; o resultado chega como aviso no app.
 - **Canal do celular:** o Telegram está desligado por enquanto (M3 adiada em 20/12/2026). Quando voltar: texto, voz, foto e botões de aprovação, `/status`, `/nuvem`, `/briefing voz`, só para os IDs permitidos.
 
 ## Guia das telas
 
-A barra lateral traz Nova conversa, Memória e Maestro; o item **Mais** abre Buscar (Ctrl K), Aprovações, Projetos, Rotinas, Segundo plano, Web, Conhecimento e Arquivadas. Abaixo ficam seus projetos (clique para abrir uma conversa nele) e as conversas recentes (Fixadas, Hoje, Ontem, Mais antigos). O menu da conta, no rodapé, abre Configurações (Ctrl ,), Privacidade e autonomia, Atalhos e Sair.
+A barra lateral traz Nova conversa, Memória e Maestro; o item **Mais** abre Buscar (Ctrl K), Aprovações, Projetos, Rotinas, Segundo plano, Vida, Web, Conhecimento e Arquivadas. Abaixo ficam seus projetos (clique para abrir uma conversa nele) e as conversas recentes (Fixadas, Hoje, Ontem, Mais antigos). O menu da conta, no rodapé, abre Configurações (Ctrl ,), Privacidade e autonomia, Atalhos e Sair.
 
 | Tela | Para que serve |
 |---|---|
-| **Início** | Orbe e caixa de conversa com anexar, ditar, voz, seletor de projeto e de modelo. É onde a janela abre depois de entrar. |
+| **Início** | Orbe e caixa de conversa com anexar, ditar, voz, seletor de projeto e de modelo. Com o briefing em áudio ligado (ou já gerado), um cartão com o briefing de hoje: Ouvir, Parar ou Gerar agora. É onde a janela abre depois de entrar. |
 | **Conversa** | Mensagens em streaming com Markdown, o modelo que respondeu, Copiar e Gerar outra resposta, e Editar no seu pedido (Enter envia, Esc cancela); ditado e voz, ferramentas em chip, cartões de aprovação e o aviso antes de enviar dado privado (**Enviar mesmo assim** ou **Cancelar**). No topo, o seletor de modelo (Auto, Orion pelas APIs gratuitas, ou Claude e Codex pela assinatura) e de esforço, e o menu da conversa (fixar, renomear, abrir nota no vault, arquivar e apagar com segundo clique). O painel de contexto à direita mostra o projeto e o branch, e tem as abas Contexto, Arquivos (árvore da pasta do projeto com `M` nos alterados), Diff (a escrita que espera aprovação, com Aprovar e Negar), Terminal (comando que não é leitura pede Enter de novo) e Artefatos. |
 | **Memória** | Grafo do vault indexado: notas e fatos como nós e as ligações entre eles, com filtros, busca, forças, zoom e linha do tempo. Clique num nó para abrir a nota no editor. |
 | **Aprovações** | Pendências das conversas e das rotinas, com histórico do que foi aprovado ou negado. Desfazer devolve o arquivo ao estado de antes de uma escrita do Orion (últimas 50). |
@@ -33,6 +34,7 @@ A barra lateral traz Nova conversa, Memória e Maestro; o item **Mais** abre Bus
 | **Web** | Três abas. **Pesquisa profunda:** um tema e a profundidade (6, 12 ou 20 páginas); o Orion busca, lê, segue os links que importam e escreve um dossiê com fontes em `Pesquisas/` no vault; acompanhe, cancele e leia o dossiê ali. **Navegador ao vivo:** a página que o navegador guiado está vendo, os passos e as notas (Copiar, Limpar). **Monitores:** páginas vigiadas (endereço, intervalo e trecho opcional); quando o texto muda, chega um aviso. Precisa das Ferramentas da web. |
 | **Conhecimento** | Fatos que o Orion aprendeu, agrupados e com a fonte. Editar ou esquecer muda a nota no vault. |
 | **Arquivadas** | Conversas arquivadas a pedido: desarquivar devolve à lista; apagar é de vez. |
+| **Vida** | Finanças (gastos do mês, contas abertas e **Importar OFX ou CSV**: prévia com categoria, conferência com o que você lançou à mão e Lançar só o que marcou), Agenda (Google Calendar: cole o ID do cliente OAuth, Conectar, próximos 14 dias, Novo evento com Confirmar), Preços (produto pela página da loja ou pela busca, histórico e aviso de menor preço) e Diário (pergunta da noite, humor dos últimos 30 dias e cápsula do tempo). Nada daqui vai a provedor de nuvem, fora a agenda que você conectou. |
 
 **Comandos de barra** (primeira palavra da mensagem, respondidos sem passar pelo modelo): `/mcp` (servidores e ferramentas bloqueadas), `/skill`, `/nuvem` (lista; `/nuvem claude <tarefa>` ou `/nuvem codex <tarefa>` abre uma), `/maestro <pedido>`, `/voz` e `/ajuda`. O que o modelo escreve nunca vira comando.
 
@@ -82,6 +84,40 @@ O Chrome pode mostrar, ao abrir, um aviso sobre extensões no modo de desenvolve
 - Páginas internas do navegador (`chrome://`, `edge://`, a loja de extensões) e arquivos locais não são salvos.
 
 **Segurança:** a ponte começa desligada e só escuta em 127.0.0.1, então nada de fora do computador a alcança. Página da web nenhuma consegue usá-la, mesmo sabendo o código: o Orion só aceita pedidos da extensão (ou de um programa sem origem de navegador, como o `curl`) e só com o código. O código vale só para gravar capturas; não abre a API do Orion nem as conversas. O que a extensão manda vira nota e nunca vai ao modelo. Texto com senha, token, CPF, cartão ou conta não vira nota. Modo pânico para a ponte. **Desparear** (ou gerar um código novo) corta o código na hora; desligar a ponte fecha a porta.
+
+## Casa e celular
+
+Tudo desta seção começa desligado e fica em Configurações › Casa e celular. Nada depende do Telegram.
+
+**Tailscale.** Instale o Tailscale nos seus PCs e no celular, com a mesma conta. A página mostra este computador e os outros aparelhos da rede; no chat, "quais aparelhos estão no meu Tailscale?" usa a mesma leitura.
+
+**Ponte da casa.** Ligue **Ponte da casa**. Ela escuta só no IP do Tailscale deste PC (porta 47824) e só atende aparelhos da mesma conta, cada um com código próprio. Página da web nenhuma consegue usá-la, e o código não abre a API do Orion.
+
+**Fatos entre os seus PCs.** No PC A, toque em **Gerar código** (o código vai para a área de transferência). No PC B, toque em **Adicionar PC**, informe o nome do PC A como o Tailscale mostra e cole o código. A partir daí o B busca os fatos da memória pessoal do A a cada 30 minutos (ou em **Sincronizar agora**). Para os dois lados, faça o mesmo ao contrário. A sincronia só soma: fato igual só renova a data, nada é apagado nem reescrito, fato de projeto fica onde está e texto com segredo não passa. Esquecer um fato continua sendo em cada PC.
+
+**Home Assistant.** No Home Assistant, crie um token em Perfil › Segurança › Tokens de acesso de longa duração. No Orion, **Conectar** com o endereço (o da rede de casa, como `http://homeassistant.local:8123`, ou o do Tailscale; fora disso, `https`) e o token, que vai para o cofre do sistema. Depois é pedir no chat: "liga a luz do escritório em 40%", "a cafeteira está ligada?", "qual a temperatura do escritório?". O Orion liga, desliga e ajusta o brilho de luzes, tomadas, ventiladores e interruptores virtuais e lê sensores; fechadura, alarme, portão, cena e script ficam de fora. Se um nome casar com mais de um aparelho, o Orion pede o nome inteiro.
+
+**Alexa (skill privada).**
+
+1. No [console de desenvolvedor da Alexa](https://developer.amazon.com/alexa/console/ask), crie uma skill personalizada em português do Brasil, com hospedagem própria ("Provision your own").
+2. Em **JSON Editor**, cole `tools/alexa/modelo-de-interacao.json` do repositório e troque os exemplos do tipo `APARELHO` pelos nomes dos seus aparelhos no Home Assistant. Salve e construa o modelo.
+3. No Orion, ligue **Gateway da Alexa** e, no terminal, `tailscale funnel --bg 47825`. A página mostra o endereço público (`https://<pc>.<rede>.ts.net`).
+4. Na skill, em **Endpoint**, escolha HTTPS, cole o endereço e marque "My development endpoint has a certificate from a trusted certificate authority".
+5. Copie o **Skill ID** e cole em **Id da skill** no Orion.
+6. Toque em **Parear** e, em até 5 minutos, diga "Alexa, abrir assistente orion". Só essa conta passa a falar com o Orion.
+
+Depois: "Alexa, peça ao assistente orion para ligar a luz do escritório". Com **Perguntas pela Alexa** ligado: "Alexa, peça ao assistente orion: pergunte qual é a minha agenda de hoje" (turno só de leitura; se passar de 6 segundos, a resposta fica nas conversas do Orion). Aprovar nunca é por voz. Quem estiver perto do Echo pode perguntar, por isso as perguntas têm chave própria.
+
+**Atalhos do celular.** Com o celular no Tailscale e a ponte ligada, toque em **Gerar e copiar** em Atalhos do celular e passe o código para o celular. O atalho faz um `POST` em `http://<IP do Tailscale do PC>:47824/v1/atalho`, com o cabeçalho `Authorization: Bearer <código>` e um JSON:
+
+- `{"acao": "perguntar", "texto": "o que tenho amanhã?"}`
+- `{"acao": "capturar", "texto": "ideia: ..."}` (nota na caixa de entrada do vault)
+- `{"acao": "ligar", "aparelho": "luz do escritório"}` e `{"acao": "desligar", ...}`
+- `{"acao": "ping"}`
+
+A resposta é `{"ok": true, "texto": "..."}`, para o atalho mostrar ou falar. No iPhone, use **Obter Conteúdo do URL** (método POST, cabeçalho e corpo JSON) e **Falar Texto** com o campo `texto`. No Android, o app HTTP Shortcuts ou o Tasker fazem o mesmo.
+
+**Phone Link.** Com o celular pareado no Phone Link do Windows, ligue **Ler notificações do celular** e pergunte no chat "o que chegou no celular?". O Orion lê, só quando você pede e só neste computador, as notificações que o Phone Link deixou na Central de Ações. Responder SMS continua no Phone Link: ele não deixa outro programa responder.
 
 ## Atalhos
 
