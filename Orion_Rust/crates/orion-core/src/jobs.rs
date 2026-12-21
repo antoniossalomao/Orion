@@ -132,6 +132,8 @@ pub struct JobRunner {
     agenda: Option<Arc<Agenda>>,
     /// F12.07: previsão do tempo no briefing (opt-in).
     clima: Option<Arc<Clima>>,
+    /// F15.09: briefing em áudio depois do briefing em texto (opt-in).
+    briefing_audio: Option<Arc<crate::briefing_audio::BriefingAudio>>,
     weekly_ai: Option<Arc<dyn Completer>>,
     sleep: Option<Arc<crate::memory::sleep::SleepCycle>>,
     /// F26.05: automelhoria de inteligência, uma rodada por dia fora do tick.
@@ -190,6 +192,7 @@ impl JobRunner {
             processes: None,
             agenda: None,
             clima: None,
+            briefing_audio: None,
             weekly_ai: None,
             sleep: None,
             aprendizado: None,
@@ -229,6 +232,10 @@ impl JobRunner {
     }
     pub fn com_clima(mut self, c: Arc<Clima>) -> Self {
         self.clima = Some(c);
+        self
+    }
+    pub fn com_briefing_audio(mut self, b: Arc<crate::briefing_audio::BriefingAudio>) -> Self {
+        self.briefing_audio = Some(b);
         self
     }
     pub fn com_leitura_semanal(mut self, c: Arc<dyn Completer>) -> Self {
@@ -371,6 +378,7 @@ impl JobRunner {
                 }
             }
         }
+        self.briefing_em_audio();
         if !self.tela_em_laco.load(std::sync::atomic::Ordering::Acquire) {
             rel.tela = self.rodar_tela().await;
         }
@@ -815,6 +823,31 @@ impl JobRunner {
             }
         }
         Ok(true)
+    }
+
+    /// F15.09: depois do briefing do dia, uma vez por dia, a versão em áudio. Roda fora do tick (narrar
+    /// leva até um minuto); no modo jogo, espera o jogo acabar. Falha não repete: dá para gerar de novo
+    /// pela tela Início.
+    fn briefing_em_audio(&self) {
+        let Some(b) = self.briefing_audio.clone() else { return };
+        let agora = self.agora();
+        let hoje: i64 = crate::util::local(agora).format("%Y%m%d").to_string().parse().unwrap_or(0);
+        if self.memory.counter_get("briefing:ultimo") < hoje || self.memory.counter_get("briefing_audio:ultimo") >= hoje || b.gerando() || self.jogando() {
+            return;
+        }
+        if self.memory.counter_set("briefing_audio:ultimo", hoje).is_err() {
+            return;
+        }
+        let ops = self.ops.clone();
+        tokio::task::spawn_blocking(move || match b.gerar(agora) {
+            Ok(g) => {
+                let texto = format!("🎧 Seu briefing em áudio está pronto ({}). Ouça na tela Início.", crate::briefing_audio::minutos(g.segundos));
+                if let Err(e) = ops.notify("briefing_audio", &texto, Some(&format!("briefing_audio:{}", g.data)), false) {
+                    tracing::warn!("aviso do briefing em áudio falhou: {e}");
+                }
+            }
+            Err(e) => tracing::warn!("briefing em áudio falhou: {e}"),
+        });
     }
 
     /// Segunda-feira, depois do resumo: uma leitura curta do que merece atenção, escrita pelo

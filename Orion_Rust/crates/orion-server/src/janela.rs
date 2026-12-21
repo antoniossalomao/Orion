@@ -150,6 +150,11 @@ impl Janela {
                 r
             }
             "grafo" => self.grafo().await,
+            // F15.09: briefing em áudio na tela Início (gerar e ouvir esperam: narrar e tocar levam minutos)
+            "briefing_audio" => self.api.get("/briefing/audio").await,
+            "briefing_audio_gerar" => self.api.post_long("/briefing/audio", json!({})).await,
+            "briefing_audio_ouvir" => self.api.post_long("/briefing/audio/ouvir", json!({})).await,
+            "briefing_audio_parar" => self.api.post("/briefing/audio/parar", json!({})).await,
             "editar" => {
                 let assinatura = arg.get("assinatura").filter(|a| a.is_object()).cloned();
                 self.editar(s(&arg, "conv"), s(&arg, "original"), arg["ordem"].as_u64(), s(&arg, "text"), assinatura).await

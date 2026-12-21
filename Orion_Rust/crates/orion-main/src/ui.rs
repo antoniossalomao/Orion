@@ -15,7 +15,7 @@ use crate::model::{group_recents, parse_face_event, sendable, split_attachments,
 use dioxus::desktop::tao::window::Icon;
 use dioxus::desktop::{use_window, Config, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
-use orion_inicio::{Fundo, Inicio, Memoria};
+use orion_inicio::{CartaoBriefing, Fundo, Inicio, Memoria};
 use orion_island::model::{face_telemetry, sample_frame, Frame, Tone};
 use orion_island::ui::{Hud, FACE_HUD};
 use orion_ui::{round_corners, SkyPane, TitleBar};
@@ -1073,8 +1073,44 @@ fn Home(ctx: Ctx, ov: layers::Ov) -> Element {
     let current = ctx.project.read().clone().unwrap_or_else(|| tr(ctx.en, "Sem projeto", "No project").to_string());
     let anexos: Vec<String> = ctx.attachments.read().iter().map(|a| a.name.clone()).collect();
     let ditando = layers::listening(ov);
+    // F15.09: briefing em áudio (estado lido do núcleo; gerar e ouvir esperam a resposta)
+    let mut brief_rev = use_signal(|| 0u32);
+    let mut brief_local = use_signal(String::new);
+    let mut brief_erro = use_signal(String::new);
+    let brief = use_resource(move || {
+        let _ = brief_rev();
+        let link = ctx.link();
+        async move { link.call("briefing_audio", Value::Null).await.ok() }
+    });
+    let cartao = brief.read().clone().flatten().and_then(|v| cartao_briefing(ctx.en, &v, &brief_local.read(), &brief_erro.read()));
+    let acao_briefing = move |a: String| {
+        let link = ctx.link();
+        brief_erro.set(String::new());
+        match a.as_str() {
+            "parar" => {
+                spawn(async move {
+                    let _ = link.call("briefing_audio_parar", Value::Null).await;
+                });
+            }
+            "gerar" | "ouvir" => {
+                brief_local.set(a.clone());
+                spawn(async move {
+                    let op = if a == "gerar" { "briefing_audio_gerar" } else { "briefing_audio_ouvir" };
+                    if let Err(e) = link.call(op, Value::Null).await {
+                        brief_erro.set(e);
+                    }
+                    brief_local.set(String::new());
+                    let n = *brief_rev.peek() + 1;
+                    brief_rev.set(n);
+                });
+            }
+            _ => {}
+        }
+    };
     rsx! {
         Inicio {
+            briefing_audio: cartao,
+            on_briefing_audio: acao_briefing,
             nome: ctx.name.read().clone(),
             hora: hour,
             projetos: projects,
@@ -1093,6 +1129,51 @@ fn Home(ctx: Ctx, ov: layers::Ov) -> Element {
             seletor_modelo: rsx! { ModelChip { ex: ctx.ex, en: ctx.en } },
         }
     }
+}
+
+/// F15.09: texto do cartão do briefing em áudio a partir de `/briefing/audio`. Some com o recurso
+/// desligado e nada gerado; `local` é a ação em andamento nesta janela (`gerar` ou `ouvir`).
+fn cartao_briefing(en: bool, v: &Value, local: &str, erro: &str) -> Option<CartaoBriefing> {
+    let ultimo = v["ultimo"].as_object();
+    if !v["ligado"].as_bool().unwrap_or(false) && ultimo.is_none() {
+        return None;
+    }
+    let hoje = v["hoje"].as_bool().unwrap_or(false);
+    let segundos = ultimo.and_then(|u| u["segundos"].as_f64()).unwrap_or(0.0);
+    let dur = if segundos < 60.0 { format!("{} s", segundos.round().max(1.0)) } else { format!("{} min", (segundos / 60.0).round()) };
+    let titulo = tr(en, "Briefing de hoje", "Today's briefing").to_string();
+    let narrado = tr(en, "narrado no seu computador", "narrated on your computer");
+    let mut c = CartaoBriefing { titulo, ..Default::default() };
+    if local == "gerar" || v["gerando"].as_bool().unwrap_or(false) {
+        c.detalhe = tr(en, "Gerando o episódio…", "Making the episode…").into();
+        c.acao = "gerar".into();
+        c.botao = tr(en, "Gerando", "Making").into();
+        c.ocupado = true;
+    } else if local == "ouvir" || v["tocando"].as_bool().unwrap_or(false) {
+        c.detalhe = format!("{} · {dur}", tr(en, "Tocando", "Playing"));
+        c.acao = "parar".into();
+        c.botao = tr(en, "Parar", "Stop").into();
+    } else if hoje {
+        if v["ouvir_aqui"].as_bool().unwrap_or(false) {
+            c.detalhe = format!("{dur} · {narrado}");
+            c.acao = "ouvir".into();
+            c.botao = tr(en, "Ouvir", "Listen").into();
+        } else {
+            c.detalhe = format!("{dur} · {}", tr(en, "arquivo na pasta briefings", "file in the briefings folder"));
+        }
+    } else {
+        let antes = ultimo.and_then(|u| u["data"].as_str()).and_then(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").ok());
+        c.detalhe = match antes {
+            Some(d) => format!("{} {}", tr(en, "Ainda não gerado. O último é de", "Not made yet. The last one is from"), d.format("%d/%m")),
+            None => tr(en, "Ainda não gerado hoje", "Not made yet today").into(),
+        };
+        c.acao = "gerar".into();
+        c.botao = tr(en, "Gerar agora", "Make it now").into();
+    }
+    if !erro.is_empty() {
+        c.detalhe = erro.to_string();
+    }
+    Some(c)
 }
 
 /// Memória: o grafo do vault que o núcleo indexou (pasta escolhida nas Configurações). Só a prévia usa o

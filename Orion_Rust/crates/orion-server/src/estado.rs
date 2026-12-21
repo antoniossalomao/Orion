@@ -129,6 +129,9 @@ pub struct AppState {
     pub vigia: Option<Arc<orion_core::vigia::Vigia>>,
     pub legenda: Option<Arc<orion_core::legenda::Legenda>>,
     pub speaker: Option<Arc<dyn orion_core::voice::Speaker>>,
+    /// F15.09: briefing em áudio (gerar e ouvir pela tela Início; os trabalhos geram depois do briefing
+    /// quando `briefing_audio` está ligado).
+    pub briefing_audio: Arc<orion_core::briefing_audio::BriefingAudio>,
     pub transcriber: Option<Arc<orion_ai::transcribe::Transcriber>>,
     pub voz: Arc<orion_core::voice::VozStats>,
     pub estado_voz: Arc<orion_core::vida::EstadoVoz>,
@@ -1237,6 +1240,15 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         }
         _ => None,
     };
+    // F15.09: narrado pela voz instalada no computador, sem rede; agenda e clima como no briefing em texto
+    let briefing_audio = {
+        let narrador = Arc::new(orion_core::briefing_audio::NarradorLocal { voz: settings.briefing_audio_voice.clone() });
+        let b = orion_core::briefing_audio::BriefingAudio::new(ops.clone(), &settings.data_dir, &nome_atual(&settings.data_dir), narrador)
+            .com_clima(clima_briefing.clone())
+            .com_modos(modos.clone());
+        b.definir_agenda(agenda_briefing.clone());
+        Arc::new(b)
+    };
     let telegram = match (&agent, Some(settings.telegram_token.clone()).filter(|t| !t.is_empty()).or_else(|| get_secret("ORION_TELEGRAM_TOKEN"))) {
         // M3 adiada: o bot fica fora mesmo com token e IDs salvos (orion_core::channels::TELEGRAM_LIGADO)
         (_, Some(_)) if !orion_core::channels::TELEGRAM_LIGADO => {
@@ -1326,6 +1338,9 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         }
         if let Some(c) = &clima_briefing {
             j = j.com_clima(c.clone());
+        }
+        if settings.briefing_audio {
+            j = j.com_briefing_audio(briefing_audio.clone());
         }
         if let Some(vg) = &vigia {
             j = j.com_vigia(vg.clone());
@@ -1525,6 +1540,7 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         vigia,
         legenda,
         speaker,
+        briefing_audio,
         transcriber,
         voz,
         estado_voz,

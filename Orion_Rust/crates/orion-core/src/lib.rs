@@ -11,6 +11,7 @@ pub mod automelhoria_pr;
 pub mod autostart;
 pub mod blocos;
 pub mod briefing;
+pub mod briefing_audio;
 pub mod calendar;
 pub mod calendar_events;
 pub mod camera;
