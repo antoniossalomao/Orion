@@ -91,6 +91,10 @@ pub struct AppState {
     /// Estudo (F24): cartões, revisões com FSRS e o modo tutor por conversa. Tudo local.
     pub study: Arc<orion_core::study::Study>,
     pub precos: Arc<orion_core::vida::Precos>,
+    /// F23.05: diário reflexivo noturno (texto e humor no computador).
+    pub diario: Arc<orion_core::diario::Diario>,
+    /// F23.03: Google Calendar pela API oficial (desligado até você conectar a conta).
+    pub agenda: Arc<orion_core::google_agenda::GoogleAgenda>,
     pub foco: Arc<orion_core::vida::Foco>,
     pub vida_canal: Arc<orion_core::vida::VidaCanal>,
     /// Só o modelo deste computador (REGRAS.md: modelo local é reserva sem ferramentas).
@@ -1165,6 +1169,8 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
     let gateway_local: Option<Arc<dyn orion_core::memory::Completer>> = local_gateway(&settings, 60.0).map(|g| Arc::new(g) as Arc<dyn orion_core::memory::Completer>);
     let vida_canal =
         Arc::new(orion_core::vida::VidaCanal::new(memory.clone(), financas.clone(), precos.clone(), foco.clone(), revisao, ops.clone(), gateway_local.clone()));
+    let diario = Arc::new(orion_core::diario::Diario::new(memory.clone(), financas.clone(), settings.vault_dir.clone(), settings.repos.clone(), gateway_local.clone()));
+    let agenda = Arc::new(orion_core::google_agenda::GoogleAgenda::new(memory.clone()));
     let vigia = vigia_from_settings(&settings, memory.clone(), tela.clone(), ops.clone(), detector.clone(), avistamentos.clone());
     let legenda = if settings.subtitles {
         settings.subtitle_model.as_ref().and_then(|modelo| match orion_core::legenda::criar_transcritor(&modelo.to_string_lossy()) {
@@ -1200,6 +1206,14 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         }
         _ => None,
     };
+    // F23.03: sem a agenda do MCP, o briefing lê a cópia local do Google Calendar (vazia sem conta conectada)
+    let agenda_briefing = agenda_briefing.or_else(|| {
+        let m = memory.clone();
+        Some(Arc::new(move |_agora: f64| {
+            let linhas = orion_core::google_agenda::agenda_de_hoje(&m);
+            (!linhas.is_empty()).then(|| linhas.iter().map(|l| format!("- {l}")).collect::<Vec<_>>().join("\n"))
+        }) as Arc<orion_core::briefing::Agenda>)
+    });
     let telegram = match (&agent, Some(settings.telegram_token.clone()).filter(|t| !t.is_empty()).or_else(|| get_secret("ORION_TELEGRAM_TOKEN"))) {
         // M3 adiada: o bot fica fora mesmo com token e IDs salvos (orion_core::channels::TELEGRAM_LIGADO)
         (_, Some(_)) if !orion_core::channels::TELEGRAM_LIGADO => {
@@ -1343,6 +1357,12 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
                 &settings.diary_at,
                 &settings.weekly_review_at,
             );
+            v = v.com_diario(diario.clone());
+            if settings.web_tools {
+                // F23.04: preço lido na página do produto, com a barreira de rede dos monitores de páginas
+                let (leitor, h) = (orion_core::precos_web::leitor_web(), tokio::runtime::Handle::current());
+                v = v.com_paginas(Arc::new(move |url: &str| h.block_on(leitor(url.to_string()))));
+            }
             if let Some(a) = &agent {
                 // E10.5: usa a pesquisa da web; a cota já foi checada no job
                 let (tools, h) = (a.tools.clone(), tokio::runtime::Handle::current());
@@ -1467,6 +1487,8 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         financas,
         study,
         precos,
+        diario,
+        agenda,
         foco,
         vida_canal,
         gateway_local,
@@ -1773,6 +1795,25 @@ pub(crate) fn auditoria_de_dependencias(st: Estado) -> tokio::task::JoinHandle<(
                 }
             }
             tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+        }
+    })
+}
+
+/// F23.03: sincroniza o Google Calendar a cada 15 minutos enquanto a conta estiver conectada e a
+/// sincronização ligada. Pânico e modo offline cortam (nada sai); sem conta conectada, o laço só dorme.
+pub(crate) fn vigia_da_agenda(st: Estado) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+        let mut ultima = 0.0f64;
+        loop {
+            let agora = orion_core::util::agora();
+            if st.agenda.ativo() && !st.modos.panico() && !orion_ai::rede::offline() && agora - ultima >= orion_core::google_agenda::INTERVALO_SYNC_S as f64 {
+                ultima = agora;
+                if let Err(e) = st.agenda.sincronizar().await {
+                    tracing::info!("Google Calendar não sincronizado: {e}");
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
         }
     })
 }
