@@ -43,7 +43,7 @@ pub fn texto_mcp(servidores: &Value, conexoes: &Value) -> String {
         l.push(format!("- **{}**: {}{erro}", s(c, "id"), s(c, "state")));
     }
     if l.is_empty() {
-        return "Nenhum servidor MCP configurado. Adicione em Configurações › Conectores e automações.".into();
+        return "Nenhum servidor MCP configurado. Adicione em Configurações › Conectores e extensões.".into();
     }
     format!("Servidores MCP:\n{}", l.join("\n"))
 }

@@ -17,6 +17,7 @@ use std::time::Duration;
 static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z0-9][a-z0-9_-]{0,47}$").unwrap());
 static ESCOPO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(personal|project:[a-f0-9]{32})$").unwrap());
 static SECRET_REF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^ORION_MCP_[A-Z0-9_]{1,80}$").unwrap());
+static VAR_ENV: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Z][A-Z0-9_]{0,63}$").unwrap());
 static HEX32: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-f0-9]{32}$").unwrap());
 
 #[derive(Debug, Clone, thiserror::Error)]
@@ -46,6 +47,9 @@ pub struct StdioConfig {
     pub scope: String,
     pub enabled: bool,
     pub trusted: bool,
+    /// Variável de ambiente → segredo do cofre do SO (`ORION_MCP_…`), lido só ao subir o servidor
+    /// (F19.05: ex. `DATABASE_URI` do PostgreSQL). O valor nunca fica na configuração.
+    pub secret_env: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone)]
@@ -146,7 +150,14 @@ impl ConnectionConfig {
     pub fn identidade_json(&self) -> Value {
         let cls: Map<String, Value> = self.classifications().iter().map(|(k, v)| (k.clone(), json!(v.as_str()))).collect();
         match self {
-            Self::Stdio(c) => json!({"id": c.id, "transport": "stdio", "command": c.command, "args": c.args, "cwd": c.cwd, "resources": c.resources, "prompts": c.prompts, "classifications": cls, "scope": c.scope}),
+            Self::Stdio(c) => {
+                let mut v = json!({"id": c.id, "transport": "stdio", "command": c.command, "args": c.args, "cwd": c.cwd, "resources": c.resources, "prompts": c.prompts, "classifications": cls, "scope": c.scope});
+                // só com segredo: a identidade das conexões antigas não muda
+                if !c.secret_env.is_empty() {
+                    v["secret_env"] = json!(c.secret_env);
+                }
+                v
+            }
             Self::Http(c) => json!({"id": c.id, "transport": "http", "url": c.url, "resources": c.resources, "prompts": c.prompts, "classifications": cls, "scope": c.scope, "account_id": c.account_id, "secret_ref": c.secret_ref}),
         }
     }
@@ -164,7 +175,7 @@ fn lista(v: &Value, k: &str, max: usize) -> Result<Vec<String>, String> {
 /// Valida um item de `ORION_MCP_CONNECTIONS` (mesmas regras do Python).
 pub fn parse_config(v: &Value) -> Result<ConnectionConfig, String> {
     let o = v.as_object().ok_or("conexão precisa ser um objeto")?;
-    let permitidos = ["id", "transport", "command", "args", "cwd", "resources", "prompts", "classifications", "scope", "enabled", "trusted", "url", "authorized", "account_id", "secret_ref"];
+    let permitidos = ["id", "transport", "command", "args", "cwd", "resources", "prompts", "classifications", "scope", "enabled", "trusted", "url", "authorized", "account_id", "secret_ref", "secret_env"];
     if let Some(k) = o.keys().find(|k| !permitidos.contains(&k.as_str())) {
         return Err(format!("campo desconhecido: {k}"));
     }
@@ -203,7 +214,21 @@ pub fn parse_config(v: &Value) -> Result<ConnectionConfig, String> {
             if enabled && !trusted {
                 return Err("execução local exige revisão e confiança explícitas".into());
             }
-            Ok(ConnectionConfig::Stdio(StdioConfig { id, command, args, cwd, resources: lista(v, "resources", 128)?, prompts: lista(v, "prompts", 128)?, classifications: cls, scope, enabled, trusted }))
+            let mut secret_env = BTreeMap::new();
+            if let Some(m) = v.get("secret_env") {
+                let m = m.as_object().ok_or("secret_env: esperava objeto")?;
+                if m.len() > 8 {
+                    return Err("secret_env: no máximo 8".into());
+                }
+                for (k, x) in m {
+                    let r = x.as_str().filter(|r| SECRET_REF.is_match(r)).ok_or("secret_env: referência inválida")?;
+                    if !VAR_ENV.is_match(k) || k.starts_with("ORION_") {
+                        return Err("secret_env: nome de variável inválido".into());
+                    }
+                    secret_env.insert(k.clone(), r.to_string());
+                }
+            }
+            Ok(ConnectionConfig::Stdio(StdioConfig { id, command, args, cwd, resources: lista(v, "resources", 128)?, prompts: lista(v, "prompts", 128)?, classifications: cls, scope, enabled, trusted, secret_env }))
         }
         "http" => {
             let url = v["url"].as_str().filter(|u| u.len() <= 4096).ok_or("url inválida")?.to_string();
@@ -303,7 +328,14 @@ impl Connection {
                 }
                 Ok(Transport::Http { url: c.url.clone(), headers, auth })
             }
-            ConnectionConfig::Stdio(c) => Ok(Transport::Stdio { command: c.command.clone(), args: c.args.clone(), env: HashMap::from([("PYTHONUNBUFFERED".to_string(), "1".to_string())]), cwd: c.cwd.clone() }),
+            ConnectionConfig::Stdio(c) => {
+                let mut env = HashMap::from([("PYTHONUNBUFFERED".to_string(), "1".to_string())]);
+                for (var, r) in &c.secret_env {
+                    let s = get_secret(r).filter(|s| !s.is_empty()).ok_or_else(|| MCPError::new("auth_missing"))?;
+                    env.insert(var.clone(), s);
+                }
+                Ok(Transport::Stdio { command: c.command.clone(), args: c.args.clone(), env, cwd: c.cwd.clone() })
+            }
         }
     }
 

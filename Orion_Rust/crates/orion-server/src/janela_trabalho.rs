@@ -12,11 +12,22 @@
 //!   `{confirmar,motivo}`; `term_escrever {id,dados}`; `term_colar {id,bracketed}` (cola a área de transferência);
 //!   `term_tamanho {id,cols,rows}`; `term_ler {id}` → `{dados(base64),fim,codigo,motivo}`; `term_fechar {id}`.
 //!   Só a janela fala com ele (REGRAS.md: terminal ao vivo é você digitando; o Orion não escreve nele).
+//! - MCP Apps (F19.04): `mcp_app {id}` → documento isolado, argumentos e resultado; `mcp_app_rpc {id,method,
+//!   params,en}` → `{result}`, `{error}` ou `{result, acao}` (rascunho no campo de mensagem ou link para abrir).
 use crate::janela::Janela;
 use serde_json::{json, Value};
 
 fn s<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or("")
+}
+
+fn id_app(arg: &Value) -> Result<&str, String> {
+    let id = s(arg, "id");
+    if id.len() == 32 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        Ok(id)
+    } else {
+        Err("Interface inválida.".into())
+    }
 }
 
 impl Janela {
@@ -38,6 +49,15 @@ impl Janela {
                     }
                 }
             }
+            // F19.04: interface de MCP App (só o id; o núcleo decide o que ela pode)
+            "mcp_app" => match id_app(arg) {
+                Ok(id) => self.api.get(&format!("/mcp/apps/{id}")).await,
+                Err(e) => Err(e),
+            },
+            "mcp_app_rpc" => match id_app(arg) {
+                Ok(id) => self.api.post(&format!("/mcp/apps/{id}/rpc"), json!({"method": s(arg, "method"), "params": arg["params"], "en": arg["en"].as_bool().unwrap_or(false)})).await,
+                Err(e) => Err(e),
+            },
             "terminal" => self.terminal(s(arg, "cmd"), arg["confirmed"].as_bool().unwrap_or(false)).await,
             "arvore" => self.arvore(arg).await,
             "term_abrir" => {
