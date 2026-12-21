@@ -1,7 +1,7 @@
 //! Componentes Dioxus: ilha de desktop (cápsula, desktop e painel), HUD da câmera, painel do módulo
 //! de câmera e pílula da voz ao vivo. Estado e regras ficam em [`crate::model`]; o que vem do núcleo
 //! chega por props e o que a pessoa faz sai por `EventHandler`.
-use crate::link::{FaceView, State};
+use crate::link::{CameraLight, FaceView, State};
 use crate::model::{self, chain_points, corners_path, face_rect, hand_rect, FacePhase, Frame, Mode, Tone, FINGERTIPS, HAND_CHAINS, SHOULDER};
 use dioxus::prelude::*;
 
@@ -82,6 +82,8 @@ pub struct DeskData {
     /// Atalho de chamar, já formatado (ex.: `Ctrl Alt Espaço`).
     pub shortcut: String,
     pub en: bool,
+    /// Luz da câmera (F18.06): ponto vermelho no canto da ilha enquanto a webcam está ligada.
+    pub camera: CameraLight,
 }
 
 /// Id do campo de texto do painel (o principal pede foco nele ao chamar).
@@ -96,7 +98,7 @@ pub fn focus_composer() {
 /// O corpo cresce por transição de CSS; os ombros côncavos fundem a ilha à borda da tela.
 #[component]
 pub fn DeskIsland(data: DeskData, on_act: EventHandler<DeskAct>) -> Element {
-    let DeskData { mode, state, face, shortcut, en } = data;
+    let DeskData { mode, state, face, shortcut, en, camera } = data;
     let (w, h) = mode.size();
     let radius = mode.bottom_radius();
     let mut draft = use_signal(String::new);
@@ -207,6 +209,10 @@ pub fn DeskIsland(data: DeskData, on_act: EventHandler<DeskAct>) -> Element {
             i { class: "isl-sh l" }
             i { class: "isl-sh r" }
             div { class: "isl-body", {body} }
+            // F18.06: a luz fica fora do botão para nunca virar alvo de clique; só avisa
+            if let Some(luz) = camera.label(en) {
+                i { class: if camera.video { "isl-luz" } else { "isl-luz foto" }, role: "status", aria_label: luz, title: luz }
+            }
         }
     }
 }

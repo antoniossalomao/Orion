@@ -1,3 +1,4 @@
+use crate::tray_art::{tray_rgba, CameraLight, SIZE};
 use crate::DesktopAction;
 use global_hotkey::{
     hotkey::{Code, HotKey, Modifiers},
@@ -8,9 +9,31 @@ use tray_icon::{
     Icon, TrayIcon, TrayIconBuilder,
 };
 
+/// F18.06: luz da câmera na bandeja. O núcleo diz o estado; a bandeja troca o ícone, a dica e o item
+/// "Cortar câmera" (que só corta; liberar de novo é nas Configurações).
+#[derive(Clone)]
+pub struct CameraTray {
+    pub status: std::sync::Arc<dyn Fn() -> CameraLight + Send + Sync>,
+    /// Dica do ícone com a webcam ligada.
+    pub tooltip_on: String,
+    /// Item do menu com a chave liberada.
+    pub cut: String,
+    /// Item do menu (desabilitado) com a chave cortada.
+    pub cut_done: String,
+}
+
+struct CameraMenu {
+    tray: CameraTray,
+    item: MenuItem,
+    /// Último estado mostrado: só mexe no ícone quando muda.
+    shown: std::cell::Cell<Option<CameraLight>>,
+}
+
 /// Vive na thread que roda o laço de mensagens do Windows (a que [`spawn_shell`] abre).
 pub struct NativeShell {
-    _tray: TrayIcon,
+    tray: TrayIcon,
+    tooltip: String,
+    camera: Option<CameraMenu>,
     keys: GlobalHotKeyManager,
     /// Na ordem de `GLOBAL_ORDER`: mini barra, captura rápida, "Isso?" e pânico. `None` é atalho extra que não
     /// conseguiu registrar: fica inativo, fora do despacho e da desregistração. Troca em tempo de execução.
@@ -70,12 +93,12 @@ impl NativeShell {
         Self::new_with_labels(["Abrir mini barra", "Captura rápida", "Isso?", "Orçamento e rotinas", "Pânico — cortar tudo", "Sair do Orion"])
     }
     pub fn new_with_labels(labels: [&str; 6]) -> anyhow::Result<Self> {
-        Self::new_with_bindings(labels, DEFAULTS)
+        Self::new_with_bindings(labels, DEFAULTS, None)
     }
     /// Registra os quatro atalhos já com as combinações em vigor (ordem de `GLOBAL_ORDER`), de uma vez, para que
     /// trocas entre ações sobrevivam à reabertura. Combinação inválida ou ocupada por outro app volta ao padrão;
     /// mini barra e pânico são obrigatórios, captura rápida e "Isso?" são extras.
-    pub fn new_with_bindings(labels: [&str; 6], combos: [&str; 4]) -> anyhow::Result<Self> {
+    pub fn new_with_bindings(labels: [&str; 6], combos: [&str; 4], camera: Option<CameraTray>) -> anyhow::Result<Self> {
         let keys = GlobalHotKeyManager::new()?;
         let mut chosen: [Option<HotKey>; 4] = [None; 4];
         // obrigatórios (mini barra e pânico) primeiro, para que o plano B de um extra nunca tome a combinação deles
@@ -103,31 +126,52 @@ impl NativeShell {
             (labels[1], DesktopAction::QuickCapture),
             (labels[2], DesktopAction::Isso),
             (labels[3], DesktopAction::Budget),
-            (labels[4], DesktopAction::Panic),
-            (labels[5], DesktopAction::Exit),
         ] {
             let item = MenuItem::new(label, true, None);
             menu.append(&item)?;
             menu_ids.push((item.id().clone(), action));
         }
-        let mut rgba = vec![0u8; 32 * 32 * 4];
-        for (x, y) in [(8, 9), (16, 16), (24, 23)] {
-            for dx in -2i32..=2 {
-                for dy in -2i32..=2 {
-                    if dx.abs() + dy.abs() <= 2 {
-                        let i = ((y + dy) * 32 + x + dx) as usize * 4;
-                        rgba[i..i + 4].copy_from_slice(&[170, 195, 255, 255]);
-                    }
-                }
+        // F18.06: cortar a câmera fica ao lado do pânico, sem pedir a janela aberta
+        let camera = match camera {
+            Some(tray) => {
+                let item = MenuItem::new(&tray.cut, true, None);
+                menu.append(&item)?;
+                menu_ids.push((item.id().clone(), DesktopAction::CutCamera));
+                Some(CameraMenu { tray, item, shown: std::cell::Cell::new(None) })
             }
+            None => None,
+        };
+        for (label, action) in [(labels[4], DesktopAction::Panic), (labels[5], DesktopAction::Exit)] {
+            let item = MenuItem::new(label, true, None);
+            menu.append(&item)?;
+            menu_ids.push((item.id().clone(), action));
         }
+        let tooltip = format!("Orion — {}", labels[0]);
         let tray = TrayIconBuilder::new()
-            .with_tooltip(format!("Orion — {}", labels[0]))
-            .with_icon(Icon::from_rgba(rgba, 32, 32)?)
+            .with_tooltip(&tooltip)
+            .with_icon(Icon::from_rgba(tray_rgba(false), SIZE as u32, SIZE as u32)?)
             .with_menu(Box::new(menu))
             .build()?;
         let hot = std::sync::Arc::new(std::sync::Mutex::new(chosen));
-        Ok(Self { _tray: tray, keys, hot, mini_on: std::sync::atomic::AtomicBool::new(true), menu_ids })
+        let shell = Self { tray, tooltip, camera, keys, hot, mini_on: std::sync::atomic::AtomicBool::new(true), menu_ids };
+        shell.refresh_camera();
+        Ok(shell)
+    }
+    /// F18.06: acende ou apaga a luz da câmera no ícone e ajusta o item "Cortar câmera". Barato quando nada mudou.
+    pub fn refresh_camera(&self) {
+        let Some(cam) = &self.camera else { return };
+        let light = (cam.tray.status)();
+        let before = cam.shown.replace(Some(light));
+        if before.map(|b| b.on) != Some(light.on) {
+            if let Ok(icon) = Icon::from_rgba(tray_rgba(light.on), SIZE as u32, SIZE as u32) {
+                let _ = self.tray.set_icon(Some(icon));
+            }
+            let _ = self.tray.set_tooltip(Some(if light.on { cam.tray.tooltip_on.as_str() } else { self.tooltip.as_str() }));
+        }
+        if before.map(|b| b.allowed) != Some(light.allowed) {
+            cam.item.set_text(if light.allowed { &cam.tray.cut } else { &cam.tray.cut_done });
+            cam.item.set_enabled(light.allowed);
+        }
     }
     /// Troca um atalho global (índice de `GLOBAL_ORDER`). Se a combinação estiver em uso por outro app, volta ao anterior.
     pub fn rebind(&self, index: usize, combo: &str) -> anyhow::Result<()> {
@@ -209,14 +253,14 @@ impl Drop for NativeShell {
 /// Bandeja e atalhos globais numa thread própria, com o laço de mensagens do Windows que eles exigem
 /// (na janela em iced era o iced que fornecia). As ações chegam pelo canal devolvido; a bandeja vive enquanto o
 /// canal existir. Devolve o erro se um atalho obrigatório já estiver em uso.
-pub fn spawn_shell(labels: [String; 6], combos: [String; 4]) -> anyhow::Result<std::sync::mpsc::Receiver<DesktopAction>> {
+pub fn spawn_shell(labels: [String; 6], combos: [String; 4], camera: Option<CameraTray>) -> anyhow::Result<std::sync::mpsc::Receiver<DesktopAction>> {
     use windows_sys::Win32::UI::WindowsAndMessaging::{DispatchMessageW, PeekMessageW, TranslateMessage, MSG, PM_REMOVE};
     let (tx, rx) = std::sync::mpsc::channel();
     let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), String>>();
     std::thread::spawn(move || {
         let l: [&str; 6] = std::array::from_fn(|i| labels[i].as_str());
         let c: [&str; 4] = std::array::from_fn(|i| combos[i].as_str());
-        let shell = match NativeShell::new_with_bindings(l, c) {
+        let shell = match NativeShell::new_with_bindings(l, c, camera) {
             Ok(s) => {
                 let _ = ready_tx.send(Ok(()));
                 s
@@ -226,6 +270,7 @@ pub fn spawn_shell(labels: [String; 6], combos: [String; 4]) -> anyhow::Result<s
                 return;
             }
         };
+        let mut volta: u32 = 0;
         loop {
             // SAFETY: MSG é um struct de dados simples; as três chamadas só leem e despacham a fila desta thread.
             unsafe {
@@ -239,6 +284,11 @@ pub fn spawn_shell(labels: [String; 6], combos: [String; 4]) -> anyhow::Result<s
                 if tx.send(a).is_err() {
                     return;
                 }
+            }
+            // a luz da câmera é vista a cada ~240 ms (a cada 12 voltas de 20 ms)
+            volta = volta.wrapping_add(1);
+            if volta.is_multiple_of(12) {
+                shell.refresh_camera();
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
         }

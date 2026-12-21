@@ -1548,3 +1548,6 @@ ui-1463 = { "You" }
 ui-1464 = { "Move down" }
 ui-1465 = { "Priority " }{ $v0 }{ "." }
 ui-1466 = { "Takes effect when you reopen Orion" }
+ui-1467 = { "Camera on" }
+ui-1468 = { "Cut the camera" }
+ui-1469 = { "Camera cut off (turn it back on in Settings)" }

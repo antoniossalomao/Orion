@@ -8,9 +8,13 @@ pub enum DesktopAction {
     QuickCapture,
     /// Ctrl+Alt+I: "Isso?".
     Isso,
+    /// F18.06: "Cortar câmera" no menu da bandeja; só corta, liberar de novo é nas Configurações.
+    CutCamera,
     Exit,
 }
 pub mod despertar;
+pub mod tray_art;
+pub use tray_art::CameraLight;
 #[cfg(windows)]
 mod janela;
 #[cfg(windows)]
@@ -20,7 +24,7 @@ pub mod som;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub use windows::{parse_combo, spawn_shell, NativeShell, GLOBAL_ORDER};
+pub use windows::{parse_combo, spawn_shell, CameraTray, NativeShell, GLOBAL_ORDER};
 
 /// Fora do Windows não há DWM: tudo é no-op.
 #[cfg(not(windows))]
