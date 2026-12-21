@@ -25,11 +25,15 @@ fn sha(s: &str) -> String {
 }
 
 pub fn identity(connection: &Connection, remote: &ToolInfo) -> Entry {
-    let payload = json!({
+    let mut payload = json!({
         "config": connection.config.identidade_json(),
         "tool": {"name": remote.name, "description": remote.description, "inputSchema": remote.input_schema},
         "generation": connection.generation(),
     });
+    // a interface de MCP App entra na identidade (F19.04); sem ela, a revisão é a mesma de antes
+    if let Some(u) = orion_mcp::apps::ui_da_ferramenta(&remote.meta) {
+        payload["tool"]["ui"] = json!({"resourceUri": u.recurso, "model": u.modelo, "app": u.app});
+    }
     let revision = sha(&payload.to_string());
     let canonical = format!("mcp:{}:{}:{}", connection.config.id(), remote.name, revision);
     // Nome ASCII estável, ≤64; não depende de nome remoto bem-formado/sem colisão.
@@ -42,12 +46,14 @@ pub struct Catalog {
     pub registry: Arc<RwLock<ToolRegistry>>,
     pub policy: Arc<PolicyEngine>,
     pub entries: Arc<RwLock<HashMap<String, Entry>>>,
+    /// Ferramentas com interface de MCP App (nome local → recurso e visibilidade) (F19.04).
+    pub ui: Arc<RwLock<HashMap<String, orion_mcp::apps::UiFerramenta>>>,
     lock: tokio::sync::Mutex<()>,
 }
 
 impl Catalog {
     pub fn new(host: Arc<MCPHost>, registry: Arc<RwLock<ToolRegistry>>, policy: Arc<PolicyEngine>) -> Self {
-        Catalog { host, registry, policy, entries: Default::default(), lock: tokio::sync::Mutex::new(()) }
+        Catalog { host, registry, policy, entries: Default::default(), ui: Default::default(), lock: tokio::sync::Mutex::new(()) }
     }
 
     pub async fn reconnect(&self, connection_id: &str) -> Result<(), MCPError> {
@@ -63,7 +69,7 @@ impl Catalog {
         self.refresh_locked().await
     }
 
-    fn prepare(&self, connection: &Arc<Connection>, remotes: Vec<ToolInfo>) -> Result<Vec<(Entry, Tool, ToolSpec)>, MCPError> {
+    fn prepare(&self, connection: &Arc<Connection>, remotes: Vec<ToolInfo>) -> Result<Vec<Preparada>, MCPError> {
         let nomes: HashSet<&str> = remotes.iter().map(|t| t.name.as_str()).collect();
         if remotes.len() > 2048 || nomes.len() != remotes.len() {
             return Err(MCPError::new("catalog_invalid"));
@@ -75,19 +81,32 @@ impl Catalog {
                 return Err(MCPError::new("schema_too_large"));
             }
             let entry = identity(connection, remote);
+            let ui = orion_mcp::apps::ui_da_ferramenta(&remote.meta);
             let esquema = if remote.input_schema.get("type") == Some(&json!("object")) { remote.input_schema.clone() } else { json!({"type": "object", "properties": {}}) };
-            let (conn, nome, atual, entradas) = (connection.clone(), remote.name.clone(), entry.clone(), self.entries.clone());
+            let (conn, nome, atual, entradas, ui_tool) = (connection.clone(), remote.name.clone(), entry.clone(), self.entries.clone(), ui.clone());
             let descricao = format!("[{}/{}] {}", connection.label.read().clone(), remote.name, remote.description.clone().unwrap_or_default().chars().take(1000).collect::<String>());
             let tool = Tool::new(&entry.name, &descricao, esquema, move |args: Args| {
-                let (conn, nome, atual, entradas) = (conn.clone(), nome.clone(), atual.clone(), entradas.clone());
+                let (conn, nome, atual, entradas, ui_tool) = (conn.clone(), nome.clone(), atual.clone(), entradas.clone(), ui_tool.clone());
                 async move {
                     let revogada = conn.authorized.lock().clone().is_some_and(|f| !f()) || entradas.read().get(&atual.name) != Some(&atual);
                     if revogada {
                         return Err(ToolError::exec("MCPError", "origin_revoked"));
                     }
+                    let entrada = args.0.clone();
                     match conn.call(&nome, args.0).await {
                         Err(e) => Ok(json!({"ok": false, "codigo": e.code, "possibly_active": e.possibly_active, "origin": conn.config.id()})),
-                        Ok(r) => Ok(json!({"ok": !r.is_error, "origin": conn.config.id(), "structured": r.structured, "content": r.content})),
+                        Ok(r) => {
+                            let saida = json!({"ok": !r.is_error, "origin": conn.config.id(), "structured": r.structured, "content": r.content});
+                            // F19.04: a interface do MCP App vai para o chat; o modelo recebe só o id
+                            let (Some(u), Some(cliente)) = (ui_tool.as_ref(), conn.client()) else { return Ok(saida) };
+                            match crate::mcp_apps::montar(&cliente, crate::mcp_apps::Origem::Conexao { id: conn.config.id().into() }, u, &nome, &atual.name, &entrada, &r).await {
+                                Ok(i) => Ok(crate::mcp_apps::marcar(saida, &crate::mcp_apps::APPS.guardar(i).id)),
+                                Err(e) => {
+                                    tracing::warn!("MCP '{}': interface de '{nome}' não foi mostrada: {e}", conn.config.id());
+                                    Ok(saida)
+                                }
+                            }
+                        }
                     }
                 }
             })
@@ -103,13 +122,13 @@ impl Catalog {
                 scope: Some(connection.config.scope().into()),
                 ..ToolSpec::new(entry.name.clone(), risk)
             };
-            pending.push((entry, tool, spec));
+            pending.push(Preparada { entry, tool, spec, ui });
         }
         Ok(pending)
     }
 
     async fn refresh_locked(&self) -> Result<(), MCPError> {
-        let mut pending: Vec<(Entry, Tool, ToolSpec)> = vec![];
+        let mut pending: Vec<Preparada> = vec![];
         for c in self.host.list() {
             if c.state() != "connected" {
                 continue;
@@ -124,31 +143,52 @@ impl Catalog {
         {
             let reg = self.registry.read();
             let ent = self.entries.read();
-            if pending.iter().any(|(e, _, _)| reg.get(&e.name).is_some() && !ent.contains_key(&e.name)) {
+            if pending.iter().any(|p| reg.get(&p.entry.name).is_some() && !ent.contains_key(&p.entry.name)) {
                 return Err(MCPError::new("catalog_collision"));
             }
         }
-        let novos: HashSet<String> = pending.iter().map(|(e, _, _)| e.name.clone()).collect();
+        let novos: HashSet<String> = pending.iter().map(|p| p.entry.name.clone()).collect();
         let antigos: HashSet<String> = self.entries.read().keys().cloned().collect();
         let removidos: HashSet<String> = antigos.difference(&novos).cloned().collect();
         self.policy.approvals.invalidate_tools(&removidos);
         {
             let mut reg = self.registry.write();
             let mut ent = self.entries.write();
+            let mut uis = self.ui.write();
             for n in &antigos {
                 reg.unregister(n);
                 self.policy.unregister_tool(n);
             }
             ent.clear();
-            for (entry, tool, spec) in pending {
-                if reg.register(tool).is_err() {
+            uis.clear();
+            for Preparada { entry, tool, spec, ui } in pending {
+                // só do app (F19.04): fica na política e nas entradas, fora das ferramentas do modelo
+                let so_do_app = ui.as_ref().is_some_and(|u| !u.modelo);
+                if !so_do_app && reg.register(tool).is_err() {
                     continue;
                 }
                 let _ = self.policy.register_tool(spec, Some((20, 60)));
+                if let Some(u) = ui {
+                    uis.insert(entry.name.clone(), u);
+                }
                 ent.insert(entry.name.clone(), entry);
             }
         }
         Ok(())
+    }
+
+    /// Nome local da ferramenta `remota` da conexão que a interface pode chamar (F19.04): precisa estar
+    /// classificada por você (só então tem entrada) e visível ao app.
+    pub fn nome_para_app(&self, conexao: &str, remota: &str) -> Result<(String, Arc<Connection>), String> {
+        let nome = self.entries.read().values().find(|e| e.connection == conexao && e.remote_name == remota).map(|e| e.name.clone()).ok_or("ferramenta sem classe de risco nesta conexão")?;
+        if self.ui.read().get(&nome).is_some_and(|u| !u.app) {
+            return Err("a ferramenta não é visível à interface".into());
+        }
+        let c = self.host.get(conexao).ok_or("conexão desconhecida")?;
+        if c.authorized.lock().clone().is_some_and(|f| !f()) {
+            return Err("origem revogada".into());
+        }
+        Ok((nome, c))
     }
 
     /// Ferramentas atualmente expostas por uma conexão (id remoto → nome local, classe).
@@ -158,6 +198,14 @@ impl Catalog {
         v.sort_by_key(|x| x["remote_name"].as_str().unwrap_or("").to_string());
         v
     }
+}
+
+/// Uma ferramenta pronta para entrar no catálogo.
+struct Preparada {
+    entry: Entry,
+    tool: Tool,
+    spec: ToolSpec,
+    ui: Option<orion_mcp::apps::UiFerramenta>,
 }
 
 pub fn config_com_risco(c: &ConnectionConfig, nome: &str) -> Option<Risk> {

@@ -10,6 +10,7 @@
 //! - [`ui`]: ilha com Face ID, entrada, início, barra lateral e chat
 //! - [`efeitos`]: vidro fosco, brilho do grafo e corte de efeitos fora da tomada (F17)
 //! - [`ilha`]: com a ilha de desktop aberta, o Face ID vai para ela, que some com o Orion em foco
+//! - [`mcp_app`]: interface de MCP App no chat, isolada e sem rede (F19.04)
 
 pub mod host;
 pub mod arquivadas;
@@ -23,6 +24,7 @@ pub mod github;
 pub mod link;
 pub mod lista;
 pub mod maestro;
+pub mod mcp_app;
 pub mod model;
 pub mod overlays;
 pub mod palette;

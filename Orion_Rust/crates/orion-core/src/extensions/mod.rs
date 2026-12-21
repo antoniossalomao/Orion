@@ -14,4 +14,5 @@ pub mod archives;
 pub mod profiles;
 pub mod importar;
 pub mod catalogo;
+pub mod conectores;
 pub mod manager;
