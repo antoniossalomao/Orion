@@ -13,8 +13,8 @@
 - **Voz e visão locais:** palavra "Orion" e duas palmas (sempre locais; o instalador as liga e Configurações desliga), ditado por Whisper local, voz ao vivo, Face ID com YuNet e SFace, objetos e gestos na GPU.
 - **Sempre à mão:** bandeja, ilha de desktop no topo da tela, mini-janela, captura rápida e atalhos globais.
 - **Salvar do navegador:** a extensão do Orion para Chrome e Edge guarda a página aberta ou o texto selecionado na caixa de entrada do vault (veja [Extensão do navegador](#extensão-do-navegador)).
-- **Rotinas:** por frase, palmas, tecla, Telegram, horário (`gatilhos: [{tipo: horario, valor: "08:45"}]`) ou mudança numa pasta (`{tipo: pasta, valor: "~/Downloads"}`), sempre depois da sua concessão; o resultado chega como aviso no app e no Telegram.
-- **Canal do celular:** Telegram (texto, voz, foto e botões de aprovação, `/status`, `/nuvem`, `/briefing voz`), só para os IDs permitidos.
+- **Rotinas:** por frase, palmas, tecla, horário (`gatilhos: [{tipo: horario, valor: "08:45"}]`) ou mudança numa pasta (`{tipo: pasta, valor: "~/Downloads"}`), sempre depois da sua concessão; o resultado chega como aviso no app.
+- **Canal do celular:** o Telegram está desligado por enquanto (M3 adiada em 20/12/2026). Quando voltar: texto, voz, foto e botões de aprovação, `/status`, `/nuvem`, `/briefing voz`, só para os IDs permitidos.
 
 ## Guia das telas
 
@@ -48,7 +48,7 @@ A barra lateral traz Nova conversa, Memória e Maestro; o item **Mais** abre Bus
 
 **Configurações** (nove páginas em três grupos):
 
-- **Você:** Geral (idioma, aparência, conversa, estilo das respostas, avisos no Windows, som e Telegram), Conta (como o Orion te chama, foto, sair) e Privacidade (ferramentas, modo autônomo com senha, pastas confiáveis e bloqueadas, o que roda sem aprovação, o que nunca sai do computador, parada e dados).
+- **Você:** Geral (idioma, aparência, conversa, estilo das respostas, avisos no Windows e som), Conta (como o Orion te chama, foto, sair) e Privacidade (ferramentas, modo autônomo com senha, pastas confiáveis e bloqueadas, o que roda sem aprovação, o que nunca sai do computador, parada e dados).
 - **Orion:** Modelos (modelo padrão do chat, ordem das APIs gratuitas, chaves de API, modelo local e quanto tempo ele fica carregado), Uso (cotas das APIs e das assinaturas), Memória e fontes (vault, fatos, conversas, extensão do navegador e fontes como calendário, e-mail, repositórios e web) e Conectores e extensões (catálogo de conectores, servidores MCP, skills e automações).
 - **Este computador:** Voz e câmera (voz, palavra Orion, palmas, Face ID, presença) e Sistema (RAM em uso, janela, Maestro, atualizações e backup, avançado, sobre).
 

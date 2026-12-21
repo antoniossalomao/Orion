@@ -41,8 +41,8 @@ Legenda: **feito** (no código e conferido), **no código** (falta o aceite no W
 |---|---|---|---|
 | M0 e M1 | F00 a F10, R1 | V1: fundação, janela, segurança, gateway, agente, chat, vault, Configurações, projetos, painel e instalador | **No código.** Falta o aceite no Windows e o release assinado ([roadmap da V1](roadmap/v1.md)) |
 | M2 | F11 a F13 | Trabalho e código: terminal, diff por blocos, árvore de arquivos, GitHub no app, revisão antes do commit, agenda em linguagem natural, fila resiliente, gatilho de pasta, briefing com tempo, uso real das assinaturas e preempção | **No código** (a extensão do VS Code saiu do plano em 20/12/2026) |
-| M3 | F14 | Telegram e controle remoto | **Parcial.** Cliente, mensagens e cartões de aprovação existem; faltam PIN para comandos críticos, Wake-on-LAN e fila com o PC suspenso |
-| M4 | F15 | Voz | **Parcial.** Captura, palmas, AEC3, Whisper local e o VAD Silero (PR aberto, falta teste com microfone no Windows) existem; faltam a palavra "Orion" homologada, HUD, legendas e briefing em áudio |
+| M3 | F14 | Telegram e controle remoto | **Adiado (20/12/2026).** O Telegram está desligado: o bot não sobe e a janela não mostra as opções dele; o código fica, e religar é trocar `TELEGRAM_LIGADO` para `true` em `orion-core/src/channels/mod.rs` e `orion-ui/src/lib.rs`. Antes, cliente, mensagens e cartões de aprovação existiam; faltavam PIN para comandos críticos, Wake-on-LAN e fila com o PC suspenso |
+| M4 | F15 | Voz | **Parcial.** Captura, palmas, AEC3, Whisper local e o VAD Silero (falta teste com microfone no Windows) existem; faltam a palavra "Orion" homologada, HUD, legendas e briefing em áudio |
 | M5 | F16 e F17 | Grafo da memória e efeitos | **No código.** Feito com WebGPU da WebView2, não com o crate `wgpu` (a janela é Dioxus), e física por grade com hash em vez de Barnes-Hut (a repulsão tem corte curto). Brilho dos nós, vidro e corte fora da tomada entraram; o brilho nas estrelas do céu ficou de fora |
 | M6 | F18 | Câmera e visão | **Parcial.** Câmera, rosto e gestos existem; faltam "onde eu deixei?", presença física e o painel de privacidade da câmera |
 | M7 | F19 | Extensões e MCP | **Parcial.** Cliente e servidor MCP feitos; sandbox de plugins WASM (F19.03) no código, ainda fora do fluxo de instalação; extensão de navegador para o vault (F19.07), o Orion como servidor de contexto do Claude Code, Cursor e Zed (F19.06), MCP Apps e catálogo de conectores (F19.04, F19.05) no código; falta o aceite no Windows; Slack e Notion esperam OAuth na janela |
@@ -81,7 +81,7 @@ A lista antiga, de outubro, ficou em [historico/auditoria-2026-10.md](historico/
 Ordem combinada depois da V1 ([registro de decisões](decisoes/registro.md)):
 
 1. Aceite no Windows do que entrou de 11 a 17/12/2026 (M2, M5, F20, F25.06).
-2. **F14 (M3):** PIN para comandos críticos do Telegram, Wake-on-LAN e fila com o PC suspenso. Explicada ao Antônio em 17/12/2026, aguarda o sim dele.
+2. **F14 (M3):** adiada pelo Antônio em 20/12/2026, com o Telegram desligado até ele pedir de volta.
 3. Adiados: #111 (proteção da `main`), D05 e o plano de corte do PC antigo.
 
 ## Mapa da documentação

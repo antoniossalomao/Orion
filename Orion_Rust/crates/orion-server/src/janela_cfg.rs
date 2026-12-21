@@ -1051,6 +1051,21 @@ mod tests {
     }
 
     #[test]
+    fn telegram_liga_e_desliga_junto_no_nucleo_e_na_janela() {
+        // M3 adiada: o bot (núcleo) e as opções dele (janela) usam chaves separadas; trocar só uma deixaria
+        // o bot rodando sem tela para configurar, ou a tela mostrando um bot que não sobe
+        assert_eq!(orion_core::channels::TELEGRAM_LIGADO, orion_settings::model::TELEGRAM_LIGADO);
+        let chaves: Vec<&str> = orion_settings::model::pages()
+            .flat_map(|p| p.sections.iter().flat_map(|s| s.items.iter()))
+            .filter_map(|i| match i {
+                orion_settings::model::Item::Row { ctl: orion_settings::model::Ctl::Switch(k, _), .. } => Some(*k),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(chaves.contains(&"auto.telegram"), orion_core::channels::TELEGRAM_LIGADO);
+    }
+
+    #[test]
     fn interruptores_de_recurso_viram_preferencias() {
         let saved = json!({"briefing_at":"","research_at":"02:00","presence_enabled":false,"camera_watch":true,"camera":true,"telegram_enabled":true});
         let p = patch_recurso("auto.briefing", true, &saved).unwrap();
