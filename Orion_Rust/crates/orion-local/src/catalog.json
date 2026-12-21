@@ -118,6 +118,20 @@
     "extracted_bytes": 18527776
   },
   {
+    "id": "silero-vad",
+    "name": "Silero VAD 6.3 (detector de fala)",
+    "kind": "vad",
+    "repository": "snakers4/silero-vad",
+    "revision": "6.3",
+    "filename": "silero_vad.onnx",
+    "sha256": "4ac390372ab796e13051684f3f61bb87e2ee49ed947626285f4d55a19e6a3b90",
+    "bytes": 7169709,
+    "url": "https://files.pythonhosted.org/packages/45/e4/5b8e7edbd7dd64c56a5f2b6794cef3479a9cf6953cd369386a94e5a45f21/silero_vad-6.3-py3-none-any.whl",
+    "extract": "silero_vad/data/silero_vad.onnx",
+    "extracted_sha256": "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31",
+    "extracted_bytes": 2204103
+  },
+  {
     "id": "mediapipe-palm-detection",
     "name": "MediaPipe palm detection (OpenCV Zoo)",
     "kind": "gestures",

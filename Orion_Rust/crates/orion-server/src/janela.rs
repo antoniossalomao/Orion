@@ -202,6 +202,9 @@ impl Janela {
                 if let Some(r) = self.github_op(other, &arg).await {
                     return r;
                 }
+                if let Some(r) = self.web_op(other, &arg).await {
+                    return r;
+                }
                 // avisos sem efeito aqui (`fechar`); a janela mostra o aviso por conta própria
                 self.extra(other, &arg).await.unwrap_or(Ok(Value::Null))
             }
@@ -343,7 +346,7 @@ impl Janela {
     }
 
     /// Garante a conversa real (cria quando a interface ainda tem `novo-N`). O `/chat` recebe o id e ativa a sessão na mesma chamada.
-    async fn conversa_real(&self, conv: &str) -> Result<String, String> {
+    pub(crate) async fn conversa_real(&self, conv: &str) -> Result<String, String> {
         self.conversa_real_em(conv, None).await
     }
 
@@ -532,6 +535,11 @@ impl Janela {
         if saved.is_object() {
             v.insert("voice.wake".into(), json!(saved["wake_enabled"].as_bool().unwrap_or(false)));
             v.insert("voice.claps".into(), json!(saved["clap_enabled"].as_bool().unwrap_or(false)));
+            // F15.07, F15.08: barra de voz e legendas (as duas telas começam ligadas; a legenda em si é opt-in)
+            v.insert("voice.hud".into(), json!(saved["voice_hud"].as_bool().unwrap_or(true)));
+            v.insert("sub.on".into(), json!(saved["subtitles"].as_bool().unwrap_or(false)));
+            v.insert("sub.overlay".into(), json!(saved["subtitle_overlay"].as_bool().unwrap_or(true)));
+            v.insert("sub.translate".into(), json!(saved["subtitle_translate"].as_bool().unwrap_or(false)));
             v.insert("mem.sync".into(), json!(saved["vault_sync"].as_bool().unwrap_or(false)));
             v.insert("reu.detect".into(), json!(saved["meetings"].as_bool().unwrap_or(false)));
             crate::janela_cfg::valores_recurso(&saved, &mut v);
@@ -601,9 +609,10 @@ impl Janela {
             }
             Plano::Runtime(campo) => {
                 // REGRAS.md: o clique é o pedido; palavra de ativação e palmas pedem o microfone ligado junto
+                // (a barra de voz e as legendas não: nenhuma delas liga a voz do Orion)
                 let mut patch = Map::new();
                 patch.insert(campo.into(), json!(on));
-                if on && !["vault_sync", "browser_bridge", "meetings"].contains(&campo) {
+                if on && !["vault_sync", "browser_bridge", "meetings", "voice_hud", "subtitles", "subtitle_overlay", "subtitle_translate"].contains(&campo) {
                     patch.insert("voice_enabled".into(), json!(true));
                 }
                 return self.preferencias(Value::Object(patch)).await;
@@ -931,6 +940,10 @@ fn plano_cfg(key: &str) -> Plano {
         "cam.allowed" => Plano::CameraChave,
         "voice.wake" => Plano::Runtime("wake_enabled"),
         "voice.claps" => Plano::Runtime("clap_enabled"),
+        "voice.hud" => Plano::Runtime("voice_hud"),
+        "sub.on" => Plano::Runtime("subtitles"),
+        "sub.overlay" => Plano::Runtime("subtitle_overlay"),
+        "sub.translate" => Plano::Runtime("subtitle_translate"),
         "mem.sync" => Plano::Runtime("vault_sync"),
         "nav.ponte" => Plano::Runtime("browser_bridge"),
         "reu.detect" => Plano::Runtime("meetings"),
@@ -1256,6 +1269,9 @@ mod tests {
         assert_eq!(plano_cfg("lang"), Plano::Idioma);
         assert_eq!(plano_cfg("tools.2"), Plano::Ferramenta(2));
         assert_eq!(plano_cfg("voice.wake"), Plano::Runtime("wake_enabled"));
+        assert_eq!(plano_cfg("voice.hud"), Plano::Runtime("voice_hud"));
+        assert_eq!(plano_cfg("sub.on"), Plano::Runtime("subtitles"));
+        assert_eq!(plano_cfg("sub.translate"), Plano::Runtime("subtitle_translate"));
         assert_eq!(plano_cfg("src.repos"), Plano::Fonte("repo"));
         assert_eq!(plano_cfg("mem.facts"), Plano::Fonte("facts"));
         assert_eq!(plano_cfg("src.vault"), Plano::Fonte("vault"));

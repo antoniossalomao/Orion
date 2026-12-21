@@ -85,7 +85,7 @@ Três ideias guiam o projeto:
     </td>
     <td valign="top">
       <h3>📱 Sempre à mão</h3>
-      Bandeja, ilha de desktop no topo da tela, mini-janela, captura rápida, atalhos globais e um canal no Telegram com texto, voz, foto e botões de aprovação.
+      Bandeja, ilha de desktop no topo da tela, mini-janela, captura rápida, atalhos globais. O canal no Telegram está desligado por enquanto (M3 adiada).
     </td>
   </tr>
 </table>
@@ -175,7 +175,7 @@ Detalhes em [docs/ARQUITETURA.md](docs/ARQUITETURA.md).
 |---|---|---|
 | **M0 e M1** | V1: janela, segurança, chat, memória, instalador | ✅ no código · aceite no Windows e release pendentes |
 | **M2** | Terminal, diff, GitHub, rotinas, cotas | ✅ no código · aceite no Windows pendente |
-| **M3** | Telegram e controle remoto | 🟡 parcial |
+| **M3** | Telegram e controle remoto | ⏸️ adiado · Telegram desligado |
 | **M4** | Voz completa | 🟡 parcial |
 | **M5** | Grafo da memória na GPU e efeitos | ✅ no código, via WebGPU |
 | **M6** | Câmera e visão espacial | 🟡 parcial |

@@ -28,7 +28,8 @@ pub struct LegendaError(pub String);
 
 pub type TranscritorPcm = Arc<dyn Fn(&[u8]) -> String + Send + Sync>;
 
-pub fn criar_transcritor(modelo: &str) -> Result<TranscritorPcm, LegendaError> {
+/// Com `traduzir`, o Whisper escreve em inglês o que ouviu em qualquer idioma (F15.08), sem sair do computador.
+pub fn criar_transcritor(modelo: &str, traduzir: bool) -> Result<TranscritorPcm, LegendaError> {
     let m = modelo.trim();
     if m.is_empty() {
         return Err(LegendaError("defina ORION_SUBTITLE_MODEL (pasta Vosk ou modelo Whisper)".into()));
@@ -44,7 +45,7 @@ pub fn criar_transcritor(modelo: &str) -> Result<TranscritorPcm, LegendaError> {
         Ok(Arc::new(move|pcm:&[u8]|{
             let mut guard=model.lock();
             if guard.is_none(){match orion_voice::LocalWhisper::load(&p,false){Ok(m)=>*guard=Some(m),Err(_)=>return String::new()}}
-            guard.as_ref().unwrap().transcribe(pcm_para_wav(pcm,RATE)).unwrap_or_default()
+            guard.as_ref().unwrap().transcribe_with(pcm_para_wav(pcm,RATE),traduzir).unwrap_or_default()
         }))
     }
     #[cfg(not(windows))]
@@ -58,16 +59,20 @@ pub fn criar_transcritor(modelo: &str) -> Result<TranscritorPcm, LegendaError> {
         if std::fs::write(&tmp, wav).is_err() {
             return String::new();
         }
+        let mut argv = vec![
+            cli.to_string_lossy().into_owned(),
+            "-m".into(),
+            p.to_string_lossy().into_owned(),
+            "-f".into(),
+            tmp.to_string_lossy().into_owned(),
+            "-nt".into(),
+            "-np".into(),
+        ];
+        if traduzir {
+            argv.extend(["-l".into(), "auto".into(), "-tr".into()]);
+        }
         let r = crate::util::rodar(
-            &[
-                cli.to_string_lossy().into_owned(),
-                "-m".into(),
-                p.to_string_lossy().into_owned(),
-                "-f".into(),
-                tmp.to_string_lossy().into_owned(),
-                "-nt".into(),
-                "-np".into(),
-            ],
+            &argv,
             None,
             std::time::Duration::from_secs(15),
             Some(env_limpo()),
@@ -104,6 +109,8 @@ fn argv_captura_audio(dispositivo: &str) -> Option<Vec<String>> {
 pub struct Legenda {
     pub transcrever: TranscritorPcm,
     pub limiar_rms: f64,
+    /// A legenda sai em inglês (F15.08); só informa a tela.
+    pub traduzindo: bool,
     linhas: Mutex<VecDeque<Value>>,
     pub rodando: AtomicBool,
 }
@@ -113,6 +120,7 @@ impl Legenda {
         Self {
             transcrever,
             limiar_rms,
+            traduzindo: false,
             linhas: Mutex::new(VecDeque::with_capacity(MAX_LINHAS)),
             rodando: AtomicBool::new(false),
         }
@@ -143,7 +151,7 @@ impl Legenda {
     pub fn estado(&self) -> Value {
         let g = self.linhas.lock();
         let v: Vec<Value> = g.iter().cloned().collect();
-        json!({"ativa": self.rodando.load(Ordering::SeqCst), "linhas": v})
+        json!({"ativa": self.rodando.load(Ordering::SeqCst), "traduzindo": self.traduzindo, "linhas": v})
     }
 
     pub fn limpar(&self) {

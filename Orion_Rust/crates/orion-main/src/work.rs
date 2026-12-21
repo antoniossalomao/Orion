@@ -356,7 +356,10 @@ pub fn Approvals(link: Link, en: bool, on_open_conv: EventHandler<(String, Strin
                         }
                     }
                 }
-                p { class: "wk-tg", {wk_icon("send")} {tr(en, "As mesmas pendências chegam no Telegram, com botões, só para o seu ID", "The same items arrive on Telegram, with buttons, only for your ID")} }
+                // M3 adiada: a linha do Telegram só aparece com ele ligado (orion_ui::TELEGRAM_LIGADO)
+                if orion_ui::TELEGRAM_LIGADO {
+                    p { class: "wk-tg", {wk_icon("send")} {tr(en, "As mesmas pendências chegam no Telegram, com botões, só para o seu ID", "The same items arrive on Telegram, with buttons, only for your ID")} }
+                }
                 h3 { class: "wk-h3", {tr(en, "Histórico de atividade", "Activity history")} }
                 div { class: "wk-seg", for (i, t) in tabs.iter().enumerate() { button { key: "{i}", class: if *filter.read() == i { "on" } else { "" }, onclick: move |_| filter.set(i), "{t}" } } }
                 if shown.is_empty() {
@@ -573,7 +576,7 @@ pub fn Routines(link: Link, en: bool) -> Element {
                         input { class: "wk-inp", placeholder: tr(en, "Nome", "Name"), value: "{name}", disabled: *busy.read(), oninput: move |e| name.set(e.value()) }
                         input { class: "wk-inp", placeholder: tr(en, "Quando (ex.: todo dia, 08:45)", "When (e.g. every day, 08:45)"), value: "{when}", disabled: *busy.read(), oninput: move |e| when.set(e.value()) }
                         input { class: "wk-inp", placeholder: tr(en, "O que o Orion deve fazer", "What Orion should do"), value: "{prompt}", disabled: *busy.read(), oninput: move |e| prompt.set(e.value()) }
-                        input { class: "wk-inp", placeholder: tr(en, "Saída (Conversa, Telegram, nota no vault)", "Output (Chat, Telegram, vault note)"), value: "{out}", disabled: *busy.read(), oninput: move |e| out.set(e.value()) }
+                        input { class: "wk-inp", placeholder: if orion_ui::TELEGRAM_LIGADO { tr(en, "Saída (Conversa, Telegram, nota no vault)", "Output (Chat, Telegram, vault note)") } else { tr(en, "Saída (Conversa ou nota no vault)", "Output (Chat or vault note)") }, value: "{out}", disabled: *busy.read(), oninput: move |e| out.set(e.value()) }
                         if !err.read().is_empty() { p { class: "wk-bad", "{err}" } }
                         div { class: "wk-acts",
                             button { class: "wk-btn wk-primary", disabled: *busy.read(), onclick: create, {if *busy.read() { tr(en, "Criando…", "Creating…") } else { tr(en, "Criar rotina", "Create routine") }} }

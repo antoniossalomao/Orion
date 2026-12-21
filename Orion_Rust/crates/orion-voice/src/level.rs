@@ -1,7 +1,9 @@
 //! Nível do som que o Orion está falando, em faixas de frequência, para a esfera reagir à voz.
 //! Calculado fora do callback de áudio (que não pode alocar nem esperar): uma thread leve lê a
 //! posição tocada e mede a janela atual. Só o número sai daqui; o áudio nunca é guardado.
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::OnceLock;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const BANDS: usize = 8;
 /// Centros das faixas em Hz (escala aproximadamente logarítmica até perto de 8 kHz).
@@ -25,6 +27,102 @@ pub(crate) fn publish(v: Option<[f32; BANDS]>) {
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn has_sink() -> bool {
     SINK.get().is_some()
+}
+
+// ---- F15.07: nível do microfone para a barra de voz flutuante ----
+// Só números: a faixa de frequência e quando foi medida. O áudio continua só no quadro atual
+// (REGRAS.md: voz por clique é canal do agente; aprovar nunca é por voz).
+
+static MIC_WANTED: AtomicBool = AtomicBool::new(false);
+static MIC_BANDS: [AtomicU32; BANDS] = [const { AtomicU32::new(0) }; BANDS];
+static MIC_AT_MS: AtomicU64 = AtomicU64::new(0);
+static OUT_BANDS: [AtomicU32; BANDS] = [const { AtomicU32::new(0) }; BANDS];
+static OUT_AT_MS: AtomicU64 = AtomicU64::new(0);
+/// Mais velho que isto, o nível não vale (microfone fechou ou a fala acabou).
+const STALE_MS: u64 = 400;
+
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+fn store(target: &[AtomicU32; BANDS], at: &AtomicU64, v: &[f32; BANDS]) {
+    for (slot, x) in target.iter().zip(v) {
+        slot.store(x.to_bits(), Ordering::Relaxed);
+    }
+    at.store(now_ms(), Ordering::Relaxed);
+}
+
+fn load(target: &[AtomicU32; BANDS], at: &AtomicU64) -> Option<[f32; BANDS]> {
+    let t = at.load(Ordering::Relaxed);
+    if t == 0 || now_ms().saturating_sub(t) > STALE_MS {
+        return None;
+    }
+    let mut out = [0.0f32; BANDS];
+    for (o, slot) in out.iter_mut().zip(target) {
+        *o = f32::from_bits(slot.load(Ordering::Relaxed));
+    }
+    Some(out)
+}
+
+/// Liga ou desliga a medição do microfone. Desligada (padrão), quem lê o microfone não gasta nada a mais.
+pub fn want_mic_level(on: bool) {
+    MIC_WANTED.store(on, Ordering::Relaxed);
+    if !on {
+        MIC_AT_MS.store(0, Ordering::Relaxed);
+    }
+}
+
+pub fn mic_level_wanted() -> bool {
+    MIC_WANTED.load(Ordering::Relaxed)
+}
+
+/// Mede um quadro PCM int16 mono 16 kHz que acabou de sair do microfone (só com a medição ligada).
+pub fn publish_mic_frame(pcm: &[u8]) {
+    if !mic_level_wanted() || pcm.len() < 128 {
+        return;
+    }
+    let samples: Vec<f32> = pcm.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).collect();
+    store(&MIC_BANDS, &MIC_AT_MS, &measure(&samples, samples.len(), crate::RATE));
+}
+
+/// Último nível do microfone, se for recente.
+pub fn mic_level() -> Option<[f32; BANDS]> {
+    load(&MIC_BANDS, &MIC_AT_MS)
+}
+
+/// Guarda o nível da fala do Orion (ligado com [`on_level`]); `None` zera.
+pub fn store_output(v: Option<[f32; BANDS]>) {
+    match v {
+        Some(b) => store(&OUT_BANDS, &OUT_AT_MS, &b),
+        None => OUT_AT_MS.store(0, Ordering::Relaxed),
+    }
+}
+
+/// Último nível da fala do Orion, se for recente.
+pub fn output_level() -> Option<[f32; BANDS]> {
+    load(&OUT_BANDS, &OUT_AT_MS)
+}
+
+// ---- F15.07: fase do turno pela palavra de ativação, para a barra de voz aparecer também nele ----
+static WAKE_TURN: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+const TURNS: [&str; 5] = ["", "recording", "transcribing", "thinking", "speaking"];
+
+/// Fase do turno pela palavra "Orion": `recording`, `transcribing`, `thinking`, `speaking` ou vazio.
+pub fn set_wake_turn(status: &str) {
+    let code = TURNS.iter().position(|t| *t == status).unwrap_or(0) as u8;
+    WAKE_TURN.store(code, Ordering::Relaxed);
+}
+
+pub fn wake_turn() -> &'static str {
+    TURNS.get(WAKE_TURN.load(Ordering::Relaxed) as usize).copied().unwrap_or("")
+}
+
+/// Volta a fase do turno a vazio quando sai de escopo (inclusive nos `return` do meio do turno).
+pub struct WakeTurnGuard;
+impl Drop for WakeTurnGuard {
+    fn drop(&mut self) {
+        set_wake_turn("");
+    }
 }
 
 /// Energia de cada faixa na janela que termina em `fim` (Goertzel: barato e sem FFT).
@@ -69,6 +167,33 @@ mod tests {
         let maior = v.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).unwrap().0;
         assert_eq!(maior, 4, "1200 Hz é a quinta faixa: {v:?}");
         assert!(v.iter().all(|x| (0.0..=4.0).contains(x)));
+    }
+
+    #[test]
+    fn microfone_so_mede_quando_pedido_e_esquece_ao_desligar() {
+        let quadro: Vec<u8> = seno(450.0, 16_000, 512).iter().flat_map(|x| ((x * 12_000.0) as i16).to_le_bytes()).collect();
+        want_mic_level(false);
+        publish_mic_frame(&quadro);
+        assert_eq!(mic_level(), None, "desligada, nada é medido");
+        want_mic_level(true);
+        publish_mic_frame(&quadro);
+        let v = mic_level().expect("nível recente");
+        assert!(v[2] > v[7], "450 Hz acende a terceira faixa: {v:?}");
+        want_mic_level(false);
+        assert_eq!(mic_level(), None);
+    }
+
+    #[test]
+    fn fase_do_turno_pela_palavra() {
+        {
+            let _g = WakeTurnGuard;
+            set_wake_turn("thinking");
+            assert_eq!(wake_turn(), "thinking");
+            set_wake_turn("desconhecida");
+            assert_eq!(wake_turn(), "");
+            set_wake_turn("speaking");
+        }
+        assert_eq!(wake_turn(), "", "o guarda zera ao sair");
     }
 
     #[test]

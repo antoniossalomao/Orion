@@ -21,8 +21,10 @@ pub mod integracoes;
 pub mod memoria;
 pub mod modelos;
 pub mod ponte;
+pub mod study;
 pub mod vida;
 pub mod voz;
+pub mod web;
 pub mod workspace;
 pub mod resources;
 pub mod reunioes;
@@ -132,6 +134,17 @@ pub fn router(st: Estado) -> Router {
         .route("/aprendizado/rodar", post(aprendizado_rodar))
         .route("/aprendizado/voltar", post(aprendizado_voltar))
         .route("/aprendizado/ligado", axum::routing::put(aprendizado_ligar))
+        // F24: estudo (FSRS, cartões, lacunas e modo tutor)
+        .route("/estudo", get(study::resumo))
+        .route("/estudo/revisar", post(study::revisar))
+        .route("/estudo/cartoes", get(study::cartoes).post(study::criar))
+        .route("/estudo/cartoes/:id", axum::routing::patch(study::editar).delete(study::apagar))
+        .route("/estudo/cartoes/:id/suspender", post(study::suspender))
+        .route("/estudo/notas", get(study::notas))
+        .route("/estudo/gerar", post(study::gerar))
+        .route("/estudo/salvar", post(study::salvar))
+        .route("/estudo/lacunas", get(study::lacunas))
+        .route("/estudo/tutor", post(study::tutor_cmd))
         .route("/automelhoria", get(automelhoria::listar))
         .route("/automelhoria/ligar", post(automelhoria::ligar))
         .route("/automelhoria/prs", post(automelhoria::prs))
@@ -215,6 +228,17 @@ pub fn router(st: Estado) -> Router {
         .route("/captura/:id", delete(desfazer_captura))
         .route("/ler-depois", get(ler_depois_listar).post(ler_depois_adicionar))
         .route("/ler-depois/:id", delete(ler_depois_descartar))
+        // F21.02 a F21.04: pesquisa profunda, painel ao vivo do navegador guiado e monitores de páginas
+        .route("/web", get(web::estado))
+        .route("/web/pesquisas", post(web::pesquisa_nova))
+        .route("/web/pesquisas/:id", get(web::pesquisa_ver))
+        .route("/web/pesquisas/:id/cancelar", post(web::pesquisa_cancelar))
+        .route("/web/notas", get(web::notas_markdown))
+        .route("/web/notas/limpar", post(web::notas_limpar))
+        .route("/web/monitores", post(web::monitor_novo))
+        .route("/web/monitores/:id", delete(web::monitor_remover))
+        .route("/web/monitores/:id/verificar", post(web::monitor_verificar))
+        .route("/web/monitores/:id/ligar", post(web::monitor_ligar))
         .route("/area-transferencia", get(ver_area).post(guardar_area).delete(limpar_area))
         .route("/comandos", get(ver_comandos).delete(limpar_comandos))
         .route("/comandos/importar", post(importar_comandos))
@@ -288,6 +312,7 @@ pub fn router(st: Estado) -> Router {
         .route("/modelos-locais", get(modelos::listar))
         .route("/modelos-locais/:id", delete(modelos::remover))
         .route("/modelos-locais/visao/baixar", post(modelos::baixar_visao))
+        .route("/modelos-locais/vad/baixar", post(modelos::baixar_vad))
         .route("/modelos-locais/:id/baixar", post(modelos::baixar))
         .route("/modelos-locais/:id/pausar", post(modelos::pausar))
         .route("/modelos-locais/:id/testar", post(modelos::testar))

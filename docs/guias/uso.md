@@ -13,12 +13,12 @@
 - **Voz e visão locais:** palavra "Orion" e duas palmas (sempre locais; o instalador as liga e Configurações desliga), ditado por Whisper local, voz ao vivo, Face ID com YuNet e SFace, objetos e gestos na GPU.
 - **Sempre à mão:** bandeja, ilha de desktop no topo da tela, mini-janela, captura rápida e atalhos globais.
 - **Salvar do navegador:** a extensão do Orion para Chrome e Edge guarda a página aberta ou o texto selecionado na caixa de entrada do vault (veja [Extensão do navegador](#extensão-do-navegador)).
-- **Rotinas:** por frase, palmas, tecla, Telegram, horário (`gatilhos: [{tipo: horario, valor: "08:45"}]`) ou mudança numa pasta (`{tipo: pasta, valor: "~/Downloads"}`), sempre depois da sua concessão; o resultado chega como aviso no app e no Telegram.
-- **Canal do celular:** Telegram (texto, voz, foto e botões de aprovação, `/status`, `/nuvem`, `/briefing voz`), só para os IDs permitidos.
+- **Rotinas:** por frase, palmas, tecla, horário (`gatilhos: [{tipo: horario, valor: "08:45"}]`) ou mudança numa pasta (`{tipo: pasta, valor: "~/Downloads"}`), sempre depois da sua concessão; o resultado chega como aviso no app.
+- **Canal do celular:** o Telegram está desligado por enquanto (M3 adiada em 20/12/2026). Quando voltar: texto, voz, foto e botões de aprovação, `/status`, `/nuvem`, `/briefing voz`, só para os IDs permitidos.
 
 ## Guia das telas
 
-A barra lateral traz Nova conversa, Memória e Maestro; o item **Mais** abre Buscar (Ctrl K), Aprovações, Projetos, Rotinas, Segundo plano, Conhecimento e Arquivadas. Abaixo ficam seus projetos (clique para abrir uma conversa nele) e as conversas recentes (Fixadas, Hoje, Ontem, Mais antigos). O menu da conta, no rodapé, abre Configurações (Ctrl ,), Privacidade e autonomia, Atalhos e Sair.
+A barra lateral traz Nova conversa, Memória e Maestro; o item **Mais** abre Buscar (Ctrl K), Aprovações, Projetos, Rotinas, Segundo plano, Web, Conhecimento e Arquivadas. Abaixo ficam seus projetos (clique para abrir uma conversa nele) e as conversas recentes (Fixadas, Hoje, Ontem, Mais antigos). O menu da conta, no rodapé, abre Configurações (Ctrl ,), Privacidade e autonomia, Atalhos e Sair.
 
 | Tela | Para que serve |
 |---|---|
@@ -30,6 +30,7 @@ A barra lateral traz Nova conversa, Memória e Maestro; o item **Mais** abre Bus
 | **Rotinas** | Rotinas com horário: rodar agora, ligar, desligar e criar. Arquivo editado perde a concessão anterior até ser revisto. |
 | **Maestro** | Canvas infinito com espaços, chats, notas, páginas e molduras. A saída de um chat só entra em outro por clique na seta, como dado. Peça uma missão e o Maestro monta as subtarefas, que você aprova antes de rodar. Ctrl+roda dá zoom; arrastar o vazio move. |
 | **Segundo plano** | Missões do Maestro e tarefas longas na nuvem (CLIs oficiais): acompanhar, aprovar, cancelar, trazer o resultado ou descartar. |
+| **Web** | Três abas. **Pesquisa profunda:** um tema e a profundidade (6, 12 ou 20 páginas); o Orion busca, lê, segue os links que importam e escreve um dossiê com fontes em `Pesquisas/` no vault; acompanhe, cancele e leia o dossiê ali. **Navegador ao vivo:** a página que o navegador guiado está vendo, os passos e as notas (Copiar, Limpar). **Monitores:** páginas vigiadas (endereço, intervalo e trecho opcional); quando o texto muda, chega um aviso. Precisa das Ferramentas da web. |
 | **Conhecimento** | Fatos que o Orion aprendeu, agrupados e com a fonte. Editar ou esquecer muda a nota no vault. |
 | **Arquivadas** | Conversas arquivadas a pedido: desarquivar devolve à lista; apagar é de vez. |
 
@@ -49,7 +50,7 @@ A barra lateral traz Nova conversa, Memória e Maestro; o item **Mais** abre Bus
 
 **Configurações** (nove páginas em três grupos):
 
-- **Você:** Geral (idioma, aparência, conversa, estilo das respostas, avisos no Windows, som e Telegram), Conta (como o Orion te chama, foto, sair) e Privacidade (ferramentas, modo autônomo com senha, pastas confiáveis e bloqueadas, o que roda sem aprovação, o que nunca sai do computador, parada e dados).
+- **Você:** Geral (idioma, aparência, conversa, estilo das respostas, avisos no Windows e som), Conta (como o Orion te chama, foto, sair) e Privacidade (ferramentas, modo autônomo com senha, pastas confiáveis e bloqueadas, o que roda sem aprovação, o que nunca sai do computador, parada e dados).
 - **Orion:** Modelos (modelo padrão do chat, ordem das APIs gratuitas, chaves de API, modelo local e quanto tempo ele fica carregado), Uso (cotas das APIs e das assinaturas), Memória e fontes (vault, fatos, conversas, extensão do navegador e fontes como calendário, e-mail, repositórios e web) e Conectores e extensões (catálogo de conectores, servidores MCP, skills e automações).
 - **Este computador:** Voz e câmera (voz, palavra Orion, palmas, Face ID, presença) e Sistema (RAM em uso, janela, Maestro, atualizações e backup, avançado, sobre).
 

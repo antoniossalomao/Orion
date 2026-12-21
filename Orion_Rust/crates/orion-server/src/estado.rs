@@ -90,6 +90,10 @@ pub struct AppState {
     /// `None` sem mcp.json, sem servidor habilitado ou sem gateway.
     pub mcp: Option<Arc<orion_core::mcp_client::McpManager>>,
     pub ler_depois: Arc<orion_core::ler_depois::LerDepois>,
+    /// F21.02: pesquisa profunda (lê páginas e escreve o dossiê no vault). Só sai com as Ferramentas da web.
+    pub pesquisa_profunda: Arc<orion_core::pesquisa_profunda::PesquisaProfunda>,
+    /// F21.04: monitores de páginas (o laço `vigia_de_paginas` lê e avisa).
+    pub monitores_web: Arc<orion_core::monitores_web::MonitoresWeb>,
     pub desfazer: orion_core::captura_rapida::Desfazer,
     pub export_credentials: Arc<orion_core::export_credentials::ExportCredentials>,
     pub export: Arc<orion_core::mcp_export::Export>,
@@ -100,6 +104,8 @@ pub struct AppState {
     /// `None` sem token, sem usuários ou sem gateway.
     pub telegram: Option<Arc<orion_core::channels::telegram::TelegramChannel>>,
     pub financas: Arc<orion_core::vida::Financas>,
+    /// Estudo (F24): cartões, revisões com FSRS e o modo tutor por conversa. Tudo local.
+    pub study: Arc<orion_core::study::Study>,
     pub precos: Arc<orion_core::vida::Precos>,
     pub foco: Arc<orion_core::vida::Foco>,
     pub vida_canal: Arc<orion_core::vida::VidaCanal>,
@@ -390,7 +396,7 @@ fn discover_stt_model(settings: &Settings) -> Option<std::path::PathBuf> {
 }
 
 #[cfg(windows)]
-fn discover_model(settings: &Settings, kind: &str) -> Option<std::path::PathBuf> {
+pub(crate) fn discover_model(settings: &Settings, kind: &str) -> Option<std::path::PathBuf> {
     let mut dirs = vec![settings.data_dir.join("modelos")];
     if let Some(d) = settings.local_model_path.as_ref().and_then(|p| p.parent()) {
         dirs.push(d.to_path_buf());
@@ -406,7 +412,8 @@ fn discover_model(settings: &Settings, kind: &str) -> Option<std::path::PathBuf>
     for artifact in orion_local::catalog::all().into_iter().filter(|a| a.kind == kind) {
         for dir in &dirs {
             let path = dir.join(&artifact.filename);
-            if path.metadata().is_ok_and(|m| m.len() == artifact.bytes) {
+            // pacote extraído (Silero, de dentro do wheel) tem o tamanho do arquivo final, não o do pacote
+            if path.metadata().is_ok_and(|m| m.len() == artifact.final_digest().1) {
                 return Some(path);
             }
         }
@@ -868,6 +875,17 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         let _ = aprendizado.set_ligado(false);
     }
     aprendizado.carregar();
+    // F21.02 e F21.04: construir não faz chamada de rede; as rotas e o laço conferem as Ferramentas da web
+    // e o pânico na hora, e as ferramentas do agente ficam no grupo da web (opt-in)
+    let pesquisa_profunda = Arc::new(orion_core::pesquisa_profunda::PesquisaProfunda::new(
+        gateway.clone().map(|g| g as Arc<dyn orion_core::memory::Completer>),
+        Arc::new(orion_core::pesquisa_profunda::FontesWeb { brave_key: chave_de(vec![settings.brave_api_key.clone()], &["ORION_BRAVE_API_KEY"]) }),
+        settings.vault_dir.clone().or_else(orion_vault::detect_vault_path),
+        Some(modos.clone()),
+        true,
+        orion_core::painel_web::global(),
+    ));
+    let monitores_web = Arc::new(orion_core::monitores_web::MonitoresWeb::new(memory.clone(), true, orion_core::monitores_web::leitor_web()));
     let mut agent = None;
     let mut delegator = None;
     let mut processos = None;
@@ -962,6 +980,14 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
                 image_dir: Some(settings.data_dir.join("imagens")),
                 cidade_padrao: settings.weather_city.clone(),
             });
+            // F21.02 a F21.04: classes registradas aqui (o núcleo imutável não muda); entram no grupo da web
+            let _ = policy.register_tool(orion_core::painel_web::spec_anotar(), Some((60, 300)));
+            let _ = policy.register_tool(orion_core::pesquisa_profunda::spec(), Some((5, 600)));
+            for spec in orion_core::monitores_web::specs() {
+                let _ = policy.register_tool(spec, Some((10, 600)));
+            }
+            o.web.push(orion_core::pesquisa_profunda::ferramenta(pesquisa_profunda.clone()));
+            o.web.extend(orion_core::monitores_web::ferramentas(monitores_web.clone()));
         }
         desktop_tool_names = o.desktop.iter().map(|tool| tool.name.clone()).collect();
         web_tool_names = o.web.iter().map(|tool| tool.name.clone()).collect();
@@ -1153,6 +1179,7 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         }
     };
     let financas = Arc::new(orion_core::vida::Financas::new(memory.clone()));
+    let study = Arc::new(orion_core::study::Study::new(memory.clone()));
     let precos = Arc::new(orion_core::vida::Precos::new(memory.clone()));
     let foco = Arc::new(orion_core::vida::Foco::new(settings.focus_distractions.split(';').filter(|d| !d.trim().is_empty()).map(String::from).collect()));
     let revisao = Arc::new(orion_core::vida::Revisao::new(settings.vault_dir.clone()));
@@ -1175,10 +1202,12 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         Arc::new(orion_core::vida::VidaCanal::new(memory.clone(), financas.clone(), precos.clone(), foco.clone(), revisao, ops.clone(), gateway_local.clone()));
     let vigia = vigia_from_settings(&settings, memory.clone(), tela.clone(), ops.clone(), detector.clone(), avistamentos.clone());
     let legenda = if settings.subtitles {
-        settings.subtitle_model.as_ref().and_then(|modelo| match orion_core::legenda::criar_transcritor(&modelo.to_string_lossy()) {
+        // F15.08: sem modelo próprio da legenda, usa o Whisper local do ditado
+        settings.subtitle_model.as_ref().or(settings.local_stt_model.as_ref()).and_then(|modelo| match orion_core::legenda::criar_transcritor(&modelo.to_string_lossy(), settings.subtitle_translate) {
             Ok(tr) => {
-                let leg = Arc::new(orion_core::legenda::Legenda::new(tr, 200.0));
-                Some(leg)
+                let mut leg = orion_core::legenda::Legenda::new(tr, 200.0);
+                leg.traduzindo = settings.subtitle_translate;
+                Some(Arc::new(leg))
             }
             Err(e) => {
                 tracing::warn!("legenda desligada: {e}");
@@ -1209,6 +1238,11 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         _ => None,
     };
     let telegram = match (&agent, Some(settings.telegram_token.clone()).filter(|t| !t.is_empty()).or_else(|| get_secret("ORION_TELEGRAM_TOKEN"))) {
+        // M3 adiada: o bot fica fora mesmo com token e IDs salvos (orion_core::channels::TELEGRAM_LIGADO)
+        (_, Some(_)) if !orion_core::channels::TELEGRAM_LIGADO => {
+            tracing::info!("telegram fora por enquanto (M3 adiada)");
+            None
+        }
         (Some(a), Some(token)) if settings.telegram_enabled && !settings.telegram_allowed_users.is_empty() => {
             let cap = settings.vault_dir.as_ref().map(|v| Arc::new(orion_core::capture::Capturer::new(v.clone(), &settings.capture_folder)));
             match orion_core::channels::telegram::TelegramChannel::new(
@@ -1463,6 +1497,8 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         jobs,
         mcp: mcp_geral,
         ler_depois,
+        pesquisa_profunda,
+        monitores_web,
         desfazer: Default::default(),
         export_credentials,
         export,
@@ -1470,6 +1506,7 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         tela,
         telegram,
         financas,
+        study,
         precos,
         foco,
         vida_canal,
@@ -1534,12 +1571,25 @@ fn listen_from_settings(
         let mut wake_on = settings.wake_enabled;
         let mut wake_aviso: Option<String> = None;
         let mut detector: Box<dyn Detector> = Box::new(DetectorInerte);
+        // F15.05: Silero local decide o que é fala (sem modelo ou sem motor ONNX, fica a energia). Uma
+        // sessão por fluxo: o estado recorrente do detector da palavra e o do fim do pedido são separados.
+        let silero_model = if settings.wake_vad == "silero" { discover_model(settings, "vad") } else { None };
+        let silero = || -> Option<Box<dyn SpeechVad>> {
+            let model = silero_model.as_ref()?;
+            match orion_core::vad_silero::Silero::load(model) {
+                Ok(v) => Some(Box::new(v)),
+                Err(e) => {
+                    tracing::info!("VAD Silero indisponível ({e}); usando energia");
+                    None
+                }
+            }
+        };
         if wake_on {
             if settings.wake_engine == "whisper" {
                 // Padrão: Whisper local (base quantizado) com VAD antes; dispensa modelo treinado.
                 match settings.wake_model.clone().or_else(|| discover_model(settings, "wake-stt")) {
                     Some(model) => match orion_core::native_audio::whisper_wake(&model, settings.local_stt_gpu) {
-                        Ok(d) => detector = Box::new(d),
+                        Ok(d) => detector = Box::new(match silero() { Some(vad) => d.with_vad(vad), None => d }),
                         Err(e) => {
                             tracing::warn!("palavra de ativação desligada: {e}");
                             wake_aviso = Some(format!("palavra de ativação desligada: {e}"));
@@ -1611,6 +1661,9 @@ fn listen_from_settings(
             *listener.interruptible_player.lock() = Some(Arc::new(move |mp3, noise_threshold, abort| {
                 orion_voice::play_interruptible(mp3, &device, delay, noise_threshold, abort).map_err(|_| "reprodução com AEC3 indisponível".into())
             }));
+        }
+        if wake_on {
+            *listener.vad.lock() = silero();
         }
         if let Some(aviso) = wake_aviso {
             listener.stats.lock().ultimo_erro = aviso;
@@ -1761,6 +1814,34 @@ pub(crate) fn auditoria_de_dependencias(st: Estado) -> tokio::task::JoinHandle<(
                 }
             }
             tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+        }
+    })
+}
+
+/// F21.04: laço dos monitores de páginas. A cada minuto lê os monitores vencidos, um por vez; só com as
+/// Ferramentas da web ligadas, fora do pânico e do modo offline. A mudança vira aviso (app e Telegram, pela
+/// matriz de avisos). (REGRAS.md: agendamento avisa; não executa ferramenta sozinho.)
+pub(crate) fn vigia_de_paginas(st: Estado) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(90)).await;
+        loop {
+            let pode = st.tool_permissions.lock().web_tools && !st.modos.panico() && !orion_ai::rede::offline();
+            if pode {
+                for id in st.monitores_web.devidos(st.memory.now()) {
+                    if st.modos.panico() {
+                        break;
+                    }
+                    match st.monitores_web.verificar(&id).await {
+                        Ok(Some(ev)) => {
+                            tracing::info!(target: "orion.audit", "monitor_web id={id} evento");
+                            let _ = st.ops.notify("monitor", &ev.texto(), Some(&ev.marca(st.memory.now())), false);
+                        }
+                        Ok(None) => {}
+                        Err(e) => tracing::info!("monitor {id}: {e}"),
+                    }
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
         }
     })
 }

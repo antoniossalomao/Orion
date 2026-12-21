@@ -11,6 +11,7 @@ mod janela_avisos;
 mod janela_anexos;
 mod janela_extras;
 mod janela_github;
+mod janela_web;
 mod janela_comandos;
 mod janela_trabalho;
 mod janela_isso;
@@ -21,6 +22,7 @@ mod janela_uso;
 mod janela_cfg;
 mod janela_navegador;
 mod ilha;
+mod sobreposicoes;
 mod segundo_plano;
 mod camera_module;
 mod native_resources;
@@ -553,6 +555,8 @@ fn iniciar_fundo(st: &estado::Estado) -> Option<tokio::task::JoinHandle<()>> {
     if let Some(h) = ponte_navegador::iniciar(st) {
         st.rotinas_fundo.lock().push(h);
     }
+    // F21.04: monitores de páginas (o laço confere web, pânico e offline a cada volta)
+    st.rotinas_fundo.lock().push(estado::vigia_de_paginas(st.clone()));
     // F26: coleta, monitor da pausa e varredura (cada um confere se a automelhoria está ligada)
     st.automelhoria.start();
     // F26.02: PR automático, dentro da vez dada pela pausa
@@ -931,6 +935,11 @@ fn main() {
     // Processo filho da ilha de desktop: só a interface, eventos e pedidos por JSON.
     if std::env::var_os(orion_island::CHILD_ENV).is_some() {
         orion_island::app::run();
+        std::process::exit(0);
+    }
+    // Processo filho da barra de voz (F15.07) ou das legendas sobre a tela (F15.08): só a interface.
+    if std::env::var_os(orion_island::overlay::CHILD_ENV).is_some() {
+        orion_island::overlay::run();
         std::process::exit(0);
     }
     // Processo filho da janela principal: só a interface (Dioxus), sem núcleo; o principal atende os pedidos.
