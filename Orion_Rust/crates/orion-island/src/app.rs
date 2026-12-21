@@ -1,9 +1,9 @@
 //! Ilha de desktop em Dioxus. Sem `--preview` e com `ORION_ILHA_UI` é o filho do `orion.exe`
 //! (janela transparente no topo da tela, JSON por linha em stdin/stdout, ver [`crate::link`]).
-//! Uso da prévia: `orion-island --screen=desktop|compact|expanded|resposta|face-standby|face-reading|face-success|face-error|hud-lendo|hud-ok|hud-falha|hud-cadastro|camera|voz [--en]`.
+//! Uso da prévia: `orion-island --screen=desktop|compact|expanded|resposta|luz|luz-compacta|face-standby|face-reading|face-success|face-error|hud-lendo|hud-ok|hud-falha|hud-cadastro|camera|voz [--en]`.
 use dioxus::desktop::{use_window, Config, DesktopContext, LogicalPosition, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
-use crate::link::{self, FaceView, Incoming, State};
+use crate::link::{self, CameraLight, FaceView, Incoming, State};
 use crate::model::{self, Desk, Event, FacePhase, Mode, Tone, MORPH_MS, SETTLE_MS};
 use crate::ui::{CameraPanel, DeskAct, DeskData, DeskIsland, Hud, VoicePill};
 use serde_json::json;
@@ -101,6 +101,7 @@ fn Desktop(launch: Launch) -> Element {
     let mut mode = use_signal(|| Mode::Desktop);
     let mut state = use_signal(State::default);
     let mut face = use_signal(|| None::<FaceView>);
+    let mut camera = use_signal(CameraLight::default);
     let (tx, rx_cell) = use_hook(|| {
         let (tx, rx) = unbounded_channel::<Event>();
         (tx, Rc::new(RefCell::new(Some(rx))))
@@ -168,6 +169,7 @@ fn Desktop(launch: Launch) -> Element {
                             let _ = tx.send(ev);
                         }
                         Incoming::State(s) => state.set(s),
+                        Incoming::Camera(l) => camera.set(l),
                         Incoming::Face(f) => {
                             let _ = tx.send(Event::Face(f.as_ref().map(|v| v.phase)));
                             face.set(f);
@@ -179,7 +181,7 @@ fn Desktop(launch: Launch) -> Element {
             }
         });
     }
-    let data = DeskData { mode: mode(), state: state(), face: face(), shortcut: launch_shortcut(), en: use_context::<Launch>().english };
+    let data = DeskData { mode: mode(), state: state(), face: face(), shortcut: launch_shortcut(), en: use_context::<Launch>().english, camera: camera() };
     let esc_tx = tx.clone();
     rsx! {
         div { tabindex: "0", onkeydown: move |e| if e.key() == Key::Escape { let _ = esc_tx.send(Event::Collapse); },
@@ -212,13 +214,19 @@ fn Preview(scene: String, en: bool, shortcut: String) -> Element {
         rsx! { div { class: "pv dark", Hud { frame: f, tone, telemetry: tel, tag: tag.map(String::from), width: 500.0 } } }
     };
     match scene.as_str() {
-        "desktop" | "compact" | "expanded" | "resposta" => {
-            let mode = if scene == "resposta" { Mode::Expanded } else { Mode::parse(&scene).unwrap_or(Mode::Desktop) };
+        "desktop" | "compact" | "expanded" | "resposta" | "luz" | "luz-compacta" => {
+            let mode = match scene.as_str() {
+                "resposta" => Mode::Expanded,
+                "luz" => Mode::Desktop,
+                "luz-compacta" => Mode::Compact,
+                _ => Mode::parse(&scene).unwrap_or(Mode::Desktop),
+            };
+            let camera = if scene.starts_with("luz") { CameraLight { on: true, video: true } } else { CameraLight::default() };
             let mut state = State { status: "Estou por aqui".into(), ..Default::default() };
             if scene == "resposta" {
                 state.answer = Some("Organizei o dia em três blocos: manhã para o Orion, tarde para o vault, fim do dia para revisar a memória.".into());
             }
-            rsx! { div { class: "pv", DeskIsland { data: DeskData { mode, state, face: None, shortcut, en }, on_act: move |_: DeskAct| {} } } }
+            rsx! { div { class: "pv", DeskIsland { data: DeskData { mode, state, face: None, shortcut, en, camera }, on_act: move |_: DeskAct| {} } } }
         }
         "face-standby" | "face-reading" | "face-success" | "face-error" => {
             let mode = Mode::parse(&scene).unwrap_or(Mode::Face(FacePhase::Standby));
@@ -230,7 +238,9 @@ fn Preview(scene: String, en: bool, shortcut: String) -> Element {
                 FacePhase::Error => ("Não deu certo", "Não reconheci. Use a senha."),
             };
             let face = Some(FaceView { phase, title: title.into(), sub: sub.into() });
-            rsx! { div { class: "pv", DeskIsland { data: DeskData { mode, state: State::default(), face, shortcut, en }, on_act: move |_: DeskAct| {} } } }
+            // Face ID lendo: a webcam está ligada, então a luz acende junto
+            let camera = CameraLight { on: phase == FacePhase::Reading, video: true };
+            rsx! { div { class: "pv", DeskIsland { data: DeskData { mode, state: State::default(), face, shortcut, en, camera }, on_act: move |_: DeskAct| {} } } }
         }
         "hud-lendo" => hud(Tone::Acc, Some(0.624), None),
         "hud-ok" => hud(Tone::Ok, Some(0.97), Some("[ANTONIO]")),

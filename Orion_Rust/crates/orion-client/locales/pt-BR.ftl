@@ -1548,3 +1548,6 @@ ui-1463 = { "Você" }
 ui-1464 = { "Descer na ordem" }
 ui-1465 = { "Prioridade " }{ $v0 }{ "." }
 ui-1466 = { "Vale quando você abrir o Orion de novo" }
+ui-1467 = { "Câmera ligada" }
+ui-1468 = { "Cortar câmera" }
+ui-1469 = { "Câmera cortada (libere em Configurações)" }

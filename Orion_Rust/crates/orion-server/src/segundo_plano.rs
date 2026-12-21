@@ -56,7 +56,14 @@ pub fn iniciar(api: orion_client::net::Api, rt: tokio::runtime::Handle, d: Arc<D
         let combos = orion_client::keys::GLOBAL.map(|a| orion_client::keys::effective(a.id));
         let t = orion_client::i18n::text;
         let labels = [t("Abrir mini barra"), t("Captura rápida"), t("Isso?"), t("Orçamento e rotinas"), t("Pânico — cortar tudo"), t("Sair do Orion")].map(|s| s.to_string());
-        let rx = match orion_platform::spawn_shell(labels, [combos[0].to_string(), combos[1].to_string(), combos[2].to_string(), combos[3].to_string()]) {
+        // F18.06: luz da câmera e "Cortar câmera" na bandeja, lidos do núcleo (mesmo processo)
+        let camera = orion_platform::CameraTray {
+            status: Arc::new(luz_da_bandeja),
+            tooltip_on: format!("Orion — {}", t("Câmera ligada")),
+            cut: t("Cortar câmera").to_string(),
+            cut_done: t("Câmera cortada (libere em Configurações)").to_string(),
+        };
+        let rx = match orion_platform::spawn_shell(labels, [combos[0].to_string(), combos[1].to_string(), combos[2].to_string(), combos[3].to_string()], Some(camera)) {
             Ok(rx) => rx,
             Err(e) => {
                 eprintln!("bandeja indisponível: {e}");
@@ -85,6 +92,7 @@ pub fn iniciar(api: orion_client::net::Api, rt: tokio::runtime::Handle, d: Arc<D
                             let _ = api.panico();
                         });
                     }
+                    A::CutCamera => cortar_camera(),
                     A::Exit => d.avisar("sair"),
                 }
             }
@@ -104,6 +112,24 @@ pub fn iniciar(api: orion_client::net::Api, rt: tokio::runtime::Handle, d: Arc<D
     }
 }
 
+/// Estado da câmera para a bandeja (F18.06).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn luz_da_bandeja() -> orion_platform::CameraLight {
+    let c = orion_core::camera_privacy::status();
+    orion_platform::CameraLight { on: c.in_use, allowed: c.allowed }
+}
+
+/// "Cortar câmera" da bandeja: o mesmo corte do botão da luz e das Configurações, sem precisar da janela nem do
+/// login, porque só restringe (liberar de novo exige as Configurações com login). Fecha o módulo de câmera aberto.
+/// (REGRAS.md: a câmera só liga por pedido seu, e cada uso fica registrado.)
+#[cfg_attr(not(windows), allow(dead_code))]
+fn cortar_camera() {
+    if let Err(e) = orion_core::camera_privacy::set_camera_allowed(false) {
+        tracing::warn!("chave da câmera não foi gravada: {e}");
+    }
+    crate::camera_module::close();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -120,5 +146,12 @@ mod tests {
         assert!(d.acordar_rx.lock().try_recv().is_err());
         d.avisar("sair");
         assert!(d.saindo());
+    }
+
+    #[test]
+    fn bandeja_le_a_luz_do_nucleo() {
+        let luz = luz_da_bandeja();
+        let c = orion_core::camera_privacy::status();
+        assert_eq!((luz.on, luz.allowed), (c.in_use, c.allowed));
     }
 }

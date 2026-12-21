@@ -4,7 +4,8 @@
 //! `{"ev":"logged","value":bool}`, `{"ev":"context","desktop":bool,"locked":bool}`, `{"ev":"focus","value":bool}`,
 //! `{"ev":"wake"}`, `{"ev":"collapse"}`, `{"ev":"state",…}` (ver [`State`]),
 //! `{"ev":"face","face":{"phase":"reading","title":"…","sub":"…"}|null}` (ver [`FaceView`]),
-//! `{"ev":"main_focus","value":bool}` (janela principal em primeiro plano) e `{"ev":"hidden","value":bool}`.
+//! `{"ev":"main_focus","value":bool}` (janela principal em primeiro plano), `{"ev":"hidden","value":bool}` e
+//! `{"ev":"camera","on":bool,"video":bool}` (luz da câmera, F18.06; ver [`CameraLight`]).
 //! Ilha → principal: `{"op":"enviar","arg":{"text":"…"}}`, `mic`, `live`, `parar`, `abrir` (janela principal)
 //! e `face` (toque na ilha do Face ID: começa ou cancela a leitura na janela principal).
 use crate::model::{Event, FacePhase};
@@ -57,12 +58,39 @@ impl FaceView {
     }
 }
 
+/// Luz da câmera na ilha (F18.06): acesa só enquanto a webcam está ligada, em qualquer modo da ilha.
+/// (REGRAS.md: a câmera só liga por pedido seu, e cada uso fica registrado.)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct CameraLight {
+    pub on: bool,
+    /// Vídeo ao vivo (Face ID, módulo de câmera); `false` com a luz acesa é uma foto.
+    pub video: bool,
+}
+
+impl CameraLight {
+    pub fn from_json(v: &Value) -> Self {
+        let on = v["on"].as_bool().unwrap_or(false);
+        Self { on, video: on && v["video"].as_bool().unwrap_or(false) }
+    }
+
+    /// Texto da luz para o leitor de tela e a dica do mouse; `None` com a câmera desligada.
+    pub fn label(self, en: bool) -> Option<&'static str> {
+        self.on.then_some(match (self.video, en) {
+            (true, false) => "Câmera ligada",
+            (false, false) => "Câmera ligada para uma foto",
+            (true, true) => "Camera on",
+            (false, true) => "Camera on for a photo",
+        })
+    }
+}
+
 /// Mensagem do principal já interpretada.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Incoming {
     Desk(Event),
     State(State),
     Face(Option<FaceView>),
+    Camera(CameraLight),
 }
 
 pub fn parse_incoming(line: &str) -> Option<Incoming> {
@@ -80,6 +108,7 @@ fn parse_value(v: &Value) -> Option<Incoming> {
         "face" => Incoming::Face(FaceView::from_json(&v["face"])),
         "main_focus" => Incoming::Desk(Event::MainFocus(v["value"].as_bool()?)),
         "hidden" => Incoming::Desk(Event::Hidden(v["value"].as_bool()?)),
+        "camera" => Incoming::Camera(CameraLight::from_json(v)),
         _ => return None,
     })
 }
@@ -131,6 +160,18 @@ mod tests {
         assert_eq!(parse_incoming(r#"{"ev":"face","face":null}"#), Some(Incoming::Face(None)));
         assert!(parse_incoming(r#"{"ev":"nada"}"#).is_none());
         assert!(parse_incoming("lixo").is_none());
+    }
+
+    #[test]
+    fn luz_da_camera() {
+        let Some(Incoming::Camera(l)) = parse_incoming(r#"{"ev":"camera","on":true,"video":true}"#) else { panic!() };
+        assert_eq!(l.label(false), Some("Câmera ligada"));
+        let Some(Incoming::Camera(foto)) = parse_incoming(r#"{"ev":"camera","on":true}"#) else { panic!() };
+        assert_eq!(foto.label(true), Some("Camera on for a photo"));
+        // desligada não acende, mesmo que o vídeo venha marcado
+        let Some(Incoming::Camera(off)) = parse_incoming(r#"{"ev":"camera","on":false,"video":true}"#) else { panic!() };
+        assert_eq!(off, CameraLight::default());
+        assert_eq!(off.label(false), None);
     }
 
     #[test]

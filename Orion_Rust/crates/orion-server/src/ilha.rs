@@ -1,5 +1,5 @@
 //! Ilha de desktop como processo filho do `orion.exe` (Windows). O principal manda eventos
-//! (`logged`, `context`, `state`, `face`, `main_focus`, `hidden`) e atende os pedidos dela
+//! (`logged`, `context`, `state`, `face`, `main_focus`, `hidden`, `camera`) e atende os pedidos dela
 //! (`enviar`, `abrir`, `mic`, `live`, `parar`, `face`).
 //! Protocolo em `orion_island::link`. A ilha só pede; quem envia ao modelo é o núcleo (REGRAS.md).
 //!
@@ -91,6 +91,16 @@ fn mandar(saida: &Saida, v: Value) {
 /// Estado mostrado pela ilha: texto da resposta e aviso; o estado do microfone vem de [`crate::janela_voz::estado_ilha`].
 pub fn estado(status: &str, streaming: bool, answer: Option<&str>, notice: Option<&str>) -> Value {
     json!({"ev":"state","status":status,"streaming":streaming,"answer":answer,"notice":notice,"active":false,"mic":false,"live":false,"attached":[]})
+}
+
+/// F18.06: luz da câmera para a ilha, lida do núcleo (mesmo processo). Só o necessário para a luz: ligada
+/// e se é vídeo; a ilha nunca recebe quadro nem a chave geral.
+fn luz_da_camera() -> Value {
+    luz_json(&orion_core::camera_privacy::status())
+}
+
+fn luz_json(c: &orion_core::camera_privacy::CameraStatus) -> Value {
+    json!({"ev":"camera","on":c.in_use,"video":c.in_use && c.uses.contains(&orion_core::camera_privacy::UseKind::Stream)})
 }
 
 /// Atalho da mini barra como está valendo (o padrão ou o que você trocou), no formato da ilha.
@@ -202,6 +212,22 @@ pub fn abrir(rt: tokio::runtime::Handle, janela: Arc<Janela>, english: bool, des
             }
         });
     }
+    // F18.06: luz da câmera, vista a cada 250 ms (só manda quando muda). Vale antes do login também, porque o
+    // Face ID liga a webcam na tela de entrada (REGRAS.md: a câmera só liga por pedido seu, e cada uso fica registrado).
+    {
+        let saida = saida.clone();
+        std::thread::spawn(move || {
+            let mut ultima = Value::Null;
+            loop {
+                let luz = luz_da_camera();
+                if luz != ultima {
+                    mandar(&saida, luz.clone());
+                    ultima = luz;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(250));
+            }
+        });
+    }
     // contexto do Windows e sessão, vistos a cada 700 ms
     {
         let (saida, janela) = (saida.clone(), janela.clone());
@@ -231,6 +257,21 @@ pub fn abrir(rt: tokio::runtime::Handle, janela: Arc<Janela>, english: bool, des
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn luz_da_ilha_segue_o_uso_da_camera() {
+        use orion_core::camera_privacy::{CameraStatus, UseKind};
+        use orion_island::link::{parse_incoming, Incoming};
+        let apagada = super::luz_json(&CameraStatus { allowed: true, in_use: false, uses: vec![] });
+        assert_eq!(apagada, serde_json::json!({"ev":"camera","on":false,"video":false}));
+        let video = super::luz_json(&CameraStatus { allowed: true, in_use: true, uses: vec![UseKind::Photo, UseKind::Stream] });
+        assert_eq!(video, serde_json::json!({"ev":"camera","on":true,"video":true}));
+        let foto = super::luz_json(&CameraStatus { allowed: true, in_use: true, uses: vec![UseKind::Photo] });
+        // o protocolo da ilha entende o que o principal manda
+        assert!(matches!(parse_incoming(&video.to_string()), Some(Incoming::Camera(l)) if l.on && l.video));
+        assert!(matches!(parse_incoming(&foto.to_string()), Some(Incoming::Camera(l)) if l.on && !l.video));
+        assert!(matches!(parse_incoming(&apagada.to_string()), Some(Incoming::Camera(l)) if !l.on));
+    }
+
     #[test]
     fn atalho_da_ilha_segue_o_atalho_em_vigor() {
         assert_eq!(super::atalho_da_mini_barra(false), "Ctrl Alt Espaço");
