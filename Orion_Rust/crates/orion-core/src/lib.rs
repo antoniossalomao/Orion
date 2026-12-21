@@ -52,6 +52,7 @@ pub mod legenda;
 pub mod ler_depois;
 pub mod canvas;
 pub mod maestro;
+pub mod mcp_apps;
 pub mod mcp_client;
 pub mod mcp_contexto;
 pub mod mcp_export;

@@ -32,6 +32,13 @@ fn main() {
         ],
         "modelos.locais":[{"title":"Qwen 2.5 7B","desc":"Em uso quando não há internet ou cota","badge":"ativo","tone":"ok"}],
         "mcp.lista":[{"title":"github","desc":"Comando local","badge":"conectado","tone":"ok"}],
+        "cat.lista":[
+            {"title":"GitHub","desc":"Repositórios, issues e pull requests pelo servidor oficial do GitHub.","badge":"conectado","tone":"ok"},
+            {"title":"Slack","desc":"Canais, conversas e busca de mensagens pelo servidor oficial do Slack. O Slack só aceita login OAuth com um app Slack registrado por você, e a janela ainda não faz login OAuth de servidor MCP.","badge":"precisa de OAuth","tone":"plain"},
+            {"title":"PostgreSQL","desc":"Esquemas, consultas e saúde do banco pelo Postgres MCP Pro, em modo restrito (só leitura).","badge":"disponível","tone":"plain"},
+            {"title":"Notion","desc":"Páginas e bancos de dados pelo servidor oficial da Notion. A Notion só aceita login OAuth no servidor oficial, e a janela ainda não faz login OAuth de servidor MCP.","badge":"precisa de OAuth","tone":"plain"},
+            {"title":"Linear","desc":"Issues, projetos e times pelo servidor oficial do Linear.","badge":"disponível","tone":"plain"}
+        ],
         "skills.lista":[{"id":"auditoria","title":"auditoria-seguranca","desc":"Revisão de segurança de mudanças","on":true}],
         "voz.estado":[{"title":"Voz do Orion","desc":"Charon, pelo Gemini. Usa a mesma chave do Gemini.","badge":"Charon","tone":"plain"},
             {"title":"Crédito de voz do mês","desc":"Ao chegar no teto, a voz fica indisponível até o dia 1º","badge":"US$ 0,40 de 10,00","tone":"plain"}],

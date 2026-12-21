@@ -681,3 +681,49 @@ async fn ferramenta_que_muda_de_descricao_fica_bloqueada_ate_aceitar() {
     assert!(g.tools().iter().any(|t| t.name == "fake__eco"), "depois do aceite, a nova descrição vale");
     g.stop().await;
 }
+
+// ── MCP Apps (F19.04) ───────────────────────────────────────────────────────
+
+fn com_app(extra_env: Value) -> ServerConfig {
+    let mut env = json!({"COM_APP": "1"});
+    for (k, v) in extra_env.as_object().cloned().unwrap_or_default() {
+        env[k] = v;
+    }
+    cfg(json!({"env": env, "tools": {"painel": {"risk": "read"}, "atualizar_painel": {"risk": "read"}}}))
+}
+
+#[tokio::test]
+async fn mcp_app_mostra_a_interface_isolada_e_so_o_app_ve_a_ferramenta_dele() {
+    precisa_python!();
+    let g = subir(vec![("clima", com_app(json!({})))]).await;
+    assert!(g.tools().iter().all(|t| t.name != "clima__atualizar_painel"), "só do app: o modelo não vê");
+    assert!(g.specs().contains_key("clima__atualizar_painel"), "mas a política conhece a classe dela");
+    let saida = rodar(&tool(&g, "clima__painel"), json!({"cidade": "Marília"})).await;
+    assert_eq!(saida["texto"], "24 graus", "o modelo recebe o texto de sempre");
+    let id = saida["app_mcp"]["id"].as_str().expect("id da interface").to_string();
+    let i = orion_core::mcp_apps::APPS.obter(&id).unwrap();
+    assert!(i.documento.starts_with("<!DOCTYPE html><meta http-equiv=\"Content-Security-Policy\""), "política antes do HTML do servidor");
+    assert!(i.documento.contains("connect-src 'none'"));
+    assert_eq!(i.dominios_negados, vec!["https://api.clima.exemplo"], "rede pedida pelo servidor fica negada");
+    assert_eq!(i.resultado["structuredContent"]["temperatura"], 24);
+    assert_eq!(i.entrada["cidade"], "Marília");
+    assert_eq!(orion_core::mcp_apps::da_chamada(&saida.to_string(), "clima__painel").as_deref(), Some(id.as_str()));
+    // a interface chama a ferramenta dela e lê o próprio recurso ui://
+    let n = g.nome_para_app("clima", "atualizar_painel").unwrap();
+    assert_eq!(n, "clima__atualizar_painel");
+    assert_eq!(g.chamar_pelo_app(&n, Map::new()).await.unwrap()["structuredContent"]["temperatura"], 24);
+    assert!(g.nome_para_app("clima", "nao_existe").is_err());
+    assert!(g.nome_para_app("outro", "painel").is_err(), "nunca a ferramenta de outro servidor");
+    assert_eq!(g.ler_ui("clima", "ui://fake/painel").await.unwrap()["contents"][0]["uri"], "ui://fake/painel");
+    g.stop().await;
+}
+
+#[tokio::test]
+async fn interface_com_tipo_errado_nao_aparece_e_a_ferramenta_segue() {
+    precisa_python!();
+    let g = subir(vec![("clima", com_app(json!({"APP_MIME": "text/html"})))]).await;
+    let saida = rodar(&tool(&g, "clima__painel"), json!({})).await;
+    assert!(saida.get("app_mcp").is_none(), "sem o perfil mcp-app, nada de interface");
+    assert_eq!(saida["texto"], "24 graus");
+    g.stop().await;
+}
