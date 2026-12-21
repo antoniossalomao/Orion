@@ -92,6 +92,7 @@ button.sw { padding: 0; }
 
 .matrix { margin-bottom: 8px; }
 .mh, .mr { display: grid; grid-template-columns: 1fr 66px 66px 66px; align-items: center; }
+.sem-tg .mh, .sem-tg .mr { grid-template-columns: 1fr 66px 66px; }
 .mh { padding: 0 0 6px; font-size: 10.5px; color: var(--mute); }
 .mh span:not(:first-child), .mc { text-align: center; display: flex; justify-content: center; }
 .mr { padding: 6px 0; border-top: 1px solid rgba(255,255,255,.055); }

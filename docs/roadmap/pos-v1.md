@@ -32,7 +32,7 @@ M1 (v1 Base) ──► M2 (Trabalho & Código: F11-F13)
 | Marco | Fases | Foco Principal | Saída Esperada |
 |---|---|---|---|
 | **M2** | F11 a F13 | Trabalho, Ferramentas de Código e Controle | Terminal ConPTY nativo, visualizador de diff em bloco, agendador em linguagem natural e orçamento integrado de CLIs oficiais. *No código desde 16 e 17/12/2026 (F12.05 em 20/12/2026); falta o aceite no Windows.* |
-| **M3** | F14 | Canal Remoto Telegram e Acesso Externo | Controle remoto seguro do PC pelo Telegram, aprovações fora de banda no celular e acionamento por Wake-on-LAN. |
+| **M3** | F14 | Canal Remoto Telegram e Acesso Externo | Controle remoto seguro do PC pelo Telegram, aprovações fora de banda no celular e acionamento por Wake-on-LAN. **Adiado em 20/12/2026; Telegram desligado.** |
 | **M4** | F15 | Voz Completa e Sentidos Acústicos | Detecção contínua da palavra de ativação "Orion", Silero VAD, cancelamento de eco acústico (AEC3), barge-in suave e podcast matinal. |
 | **M5** | F16 e F17 | Grafo 3D da Memória e Shaders | Visualização tridimensional da memória via `wgpu` e compute shaders (Barnes-Hut), efeitos de bloom e blur de vidro em WGSL. *Feito em 17/12/2026 com WebGPU da WebView2 e física por grade com hash; falta o aceite no Windows.* |
 | **M6** | F18 | Câmera, Presença e Visão Espacial | Detecção em tempo real via YOLO ONNX local, biometria facial clássica Haar/LBPH, rastreamento "Onde deixei meus objetos?". |
@@ -75,6 +75,9 @@ M1 (v1 Base) ──► M2 (Trabalho & Código: F11-F13)
 ---
 
 ### F14: Telegram e Controle Remoto Seguro (Marco M3)
+
+> **Adiado em 20/12/2026.** O Telegram está desligado por enquanto: o bot não sobe e a janela não mostra as opções dele (interruptor, coluna de avisos, campos do primeiro uso). O código continua no repositório; religar é trocar `TELEGRAM_LIGADO` para `true` em `orion-core/src/channels/mod.rs` e em `orion-ui/src/lib.rs`.
+
 - [~] **F14.01** Cliente Telegram baseado em HTTP assíncrono em `orion-core/src/channels/telegram.rs` com lista de IDs restrita (default-deny).
 - [~] **F14.02** Envio e recebimento de mensagens de texto, comandos, fotos da câmera e áudio de resposta via voz edge-tts.
 - [~] **F14.03** Cartões de aprovação fora de banda com botões *Aprovar* e *Negar* no Telegram.
@@ -89,7 +92,7 @@ M1 (v1 Base) ──► M2 (Trabalho & Código: F11-F13)
 - [~] **F15.02** Detector heurístico de duas palmas (`ClapDetector`) com janela configurada entre 150 ms e 700 ms.
 - [~] **F15.03** Cancelamento de eco acústico (AEC3) e barge-in ativado por voz: interrupção suave do TTS ao detectar fala do usuário.
 - [~] **F15.04** Transcrição local offline com `whisper-rs` (whisper.cpp) com suporte a CPU e GPU Vulkan.
-- [ ] **F15.05** Integração de VAD neural via `silero-vad` (ONNX) para segmentação perfeita de voz sem cortes em ambientes ruidosos.
+- [~] **F15.05** Integração de VAD neural via `silero-vad` (ONNX) para segmentação perfeita de voz sem cortes em ambientes ruidosos. *(21/12/2026: `orion-voice/src/vad.rs` roda o Silero 6.3 (contexto de 64 amostras e estado recorrente, igual à referência oficial) com histerese de 0,65 por 3 quadros para entrar e 0,35 para sair; decide o que é fala no detector da palavra (música alta não vai mais ao Whisper) e no fim do pedido. Modelo do wheel oficial do PyPI com SHA-256 fixado, instalado pelo orion-setup ou por clique em Configurações › Voz e câmera; sem modelo, sem motor ONNX ou com `ORION_WAKE_VAD=energia`, fica o VAD de energia. Falta: teste com microfone real e música no Windows; a legenda ao vivo (F15.08) e o ditado ainda usam a energia.)*
 - [ ] **F15.06** Treinamento e homologação do modelo acústico definitivo para a palavra de ativação "Orion", alcançando recall > 95% e falsos positivos < 0,5/hora.
 - [ ] **F15.07** Mini barra de voz flutuante (*HUD*) com animação de onda sonora espectral reativa ao microfone.
 - [ ] **F15.08** Overlay transparente de legendas em tempo real sobre a tela para traduções ao vivo ou reuniões.

@@ -359,6 +359,7 @@ pub async fn acao(api: &Api, dados: &Path, name: &str, arg: &Value) -> Option<Re
         "local.get" => baixar_modelo(api, s(arg, "id")).await,
         "export" => exportar(api, s(arg, "senha")).await.map_err(senha_errada),
         "avatar.pick" => trocar_avatar(dados).await,
+        "voz.vad" => api.post("/modelos-locais/vad/baixar", json!({})).await.map(|_| json!("Baixando o detector de fala. Vale na próxima vez que o Orion abrir.")),
         "face.enroll" => api.post("/resources/face/enroll", json!({})).await.map(|r| json!(format!("Rosto cadastrado com {} fotos.", r["samples"].as_i64().unwrap_or(0)))),
         "face.delete" => api.post("/resources/face/delete", json!({})).await.map(|_| json!("Rosto apagado deste computador.")),
         "aprendizado.rodar" => rodar_aprendizado(api).await,
@@ -945,6 +946,13 @@ pub fn linhas_voz(v: &Value) -> Value {
     } else if !s(v, "motor").is_empty() {
         out.push(json!({"title": "Voz do Orion", "desc": "Voz local do computador; nada sai para a rede.", "badge": "local", "tone": "plain"}));
     }
+    // F15.05: o detector de fala da escuta (só aparece com a escuta ligada)
+    match (s(v, "vad"), v["vad_instalado"].as_bool().unwrap_or(false)) {
+        ("silero", _) => out.push(json!({"title": "Detector de fala", "desc": "Silero, no computador: separa a sua fala de música e ruído.", "badge": "Silero", "tone": "ok"})),
+        ("energia", true) => out.push(json!({"title": "Detector de fala", "desc": "Silero baixado. Vale quando o Orion abrir de novo.", "badge": "volume", "tone": "plain"})),
+        ("energia", false) => out.push(json!({"title": "Detector de fala", "desc": "Pelo volume do som. Baixe o Silero para não cortar a fala com barulho em volta.", "badge": "volume", "tone": "plain"})),
+        _ => {}
+    }
     Value::Array(out)
 }
 
@@ -1043,6 +1051,21 @@ mod tests {
     }
 
     #[test]
+    fn telegram_liga_e_desliga_junto_no_nucleo_e_na_janela() {
+        // M3 adiada: o bot (núcleo) e as opções dele (janela) usam chaves separadas; trocar só uma deixaria
+        // o bot rodando sem tela para configurar, ou a tela mostrando um bot que não sobe
+        assert_eq!(orion_core::channels::TELEGRAM_LIGADO, orion_settings::model::TELEGRAM_LIGADO);
+        let chaves: Vec<&str> = orion_settings::model::pages()
+            .flat_map(|p| p.sections.iter().flat_map(|s| s.items.iter()))
+            .filter_map(|i| match i {
+                orion_settings::model::Item::Row { ctl: orion_settings::model::Ctl::Switch(k, _), .. } => Some(*k),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(chaves.contains(&"auto.telegram"), orion_core::channels::TELEGRAM_LIGADO);
+    }
+
+    #[test]
     fn interruptores_de_recurso_viram_preferencias() {
         let saved = json!({"briefing_at":"","research_at":"02:00","presence_enabled":false,"camera_watch":true,"camera":true,"telegram_enabled":true});
         let p = patch_recurso("auto.briefing", true, &saved).unwrap();
@@ -1125,6 +1148,9 @@ mod tests {
         assert_eq!(v[1]["badge"], "US$ 0,40 de 10,00");
         assert_eq!(linhas_voz(&json!({"motor":"gemini","chave":false}))[0]["badge"], "sem chave");
         assert_eq!(linhas_voz(&json!({"motor":"edge"}))[0]["badge"], "local");
+        assert_eq!(linhas_voz(&json!({"motor":"edge","vad":"silero"}))[1]["badge"], "Silero");
+        assert!(s(&linhas_voz(&json!({"motor":"edge","vad":"energia","vad_instalado":true}))[1], "desc").contains("abrir de novo"));
+        assert_eq!(linhas_voz(&json!({"motor":"edge","vad":null})).as_array().unwrap().len(), 1);
         let b = barras_memoria(300 * 1_048_576, &[("Núcleo".into(), 200 * 1_048_576), ("Janelas".into(), 100 * 1_048_576)]);
         assert_eq!((b[0]["pct"].as_u64(), b[0]["detail"].as_str()), (Some(66), Some("200 MB")));
         let modelos = escolha_modelos(&json!({"modelos":[{"id":"q","nome":"Qwen","tipo":"llm","bytes":4_700_000_000u64,"instalado":false},{"id":"w","tipo":"stt","instalado":false},{"id":"z","tipo":"llm","instalado":true}]}));

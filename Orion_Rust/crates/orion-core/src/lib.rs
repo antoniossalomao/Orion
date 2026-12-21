@@ -105,6 +105,7 @@ pub mod elevenlabs_voice;
 pub mod gemini_voice;
 pub mod wake;
 pub mod wake_whisper;
+pub mod vad_silero;
 
 pub use config::Settings;
 

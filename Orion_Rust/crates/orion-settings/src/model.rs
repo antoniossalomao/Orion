@@ -191,20 +191,56 @@ const GERAL: Page = Page {
             row("Tom das respostas", "Vale para todos os projetos; cada projeto pode ter instruções próprias", Seg("tone", &["Conciso", "Normal", "Detalhado"], 1)),
             row("Instruções extras", "Opcional. Ex.: sem preâmbulo, código completo", Text("tone_text", "Como o Orion deve responder", false)),
         ]),
-        sec("Avisos", &[
-            Matrix(&[
-                ("Aprovação pendente", [Some("notif.0"), Some("sound.0"), None]),
-                ("Resposta pronta em segundo plano", [Some("notif.3"), Some("sound.1"), None]),
-                ("Rotina concluída", [Some("notif.1"), Some("sound.2"), Some("tg.2")]),
-                ("Tarefa em segundo plano terminou", [Some("notif.2"), None, Some("tg.3")]),
-                ("Lembretes e agendamentos", [None, None, Some("tg.0")]),
-                ("Cota, custos e briefing", [None, None, Some("tg.4")]),
-            ]),
-            Lede("Windows avisa com a janela fechada (Orion na bandeja); o som toca com ela aberta ou fechada. Mudar o Telegram aplica na hora; aviso desligado lá continua no app."),
-            row("Não perturbe", "Silencia notificações e sons. Rotinas e Telegram continuam.", Switch("dnd", false)),
-        ]),
+        sec("Avisos", if TELEGRAM_LIGADO { AVISOS_ITENS_COM_TELEGRAM } else { AVISOS_ITENS }),
     ],
 };
+
+/// O Telegram está fora por enquanto (M3 adiada): sem a coluna dele nos avisos e sem o interruptor nas
+/// automações. Religar é trocar `orion_ui::TELEGRAM_LIGADO`.
+pub use orion_ui::TELEGRAM_LIGADO;
+
+/// Matriz de avisos com a coluna do Telegram (volta quando a M3 voltar).
+const AVISOS_COM_TELEGRAM: &[(&str, [Option<&str>; 3])] = &[
+    ("Aprovação pendente", [Some("notif.0"), Some("sound.0"), None]),
+    ("Resposta pronta em segundo plano", [Some("notif.3"), Some("sound.1"), None]),
+    ("Rotina concluída", [Some("notif.1"), Some("sound.2"), Some("tg.2")]),
+    ("Tarefa em segundo plano terminou", [Some("notif.2"), None, Some("tg.3")]),
+    ("Lembretes e agendamentos", [None, None, Some("tg.0")]),
+    ("Cota, custos e briefing", [None, None, Some("tg.4")]),
+];
+
+/// Matriz de avisos sem o Telegram: só eventos que têm Windows ou som.
+const AVISOS: &[(&str, [Option<&str>; 3])] = &[
+    ("Aprovação pendente", [Some("notif.0"), Some("sound.0"), None]),
+    ("Resposta pronta em segundo plano", [Some("notif.3"), Some("sound.1"), None]),
+    ("Rotina concluída", [Some("notif.1"), Some("sound.2"), None]),
+    ("Tarefa em segundo plano terminou", [Some("notif.2"), None, None]),
+];
+
+const AVISOS_ITENS_COM_TELEGRAM: &[Item] = &[
+    Matrix(AVISOS_COM_TELEGRAM),
+    Lede("Windows avisa com a janela fechada (Orion na bandeja); o som toca com ela aberta ou fechada. Mudar o Telegram aplica na hora; aviso desligado lá continua no app."),
+    row("Não perturbe", "Silencia notificações e sons. Rotinas e Telegram continuam.", Switch("dnd", false)),
+];
+
+const AVISOS_ITENS: &[Item] = &[
+    Matrix(AVISOS),
+    Lede("Windows avisa com a janela fechada (Orion na bandeja); o som toca com ela aberta ou fechada."),
+    row("Não perturbe", "Silencia notificações e sons. Rotinas continuam.", Switch("dnd", false)),
+];
+
+const AUTOMACOES_COM_TELEGRAM: &[Item] = &[
+    row("Briefing da manhã", "Às 7h: agenda, lembretes e pendências do dia", Switch("auto.briefing", false)),
+    row("Tempo no briefing", "Previsão de hoje da sua cidade (Open-Meteo: sai só o nome da cidade)", Switch("auto.weather", false)),
+    row("Pesquisa em segundo plano", "Junta fontes e salva no vault", Switch("auto.research", false)),
+    row("Telegram", "Avisos e aprovações pelo bot", Switch("auto.telegram", false)),
+];
+
+const AUTOMACOES: &[Item] = &[
+    row("Briefing da manhã", "Às 7h: agenda, lembretes e pendências do dia", Switch("auto.briefing", false)),
+    row("Tempo no briefing", "Previsão de hoje da sua cidade (Open-Meteo: sai só o nome da cidade)", Switch("auto.weather", false)),
+    row("Pesquisa em segundo plano", "Junta fontes e salva no vault", Switch("auto.research", false)),
+];
 
 const CONTA: Page = Page {
     id: "conta",
@@ -342,7 +378,7 @@ const MEMORIA: Page = Page {
 const CONECTORES: Page = Page {
     id: "conectores",
     label: "Conectores e extensões",
-    keywords: "mcp skills plugins wasm importar claude codex telegram rotinas downloads briefing pesquisa agenda revisão catálogo github slack postgresql notion linear conectores extensões",
+    keywords: "mcp skills plugins wasm importar claude codex rotinas downloads briefing pesquisa agenda revisão catálogo github slack postgresql notion linear conectores extensões",
     sections: &[
         sec("Catálogo de conectores", &[
             Lede("Servidores MCP oficiais, prontos para adicionar. A chave fica no cofre do sistema; leitura roda direto e o resto pede sua confirmação no chat."),
@@ -359,23 +395,19 @@ const CONECTORES: Page = Page {
             Lede("Pastas com SKILL.md, no formato das skills do Claude."),
             Toggles("skills.lista", "skill.set", "Nenhuma skill instalada."),
         ]),
-        sec("Automações", &[
-            row("Briefing da manhã", "Às 7h: agenda, lembretes e pendências do dia", Switch("auto.briefing", false)),
-            row("Tempo no briefing", "Previsão de hoje da sua cidade (Open-Meteo: sai só o nome da cidade)", Switch("auto.weather", false)),
-            row("Pesquisa em segundo plano", "Junta fontes e salva no vault", Switch("auto.research", false)),
-            row("Telegram", "Avisos e aprovações pelo bot", Switch("auto.telegram", false)),
-        ]),
+        sec("Automações", if TELEGRAM_LIGADO { AUTOMACOES_COM_TELEGRAM } else { AUTOMACOES }),
     ],
 };
 
 const VOZ: Page = Page {
     id: "voz",
     label: "Voz e câmera",
-    keywords: "palavra orion palmas idioma estilo mini barra presença mesa cumprimentar onde eu deixei rosto face id objetos charon crédito webcam privacidade luz chave cortar",
+    keywords: "palavra orion palmas silero detector de fala ruído idioma estilo mini barra presença mesa cumprimentar onde eu deixei rosto face id objetos charon crédito webcam privacidade luz chave cortar",
     sections: &[
         sec("Voz", &[
             row("Palavra Orion", "Acorda o Orion por voz, reconhecida no computador", Switch("voice.wake", false)),
             row("Palmas", "Duas palmas só abrem; nunca aprovam nem executam", Switch("voice.claps", false)),
+            row("Detector de fala Silero", "Separa a sua fala de música e ruído, no computador (cerca de 20 MB)", Btns(&[("voz.vad", "Baixar", Normal)])),
             Status("voz.estado", "Voz do Orion desligada."),
         ]),
         sec("Câmera", &[
