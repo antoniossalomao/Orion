@@ -54,7 +54,11 @@ const GWL_EXSTYLE: i32 = -20;
 const WS_EX_TOOLWINDOW: isize = 0x0000_0080;
 const WS_EX_APPWINDOW: isize = 0x0004_0000;
 const WS_EX_NOACTIVATE: isize = 0x0800_0000;
+const WS_EX_TRANSPARENT: isize = 0x0000_0020;
+const WS_EX_LAYERED: isize = 0x0008_0000;
 const SWP_NOSIZE: u32 = 0x0001;
+const SWP_NOMOVE: u32 = 0x0002;
+const SWP_NOZORDER: u32 = 0x0004;
 const SWP_NOACTIVATE: u32 = 0x0010;
 const SWP_FRAMECHANGED: u32 = 0x0020;
 const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
@@ -115,6 +119,22 @@ pub fn desktop_focused() -> Option<bool> {
 }
 
 pub fn window_focused(hwnd: isize) -> bool { unsafe { GetForegroundWindow() == hwnd } }
+
+/// Barra de voz e legendas por cima da tela (F15.07, F15.08): fora do Alt+Tab e da barra de tarefas e sem
+/// roubar o foco de quem você está usando. Com `click_through`, o mouse passa direto para a janela de baixo.
+pub fn style_overlay_window(hwnd: isize, click_through: bool) {
+    unsafe {
+        let original = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let mut style = (original | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) & !WS_EX_APPWINDOW;
+        if click_through {
+            style |= WS_EX_TRANSPARENT | WS_EX_LAYERED;
+        }
+        if style != original {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style);
+            SetWindowPos(hwnd, 0, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        }
+    }
+}
 
 /// Recorta inclusive no renderizador CPU e centraliza no monitor atual, sem roubar o foco.
 /// Coordenadas físicas preservam monitores à esquerda e escalas diferentes do Windows.

@@ -970,6 +970,8 @@ fn abrir_janela(api: orion_client::net::Api, runtime: &tokio::runtime::Runtime, 
     let bandeja = iniciar(api.clone(), runtime.handle().clone(), desp.clone());
     let mut init = runtime.block_on(janela.init());
     let _ilha = crate::ilha::abrir(runtime.handle().clone(), janela.clone(), init["language"] == "en", desp.clone(), &dados);
+    // F15.07, F15.08: barra de voz flutuante e legendas sobre a tela (somem quando a janela fecha de vez)
+    let _sobreposicoes = crate::sobreposicoes::abrir(runtime.handle().clone(), janela.clone(), init["language"] == "en");
     // aberto com o Windows: começa escondido na bandeja (sem bandeja não haveria como reabrir)
     let mut espera = fundo && bandeja;
     let mut pendente: Option<serde_json::Value> = None;

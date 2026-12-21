@@ -42,6 +42,17 @@ pub trait Detector: Send + Sync {
     fn feed(&mut self, pcm_int16: &[u8]) -> bool;
 }
 
+/// Diz se um quadro de 32 ms é fala (F15.05). O Silero local implementa; sem ele vale a energia.
+/// Erro de inferência devolve `Err`, e quem chama volta para a energia (REGRAS.md: detecção local).
+pub trait SpeechVad: Send + Sync {
+    fn reset(&mut self);
+    fn speech(&mut self, frame: &[u8]) -> Result<bool, String>;
+    /// Nome mostrado no estado da escuta.
+    fn name(&self) -> &'static str {
+        "silero"
+    }
+}
+
 pub trait AudioSource: Send {
     fn read_frame(&mut self) -> Option<Vec<u8>>;
     fn close(&mut self);
@@ -268,6 +279,8 @@ pub struct WakeListener {
     clap_limit: Mutex<orion_voice::ActivationLimit>,
     pub interruptible_player: Mutex<Option<InterruptiblePlayFn>>,
     pending_utterance: Mutex<Option<Vec<u8>>>,
+    /// VAD neural para o fim do pedido; `None` = energia calibrada.
+    pub vad: Mutex<Option<Box<dyn SpeechVad>>>,
 }
 
 impl WakeListener {
@@ -302,6 +315,7 @@ impl WakeListener {
             parar: AtomicBool::new(false),
             interruptible_player: Mutex::new(None),
             pending_utterance: Mutex::new(None),
+            vad: Mutex::new(None),
             tempo_s: Mutex::new(0.0),
         }
     }
@@ -346,10 +360,13 @@ impl WakeListener {
             let Some(h) = &h_utt else { return };
             let wav_vec = wav.to_vec();
             let (ag, tr, sp, vs, tc) = (ag.clone(), tr.clone(), sp.clone(), vs.clone(), tc.clone());
+            // F15.07: a barra de voz flutuante acompanha o turno; o guarda zera a fase em qualquer saída
+            let _turno = orion_voice::level::WakeTurnGuard;
             h.block_on(async move {
                 if me.pausada() || me.suspensa.load(Ordering::SeqCst) {
                     return;
                 }
+                orion_voice::level::set_wake_turn("transcribing");
                 let texto = match tr.transcribe(wav_vec, "wake.wav", "audio/wav").await {
                     Ok(t) => t.trim().to_string(),
                     Err(e) => {
@@ -375,6 +392,7 @@ impl WakeListener {
                     v.inc_turnos();
                 }
                 tracing::info!(target: "orion.audit", "wake_turno caracteres={}", texto.chars().count());
+                orion_voice::level::set_wake_turn("thinking");
                 let mut pedacos = String::new();
                 let mut pediu_aprovacao = false;
                 let mut stream = ag.run_interativo(TurnRequest { channel: "voice".into(), text: texto, ..Default::default() });
@@ -397,6 +415,7 @@ impl WakeListener {
                     return;
                 }
                 if let (false, Some(s)) = (resposta.is_empty(), &sp) {
+                    orion_voice::level::set_wake_turn("speaking");
                     // Fala em trechos: a primeira frase toca enquanto a próxima é sintetizada em outra tarefa.
                     let trechos = crate::voice::speech_chunks(&resposta, 400);
                     let sintetizar = |texto: String| {
@@ -503,6 +522,7 @@ impl WakeListener {
             "limiar_palma": s.limiar_palma,
             "ruido_pico": s.ruido_pico,
             "pico_recente": s.pico_recente,
+            "vad": self.vad.lock().as_ref().map_or("energia", |v| v.name()),
         })
     }
 
@@ -559,7 +579,10 @@ impl WakeListener {
                 if let Some(claps) = &self.claps {
                     claps.lock().reset();
                 }
-                if let Some(wav) = self.gravar_pedido(src, pre_roll) {
+                orion_voice::level::set_wake_turn("recording");
+                let pedido = self.gravar_pedido(src, pre_roll);
+                orion_voice::level::set_wake_turn("");
+                if let Some(wav) = pedido {
                     src.close();
                     (self.on_utterance.lock())(&wav);
                 } else {
@@ -577,6 +600,13 @@ impl WakeListener {
         let silencio_quadros = (self.config.silence_s / FRAME_S).max(1.0) as usize;
         let min_fala = (MIN_SPEECH_S / FRAME_S).max(1.0) as usize;
 
+        // O pré-roll (a própria palavra de ativação) aquece o estado do VAD neural antes do pedido.
+        if let Some(vad) = self.vad.lock().as_mut() {
+            vad.reset();
+            for q in &pre_roll {
+                let _ = vad.speech(q);
+            }
+        }
         let mut gravados: Vec<Vec<u8>> = pre_roll.into_iter().collect();
         let mut falou = 0usize;
         let mut silencio = 0usize;
@@ -589,7 +619,7 @@ impl WakeListener {
                 continue;
             }
             gravados.push(q.clone());
-            if rms(&q) >= *self.vad_threshold.lock() {
+            if self.e_fala(&q) {
                 falou += 1;
                 silencio = 0;
             } else if falou > 0 {
@@ -606,6 +636,24 @@ impl WakeListener {
         }
         let pcm: Vec<u8> = gravados.into_iter().flatten().collect();
         Some(pcm_para_wav(&pcm, SAMPLE_RATE))
+    }
+
+    /// Silero quando instalado; se a inferência falhar, desliga o VAD neural e volta para a energia
+    /// calibrada, sem perder o pedido (F15.05).
+    fn e_fala(&self, quadro: &[u8]) -> bool {
+        let mut vad = self.vad.lock();
+        if let Some(v) = vad.as_mut() {
+            match v.speech(quadro) {
+                Ok(fala) => return fala,
+                Err(e) => {
+                    *vad = None;
+                    let mut st = self.stats.lock();
+                    st.erros += 1;
+                    st.ultimo_erro = format!("VAD Silero falhou ({e}); usando energia");
+                }
+            }
+        }
+        rms(quadro) >= *self.vad_threshold.lock()
     }
 
     /// Dorme em fatias de 100 ms para reagir a `stop()`.
@@ -853,6 +901,71 @@ mod tests {
         assert_eq!(rec.len(), 1);
         assert!(rec[0].starts_with(b"RIFF"));
         assert_eq!(w.stats.lock().ativacoes, 1);
+    }
+
+    /// VAD de teste: diz "fala" nos quadros de `inicio` a `fim` (contando desde o reset) ou falha.
+    struct FakeVad {
+        visto: usize,
+        inicio: usize,
+        fim: usize,
+        falha: bool,
+    }
+    impl SpeechVad for FakeVad {
+        fn reset(&mut self) {
+            self.visto = 0;
+        }
+        fn speech(&mut self, _: &[u8]) -> Result<bool, String> {
+            if self.falha {
+                return Err("sessão caiu".into());
+            }
+            self.visto += 1;
+            Ok((self.inicio..self.fim).contains(&self.visto))
+        }
+    }
+
+    fn ouvinte_com(detector_em: usize, cfg: WakeConfig, recebidos: Arc<Mutex<Vec<Vec<u8>>>>) -> WakeListener {
+        WakeListener::new(
+            Box::new(FakeDetector { disparar_em: detector_em, quadros: 0, resets: 0 }),
+            Arc::new(|| Err("nao usado".into())),
+            Arc::new(move |b| recebidos.lock().push(b.to_vec())),
+            None,
+            cfg,
+            None,
+        )
+    }
+
+    #[test]
+    fn vad_neural_corta_o_pedido_mesmo_com_musica_alta() {
+        // Música alta o tempo todo: pela energia o pedido iria até o teto; o Silero diz onde a fala acaba.
+        let recebidos = Arc::new(Mutex::new(vec![]));
+        let mut src = FakeSource { quadros: (0..200).map(|_| quadro(4000)).collect() };
+        let cfg = WakeConfig { silence_s: 0.2, silence_rms: 350.0, max_record_s: 5.0, ..Default::default() };
+        let w = ouvinte_com(5, cfg, recebidos.clone());
+        // pré-roll de 5 quadros aquece o estado; fala do 6.º ao 17.º
+        *w.vad.lock() = Some(Box::new(FakeVad { visto: 0, inicio: 6, fim: 18, falha: false }));
+        assert!(w.step(&mut src));
+        let rec = recebidos.lock();
+        assert_eq!(rec.len(), 1);
+        // 5 do pré-roll + 12 de fala + 6 de silêncio (0,2 s) = 23 quadros, bem antes dos 5 s de teto
+        assert_eq!(rec[0].len(), 44 + 23 * FRAME_BYTES);
+        assert_eq!(w.estado()["vad"], "silero");
+    }
+
+    #[test]
+    fn vad_neural_que_falha_volta_para_a_energia() {
+        let recebidos = Arc::new(Mutex::new(vec![]));
+        let mut seq: VecDeque<Vec<u8>> = (0..5).map(|_| quadro(0)).collect();
+        seq.extend((0..12).map(|_| quadro(4000)));
+        seq.extend((0..10).map(|_| quadro(0)));
+        let mut src = FakeSource { quadros: seq };
+        let cfg = WakeConfig { silence_s: 0.2, silence_rms: 350.0, ..Default::default() };
+        let w = ouvinte_com(5, cfg, recebidos.clone());
+        *w.vad.lock() = Some(Box::new(FakeVad { visto: 0, inicio: 0, fim: 0, falha: true }));
+        assert!(w.step(&mut src));
+        assert_eq!(recebidos.lock().len(), 1);
+        assert!(w.vad.lock().is_none());
+        assert!(w.stats.lock().ultimo_erro.contains("usando energia"));
+        assert_eq!(w.estado()["vad"], "energia");
     }
 
     #[test]

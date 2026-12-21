@@ -24,6 +24,10 @@ pub const OBELYX_SVG: &str = include_str!("../../../../assets/obelyx/favicon.svg
 const GEIST: &[u8] = include_bytes!("../assets/fonts/geist-latin-wght-normal.woff2");
 const GEIST_MONO: &[u8] = include_bytes!("../assets/fonts/geist-mono-latin-wght-normal.woff2");
 
+/// O Telegram está fora por enquanto (M3 adiada em 20/12/2026): as janelas escondem o que é dele.
+/// Anda junto com `orion_core::channels::TELEGRAM_LIGADO`; para religar, troque os dois para `true`.
+pub const TELEGRAM_LIGADO: bool = false;
+
 pub const WINDOW_W: f64 = 960.0;
 pub const WINDOW_H: f64 = 600.0;
 

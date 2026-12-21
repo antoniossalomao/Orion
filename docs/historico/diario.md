@@ -1,6 +1,16 @@
-# Diário de entregas (até 19/12/2026)
+# Diário de entregas (até 21/12/2026)
 
 > Registro histórico, por data, do que entrou no Orion. Era o começo do antigo `ORION.md`. O estado atual fica em [ORION.md](../ORION.md); as notas por versão, no [CHANGELOG](../../CHANGELOG.md).
+
+## F24 inteira: FSRS, cartões, tutor socrático e lacunas — 21/12/2026
+
+Pedido do Antônio: "f24 tbm". Um PR, sem merge, com o check do Windows:
+
+- **FSRS-5 no núcleo (F24.01):** `study/fsrs.rs` com os 19 parâmetros padrão. A crate `fsrs` ficou de fora porque traz o `burn` (treino), pesado para o executável e desnecessário para agendar. Esqueci volta em 10 min; Difícil ≤ Bom < Fácil sempre; 20 novos por dia. Revisões guardadas em `card_reviews` (esquema v28).
+- **Cartões (F24.03):** por regra (`::`, `P:`/`R:`, definições e seções) ou pelo modelo local, de uma nota do vault ou de um PDF pelo seletor. Rascunhos para marcar; nada salvo sozinho; segredo descartado.
+- **Tutor (F24.02):** `/tutor <nota ou tema>` e `/tutor sair`. Regras do modo no prompt de sistema, nota como dado privado a cada turno. Nenhuma ferramenta nova, então a política não muda.
+- **Lacunas (F24.04):** links para notas que não existem, notas curtas muito citadas, cartões esquecidos, notas de estudo sem cartões e tags sem hub, com a cobertura por pasta.
+- **Janela:** Mais › Estudo, com as abas Revisar, Cartões, Gerar e Lacunas, no visual preto do resto.
 
 ## F25 inteira: Spotify, modo jogo e 19 ferramentas de utilidade — 19/12/2026
 

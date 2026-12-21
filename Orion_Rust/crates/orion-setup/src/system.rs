@@ -726,6 +726,26 @@ impl InstallPlan {
             let (path, created) = orion_local::download::install("whisper-base-wake", &models_dir, cancel, progress).map_err(|e| format!("modelo whisper-base-wake: {e:#}"))?;
             if created { self.created_paths.push(path.clone()); }
             config["ORION_WAKE_MODEL"] = serde_json::json!(path);
+            // F15.05: detector de fala Silero (~2 MB, de dentro do wheel oficial) e o ONNX Runtime que ele usa,
+            // com SHA-256 fixado. Falha aqui não para a instalação: a escuta segue com o VAD de energia.
+            match gestures_runtime_dir() {
+                Some(runtime) => {
+                    let existed = runtime.exists();
+                    let mut install_vad = || -> Result<(), String> {
+                        let (lib, created) = orion_local::download::install(orion_local::catalog::VAD_RUNTIME[0], &runtime, cancel, progress).map_err(|e| format!("{e:#}"))?;
+                        if !existed { self.created_paths.push(runtime.clone()); }
+                        if created { self.created_paths.push(lib); }
+                        let (model, created) = orion_local::download::install(orion_local::catalog::VAD_RUNTIME[1], &models_dir, cancel, progress).map_err(|e| format!("{e:#}"))?;
+                        if created { self.created_paths.push(model); }
+                        Ok(())
+                    };
+                    match install_vad() {
+                        Ok(()) => config["ORION_RUNTIME_DIR"] = serde_json::json!(runtime),
+                        Err(e) => tracing::warn!("detector de fala Silero não instalado ({e}); a escuta usa o VAD de energia"),
+                    }
+                }
+                None => tracing::warn!("pasta local do usuário indisponível; a escuta usa o VAD de energia"),
+            }
         }
         if choices.enable_voice && !choices.wake_bundle.trim().is_empty() && self.root_override.is_none() {
             let source_dir = Path::new(choices.wake_bundle.trim());

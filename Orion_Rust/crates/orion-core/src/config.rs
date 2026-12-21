@@ -138,8 +138,17 @@ pub struct Settings {
     /// ORION_PRESENCE_CAMERA_AWAY_S: sem teclado/mouse e sem rosto por este tempo, ausente (30 a 3600).
     pub presence_camera_away_s: u32,
     pub subtitles: bool,
+    /// ORION_SUBTITLE_MODEL: modelo Whisper da legenda; vazio usa o do ditado (`ORION_LOCAL_STT_MODEL`).
     pub subtitle_model: Option<PathBuf>,
     pub subtitle_device: String,
+    /// ORION_SUBTITLE_OVERLAY: mostra a legenda ao vivo sobre a tela, transparente e sem pegar o mouse (F15.08).
+    /// Só vale com a legenda ligada.
+    pub subtitle_overlay: bool,
+    /// ORION_SUBTITLE_TRANSLATE: a legenda sai traduzida para o inglês pelo próprio Whisper, no computador (F15.08).
+    pub subtitle_translate: bool,
+    /// ORION_VOICE_HUD: barra de voz flutuante no rodapé da tela enquanto o Orion ouve, pensa ou fala (F15.07).
+    /// Só aparece com a voz já em uso; não liga o microfone.
+    pub voice_hud: bool,
     /// ORION_SPOTIFY_FOCUS: link ou URI do Spotify da trilha de foco (F25.04). Vazio = playlist "Deep Focus".
     pub spotify_focus: String,
     pub weather_city: String,
@@ -188,6 +197,9 @@ pub struct Settings {
     pub voice_tts_budget_usd: f64,
     pub wake_enabled: bool,
     pub wake_engine: String,
+    /// Quem decide o que é fala na escuta (F15.05): `silero` (padrão; usa o VAD neural quando o modelo e o
+    /// motor ONNX estão instalados, senão a energia) ou `energia` (só o VAD de energia).
+    pub wake_vad: String,
     pub wake_model: Option<PathBuf>,
     pub wake_words: Vec<String>,
     pub wake_threshold: f64,
@@ -505,6 +517,10 @@ impl Settings {
         if !["whisper", "openwakeword", "vosk"].contains(&wake_engine.as_str()) {
             return erro("ORION_WAKE_ENGINE: whisper, openwakeword ou vosk");
         }
+        let wake_vad = e.s("wake_vad", "silero");
+        if !["silero", "energia"].contains(&wake_vad.as_str()) {
+            return erro("ORION_WAKE_VAD: silero ou energia");
+        }
         let research = match e.raw("research").map(str::trim).filter(|v| !v.is_empty()) {
             None => serde_json::json!({"enabled": false, "secret_ref": "ORION_RESEARCH_BRAVE_KEY"}),
             Some(t) => serde_json::from_str(t).map_err(|e| ConfigError(format!("ORION_RESEARCH: {e}")))?,
@@ -571,6 +587,9 @@ impl Settings {
             subtitles: e.b("subtitles", false)?,
             subtitle_model: e.path_opt("subtitle_model"),
             subtitle_device: e.s("subtitle_device", ""),
+            subtitle_overlay: e.b("subtitle_overlay", true)?,
+            subtitle_translate: e.b("subtitle_translate", false)?,
+            voice_hud: e.b("voice_hud", true)?,
             spotify_focus: e.s("spotify_focus", ""),
             weather_city: e.s("weather_city", "Marília"),
             search_api_key: e.s("search_api_key", ""),
@@ -629,6 +648,7 @@ impl Settings {
             voice_tts_budget_usd: e.num("voice_tts_budget_usd", 10.0f64, Some(0.0), Some(1000.0))?,
             wake_enabled: e.b("wake_enabled", false)?,
             wake_engine,
+            wake_vad,
             wake_model: e.path_opt("wake_model"),
             wake_words: e.str_list("wake_words", vec!["orion".into(), "órion".into()], ',')?,
             wake_threshold: e.num("wake_threshold", 0.5f64, Some(0.0001), Some(0.9999))?,

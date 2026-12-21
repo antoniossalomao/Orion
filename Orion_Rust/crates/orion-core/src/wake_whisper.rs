@@ -1,11 +1,12 @@
 //! Detector da palavra "Orion" feito com Whisper local, sem modelo treinado.
 //!
-//! Custo baixo em escuta contínua: os quadros passam primeiro por um VAD de energia (barato, adapta-se
-//! ao ruído do ambiente); só trechos curtos de fala vão ao Whisper (modelo `base` quantizado, na GPU),
+//! Custo baixo em escuta contínua: os quadros passam primeiro por um VAD (o Silero local quando
+//! instalado, F15.05, que não confunde música e ruído com fala; senão a energia, que se adapta ao ruído
+//! do ambiente); só trechos curtos de fala vão ao Whisper (modelo `base` quantizado, na GPU),
 //! numa thread à parte, para não travar a captura. O texto é comparado de forma tolerante a variações
 //! de pronúncia ("Órion", "Oriom", "O rion"). Nada vai para disco ou rede (REGRAS.md: wake só local).
 
-use crate::wake::{rms, Detector, FRAME_BYTES, SAMPLE_RATE};
+use crate::wake::{rms, Detector, SpeechVad, FRAME_BYTES, SAMPLE_RATE};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{sync_channel, SyncSender};
@@ -32,6 +33,7 @@ pub struct WhisperWake {
     quadros_fala: usize,
     quadros_silencio: usize,
     ruido: f64,
+    vad: Option<Box<dyn SpeechVad>>,
 }
 
 impl WhisperWake {
@@ -60,7 +62,17 @@ impl WhisperWake {
                 }
             })
             .ok();
-        Self { tx, achou, epoca, pre: VecDeque::new(), trecho: Vec::new(), falando: false, quadros_fala: 0, quadros_silencio: 0, ruido: PISO_RMS / 3.0 }
+        Self { tx, achou, epoca, pre: VecDeque::new(), trecho: Vec::new(), falando: false, quadros_fala: 0, quadros_silencio: 0, ruido: PISO_RMS / 3.0, vad: None }
+    }
+
+    /// Usa o VAD neural para decidir o que é fala; se ele falhar, volta para a energia.
+    pub fn with_vad(mut self, vad: Box<dyn SpeechVad>) -> Self {
+        self.vad = Some(vad);
+        self
+    }
+
+    pub fn vad_name(&self) -> &'static str {
+        self.vad.as_ref().map_or("energia", |v| v.name())
     }
 
     fn fechar(&mut self) {
@@ -83,13 +95,23 @@ impl Detector for WhisperWake {
         self.quadros_fala = 0;
         self.quadros_silencio = 0;
         self.achou.store(false, Ordering::SeqCst);
+        if let Some(vad) = self.vad.as_mut() {
+            vad.reset();
+        }
     }
 
     fn feed(&mut self, pcm: &[u8]) -> bool {
         for quadro in pcm.chunks(FRAME_BYTES).filter(|q| q.len() == FRAME_BYTES) {
             let energia = rms(quadro);
             let limiar = (self.ruido * 3.0).max(PISO_RMS);
-            let fala = energia >= limiar;
+            let fala = match self.vad.as_mut().map(|v| v.speech(quadro)) {
+                Some(Ok(fala)) => fala,
+                Some(Err(_)) => {
+                    self.vad = None;
+                    energia >= limiar
+                }
+                None => energia >= limiar,
+            };
             if !fala {
                 // Piso de ruído com média móvel lenta, só em quadros sem fala.
                 self.ruido = self.ruido * 0.98 + energia * 0.02;
@@ -216,6 +238,45 @@ mod tests {
         assert!(achou || esperar(&mut d));
         assert_eq!(chamadas.lock().len(), 1);
         assert!(chamadas.lock()[0] >= (SAMPLE_RATE as f64 * MIN_AUDIO_S) as usize * 2);
+    }
+
+    struct VadSempre(Option<bool>);
+    impl SpeechVad for VadSempre {
+        fn reset(&mut self) {}
+        fn speech(&mut self, _: &[u8]) -> Result<bool, String> {
+            self.0.ok_or_else(|| "falhou".to_string())
+        }
+    }
+
+    #[test]
+    fn com_silero_musica_alta_nao_vai_ao_whisper() {
+        let n = Arc::new(parking_lot::Mutex::new(0));
+        let c = n.clone();
+        let mut d = WhisperWake::new(Arc::new(move |_| {
+            *c.lock() += 1;
+            Some("Órion".into())
+        }))
+        .with_vad(Box::new(VadSempre(Some(false))));
+        assert_eq!(d.vad_name(), "silero");
+        for _ in 0..300 {
+            assert!(!d.feed(&quadro(6000))); // alto o tempo todo, mas não é fala
+        }
+        assert!(!esperar(&mut d));
+        assert_eq!(*n.lock(), 0);
+    }
+
+    #[test]
+    fn silero_que_falha_volta_para_energia() {
+        let mut d = WhisperWake::new(Arc::new(|_| Some("Órion".into()))).with_vad(Box::new(VadSempre(None)));
+        for _ in 0..20 {
+            d.feed(&quadro(6000));
+        }
+        assert_eq!(d.vad_name(), "energia");
+        let mut achou = false;
+        for _ in 0..FIM_SILENCIO + 1 {
+            achou |= d.feed(&quadro(10));
+        }
+        assert!(achou || esperar(&mut d));
     }
 
     #[test]

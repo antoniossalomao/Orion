@@ -1085,5 +1085,11 @@ pub async fn voice_status(_: Admin, State(st): State<Estado>) -> Json<Value> {
     let (seq, notice) = orion_core::gemini_voice::notice();
     let spend = crate::estado::gemini_voice_spend(&current).map(|(g, cap)| json!({"mes": g.month, "usd": (g.usd * 100.0).round() / 100.0, "segundos": g.seconds.round(), "teto_usd": cap}));
     let has_key = tokio::task::spawn_blocking(|| orion_core::gemini_voice::api_key().is_some()).await.unwrap_or(false);
-    Json(json!({"motor": current.voice_tts_engine, "voz": orion_core::gemini_voice::VOICE, "modelo": orion_core::gemini_voice::MODEL, "chave": has_key, "aviso_seq": seq, "aviso": notice, "gasto": spend}))
+    // F15.05: quem decide o que é fala na escuta agora e se o Silero já está no disco
+    let vad = st.escuta.as_ref().map(|e| e.estado()["vad"].clone());
+    #[cfg(windows)]
+    let vad_instalado = crate::estado::discover_model(&current, "vad").is_some_and(|m| orion_core::vision_runtime::runtime_disponivel(&m));
+    #[cfg(not(windows))]
+    let vad_instalado = false;
+    Json(json!({"motor": current.voice_tts_engine, "voz": orion_core::gemini_voice::VOICE, "modelo": orion_core::gemini_voice::MODEL, "chave": has_key, "aviso_seq": seq, "aviso": notice, "gasto": spend, "vad": vad, "vad_instalado": vad_instalado}))
 }

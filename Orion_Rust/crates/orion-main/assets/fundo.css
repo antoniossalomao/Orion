@@ -179,3 +179,31 @@
 .au-loc { font-size: 12px; color: var(--ink2); word-break: break-all; }
 .au-code { margin: 0; padding: 10px 12px; overflow-x: auto; background: #0b0c0e; border: 1px solid var(--line); border-radius: 10px; font: 12px/1.55 var(--mono); color: var(--ink2); white-space: pre; }
 .au-msg { margin: 0; font-size: 12.5px; color: var(--mute); white-space: pre-wrap; }
+/* Estudo (F24): revisão, cartões, geração e lacunas. Preto e sóbrio; cor só no "Esqueci". */
+.es-stats { margin: 0 0 14px; font-size: 12.5px; color: var(--mute); display: flex; align-items: center; gap: 6px; }
+.es-note { margin: 0 0 12px; font-size: 12.5px; color: var(--ink2); }
+.es-card { position: relative; padding: 34px 28px 26px; min-height: 180px; background: #111316; border: 1px solid rgba(255,255,255,.07); border-radius: 14px; outline: none; display: flex; flex-direction: column; gap: 18px; animation: o-rise .3s var(--ease-out, var(--ease)) both; }
+.es-card:focus-visible { border-color: rgba(255,255,255,.18); }
+.es-front { font: 400 20px/1.4 var(--display); color: var(--ink); letter-spacing: -.005em; }
+.es-back { padding-top: 18px; border-top: 1px solid var(--line); font-size: 14.5px; line-height: 1.6; color: var(--ink2); white-space: pre-wrap; animation: o-fade .25s var(--ease-out, var(--ease)) both; }
+.es-src { margin-top: auto; font: 12px var(--mono); color: var(--mute); }
+.es-rate { display: flex; justify-content: center; gap: 8px; margin: 16px 0 0; }
+.es-rate .btn { min-width: 104px; display: inline-flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 14px; font-size: 13px; }
+.es-ivl { font: 11px var(--mono); color: var(--mute); }
+.es-again:hover { color: #f2909b; border-color: rgba(240,124,136,.3); }
+.es-hint { margin: 14px 0 0; text-align: center; font-size: 12px; color: #4a4f57; }
+.es-bar { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; }
+.es-bar .inp { flex: 1; min-width: 0; font-size: 13px; padding: 6px 10px; }
+.es-bar .btn .gi { margin-right: 6px; }
+.es-new { display: flex; gap: 8px; margin: 0 0 14px; } .es-new .inp { flex: 1; min-width: 0; font-size: 13px; padding: 6px 10px; }
+.es-chk { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink2); white-space: nowrap; cursor: pointer; }
+.es-meta { font-size: 11.5px; color: #4f555e; }
+.es-ed { width: 100%; margin: 2px 0; font-size: 13px; padding: 5px 9px; }
+.es-off { opacity: .45; }
+.es-draft { cursor: pointer; align-items: flex-start; } .es-draft input { margin-top: 3px; flex: none; }
+.es-areas { display: flex; flex-direction: column; gap: 10px; margin: 0 0 20px; }
+.es-area { display: grid; grid-template-columns: minmax(0, 1fr) 160px minmax(0, 200px); align-items: center; gap: 12px; font-size: 12.5px; }
+.es-an { color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.es-track { height: 4px; border-radius: 2px; background: rgba(255,255,255,.06); overflow: hidden; }
+.es-fill { height: 100%; background: rgba(255,255,255,.38); border-radius: 2px; transition: width .4s var(--ease-out, var(--ease)); }
+.es-ad { color: var(--mute); text-align: right; white-space: nowrap; }

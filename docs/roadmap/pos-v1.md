@@ -32,7 +32,7 @@ M1 (v1 Base) ──► M2 (Trabalho & Código: F11-F13)
 | Marco | Fases | Foco Principal | Saída Esperada |
 |---|---|---|---|
 | **M2** | F11 a F13 | Trabalho, Ferramentas de Código e Controle | Terminal ConPTY nativo, visualizador de diff em bloco, agendador em linguagem natural e orçamento integrado de CLIs oficiais. *No código desde 16 e 17/12/2026 (F12.05 em 20/12/2026); falta o aceite no Windows.* |
-| **M3** | F14 | Canal Remoto Telegram e Acesso Externo | Controle remoto seguro do PC pelo Telegram, aprovações fora de banda no celular e acionamento por Wake-on-LAN. |
+| **M3** | F14 | Canal Remoto Telegram e Acesso Externo | Controle remoto seguro do PC pelo Telegram, aprovações fora de banda no celular e acionamento por Wake-on-LAN. **Adiado em 20/12/2026; Telegram desligado.** |
 | **M4** | F15 | Voz Completa e Sentidos Acústicos | Detecção contínua da palavra de ativação "Orion", Silero VAD, cancelamento de eco acústico (AEC3), barge-in suave e podcast matinal. |
 | **M5** | F16 e F17 | Grafo 3D da Memória e Shaders | Visualização tridimensional da memória via `wgpu` e compute shaders (Barnes-Hut), efeitos de bloom e blur de vidro em WGSL. *Feito em 17/12/2026 com WebGPU da WebView2 e física por grade com hash; falta o aceite no Windows.* |
 | **M6** | F18 | Câmera, Presença e Visão Espacial | Detecção em tempo real via YOLO ONNX local, biometria facial clássica Haar/LBPH, rastreamento "Onde deixei meus objetos?". |
@@ -75,6 +75,9 @@ M1 (v1 Base) ──► M2 (Trabalho & Código: F11-F13)
 ---
 
 ### F14: Telegram e Controle Remoto Seguro (Marco M3)
+
+> **Adiado em 20/12/2026.** O Telegram está desligado por enquanto: o bot não sobe e a janela não mostra as opções dele (interruptor, coluna de avisos, campos do primeiro uso). O código continua no repositório; religar é trocar `TELEGRAM_LIGADO` para `true` em `orion-core/src/channels/mod.rs` e em `orion-ui/src/lib.rs`.
+
 - [~] **F14.01** Cliente Telegram baseado em HTTP assíncrono em `orion-core/src/channels/telegram.rs` com lista de IDs restrita (default-deny).
 - [~] **F14.02** Envio e recebimento de mensagens de texto, comandos, fotos da câmera e áudio de resposta via voz edge-tts.
 - [~] **F14.03** Cartões de aprovação fora de banda com botões *Aprovar* e *Negar* no Telegram.
@@ -89,10 +92,10 @@ M1 (v1 Base) ──► M2 (Trabalho & Código: F11-F13)
 - [~] **F15.02** Detector heurístico de duas palmas (`ClapDetector`) com janela configurada entre 150 ms e 700 ms.
 - [~] **F15.03** Cancelamento de eco acústico (AEC3) e barge-in ativado por voz: interrupção suave do TTS ao detectar fala do usuário.
 - [~] **F15.04** Transcrição local offline com `whisper-rs` (whisper.cpp) com suporte a CPU e GPU Vulkan.
-- [ ] **F15.05** Integração de VAD neural via `silero-vad` (ONNX) para segmentação perfeita de voz sem cortes em ambientes ruidosos.
+- [~] **F15.05** Integração de VAD neural via `silero-vad` (ONNX) para segmentação perfeita de voz sem cortes em ambientes ruidosos. *(21/12/2026: `orion-voice/src/vad.rs` roda o Silero 6.3 (contexto de 64 amostras e estado recorrente, igual à referência oficial) com histerese de 0,65 por 3 quadros para entrar e 0,35 para sair; decide o que é fala no detector da palavra (música alta não vai mais ao Whisper) e no fim do pedido. Modelo do wheel oficial do PyPI com SHA-256 fixado, instalado pelo orion-setup ou por clique em Configurações › Voz e câmera; sem modelo, sem motor ONNX ou com `ORION_WAKE_VAD=energia`, fica o VAD de energia. Falta: teste com microfone real e música no Windows; a legenda ao vivo (F15.08) e o ditado ainda usam a energia.)*
 - [ ] **F15.06** Treinamento e homologação do modelo acústico definitivo para a palavra de ativação "Orion", alcançando recall > 95% e falsos positivos < 0,5/hora.
-- [ ] **F15.07** Mini barra de voz flutuante (*HUD*) com animação de onda sonora espectral reativa ao microfone.
-- [ ] **F15.08** Overlay transparente de legendas em tempo real sobre a tela para traduções ao vivo ou reuniões.
+- [~] **F15.07** Mini barra de voz flutuante (*HUD*) com animação de onda sonora espectral reativa ao microfone. *21/12/2026:* pílula preta no rodapé da tela (`orion_island::overlay`, processo filho `ORION_SOBREPOSICAO_UI=voz`, aberto por `orion-server/src/sobreposicoes.rs`) enquanto o Orion ouve, transcreve, pensa ou fala, no ditado, na voz ao vivo e no turno pela palavra "Orion" (fase em `orion_voice::level::wake_turn`). A onda tem 23 barras espelhadas a partir das 8 faixas do Goertzel (graves no meio): ouvindo, segue o microfone (`level::publish_mic_frame` em `Microphone::read_frame`, medido só com a barra na tela, ~20 vezes por segundo); falando, segue a voz do Orion quando ela passa pelo `duplex`; transcrevendo e pensando, respira devagar. Botão de parar (só no microfone por clique), arrastável, fora do Alt+Tab e sem roubar o foco (`orion_platform::style_overlay_window`). Configurações › Voz e câmera › "Barra de voz flutuante" (`ORION_VOICE_HUD`, ligada por padrão: só aparece com a voz já em uso). Testes da onda, do protocolo, do nível e da fase; **falta o aceite no Windows** (onda com o microfone real, DPI, monitor secundário, foco).
+- [~] **F15.08** Overlay transparente de legendas em tempo real sobre a tela para traduções ao vivo ou reuniões. *21/12/2026:* a legenda ao vivo (E11.7, `orion-core/src/legenda.rs`) ganhou tela: as duas últimas falas dos últimos 8 s aparecem sobre qualquer janela, no rodapé, transparente e sem pegar o mouse (processo filho `ORION_SOBREPOSICAO_UI=legenda`; `set_ignore_cursor_events` e `WS_EX_TRANSPARENT`), largura até 70% do monitor, fala antiga esmaecida. Sem modelo próprio (`ORION_SUBTITLE_MODEL`), usa o Whisper do ditado (`ORION_LOCAL_STT_MODEL`). Tradução ao vivo: com "Traduzir para o inglês" (`ORION_SUBTITLE_TRANSLATE`), o Whisper detecta o idioma e escreve em inglês, no computador (`LocalWhisper::transcribe_with`; `-tr` no `whisper-cli` fora do Windows). Configurações › Voz e câmera › Legendas ao vivo: liga a legenda (opt-in, como antes), "Na tela" (`ORION_SUBTITLE_OVERLAY`, padrão ligado) e a tradução. Com a barra de voz na tela, a legenda dá a vez. Fica de fora: áudio do sistema por loopback (a legenda ouve o microfone ou o dispositivo de `ORION_SUBTITLE_DEVICE`) e tradução para outro idioma que não o inglês (o Whisper só traduz para o inglês). **Falta o aceite no Windows** (reunião real, latência das fatias de 3 s, CPU com o modelo base).
 - [ ] **F15.09** Geração do briefing diário em formato de podcast em áudio (síntese TTS encadeada com vinheta instrumental).
 
 ---
@@ -173,10 +176,10 @@ M1 (v1 Base) ──► M2 (Trabalho & Código: F11-F13)
 ---
 
 ### F24: Estudo, Conhecimento e Motor de Repetição Espaçada (Marco M8)
-- [ ] **F24.01** Implementação do algoritmo FSRS (Free Spaced Repetition Scheduler) para memorização otimizada.
-- [ ] **F24.02** Modo Tutor Socrático no chat: o Orion realiza perguntas para fixação de conteúdos a partir das notas do usuário.
-- [ ] **F24.03** Geração automática de cartões de estudo (*flashcards*) a partir de arquivos PDF ou notas de pesquisa.
-- [ ] **F24.04** Mapeamento automático de lacunas de conhecimento e sugestão de novos tópicos de estudo.
+- [~] **F24.01** Implementação do algoritmo FSRS (Free Spaced Repetition Scheduler) para memorização otimizada. *21/12/2026* (`orion-core/src/study/fsrs.rs`, `deck.rs`; tabelas `flashcards` e `card_reviews` no esquema v28): FSRS-5 com os 19 parâmetros padrão e retenção desejada de 90%, escrito no núcleo (a crate `fsrs` puxa o `burn`, pesado demais para o executável; ver o registro de decisões). Notas 1 (Esqueci, volta em 10 min), 2 (Difícil), 3 (Bom) e 4 (Fácil); revisão no mesmo dia pela fórmula curta do FSRS-5; intervalos sempre em ordem; até 20 cartões novos por dia. Cada revisão fica em `card_reviews` para otimizar os parâmetros no futuro. Página Mais › Estudo › Revisar (espaço vira o cartão, 1 a 4 dão a nota, o próximo prazo aparece no botão). 6 testes do FSRS e 3 do baralho no Linux. Falta o aceite no Windows e otimizar os parâmetros com o histórico.
+- [~] **F24.02** Modo Tutor Socrático no chat: o Orion realiza perguntas para fixação de conteúdos a partir das notas do usuário. *21/12/2026* (`orion-core/src/study/tutor.rs`, `/tutor` em `janela_comandos.rs`): `/tutor <nota ou tema>` liga o modo na conversa (acha a nota pelo caminho, nome ou título; sem nota, vira tema) e `/tutor sair` desliga. Enquanto ligado, o prompt de sistema ganha as regras do modo (uma pergunta por vez, corrige com base na nota, pista depois de dois erros, resumo a cada cinco perguntas) e a nota vai a cada turno como contexto externo `vault`/`note`, que conta como dado privado. Nota privada, arquivada ou em pasta bloqueada não é lida. Vale no chat do Orion (Auto/Orion); pela CLI da assinatura a nota não vai. Falta o aceite no Windows e o comando no Telegram.
+- [~] **F24.03** Geração automática de cartões de estudo (*flashcards*) a partir de arquivos PDF ou notas de pesquisa. *21/12/2026* (`orion-core/src/study/cards.rs`, rotas `/estudo/gerar` e `/estudo/salvar`): duas fontes, nota do vault ou PDF/texto escolhido no seletor (o PDF passa pelo extrator de sempre, num processo à parte). Por regra, sem modelo: pares que a nota já escreve (`pergunta :: resposta`, `P:`/`R:`), definições (`- **Termo**: …`, `Termo é um …`) e seções com o primeiro parágrafo. Com "Modelo local" marcado, o texto vai só ao modelo deste computador como dado e a resposta só é lida como lista JSON de pares; os da regra completam. Nada vira cartão sem você marcar; par com segredo ou dado pessoal é descartado. A fonte fica no cartão como `[[Título]]`. 4 testes no Linux. Falta o aceite no Windows com PDFs reais.
+- [~] **F24.04** Mapeamento automático de lacunas de conhecimento e sugestão de novos tópicos de estudo. *21/12/2026* (`orion-core/src/study/gaps.rs`, Mais › Estudo › Lacunas): sem modelo e sem rede, a partir do vault e das revisões: tópico citado por link e nunca escrito (o mais citado primeiro), nota curta que outras citam, cartões com muito esquecimento ou lembrança abaixo de 80% (com o comando `/tutor` para copiar), nota de estudo sem cartões (com Gerar cartões) e tag frequente sem nota-hub. Cobertura por pasta: notas, quantas têm cartões e a lembrança média. Só sugere; nada é criado sozinho. 2 testes no Linux. Falta o aceite no Windows com o vault real.
 
 ---
 
@@ -296,10 +299,10 @@ M1 (v1 Base) ──► M2 (Trabalho & Código: F11-F13)
 ---
 
 ### Implementação G: Motor de Repetição Espaçada FSRS e Estudo (F24.01, F24.03)
-- **Crates e Dependências:** `fsrs` (implementação pura em Rust do algoritmo FSRS v5).
+- **Crates e Dependências:** `fsrs` (implementação pura em Rust do algoritmo FSRS v5). *21/12/2026:* o agendamento foi escrito no núcleo (`orion-core/src/study/fsrs.rs`), sem a crate, que puxa o `burn`; a crate só faria falta para otimizar os parâmetros.
 - **Arquitetura Técnica:**
   1. *Modelagem no SQLite:* Criar tabelas `flashcards` e `card_reviews` armazenando estabilidade (*stability*), dificuldade (*difficulty*), repetições e data de agendamento calculado pelo FSRS.
-  2. *Extração Automática de Cartões:* O agente lê uma nota de estudo do vault (`03 Recursos/Conceitos/`) e gera pares de pergunta e resposta contextualizados com wikilinks.
+  2. *Extração Automática de Cartões:* O agente lê uma nota de estudo do vault (`03 Recursos/Conceitos/`) e gera pares de pergunta e resposta contextualizados com wikilinks. *21/12/2026:* feito por regra e, se você marcar, pelo modelo local; você escolhe o que salvar.
   3. *Interface de Estudo:* Na aba Conhecimento > Estudo, apresentar o card, permitir virar e registrar a nota de avaliação do usuário (1: Esqueci, 2: Difícil, 3: Bom, 4: Fácil).
 - **Critério de Aceite:**
   - Responder a uma rodada de revisão de 10 cartões; os próximos prazos de revisão devem ser calculados matematicamente conforme as curvas de esquecimento do FSRS.
