@@ -94,7 +94,7 @@ mod imp {
     const MAX_SOBRA: usize = 2 * crate::RATE as usize;
 
     fn abrir(device: &cpal::Device, supported: cpal::SupportedStreamConfig, tx: SyncSender<Vec<i16>>) -> anyhow::Result<cpal::Stream> {
-        let config: cpal::StreamConfig = supported.clone().into();
+        let config: cpal::StreamConfig = supported.into();
         let canais = config.channels.max(1) as usize;
         let mut resample = Resampler::new(config.sample_rate)?;
         let mut lote: Vec<i16> = Vec::with_capacity(1024);
