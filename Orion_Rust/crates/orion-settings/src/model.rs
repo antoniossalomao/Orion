@@ -402,13 +402,20 @@ const CONECTORES: Page = Page {
 const VOZ: Page = Page {
     id: "voz",
     label: "Voz e câmera",
-    keywords: "palavra orion palmas silero detector de fala ruído idioma estilo mini barra presença mesa cumprimentar onde eu deixei rosto face id objetos charon crédito webcam privacidade luz chave cortar",
+    keywords: "palavra orion palmas silero detector de fala ruído idioma estilo mini barra flutuante onda hud legenda legendas reunião tradução traduzir inglês overlay presença mesa cumprimentar onde eu deixei rosto face id objetos charon crédito webcam privacidade luz chave cortar",
     sections: &[
         sec("Voz", &[
             row("Palavra Orion", "Acorda o Orion por voz, reconhecida no computador", Switch("voice.wake", false)),
             row("Palmas", "Duas palmas só abrem; nunca aprovam nem executam", Switch("voice.claps", false)),
             row("Detector de fala Silero", "Separa a sua fala de música e ruído, no computador (cerca de 20 MB)", Btns(&[("voz.vad", "Baixar", Normal)])),
+            row("Barra de voz flutuante", "Pílula no rodapé da tela com a onda do microfone enquanto o Orion ouve, pensa ou fala", Switch("voice.hud", true)),
             Status("voz.estado", "Voz do Orion desligada."),
+        ]),
+        sec("Legendas ao vivo", &[
+            Lede("Transcreve o que o microfone ouve com o Whisper deste computador, para reuniões, aulas e vídeos. Nada é gravado nem enviado."),
+            row("Legendas ao vivo", "Escuta só com isto ligado; pausa durante a voz, o pânico e o não perturbe", Switch("sub.on", false)),
+            row("Na tela", "Mostra as falas sobre qualquer janela, sem pegar o mouse", Switch("sub.overlay", true)),
+            row("Traduzir para o inglês", "O Whisper escreve em inglês o que ouviu, em qualquer idioma", Switch("sub.translate", false)),
         ]),
         sec("Câmera", &[
             Lede("Começa desligada. Nada é gravado; o que a câmera vê fica no computador."),

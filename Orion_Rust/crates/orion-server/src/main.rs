@@ -21,6 +21,7 @@ mod janela_uso;
 mod janela_cfg;
 mod janela_navegador;
 mod ilha;
+mod sobreposicoes;
 mod segundo_plano;
 mod camera_module;
 mod native_resources;
@@ -914,6 +915,11 @@ fn main() {
     // Processo filho da ilha de desktop: só a interface, eventos e pedidos por JSON.
     if std::env::var_os(orion_island::CHILD_ENV).is_some() {
         orion_island::app::run();
+        std::process::exit(0);
+    }
+    // Processo filho da barra de voz (F15.07) ou das legendas sobre a tela (F15.08): só a interface.
+    if std::env::var_os(orion_island::overlay::CHILD_ENV).is_some() {
+        orion_island::overlay::run();
         std::process::exit(0);
     }
     // Processo filho da janela principal: só a interface (Dioxus), sem núcleo; o principal atende os pedidos.

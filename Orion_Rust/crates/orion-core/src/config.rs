@@ -138,8 +138,17 @@ pub struct Settings {
     /// ORION_PRESENCE_CAMERA_AWAY_S: sem teclado/mouse e sem rosto por este tempo, ausente (30 a 3600).
     pub presence_camera_away_s: u32,
     pub subtitles: bool,
+    /// ORION_SUBTITLE_MODEL: modelo Whisper da legenda; vazio usa o do ditado (`ORION_LOCAL_STT_MODEL`).
     pub subtitle_model: Option<PathBuf>,
     pub subtitle_device: String,
+    /// ORION_SUBTITLE_OVERLAY: mostra a legenda ao vivo sobre a tela, transparente e sem pegar o mouse (F15.08).
+    /// Só vale com a legenda ligada.
+    pub subtitle_overlay: bool,
+    /// ORION_SUBTITLE_TRANSLATE: a legenda sai traduzida para o inglês pelo próprio Whisper, no computador (F15.08).
+    pub subtitle_translate: bool,
+    /// ORION_VOICE_HUD: barra de voz flutuante no rodapé da tela enquanto o Orion ouve, pensa ou fala (F15.07).
+    /// Só aparece com a voz já em uso; não liga o microfone.
+    pub voice_hud: bool,
     /// ORION_SPOTIFY_FOCUS: link ou URI do Spotify da trilha de foco (F25.04). Vazio = playlist "Deep Focus".
     pub spotify_focus: String,
     pub weather_city: String,
@@ -578,6 +587,9 @@ impl Settings {
             subtitles: e.b("subtitles", false)?,
             subtitle_model: e.path_opt("subtitle_model"),
             subtitle_device: e.s("subtitle_device", ""),
+            subtitle_overlay: e.b("subtitle_overlay", true)?,
+            subtitle_translate: e.b("subtitle_translate", false)?,
+            voice_hud: e.b("voice_hud", true)?,
             spotify_focus: e.s("spotify_focus", ""),
             weather_city: e.s("weather_city", "Marília"),
             search_api_key: e.s("search_api_key", ""),
