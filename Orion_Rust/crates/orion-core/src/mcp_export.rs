@@ -43,7 +43,11 @@ fn indisponivel() -> Value {
 }
 
 impl Export {
-    fn identidade(&self, ctx: &Ctx, permissao: Option<&str>) -> Result<serde_json::Map<String, Value>, &'static str> {
+    /// A credencial do cliente. No pânico nenhuma leitura de fora passa (REGRAS.md: pânico é corte).
+    pub fn identidade(&self, ctx: &Ctx, permissao: Option<&str>) -> Result<serde_json::Map<String, Value>, &'static str> {
+        if self.memory.em_panico() {
+            return Err("export_panic");
+        }
         self.creds.verificar(ctx.bearer.as_deref().unwrap_or(""), permissao)
     }
 

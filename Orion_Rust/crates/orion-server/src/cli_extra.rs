@@ -1,7 +1,7 @@
 //! Comandos de automação e MCP: `mcp-servidor`, `posso-desligar`, `downloads` e `rotina`.
 
 use orion_core::config::{project_root, Settings};
-use orion_core::{desligar, downloads, mcp_servidor, rotinas};
+use orion_core::{desligar, downloads, mcp_contexto, mcp_ponte, mcp_servidor, rotinas};
 use orion_policy::PathGuard;
 use orion_store::Store;
 use std::io::BufRead;
@@ -14,24 +14,206 @@ fn perguntar(p: &str) -> bool {
     s.trim().eq_ignore_ascii_case("s")
 }
 
-/// O Orion como servidor MCP só de leitura (E7.7). Em modo servidor, stdout é do protocolo: tudo o
+/// O Orion como servidor MCP só de leitura (E7.7, F19.06). Em modo servidor, stdout é do protocolo: tudo o
 /// que for mensagem humana sai em stderr.
+///
+/// Com credencial de ferramenta (`orion_client_`, de `conectar`), fala com o app aberto pela ponte local
+/// e não precisa da senha do banco; sem o app, só abre o banco aqui se ele não for cifrado. Com o token
+/// antigo (`omcp_`), lê o banco direto, como antes.
 pub fn mcp_servidor(s: &Settings, token: bool, revogar: bool) -> anyhow::Result<i32> {
-    let store = Arc::new(orion_core::dbopen::open_store(&s.db_path())?);
-    if token {
-        let t = mcp_servidor::gerar_token(&store)?;
-        let e = mcp_servidor::ENV_TOKEN;
-        println!(
-            "Token gerado (aparece só agora; o anterior deixou de valer):\n\n  {t}\n\nClaude Code:\n  claude mcp add orion -e {e}={t} -- orion mcp-servidor\nCodex (~/.codex/config.toml):\n  [mcp_servers.orion]\n  command = \"orion\"\n  args = [\"mcp-servidor\"]\n  env = {{ {e} = \"{t}\" }}"
-        );
-        return Ok(0);
-    }
-    if revogar {
-        println!("{}", if mcp_servidor::revogar(&store)? { "token revogado" } else { "não havia token" });
+    if token || revogar {
+        crate::cli_db::unlock_if_needed(s)?;
+        let store = Arc::new(orion_core::dbopen::open_store(&s.db_path())?);
+        if token {
+            let t = mcp_servidor::gerar_token(&store)?;
+            let e = mcp_servidor::ENV_TOKEN;
+            println!(
+                "Token gerado (aparece só agora; o anterior deixou de valer):\n\n  {t}\n\nClaude Code:\n  claude mcp add orion -e {e}={t} -- orion mcp-servidor\nCodex (~/.codex/config.toml):\n  [mcp_servers.orion]\n  command = \"orion\"\n  args = [\"mcp-servidor\"]\n  env = {{ {e} = \"{t}\" }}\n\nPara Claude Code, Cursor e Zed prefira `orion mcp-servidor conectar <ferramenta>`: credencial por ferramenta, com validade, no cofre do sistema."
+            );
+        } else {
+            println!("{}", if mcp_servidor::revogar(&store)? { "token revogado" } else { "não havia token" });
+        }
         return Ok(0);
     }
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
-    Ok(rt.block_on(mcp_servidor::servir(store, std::env::var(mcp_servidor::ENV_TOKEN).ok(), Some(s.effective_skills_dir()))))
+    let credencial = mcp_contexto::token_do_ambiente();
+    if let Some(t) = credencial.as_deref().filter(|t| t.starts_with(mcp_contexto::PREFIXO_CREDENCIAL)) {
+        let db = s.db_path();
+        let local = if !orion_core::dbopen::is_encrypted(&db) || orion_core::dbopen::is_unlocked() {
+            match export_local(s) {
+                Ok(e) => Some(e),
+                Err(e) => {
+                    eprintln!("orion mcp-servidor: sem leitura local ({e}); só pela ponte do app");
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        let endereco = mcp_ponte::endereco(&s.data_dir);
+        return Ok(rt.block_on(mcp_ponte::servir_stdio(&endereco, t, local.as_ref().map(|e| e as &dyn orion_mcp::server::Handler))));
+    }
+    crate::cli_db::unlock_if_needed(s)?;
+    let store = Arc::new(orion_core::dbopen::open_store(&s.db_path())?);
+    Ok(rt.block_on(mcp_servidor::servir(store, credencial, Some(s.effective_skills_dir()))))
+}
+
+/// O servidor de leitura neste processo, para quando o app está fechado e o banco não é cifrado. A
+/// política vem das mesmas preferências do app (pastas bloqueadas valem aqui também) e grava o audit.
+fn export_local(s: &Settings) -> anyhow::Result<orion_core::mcp_export::Export> {
+    let mut s = s.clone();
+    if let Ok(rp) = orion_core::runtime_preferences::RuntimePreferences::load(&s.data_dir, &s) {
+        rp.apply(&mut s);
+    }
+    let store = Arc::new(orion_core::dbopen::open_store(&s.db_path())?);
+    let ops = Arc::new(orion_store::ops::Operations::new(store.clone()));
+    let policy = Arc::new(crate::estado::build_policy(&s, Some(ops)));
+    orion_core::mcp_export::registrar_specs(&policy);
+    let creds = Arc::new(orion_core::export_credentials::ExportCredentials::new(store.clone()));
+    Ok(orion_core::mcp_export::Export { memory: store, policy, creds })
+}
+
+fn ferramenta_ou_erro(nome: &str) -> Option<mcp_contexto::Ferramenta> {
+    let f = mcp_contexto::Ferramenta::ler(nome);
+    if f.is_none() {
+        eprintln!("ferramenta desconhecida: {nome} (use claude-code, cursor ou zed)");
+    }
+    f
+}
+
+/// Pasta do usuário e pasta de configuração do sistema, para achar o arquivo da ferramenta.
+fn pastas_do_usuario() -> (std::path::PathBuf, std::path::PathBuf) {
+    let home = orion_core::util::home();
+    let config = std::env::var_os("APPDATA").map(std::path::PathBuf::from).unwrap_or_else(|| home.join(".config"));
+    (home, config)
+}
+
+/// Conecta uma ferramenta: credencial nova (a anterior dela deixa de valer), token no cofre do sistema e
+/// a configuração impressa ou gravada no arquivo da ferramenta (F19.06).
+pub fn mcp_conectar(s: &Settings, ferramenta: &str, projeto: Option<&str>, permissoes: Option<&str>, dias: i64, escrever: bool) -> anyhow::Result<i32> {
+    let Some(f) = ferramenta_ou_erro(ferramenta) else { return Ok(2) };
+    let perms = match mcp_contexto::permissoes(permissoes) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("{e}");
+            return Ok(2);
+        }
+    };
+    let store = Arc::new(orion_core::dbopen::open_store(&s.db_path())?);
+    let pid = match projeto {
+        None => None,
+        Some(p) => {
+            let alvo = p.trim().to_lowercase();
+            let achado = orion_core::projects::Projects::new(store.clone())
+                .list(false)
+                .map_err(|e| anyhow::anyhow!(e.0))?
+                .into_iter()
+                .find(|pr| [&pr["id"], &pr["name"]].iter().any(|x| x.as_str().is_some_and(|x| x.to_lowercase() == alvo)))
+                .and_then(|pr| pr["id"].as_str().map(String::from));
+            match achado {
+                Some(id) => Some(id),
+                None => {
+                    eprintln!("projeto '{p}' não existe (ou está arquivado)");
+                    return Ok(2);
+                }
+            }
+        }
+    };
+    let creds = orion_core::export_credentials::ExportCredentials::new(store.clone());
+    let c = match mcp_contexto::conectar(&creds, f, pid.as_deref(), &perms, dias) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("não conectei: {e}");
+            return Ok(1);
+        }
+    };
+    // o token vai para o cofre; só conta se der para ler de volta (sem cofre de verdade, o keyring
+    // aceita e esquece)
+    let no_cofre = orion_ai::secrets::set_secret(&f.segredo(), &c.token).is_ok() && orion_ai::secrets::get_secret(&f.segredo()).as_deref() == Some(c.token.as_str());
+    let env = mcp_contexto::ambiente(f, (!no_cofre).then_some(c.token.as_str()));
+    let exe = std::env::current_exe()?;
+    let validade = chrono::DateTime::from_timestamp(c.expira_em as i64, 0).map(|d| d.with_timezone(&chrono::Local).format("%d/%m/%Y %H:%M").to_string()).unwrap_or_default();
+    println!("{} conectado ao Orion, só leitura.", f.nome());
+    println!("  Permissões: {}", c.permissoes.join(", "));
+    println!("  Memória: {}", if pid.is_some() { "do projeto escolhido" } else { "pessoal" });
+    println!("  Vale até: {validade} (conecte de novo para renovar)");
+    if c.revogadas > 0 {
+        println!("  A credencial anterior do {} deixou de valer.", f.nome());
+    }
+    if no_cofre {
+        println!("  O token ficou no cofre do sistema ({}); a configuração leva só o nome da ferramenta.", f.segredo());
+    } else {
+        eprintln!("\nAviso: sem cofre do sistema, o token vai no ambiente da configuração. Não publique esse arquivo nem o ponha num repositório.");
+    }
+    println!("\nO Orion precisa estar aberto: a ferramenta conversa com ele por uma ponte local, sem a senha do banco.\n");
+    match f {
+        mcp_contexto::Ferramenta::ClaudeCode => {
+            println!("Rode no terminal (escopo do usuário, fora de qualquer repositório):\n\n  {}", mcp_contexto::comando_claude(&exe, &env));
+            println!("\nDepois confira com `claude mcp list` (o Orion aparece como \"orion\").");
+        }
+        _ => {
+            let (home, config) = pastas_do_usuario();
+            let (Some(arquivo), Some(raiz), Some(trecho)) = (f.arquivo_config(&home, &config), f.chave_raiz(), mcp_contexto::trecho(f, &exe, &env)) else { return Ok(1) };
+            if escrever {
+                match mcp_contexto::mesclar_config(&arquivo, raiz, &mcp_contexto::entrada(&exe, &env)) {
+                    Ok(copia) => {
+                        println!("Gravei a entrada \"orion\" em {}.", arquivo.display());
+                        if let Some(c) = copia {
+                            println!("Cópia do arquivo anterior: {}", c.display());
+                        }
+                        println!("Reinicie o servidor MCP no {} (ou o próprio {}).", f.nome(), f.nome());
+                        return Ok(0);
+                    }
+                    Err(e) => eprintln!("Não gravei: {e}\n"),
+                }
+            }
+            println!("Cole em {} (dentro de \"{raiz}\", se ela já existir):\n\n{}", arquivo.display(), serde_json::to_string_pretty(&trecho)?);
+            if !escrever {
+                println!("\nOu rode de novo com --escrever para o Orion gravar (guarda uma cópia do arquivo antes).");
+            }
+        }
+    }
+    Ok(0)
+}
+
+/// Revoga a credencial da ferramenta, apaga o token do cofre e tira a entrada do arquivo dela.
+pub fn mcp_desconectar(s: &Settings, ferramenta: &str) -> anyhow::Result<i32> {
+    let Some(f) = ferramenta_ou_erro(ferramenta) else { return Ok(2) };
+    let store = Arc::new(orion_core::dbopen::open_store(&s.db_path())?);
+    let creds = orion_core::export_credentials::ExportCredentials::new(store);
+    let n = mcp_contexto::desconectar(&creds, f).map_err(|e| anyhow::anyhow!(e))?;
+    let _ = orion_ai::secrets::delete_secret(&f.segredo());
+    println!("{}", if n > 0 { format!("{} desconectado: a credencial deixou de valer agora.", f.nome()) } else { format!("{} não estava conectado.", f.nome()) });
+    let (home, config) = pastas_do_usuario();
+    match (f.arquivo_config(&home, &config), f.chave_raiz()) {
+        (Some(arquivo), Some(raiz)) => match mcp_contexto::remover_config(&arquivo, raiz) {
+            Ok(true) => println!("Tirei a entrada \"orion\" de {} (cópia ao lado, .orion-bak).", arquivo.display()),
+            Ok(false) => {}
+            Err(e) => eprintln!("Não mexi na configuração: {e}. Tire a entrada \"orion\" à mão."),
+        },
+        _ => println!("No Claude Code, tire a entrada com: claude mcp remove --scope user orion"),
+    }
+    Ok(0)
+}
+
+/// As ferramentas conectadas, com validade e permissões (o token nunca aparece de novo).
+pub fn mcp_clientes(s: &Settings) -> anyhow::Result<i32> {
+    let store = Arc::new(orion_core::dbopen::open_store(&s.db_path())?);
+    let agora = store.now();
+    let creds = orion_core::export_credentials::ExportCredentials::new(store);
+    let lista = mcp_contexto::conexoes(&creds).map_err(|e| anyhow::anyhow!(e))?;
+    let ativas: Vec<_> = lista.iter().filter(|c| c["revoked"] == serde_json::json!(0) && c["expires_at"].as_f64().unwrap_or(0.0) > agora).collect();
+    if ativas.is_empty() {
+        println!("Nenhuma ferramenta conectada. Use: orion mcp-servidor conectar <claude-code|cursor|zed>");
+        return Ok(0);
+    }
+    for c in ativas {
+        let ate = chrono::DateTime::from_timestamp(c["expires_at"].as_f64().unwrap_or(0.0) as i64, 0).map(|d| d.with_timezone(&chrono::Local).format("%d/%m/%Y").to_string()).unwrap_or_default();
+        let perms: Vec<&str> = c["permissions"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect()).unwrap_or_default();
+        let nome = c["name"].as_str().unwrap_or("").trim_end_matches(" (servidor de contexto)");
+        println!("- {nome}: {} · até {ate} · {}", perms.join(", "), if c["project_id"].is_null() { "memória pessoal" } else { "memória de projeto" });
+    }
+    Ok(0)
 }
 
 /// Preferências com a pasta de backup que o app usa: a do perfil do primeiro uso, depois a das
