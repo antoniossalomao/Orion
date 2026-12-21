@@ -23,7 +23,12 @@ const TEN_MS: usize = 160;
 const REFERENCE_LIMIT: usize = RATE as usize / 4;
 
 fn decode_mp3(bytes: &[u8]) -> anyhow::Result<Vec<f32>> {
-    ensure!(bytes.len() <= 10 * 1024 * 1024, "TTS grande demais");
+    decode(bytes, 10 * 1024 * 1024, 60)
+}
+
+/// MP3 ou WAV para mono em `RATE`, com teto de tamanho e de duração.
+fn decode(bytes: &[u8], max_bytes: usize, max_s: usize) -> anyhow::Result<Vec<f32>> {
+    ensure!(bytes.len() <= max_bytes, "áudio grande demais");
     let source = MediaSourceStream::new(Box::new(std::io::Cursor::new(bytes.to_vec())), MediaSourceStreamOptions::default());
     let mut hint = Hint::new();
     hint.with_extension(if bytes.starts_with(b"RIFF"){"wav"}else{"mp3"});
@@ -54,7 +59,7 @@ fn decode_mp3(bytes: &[u8]) -> anyhow::Result<Vec<f32>> {
                 output.push(sample as f32 / 32768.0);
             }
         }
-        ensure!(output.len() <= RATE as usize * 60, "TTS excedeu 60 segundos");
+        ensure!(output.len() <= RATE as usize * max_s, "áudio excedeu {max_s} segundos");
     }
     ensure!(!output.is_empty(), "TTS vazio");
     Ok(output)
@@ -255,6 +260,19 @@ pub fn play_audio(bytes:&[u8],abort:&(dyn Fn()->bool+Sync))->anyhow::Result<()>{
     let playback=Playback::start(decode_mp3(bytes)?,Arc::new(Mutex::new(VecDeque::new())))?;
     let start=Instant::now();
     while !playback.done.load(Ordering::SeqCst) && !playback.failed.load(Ordering::SeqCst) && start.elapsed()<Duration::from_secs(75) && !abort(){std::thread::sleep(Duration::from_millis(20));}
+    ensure!(!playback.failed.load(Ordering::SeqCst),"falha na saída de áudio");Ok(())
+}
+
+/// Áudio longo, como o briefing em áudio (F15.09): sem o teto de 60 s da fala, até `max_s` segundos;
+/// para na hora em que `abort` devolve `true`.
+pub fn play_long(bytes:&[u8],max_s:u64,abort:&(dyn Fn()->bool+Sync))->anyhow::Result<()>{
+    if abort(){return Ok(());}
+    let samples=decode(bytes,64*1024*1024,max_s as usize)?;
+    let limite=Duration::from_secs_f64(samples.len() as f64/RATE as f64+5.0);
+    let playback=Playback::start(samples,Arc::new(Mutex::new(VecDeque::new())))?;
+    let start=Instant::now();
+    while !playback.done.load(Ordering::SeqCst) && !playback.failed.load(Ordering::SeqCst) && start.elapsed()<limite && !abort(){std::thread::sleep(Duration::from_millis(20));}
+    if abort(){playback.stop();}
     ensure!(!playback.failed.load(Ordering::SeqCst),"falha na saída de áudio");Ok(())
 }
 

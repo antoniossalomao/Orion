@@ -50,6 +50,8 @@ pub enum Field {
     Vault,
     ImportPath,
     Attachment,
+    /// F23.02: extrato bancário (OFX ou CSV).
+    Statement,
 }
 
 /// Processos de interface não recebem chaves ORION_* ou credenciais do ambiente.
@@ -182,6 +184,8 @@ pub fn choose(field: Field) -> Result<Option<String>, String> {
             "Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.OpenFileDialog; $d.Filter='Arquivos (*.*)|*.*'; if($d.ShowDialog() -eq 'OK'){[Console]::OutputEncoding=[Text.Encoding]::UTF8; [Console]::Write($d.FileName)}"
         } else if field == Field::Attachment {
             "Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.OpenFileDialog; $d.Title='Anexar documento ao chat'; $d.Filter='Documentos (*.txt;*.md;*.pdf;*.png;*.jpg;*.webp;*.mp3;*.wav;*.m4a;*.ogg;*.opus;*.flac;*.webm)|*.txt;*.md;*.pdf;*.png;*.jpg;*.jpeg;*.webp;*.wav;*.mp3;*.m4a;*.ogg;*.opus;*.flac;*.webm'; if($d.ShowDialog() -eq 'OK'){[Console]::OutputEncoding=[Text.Encoding]::UTF8; [Console]::Write($d.FileName)}"
+        } else if field == Field::Statement {
+            "Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.OpenFileDialog; $d.Title='Importar extrato'; $d.Filter='Extratos (*.ofx;*.csv;*.txt)|*.ofx;*.csv;*.txt'; if($d.ShowDialog() -eq 'OK'){[Console]::OutputEncoding=[Text.Encoding]::UTF8; [Console]::Write($d.FileName)}"
         } else if field == Field::ImportPath {
             "Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.OpenFileDialog; $d.Filter='Exports e plugins (*.json;*.jsonl;*.zip;*.toml)|*.json;*.jsonl;*.zip;*.toml'; if($d.ShowDialog() -eq 'OK'){[Console]::OutputEncoding=[Text.Encoding]::UTF8; [Console]::Write($d.FileName)}"
         } else if field == Field::Recovery {

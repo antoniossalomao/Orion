@@ -7,6 +7,7 @@ ic!(I_UP, "<path d=\"M8 13V3M4 7l4-4 4 4\"/>");
 ic!(I_MIC, "<rect x=\"6\" y=\"2\" width=\"4\" height=\"8\" rx=\"2\"/><path d=\"M3.5 8a4.5 4.5 0 009 0M8 12.5V14\"/>");
 ic!(I_WAVE, "<path d=\"M3 6v4M6 4v8M9 2.5v11M12 5v6M14.5 7v2\"/>");
 ic!(I_FOLDER, "<path d=\"M2 5a1 1 0 011-1h3l1.5 1.5H13a1 1 0 011 1V12a1 1 0 01-1 1H3a1 1 0 01-1-1z\"/>");
+ic!(I_STOP, "<rect x=\"4.5\" y=\"4.5\" width=\"7\" height=\"7\" rx=\"1\"/>");
 ic!(I_CHEV, "<path d=\"M4 6l4 4 4-4\"/>");
 ic!(I_SEARCH, "<circle cx=\"7\" cy=\"7\" r=\"4.5\"/><path d=\"M10.5 10.5L14 14\"/>");
 ic!(I_EYE, "<path d=\"M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z\"/><circle cx=\"8\" cy=\"8\" r=\"2\"/>");

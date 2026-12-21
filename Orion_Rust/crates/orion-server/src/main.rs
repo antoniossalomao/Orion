@@ -11,6 +11,7 @@ mod janela_avisos;
 mod janela_anexos;
 mod janela_extras;
 mod janela_github;
+mod janela_vida;
 mod janela_web;
 mod janela_comandos;
 mod janela_trabalho;
@@ -557,6 +558,8 @@ fn iniciar_fundo(st: &estado::Estado) -> Option<tokio::task::JoinHandle<()>> {
     if let Some(h) = ponte_navegador::iniciar(st) {
         st.rotinas_fundo.lock().push(h);
     }
+    // F23.03: Google Calendar (o laço confere conta conectada, pânico e offline a cada volta)
+    st.rotinas_fundo.lock().push(estado::vigia_da_agenda(st.clone()));
     // F21.04: monitores de páginas (o laço confere web, pânico e offline a cada volta)
     st.rotinas_fundo.lock().push(estado::vigia_de_paginas(st.clone()));
     // F22: ponte da casa (PCs e celular, no IP do Tailscale) e gateway da Alexa, só se ligados

@@ -28,6 +28,8 @@ As escolhas feitas em **Configurações** prevalecem e a maioria vale na hora; c
 | `ORION_HOME_ASSISTANT_URL` | Endereço do Home Assistant (F22.02); o token fica no cofre do sistema (Configurações › Casa e celular › Conectar). Padrão: vazio |
 | `ORION_PHONE_LINK` | Ler as notificações do celular que chegam pelo Phone Link (F22.05), só quando você pede. Padrão: desligado |
 | `ORION_JOBS_ENABLED`, `ORION_CONSOLIDATE` | Jobs em segundo plano (lembretes, backup, consolidação) |
+| `ORION_GOOGLE_CLIENT_ID`, `ORION_GOOGLE_CLIENT_SECRET` | Google Calendar da página Vida (F23.03): o seu cliente OAuth do tipo "App para computador" (Google Cloud, Google Calendar API ligada). Melhor colar em Mais › Vida › Agenda, que guarda no cofre do sistema. Sem ele, a agenda fica desligada |
+| `ORION_DIARY_AT` | Horário (HH:MM) da nota do dia no vault e da pergunta do diário noturno (F23.05). Vazio: sem nota e sem pergunta |
 
 ## Voz
 

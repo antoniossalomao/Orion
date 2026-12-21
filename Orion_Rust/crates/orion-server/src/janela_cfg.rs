@@ -68,7 +68,7 @@ pub fn so_texto(agente: &str) -> String {
 
 /// Interruptores que viram uma mudança nas preferências de recursos (`/config/runtime`).
 pub fn e_recurso(key: &str) -> bool {
-    matches!(key, "auto.briefing" | "auto.weather" | "auto.research" | "auto.telegram" | "cam.presence" | "cam.objects" | "cam.desk" | "deps.auto")
+    matches!(key, "auto.briefing" | "auto.weather" | "auto.briefing_audio" | "auto.research" | "auto.telegram" | "cam.presence" | "cam.objects" | "cam.desk" | "deps.auto")
 }
 
 /// Mudança nas preferências salvas para o interruptor `key`. A câmera só fica ligada enquanto algo a usa
@@ -87,6 +87,15 @@ pub fn patch_recurso(key: &str, on: bool, saved: &Value) -> Option<Map<String, V
         "auto.weather" => {
             // F12.07: previsão do tempo no briefing (opt-in; sai o nome da cidade para o Open-Meteo)
             p.insert("briefing_weather".into(), json!(on));
+        }
+        "auto.briefing_audio" => {
+            // F15.09: briefing em áudio depois do briefing (opt-in; voz do computador, sem rede). Ligar pede o
+            // briefing junto: sem ele não há o que narrar
+            p.insert("briefing_audio".into(), json!(on));
+            if on {
+                p.insert("briefing_at".into(), json!(hora("briefing_at", "07:00")));
+                p.insert("jobs_enabled".into(), json!(true));
+            }
         }
         "deps.auto" => {
             // F26.04: baixar a base RustSec de novo toda semana (opt-in; destino fixo)
@@ -143,6 +152,7 @@ pub fn valores_recurso(saved: &Value, v: &mut Map<String, Value>) {
     v.insert("local.keep".into(), json!(indice_manter(saved["local_model_keep_min"].as_u64().unwrap_or(0))));
     v.insert("auto.briefing".into(), json!(!s(saved, "briefing_at").is_empty()));
     v.insert("auto.weather".into(), json!(saved["briefing_weather"].as_bool().unwrap_or(false)));
+    v.insert("auto.briefing_audio".into(), json!(saved["briefing_audio"].as_bool().unwrap_or(false)));
     v.insert("auto.research".into(), json!(!s(saved, "research_at").is_empty()));
     v.insert("deps.auto".into(), json!(saved["deps_auto_update"].as_bool().unwrap_or(false)));
     v.insert("auto.telegram".into(), json!(saved["telegram_enabled"].as_bool().unwrap_or(true)));

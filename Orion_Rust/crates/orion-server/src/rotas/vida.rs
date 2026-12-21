@@ -86,19 +86,248 @@ pub async fn precos(_: Admin, State(st): State<Estado>) -> ApiResult<Json<Value>
 #[derive(Deserialize)]
 pub struct PedidoPreco {
     item: String,
+    /// Busca na web (E10.5). Com `url`, fica vazia.
+    #[serde(default)]
     consulta: String,
+    /// F23.04: página do produto.
+    #[serde(default)]
+    url: Option<String>,
     alvo_reais: Option<f64>,
 }
 
 pub async fn acompanhar(_: Admin, State(st): State<Estado>, Json(c): Json<PedidoPreco>) -> ApiResult<Json<Value>> {
-    if !(1..=120).contains(&c.item.chars().count()) || !(1..=200).contains(&c.consulta.chars().count()) || c.alvo_reais.is_some_and(|a| !(a > 0.0 && a <= 10_000_000.0)) {
+    let url = c.url.as_deref().map(str::trim).filter(|u| !u.is_empty());
+    let consulta_ok = if url.is_some() { c.consulta.chars().count() <= 200 } else { (1..=200).contains(&c.consulta.chars().count()) };
+    if !(1..=120).contains(&c.item.chars().count()) || !consulta_ok || c.alvo_reais.is_some_and(|a| !(a > 0.0 && a <= 10_000_000.0)) {
         return erro(422, "campo fora do limite");
     }
     let alvo = match c.alvo_reais {
         Some(a) => Some(parse_valor(&a.to_string()).map_err(|e| ApiError::new(422, e.0))?),
         None => None,
     };
-    Ok(Json(st.precos.adicionar(&c.item, &c.consulta, alvo).map_err(|e| ApiError::new(422, e.0))?))
+    let r = match url {
+        Some(u) => st.precos.adicionar_url(&c.item, u, alvo),
+        None => st.precos.adicionar(&c.item, &c.consulta, alvo),
+    };
+    Ok(Json(r.map_err(|e| ApiError::new(422, e.0))?))
+}
+
+pub async fn preco_remover(_: Admin, State(st): State<Estado>, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
+    st.precos.remover(id).map_err(|e| ApiError::new(404, e.0))?;
+    Ok(Json(json!({"ok": true})))
+}
+
+#[derive(Deserialize)]
+pub struct Ligar {
+    on: bool,
+}
+
+pub async fn preco_ligar(_: Admin, State(st): State<Estado>, Path(id): Path<i64>, Json(c): Json<Ligar>) -> ApiResult<Json<Value>> {
+    st.precos.ligar(id, c.on).map_err(|e| ApiError::new(404, e.0))?;
+    Ok(Json(json!({"ok": true})))
+}
+
+/// F23.04: lê agora um item com página (o da busca espera a volta diária, que confere a cota). Respeita o pânico,
+/// o modo offline e as Ferramentas da web.
+pub async fn preco_verificar(_: Admin, State(st): State<Estado>, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
+    if !st.settings.web_tools {
+        return erro(409, "as Ferramentas da web estão desligadas");
+    }
+    if st.modos.panico() {
+        return erro(409, "modo pânico ligado: nada sai para a internet");
+    }
+    let (precos, h) = (st.precos.clone(), tokio::runtime::Handle::current());
+    let leitor = orion_core::precos_web::leitor_web();
+    let alertas = tokio::task::spawn_blocking(move || {
+        let ler = move |u: &str| h.block_on(leitor(u.to_string()));
+        precos.verificar_com(None, Some(&ler), orion_core::util::agora(), Some(id))
+    })
+    .await
+    .map_err(anyhow::Error::from)?
+    .map_err(|e| ApiError::new(422, e.0))?;
+    for a in &alertas {
+        let _ = st.ops.notify("preco", &orion_core::vida::texto_alerta_preco(a), Some(&format!("preco:{id}:{}", chrono::Local::now().format("%Y%m%d"))), false);
+    }
+    let item = st.precos.listar().map_err(|e| ApiError::new(500, e.0))?.into_iter().find(|p| p["id"].as_i64() == Some(id));
+    Ok(Json(json!({"alertas": alertas, "item": item})))
+}
+
+// ---------- F23.02: extratos OFX e CSV ----------
+
+#[derive(Deserialize)]
+pub struct PedidoExtrato {
+    #[serde(default)]
+    nome: String,
+    /// O arquivo em base64 (a janela lê do disco; o núcleo decide o formato pelo conteúdo).
+    base64: String,
+}
+
+/// Limite do corpo da prévia: o arquivo (5 MB) em base64 e folga.
+pub fn limite_extrato() -> usize {
+    orion_core::extratos::MAX_BYTES * 4 / 3 + 64 * 1024
+}
+
+/// Lê o extrato e devolve a prévia (nada é gravado). REGRAS.md: dado financeiro nunca vai à nuvem: a
+/// categoria que a regra não acha vem só do modelo local.
+pub async fn extrato_previa(_: Admin, State(st): State<Estado>, Json(c): Json<PedidoExtrato>) -> ApiResult<Json<Value>> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(c.base64.trim()).map_err(|_| ApiError::new(422, "arquivo inválido"))?;
+    let extrato = orion_core::extratos::ler(&bytes).map_err(|e| ApiError::new(422, e.0))?;
+    let mut v = orion_core::extratos::previa(&st.memory, &extrato, st.gateway_local.as_ref()).await.map_err(|e| ApiError::new(500, e.0))?;
+    v["arquivo"] = json!(c.nome.chars().filter(|ch| !ch.is_control()).take(120).collect::<String>());
+    v["modelo_local"] = json!(st.gateway_local.is_some());
+    Ok(Json(v))
+}
+
+#[derive(Deserialize)]
+pub struct ConfirmacaoExtrato {
+    #[serde(default)]
+    conta: String,
+    linhas: Vec<orion_core::extratos::LinhaConfirmada>,
+    confirmado: bool,
+}
+
+pub async fn extrato_lancar(_: Admin, State(st): State<Estado>, Json(c): Json<ConfirmacaoExtrato>) -> ApiResult<Json<Value>> {
+    if c.linhas.is_empty() {
+        return erro(422, "marque ao menos uma linha");
+    }
+    let m = st.memory.clone();
+    let r = tokio::task::spawn_blocking(move || orion_core::extratos::lancar(&m, &c.conta, &c.linhas, c.confirmado)).await.map_err(anyhow::Error::from)?;
+    Ok(Json(r.map_err(|e| ApiError::new(422, e.0))?))
+}
+
+/// Visão do mês para a página Vida: resumo por categoria, contas abertas e o que veio de extrato.
+pub async fn financas_visao(_: Admin, State(st): State<Estado>, Query(q): Query<MesQ>) -> ApiResult<Json<Value>> {
+    let h = chrono::Local::now();
+    let (ano, mes) = (q.ano.unwrap_or(h.year()), q.mes.unwrap_or(h.month()));
+    let resumo = st.financas.resumo_mensal(ano, mes).map_err(|_| ApiError::new(422, "mês inválido"))?;
+    let contas = st.financas.contas_abertas().map_err(|e| ApiError::new(500, e.0))?;
+    let ini = NaiveDate::from_ymd_opt(ano, mes, 1).ok_or_else(|| ApiError::new(422, "mês inválido"))?;
+    let fim = if mes == 12 { NaiveDate::from_ymd_opt(ano + 1, 1, 1) } else { NaiveDate::from_ymd_opt(ano, mes + 1, 1) }.ok_or_else(|| ApiError::new(422, "mês inválido"))?;
+    let ts = |d: NaiveDate| d.and_hms_opt(0, 0, 0).and_then(|x| chrono::TimeZone::from_local_datetime(&chrono::Local, &x).earliest()).map(|x| x.timestamp() as f64).unwrap_or(0.0);
+    let ultimos = st.memory.query(
+        "SELECT id, ts, cents, category, description, source, reconciled FROM transactions WHERE ts >= ? AND ts < ? ORDER BY ts DESC LIMIT 60",
+        &[&ts(ini), &ts(fim)],
+    )?;
+    let lancamentos: Vec<Value> = ultimos
+        .iter()
+        .map(|r| json!({"id": r["id"], "dia": orion_core::util::local(r["ts"].as_f64().unwrap_or(0.0)).format("%Y-%m-%d").to_string(), "cents": r["cents"], "categoria": r["category"], "descricao": r["description"], "origem": r["source"], "conferido": r["reconciled"].as_i64() == Some(1)}))
+        .collect();
+    Ok(Json(json!({"resumo": resumo, "contas": contas, "lancamentos": lancamentos})))
+}
+
+// ---------- F23.05: diário ----------
+
+#[derive(Deserialize)]
+pub struct DiaQ {
+    dia: Option<String>,
+}
+
+fn dia_ou_hoje(d: Option<&str>) -> ApiResult<NaiveDate> {
+    match d.map(str::trim).filter(|d| !d.is_empty()) {
+        Some(d) => NaiveDate::parse_from_str(d, "%Y-%m-%d").map_err(|_| ApiError::new(422, "dia: use AAAA-MM-DD")),
+        None => Ok(chrono::Local::now().date_naive()),
+    }
+}
+
+pub async fn diario_ver(_: Admin, State(st): State<Estado>, Query(q): Query<DiaQ>) -> ApiResult<Json<Value>> {
+    let dia = dia_ou_hoje(q.dia.as_deref())?;
+    let entrada = st.diario.entrada(dia).map_err(|e| ApiError::new(500, e.0))?;
+    let tendencia = st.diario.tendencia(30).map_err(|e| ApiError::new(500, e.0))?;
+    Ok(Json(json!({
+        "dia": dia.to_string(), "pergunta": orion_core::diario::Diario::pergunta(dia), "entrada": entrada, "tendencia": tendencia,
+        "tem_vault": st.diario.tem_vault(), "modelo_local": st.gateway_local.is_some(), "horario": st.settings.diary_at,
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct PedidoDiario {
+    #[serde(default)]
+    dia: Option<String>,
+    texto: String,
+    /// Cápsula do tempo: devolve o texto daqui a N dias (1 a 3650).
+    #[serde(default)]
+    capsula_dias: Option<i64>,
+}
+
+pub async fn diario_salvar(_: Admin, State(st): State<Estado>, Json(c): Json<PedidoDiario>) -> ApiResult<Json<Value>> {
+    let dia = dia_ou_hoje(c.dia.as_deref())?;
+    if dia > chrono::Local::now().date_naive() {
+        return erro(422, "o diário não aceita dia futuro");
+    }
+    if !(1..=orion_core::diario::MAX_TEXTO).contains(&c.texto.trim().chars().count()) {
+        return erro(422, "texto: de 1 a 20000 caracteres");
+    }
+    if c.capsula_dias.is_some_and(|d| !(1..=3650).contains(&d)) {
+        return erro(422, "a cápsula vai de 1 a 3650 dias");
+    }
+    Ok(Json(st.diario.salvar(dia, &c.texto, c.capsula_dias).await.map_err(|e| ApiError::new(422, e.0))?))
+}
+
+pub async fn diario_apagar(_: Admin, State(st): State<Estado>, Path(dia): Path<String>) -> ApiResult<Json<Value>> {
+    let dia = dia_ou_hoje(Some(&dia))?;
+    st.diario.apagar(dia).map_err(|e| ApiError::new(500, e.0))?;
+    Ok(Json(json!({"ok": true})))
+}
+
+// ---------- F23.03: Google Calendar ----------
+
+pub async fn agenda_ver(_: Admin, State(st): State<Estado>) -> Json<Value> {
+    let agora = orion_core::util::agora();
+    let ini = agora - 6.0 * 3600.0;
+    Json(json!({"estado": st.agenda.estado(), "eventos": st.agenda.eventos(ini, agora + 14.0 * 86400.0), "panico": st.modos.panico(), "offline": orion_ai::rede::offline()}))
+}
+
+#[derive(Deserialize)]
+pub struct PedidoClienteGoogle {
+    client_id: String,
+    #[serde(default)]
+    client_secret: String,
+}
+
+pub async fn agenda_configurar(_: Admin, State(st): State<Estado>, Json(c): Json<PedidoClienteGoogle>) -> ApiResult<Json<Value>> {
+    st.agenda.configurar(&c.client_id, &c.client_secret).map_err(|e| ApiError::new(422, e.0))?;
+    Ok(Json(st.agenda.estado()))
+}
+
+/// Devolve o endereço de login do Google; a janela abre no navegador e o núcleo termina sozinho.
+pub async fn agenda_conectar(_: Admin, State(st): State<Estado>) -> ApiResult<Json<Value>> {
+    if st.modos.panico() {
+        return erro(409, "modo pânico ligado: nada sai para a internet");
+    }
+    let url = st.agenda.iniciar_conexao().await.map_err(|e| ApiError::new(409, e.0))?;
+    Ok(Json(json!({"url": url})))
+}
+
+pub async fn agenda_desconectar(_: Admin, State(st): State<Estado>) -> ApiResult<Json<Value>> {
+    st.agenda.desconectar().await.map_err(|e| ApiError::new(500, e.0))?;
+    Ok(Json(st.agenda.estado()))
+}
+
+pub async fn agenda_sincronizar(_: Admin, State(st): State<Estado>) -> ApiResult<Json<Value>> {
+    if st.modos.panico() {
+        return erro(409, "modo pânico ligado: nada sai para a internet");
+    }
+    let n = st.agenda.sincronizar().await.map_err(|e| ApiError::new(409, e.0))?;
+    Ok(Json(json!({"eventos": n})))
+}
+
+#[derive(Deserialize)]
+pub struct PedidoPausa {
+    pausado: bool,
+}
+
+pub async fn agenda_pausar(_: Admin, State(st): State<Estado>, Json(c): Json<PedidoPausa>) -> Json<Value> {
+    st.agenda.pausar(c.pausado);
+    Json(st.agenda.estado())
+}
+
+/// Cria o evento. A janela só chama depois do seu clique em Criar, que é a confirmação.
+pub async fn agenda_criar(_: Admin, State(st): State<Estado>, Json(e): Json<orion_core::google_agenda::EventoNovo>) -> ApiResult<Json<Value>> {
+    if st.modos.panico() {
+        return erro(409, "modo pânico ligado: nada sai para a internet");
+    }
+    Ok(Json(st.agenda.criar(&e).await.map_err(|e| ApiError::new(422, e.0))?))
 }
 
 #[derive(Deserialize)]

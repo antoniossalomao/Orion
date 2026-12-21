@@ -275,6 +275,11 @@ pub struct Settings {
     pub briefing_at: String,
     /// F12.07: previsão do tempo de `weather_city` no briefing (Open-Meteo; opt-in).
     pub briefing_weather: bool,
+    /// F15.09: depois do briefing da manhã, a versão em áudio, narrada pela voz instalada no computador
+    /// (sem rede; opt-in).
+    pub briefing_audio: bool,
+    /// F15.09: nome da voz do sistema para o briefing em áudio; vazio escolhe uma voz pt-BR masculina.
+    pub briefing_audio_voice: String,
     /// F26.04: baixar de novo a base RustSec da auditoria de dependências quando passar de uma semana
     /// (destino fixo no GitHub; opt-in). Verificar não usa rede e roda sempre.
     pub deps_auto_update: bool,
@@ -718,6 +723,8 @@ impl Settings {
             capture_folder,
             briefing_at: hora("ORION_BRIEFING_AT", e.s("briefing_at", ""), "precisa estar no formato HH:MM (ex.: 07:30)")?,
             briefing_weather: e.b("briefing_weather", false)?,
+            briefing_audio: e.b("briefing_audio", false)?,
+            briefing_audio_voice: e.s("briefing_audio_voice", ""),
             deps_auto_update: e.b("deps_auto_update", false)?,
             briefing_calendar_email: e.s("briefing_calendar_email", ""),
             briefing_calendar_tool: e.s("briefing_calendar_tool", "google__get_events"),
