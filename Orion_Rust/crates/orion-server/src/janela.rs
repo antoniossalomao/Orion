@@ -1070,17 +1070,23 @@ struct Reunido {
     private_confirm: bool,
     /// Modelo que respondeu (`tier` do fluxo), mostrado sob a resposta.
     model: String,
+    /// Interfaces de MCP App que as ferramentas do turno criaram (F19.04).
+    apps: Vec<String>,
 }
 
 impl Reunido {
     fn json(&self, conv: &str) -> Value {
-        json!({"conv":conv,"text":self.text,"tools":self.tools.iter().map(|t| t.1.clone()).collect::<Vec<_>>(),"approval":self.approval,"private_confirm":self.private_confirm,"model":self.model})
+        json!({"conv":conv,"text":self.text,"tools":self.tools.iter().map(|t| t.1.clone()).collect::<Vec<_>>(),"approval":self.approval,"private_confirm":self.private_confirm,"model":self.model,"apps":self.apps})
     }
 
     fn tool(&mut self, v: &Value) {
         let label = ["label", "name"].iter().find_map(|k| v.get(*k).and_then(Value::as_str)).unwrap_or("ferramenta");
         let call = s(v, "call_id").to_string();
         let detail = s(v, "summary").to_string();
+        let app = s(v, "app");
+        if app.len() == 32 && app.bytes().all(|b| b.is_ascii_hexdigit()) && !self.apps.iter().any(|a| a == app) {
+            self.apps.push(app.to_string());
+        }
         if let Some(t) = self.tools.iter_mut().find(|t| !call.is_empty() && t.0 == call) {
             if !detail.is_empty() {
                 t.1["detail"] = json!(detail);

@@ -1035,6 +1035,10 @@ impl Agent {
             "summary".into(),
             json!(if estado == "completed" { "Concluída" } else { "A ferramenta retornou falha; confira o resultado antes de repetir." }),
         );
+        // F19.04: a interface do MCP App que esta chamada criou aparece no chat
+        if let Some(id) = crate::mcp_apps::da_chamada(&resultado, &c.name) {
+            info.insert("app".into(), json!(id));
+        }
         eventos[0] = AgentEvent::new("tool", Value::Object(info));
         (resultado, eventos)
     }

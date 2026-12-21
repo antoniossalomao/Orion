@@ -13,6 +13,7 @@ tokio.workspace = true
 reqwest.workspace = true
 futures.workspace = true
 parking_lot.workspace = true
+base64.workspace = true
 
 [dev-dependencies]
 orion-testkit.workspace = true

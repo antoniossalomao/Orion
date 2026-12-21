@@ -267,6 +267,8 @@ struct Estado {
     tentou: HashMap<String, Instant>,
     /// Falhas seguidas de reconexão por servidor; zera quando volta.
     seguidas: HashMap<String, u32>,
+    /// Ferramentas com interface de MCP App (nome exposto → recurso e visibilidade) (F19.04).
+    ui: HashMap<String, orion_mcp::apps::UiFerramenta>,
 }
 
 /// Sobe os servidores do `mcp.json`, lista as ferramentas e as entrega como `Tool`.
@@ -455,7 +457,14 @@ impl McpManager {
                 continue;
             }
             let spec = spec_for(servidor, cfg, &a.name);
-            if !self.conferir_pin(&spec.name, &impressao(a.description.as_deref().unwrap_or(""), &a.input_schema)) {
+            let ui = orion_mcp::apps::ui_da_ferramenta(&a.meta);
+            // a interface entra na impressão (trocar o HTML de lugar também é mudança); sem interface,
+            // a impressão é a mesma de antes
+            let descricao_pin = match &ui {
+                Some(u) => format!("{}\u{0}ui:{}", a.description.as_deref().unwrap_or(""), u.recurso),
+                None => a.description.clone().unwrap_or_default(),
+            };
+            if !self.conferir_pin(&spec.name, &impressao(&descricao_pin, &a.input_schema)) {
                 tracing::warn!("MCP '{servidor}': '{}' mudou de descrição ou esquema e ficou bloqueada", a.name);
                 continue;
             }
@@ -473,7 +482,15 @@ impl McpManager {
             let descricao = format!("[MCP {servidor}] {}", a.description.clone().unwrap_or_else(|| a.name.clone()).chars().take(MAX_DESCRICAO).collect::<String>());
             let (me, nome, t) = (self.clone(), spec.name.clone(), cfg.timeout_s);
             g.specs.insert(spec.name.clone(), spec);
+            let so_do_app = ui.as_ref().is_some_and(|u| !u.modelo);
+            if let Some(u) = ui {
+                g.ui.insert(nome.clone(), u);
+            }
             drop(g);
+            if so_do_app {
+                // visível só à interface (F19.04): fica na política e no mapa, fora das ferramentas do modelo
+                continue;
+            }
             tools.push(
                 Tool::new(&nome.clone(), &descricao, esquema, move |args: Args| {
                     let (me, nome) = (me.clone(), nome.clone());
@@ -697,6 +714,46 @@ impl McpManager {
 
     // ── chamada ───────────────────────────────────────────────────────────────
 
+    // ── MCP Apps (F19.04) ─────────────────────────────────────────────────────
+
+    /// Nome exposto da ferramenta `original` de `servidor` que a interface pode chamar: precisa existir,
+    /// não estar bloqueada por mudança e ser visível ao app (sem `_meta.ui`, vale o padrão: visível).
+    pub fn nome_para_app(&self, servidor: &str, original: &str) -> Result<String, String> {
+        let g = self.st.read();
+        let nome = g.remotas.iter().find(|(_, (s, o))| s == servidor && o == original).map(|(n, _)| n.clone()).ok_or("ferramenta desconhecida neste servidor")?;
+        if g.mudaram.contains(&nome) {
+            return Err("a ferramenta mudou no servidor e está bloqueada até você aceitar a mudança".into());
+        }
+        if g.ui.get(&nome).is_some_and(|u| !u.app) {
+            return Err("a ferramenta não é visível à interface".into());
+        }
+        Ok(nome)
+    }
+
+    /// Chamada pedida pela interface, já aprovada pela política: devolve o `CallToolResult` cru.
+    pub async fn chamar_pelo_app(&self, nome: &str, args: Map<String, Value>) -> Result<Value, String> {
+        let (remota, cliente, timeout) = {
+            let g = self.st.read();
+            let r = g.remotas.get(nome).cloned().ok_or("ferramenta desconhecida")?;
+            let c = g.clients.get(&r.0).cloned().ok_or("o servidor não está conectado")?;
+            let t = self.cfg.servers.get(&r.0).map(|c| c.timeout_s).unwrap_or(60.0);
+            (r, c, t)
+        };
+        let mut m = self.medir(&remota.0, &remota.1, &Value::Object(args.clone()));
+        let r = cliente.call_tool(&remota.1, args, Duration::from_secs_f64(timeout)).await.map_err(|e| format!("servidor MCP '{}': {e}", remota.0))?;
+        if let Some(m) = m.as_mut() {
+            m.ok = !r.is_error;
+        }
+        Ok(orion_mcp::apps::resultado_para_app(&r.content, r.structured.as_ref(), r.is_error, &r.meta))
+    }
+
+    /// `resources/read` de um recurso `ui://` pedido pela interface do mesmo servidor.
+    pub async fn ler_ui(&self, servidor: &str, uri: &str) -> Result<Value, String> {
+        let c = self.st.read().clients.get(servidor).cloned().ok_or("o servidor não está conectado")?;
+        let contents = tokio::time::timeout(Duration::from_secs(20), c.read_resource_contents(uri)).await.map_err(|_| "tempo esgotado".to_string())?.map_err(|e| e.to_string())?;
+        conteudos_para_app(contents)
+    }
+
     /// Servidor MCP dono da ferramenta exposta `nome` (E6.4); `None` se não é MCP.
     pub fn servidor_de(&self, nome: &str) -> Option<String> {
         self.st.read().remotas.get(nome).map(|r| r.0.clone())
@@ -738,12 +795,24 @@ impl McpManager {
             }
         }
         let mut contagem = Cancelamento(&self.cancelamentos, false);
+        let entrada = args.clone();
         let r = cliente.call_tool(&original, args, Duration::from_secs_f64(timeout_s)).await;
         contagem.1 = true;
         let saida = match r {
             Ok(res) => {
                 let (texto, erro) = res.texto();
-                if erro { json!({"erro": if texto.is_empty() { "erro sem mensagem".to_string() } else { texto }}) } else { json!({"texto": texto}) }
+                let saida = if erro { json!({"erro": if texto.is_empty() { "erro sem mensagem".to_string() } else { texto }}) } else { json!({"texto": texto}) };
+                let ui = self.st.read().ui.get(nome).cloned();
+                match ui {
+                    Some(u) => match crate::mcp_apps::montar(&cliente, crate::mcp_apps::Origem::McpJson { servidor: servidor.clone() }, &u, &original, nome, &entrada, &res).await {
+                        Ok(i) => crate::mcp_apps::marcar(saida, &crate::mcp_apps::APPS.guardar(i).id),
+                        Err(e) => {
+                            tracing::warn!("MCP '{servidor}': interface de '{original}' não foi mostrada: {e}");
+                            saida
+                        }
+                    },
+                    None => saida,
+                }
             }
             Err(McpError::Tempo) => json!({"erro": format!("tempo esgotado ({timeout_s:.0}s) no servidor MCP '{servidor}'")}),
             Err(e) if e.conexao_perdida() => {
@@ -774,6 +843,15 @@ pub fn manager_from_file(path: &Path, extras: Vec<(String, ServerConfig)>) -> Re
         return Ok(None);
     }
     Ok(Some(McpManager::com_pins(cfg, Some(path.with_file_name("mcp_impressoes.json")))))
+}
+
+/// Conteúdos de `resources/read` devolvidos à interface (até 1 MiB no total).
+pub fn conteudos_para_app(contents: Vec<Value>) -> Result<Value, String> {
+    let r = json!({"contents": contents});
+    if r.to_string().len() > orion_mcp::apps::MAX_HTML {
+        return Err("recurso grande demais".into());
+    }
+    Ok(r)
 }
 
 pub fn protocolos_testados() -> &'static [&'static str] {
