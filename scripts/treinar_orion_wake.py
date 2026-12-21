@@ -50,10 +50,12 @@ FRONTEND_FILES = {
 }
 RATE = 16000
 SEED = 0
-# Orçamento de falsos alarmes do modelo acústico sozinho, medido nas vozes sintéticas de validação.
-# A meta da F15.06 (<= 0,5/h) vale para a cascata inteira: cada disparo acústico ainda passa pelo
-# Silero e pelo Whisper, e a homologação no microfone mede o conjunto. Aqui o acerto vem primeiro.
-ACOUSTIC_FA_BUDGET = 10.0
+# Orçamento de falsos alarmes do modelo acústico sozinho, medido nas vozes sintéticas de validação
+# (fala contínua o tempo todo, bem mais densa que uma sala de verdade). A meta da F15.06 (<= 0,5/h)
+# vale para a cascata inteira: cada disparo acústico ainda passa pelo Silero e pelo Whisper, e a
+# homologação no microfone mede o conjunto. Aqui o acerto vem primeiro: o que o acústico perde, a
+# cascata não recupera; o que ele deixa passar, o Whisper ainda barra.
+ACOUSTIC_FA_BUDGET = 25.0
 THRESHOLDS = [0.3, 0.4, 0.5, 0.6, 0.7, 0.75, 0.8, 0.85, 0.9, 0.93, 0.95]
 
 sys.path.insert(0, str(Path(__file__).parent))

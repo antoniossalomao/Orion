@@ -1,8 +1,10 @@
 {
-  "source": "Microsoft edge-tts; frases sintéticas fixas, sem áudio do usuário",
-  "frontend": "oww-rs 0.3.3; modelos embutidos no crate com SHA-256 validado",
-  "classifier": "MLP 1536 -> 32 ReLU -> 1 sigmoid, seed 42",
-  "training": "scripts/treinar_orion_wake.py; corpus-sintetico.zip contém WAVs e hashes para reproduzir o treino",
+  "source": "Falas sintéticas geradas offline (espeak-ng, MBROLA, flite, pico), sem áudio do usuário e sem rede",
+  "frontend": "oww-rs 0.3.3; melspectrogram e embedding embutidos no crate, SHA-256 conferido; recursos em lote iguais ao modo streaming (diferença 0)",
+  "classifier": "MLP 1536 -> 256 -> 128 -> 1 (ReLU, sigmoid), seed 0; ONNX com Reshape, Sub, Div, MatMul, Add, Relu e Sigmoid",
+  "training": "uv run scripts/treinar_orion_wake.py sintetizar PASTA; montar PASTA; treinar PASTA BUNDLE (reproduz este bundle; o corpus não vai no repositório)",
+  "measurement": "modelo de medida treinado só com as vozes de treino; limiar escolhido na validação (até 25 falsos/h do acústico); teste com 16 vozes fora do treino e 11 h de fala sintética contínua; o modelo publicado repete o treino com todas as vozes",
+  "runtime_parity": "o oww-rs 0.3.3 (tract) dá as mesmas médias da regra de disparo que o onnxruntime do treino (diferença máxima 5e-7) e dispara no mesmo bloco",
   "status": "candidate",
-  "limitations": "Avaliação apenas sintética com 3 clipes positivos e 34,36 s negativos; 1 falso disparo. Não pronto para escuta contínua. Precisa de áudio real separado (>=50 positivos, >=1 h negativos), recall >=95% e <=0,5 falso/h."
+  "limitations": "Só fala sintética: não vale como homologação. A meta da F15.06 (>= 95% de acerto, <= 0,5 falso/h) é da cascata inteira (acústico + Silero + Whisper) no microfone do usuário: orion wake-homologar (>= 50 pedidos e >= 1 h de escuta)."
 }
