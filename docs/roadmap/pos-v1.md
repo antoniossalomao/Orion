@@ -132,7 +132,7 @@ M1 (v1 Base) ──► M2 (Trabalho & Código: F11-F13)
 - [ ] **F19.04** Interface gráfica para *MCP Apps*: renderização segura de interfaces web interativas enviadas por servidores MCP.
 - [ ] **F19.05** Tela "Conectores e Extensões" com catálogo curado de servidores MCP (GitHub, Slack, PostgreSQL, Notion, Linear).
 - [ ] **F19.06** Registro oficial do Orion como servidor de contexto para ferramentas externas (Claude Code, Zed, Cursor).
-- [ ] **F19.07** Extensão de navegador para captura com um clique de páginas e seleção de texto diretamente para o vault.
+- [x] **F19.07** Extensão de navegador para captura com um clique de páginas e seleção de texto diretamente para o vault. *20/12/2026:* extensão Manifest V3 para Chrome e Edge em `extensao-navegador/` (ícone, menu do botão direito e Alt+Shift+O; a seleção, se houver, senão o texto da página, até 60 mil caracteres). Fala só com a ponte local do Orion (`orion-server/src/ponte_navegador.rs`): desligada por padrão (`ORION_BROWSER_BRIDGE`, Configurações › Memória e fontes), escuta só em `127.0.0.1:47823` (`ORION_BROWSER_BRIDGE_PORT`), confere `Host` e `Origin` (página web nunca entra) e exige o código gerado em Configurações (token de dispositivo do escopo `navegador`, fora do backup; parear de novo revoga). A captura vira nota na pasta de captura do vault (`orion_core::captura_navegador`, `Capturer::save_markdown` com o `vault_guard`), sem passar pelo modelo; pânico recusa, teto de 30 por minuto, auditoria sem o conteúdo. Instalação sem loja (modo de desenvolvedor) no [guia de uso](../guias/uso.md#extensão-do-navegador). Falta o aceite no Windows com o Chrome e o Edge reais e o princípio novo em REGRAS.md (PR separado).
 
 ---
 
