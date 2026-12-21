@@ -78,7 +78,9 @@ impl Janela {
                 Value::Null
             }
         };
-        json!({"voice":crate::janela_voz::pilula(&self.audio().await),"camera":camera,"camera_light":luz()})
+        // F20.06: sugestão de gravar, gravação em andamento e ata (lido no mesmo processo, sem rede)
+        let reuniao = self.api.get("/reunioes").await.unwrap_or(Value::Null);
+        json!({"voice":crate::janela_voz::pilula(&self.audio().await),"camera":camera,"camera_light":luz(),"reuniao":reuniao})
     }
 }
 

@@ -137,6 +137,45 @@ pub fn ocioso_segundos() -> Option<f64> {
     }
 }
 
+/// Copia o monitor em que está o cursor do mouse (F20.01, F20.05): pixels BGRA em memória, sem
+/// PowerShell e sem arquivo. `None` fora do Windows ou se a cópia falhou.
+pub fn capturar_monitor_sob_cursor() -> Option<crate::click_to_do::Pixels> {
+    #[cfg(windows)]
+    {
+        imp::capturar_monitor_sob_cursor()
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// Copia a área de trabalho inteira (todos os monitores) para a memória (F20.01). `None` fora do Windows.
+pub fn capturar_tela_inteira() -> Option<crate::click_to_do::Pixels> {
+    #[cfg(windows)]
+    {
+        imp::capturar_tela_inteira()
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// Texto da imagem com a posição de cada palavra, pelo OCR do Windows (F20.05). `None` fora do
+/// Windows, sem pacote de idioma ou se a leitura falhou.
+pub fn ocr_com_caixas(p: &crate::click_to_do::Pixels) -> Option<Vec<crate::click_to_do::LinhaOcr>> {
+    #[cfg(windows)]
+    {
+        imp::ocr_com_caixas(p)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = p;
+        None
+    }
+}
+
 #[cfg(windows)]
 mod imp {
     use super::Quadro;
@@ -150,10 +189,10 @@ mod imp {
         Security::Cryptography::CryptographicBuffer,
         Storage::{FileAccessMode, StorageFile},
         Win32::{
-            Foundation::{CloseHandle, RECT},
+            Foundation::{CloseHandle, POINT, RECT},
             Graphics::Gdi::{
-                BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CAPTUREBLT, DIB_RGB_COLORS,
-                SRCCOPY,
+                BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits, GetMonitorInfoW, MonitorFromPoint, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+                CAPTUREBLT, DIB_RGB_COLORS, MONITORINFO, MONITOR_DEFAULTTOPRIMARY, SRCCOPY,
             },
             System::{
                 StationsAndDesktops::{CloseDesktop, OpenInputDesktop, DESKTOP_ACCESS_FLAGS, DESKTOP_CONTROL_FLAGS},
@@ -164,7 +203,7 @@ mod imp {
                 HiDpi::{SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2},
                 Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO},
                 WindowsAndMessaging::{
-                    GetForegroundWindow, GetSystemMetrics, GetWindowRect, IsIconic, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+                    GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetWindowRect, IsIconic, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
                     SM_YVIRTUALSCREEN,
                 },
             },
@@ -272,6 +311,13 @@ mod imp {
             let (vl, va) = (GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN));
             let (x, y) = (r.left.max(vx), r.top.max(vy));
             let (largura, altura) = (r.right.min(vx + vl) - x, r.bottom.min(vy + va) - y);
+            copiar_area(x, y, largura, altura).map(|p| (p, largura as u32, altura as u32))
+        }
+    }
+
+    /// Copia um retângulo da área virtual (pixels físicos) para BGRA com alfa opaco.
+    unsafe fn copiar_area(x: i32, y: i32, largura: i32, altura: i32) -> Option<Vec<u8>> {
+        unsafe {
             if largura <= 0 || altura <= 0 {
                 return None;
             }
@@ -307,8 +353,92 @@ mod imp {
             for px in pixels.chunks_exact_mut(4) {
                 px[3] = 255;
             }
-            Some((pixels, largura as u32, altura as u32))
+            Some(pixels)
         }
+    }
+
+    /// Roda `f` com a thread em pixels físicos (com escala de 125% ou 150% a cópia sairia cortada).
+    fn em_pixels_fisicos<T>(f: impl FnOnce() -> Option<T>) -> Option<T> {
+        unsafe {
+            let antes = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+            let r = f();
+            if !antes.is_invalid() {
+                SetThreadDpiAwarenessContext(antes);
+            }
+            r
+        }
+    }
+
+    pub fn capturar_monitor_sob_cursor() -> Option<crate::click_to_do::Pixels> {
+        em_pixels_fisicos(|| unsafe {
+            let mut ponto = POINT::default();
+            GetCursorPos(&mut ponto).ok()?;
+            let monitor = MonitorFromPoint(ponto, MONITOR_DEFAULTTOPRIMARY);
+            let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+            if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+                return None;
+            }
+            let r = info.rcMonitor;
+            let (largura, altura) = (r.right - r.left, r.bottom - r.top);
+            let bgra = copiar_area(r.left, r.top, largura, altura)?;
+            Some(crate::click_to_do::Pixels { bgra, largura: largura as u32, altura: altura as u32, x: r.left, y: r.top })
+        })
+    }
+
+    pub fn capturar_tela_inteira() -> Option<crate::click_to_do::Pixels> {
+        em_pixels_fisicos(|| unsafe {
+            let (vx, vy) = (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN));
+            let (vl, va) = (GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN));
+            let bgra = copiar_area(vx, vy, vl, va)?;
+            Some(crate::click_to_do::Pixels { bgra, largura: vl as u32, altura: va as u32, x: vx, y: vy })
+        })
+    }
+
+    /// OCR por blocos do tamanho máximo do motor; a posição de cada palavra volta em pixels da imagem inteira.
+    pub fn ocr_com_caixas(p: &crate::click_to_do::Pixels) -> Option<Vec<crate::click_to_do::LinhaOcr>> {
+        use crate::click_to_do::{LinhaOcr, Palavra};
+        let motor = motor()?;
+        let (largura, altura) = (p.largura, p.altura);
+        if p.bgra.len() != largura as usize * altura as usize * 4 {
+            return None;
+        }
+        let lado = OcrEngine::MaxImageDimension().unwrap_or(2600).max(1);
+        let mut linhas = vec![];
+        let mut leu_algum = false;
+        let mut y = 0;
+        while y < altura {
+            let mut x = 0;
+            while x < largura {
+                let (w, h) = (lado.min(largura - x), lado.min(altura - y));
+                let mut bloco = Vec::with_capacity(w as usize * h as usize * 4);
+                for linha in y..y + h {
+                    let inicio = (linha as usize * largura as usize + x as usize) * 4;
+                    bloco.extend_from_slice(&p.bgra[inicio..inicio + w as usize * 4]);
+                }
+                let lido = (|| {
+                    let buffer = CryptographicBuffer::CreateFromByteArray(&bloco).ok()?;
+                    let bitmap = SoftwareBitmap::CreateCopyWithAlphaFromBuffer(&buffer, BitmapPixelFormat::Bgra8, w as i32, h as i32, BitmapAlphaMode::Premultiplied).ok()?;
+                    motor.RecognizeAsync(&bitmap).ok()?.get().ok()
+                })();
+                if let Some(resultado) = lido {
+                    leu_algum = true;
+                    for linha in resultado.Lines().into_iter().flatten() {
+                        let mut palavras = vec![];
+                        for palavra in linha.Words().into_iter().flatten() {
+                            let (Ok(t), Ok(r)) = (palavra.Text(), palavra.BoundingRect()) else { continue };
+                            palavras.push(Palavra { texto: t.to_string_lossy(), x: r.X + x as f32, y: r.Y + y as f32, w: r.Width, h: r.Height });
+                        }
+                        if !palavras.is_empty() {
+                            let texto = linha.Text().map(|t| t.to_string_lossy()).unwrap_or_default();
+                            linhas.push(LinhaOcr { texto, palavras });
+                        }
+                    }
+                }
+                x += lado;
+            }
+            y += lado;
+        }
+        leu_algum.then_some(linhas)
     }
 
     /// Resumo rápido dos pixels (duas amostras a cada 64 bytes). Serve só para saber se a tela mudou.

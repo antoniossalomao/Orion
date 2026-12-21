@@ -24,6 +24,14 @@ use parking_lot::RwLock;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+/// Reuniões do processo (F20.06): criadas na primeira montagem e reaproveitadas nas recargas.
+pub fn reunioes_do_processo(deteccao: bool) -> Arc<orion_core::reunioes::Reunioes> {
+    static R: std::sync::OnceLock<Arc<orion_core::reunioes::Reunioes>> = std::sync::OnceLock::new();
+    let r = R.get_or_init(|| Arc::new(orion_core::reunioes::Reunioes::new(deteccao, orion_core::reunioes::pasta_padrao()))).clone();
+    r.definir_deteccao(deteccao);
+    r
+}
+
 #[allow(dead_code)] // gateway, custos, delegator e processos alimentam o painel
 pub struct AppState {
     pub audio:Arc<crate::native_resources::Audio>,
@@ -32,6 +40,10 @@ pub struct AppState {
     /// F25.05: detecção do modo jogo e o laço que olha a janela em foco.
     pub modo_jogo: Arc<orion_core::modo_jogo::ModoJogo>,
     pub modo_jogo_fundo: parking_lot::Mutex<Option<tokio::task::JoinHandle<()>>>,
+    /// F20.06: reuniões (detecção opt-in, gravação por clique e ata). Uma só por processo, para a gravação
+    /// em andamento sobreviver à recarga das configurações.
+    pub reunioes: Arc<orion_core::reunioes::Reunioes>,
+    pub reunioes_fundo: parking_lot::Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// Rotina de sincronização do vault; encerrada junto com o núcleo.
     pub vault_sync_task: parking_lot::Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// Laços do relógio e da vigia de pastas das rotinas; param em `encerrar_fundo`.
@@ -1460,6 +1472,8 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         background_jobs: Default::default(),
         modo_jogo,
         modo_jogo_fundo: Default::default(),
+        reunioes: reunioes_do_processo(settings.meetings),
+        reunioes_fundo: Default::default(),
         vault_sync_task: parking_lot::Mutex::new(vault_sync_task),
         rotinas_fundo: Default::default(),
         runtime_preferences: parking_lot::Mutex::new(runtime_preferences),
