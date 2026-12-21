@@ -2,6 +2,18 @@
 
 > Registro histórico, por data, do que entrou no Orion. Era o começo do antigo `ORION.md`. O estado atual fica em [ORION.md](../ORION.md); as notas por versão, no [CHANGELOG](../../CHANGELOG.md).
 
+## F22 inteira: casa e celular — 21/12/2026
+
+Pedido do Antônio: "vai fazendo ai tudo q puder, oq tiver faltando, tirando o telegram". Um PR, sem merge, com o check do Windows:
+
+- **Tailscale (F22.01):** `casa/tailscale.rs` lê `status`, `whois` e `funnel status` pela CLI instalada (caminho fixo, ambiente limpo); ferramenta `aparelhos_tailscale`. A ponte da casa (`orion-server/src/ponte_casa.rs`) escuta só no IP do Tailscale, confere a conta do outro aparelho e pede código por escopo.
+- **Fatos entre PCs (F22.01):** `casa/sincronia.rs` exporta os fatos pessoais vigentes e importa só somando, com a fonte `sincronizado:<pc>:<fonte>`; cada PC busca a cada 30 minutos dos PCs que você adicionou.
+- **Home Assistant (F22.02):** `casa/home_assistant.rs`, API REST com token no cofre; `casa_aparelhos` e `casa_controlar`, lista fechada (luz, tomada, ventilador, interruptor virtual; sensores só leitura).
+- **Alexa (F22.03):** gateway em `127.0.0.1:47825` atrás do Funnel; assinatura da Amazon conferida (teste com o certificado real de 2023), hora, id da skill e conta pareada; liga e desliga aparelhos e faz perguntas só de leitura. Modelo de interação em `tools/alexa/`.
+- **Atalhos (F22.04):** `POST /v1/atalho` na ponte: perguntar, capturar, ligar, desligar e ping.
+- **Phone Link (F22.05):** leitura das notificações do Phone Link no banco da Central de Ações, numa cópia temporária; ferramenta `notificacoes_celular`. Responder SMS não tem como.
+- **Janela:** Configurações › Casa e celular, com o estado de cada parte e os botões de parear e conectar.
+
 ## F24 inteira: FSRS, cartões, tutor socrático e lacunas — 21/12/2026
 
 Pedido do Antônio: "f24 tbm". Um PR, sem merge, com o check do Windows:

@@ -383,6 +383,11 @@ impl AuthService {
         self.conn.lock().query_row("SELECT scope FROM device_tokens WHERE token_hash=?", [digest(token)], |r| r.get(0)).optional().ok().flatten()
     }
 
+    /// Há código de dispositivo desse escopo (F22: a ponte da casa mostra se o PC ou o celular está pareado).
+    pub fn has_device_token(&self, scope: &str) -> bool {
+        self.conn.lock().query_row("SELECT 1 FROM device_tokens WHERE scope=? LIMIT 1", [scope], |r| r.get::<_, i64>(0)).optional().ok().flatten().is_some()
+    }
+
     pub fn revoke_device_tokens(&self, scope: Option<&str>) -> usize {
         let c = self.conn.lock();
         match scope {

@@ -54,6 +54,7 @@ pub mod study;
 pub mod legenda;
 pub mod ler_depois;
 pub mod canvas;
+pub mod casa;
 pub mod maestro;
 pub mod mcp_apps;
 pub mod mcp_client;

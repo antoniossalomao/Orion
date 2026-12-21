@@ -50,7 +50,8 @@ preferences! {
     nuvem: bool, codex_env: String, nuvem_dir: String,
     skills_enabled: bool, skills_dir: Option<PathBuf>, plugins_enabled: bool, plugins_dir: Option<PathBuf>,
     mcp_enabled: bool, mcp_config: Option<PathBuf>,
-    vault_dir: Option<PathBuf>, vault_sync: bool, browser_bridge: bool, browser_bridge_port: u16, backup_dir: Option<PathBuf>, backup_keep: usize, subagents_max: usize,
+    vault_dir: Option<PathBuf>, vault_sync: bool, browser_bridge: bool, browser_bridge_port: u16,
+    home_bridge: bool, home_bridge_port: u16, alexa_gateway: bool, alexa_port: u16, alexa_skill_id: String, alexa_questions: bool, home_assistant_url: String, phone_link: bool, backup_dir: Option<PathBuf>, backup_keep: usize, subagents_max: usize,
     rerank: bool, memory_soft_forgetting: bool, rerank_model_dir: String, extra_safe_roots: Vec<PathBuf>, blocked_roots: Vec<PathBuf>, repos: Vec<PathBuf>,
     tone_directness: u8, tone_formality: u8, tone_custom: String,
     gateway_model_fast: String, gateway_model_heavy: String, vision_model: String,
@@ -157,12 +158,26 @@ impl RuntimePreferences {
             (self.tone_formality as f64, 0.0, 4.0, "tone_formality"),
             (self.local_model_keep_min as f64, 0.0, 60.0, "local_model_keep_min"),
             (self.browser_bridge_port as f64, 1024.0, 65535.0, "browser_bridge_port"),
+            (self.home_bridge_port as f64, 1024.0, 65535.0, "home_bridge_port"),
+            (self.alexa_port as f64, 1024.0, 65535.0, "alexa_port"),
         ] {
             anyhow::ensure!(
                 value.is_finite() && (min..=max).contains(&value),
                 "{name}: use um valor entre {min} e {max}"
             );
         }
+        anyhow::ensure!(
+            self.home_bridge_port != self.alexa_port && self.home_bridge_port != self.browser_bridge_port && self.alexa_port != self.browser_bridge_port,
+            "as portas da ponte da casa, da Alexa e da extensão precisam ser diferentes"
+        );
+        anyhow::ensure!(
+            self.alexa_skill_id.is_empty() || crate::casa::alexa::id_de_skill_valido(&self.alexa_skill_id),
+            "id da skill da Alexa: cole o id que começa com amzn1.ask.skill."
+        );
+        anyhow::ensure!(
+            self.home_assistant_url.is_empty() || crate::casa::home_assistant::conferir_url(&self.home_assistant_url).is_ok(),
+            "endereço do Home Assistant inválido"
+        );
         anyhow::ensure!(
             self.tone_custom.chars().count() <= 500 && !self.tone_custom.chars().any(char::is_control),
             "instruções de estilo: até 500 caracteres, sem quebra de linha"
