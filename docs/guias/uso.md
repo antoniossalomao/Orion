@@ -18,7 +18,7 @@
 
 ## Guia das telas
 
-A barra lateral traz Nova conversa, Memória e Maestro; o item **Mais** abre Buscar (Ctrl K), Aprovações, Projetos, Rotinas, Segundo plano, Conhecimento e Arquivadas. Abaixo ficam seus projetos (clique para abrir uma conversa nele) e as conversas recentes (Fixadas, Hoje, Ontem, Mais antigos). O menu da conta, no rodapé, abre Configurações (Ctrl ,), Privacidade e autonomia, Atalhos e Sair.
+A barra lateral traz Nova conversa, Memória e Maestro; o item **Mais** abre Buscar (Ctrl K), Aprovações, Projetos, Rotinas, Segundo plano, Web, Conhecimento e Arquivadas. Abaixo ficam seus projetos (clique para abrir uma conversa nele) e as conversas recentes (Fixadas, Hoje, Ontem, Mais antigos). O menu da conta, no rodapé, abre Configurações (Ctrl ,), Privacidade e autonomia, Atalhos e Sair.
 
 | Tela | Para que serve |
 |---|---|
@@ -30,6 +30,7 @@ A barra lateral traz Nova conversa, Memória e Maestro; o item **Mais** abre Bus
 | **Rotinas** | Rotinas com horário: rodar agora, ligar, desligar e criar. Arquivo editado perde a concessão anterior até ser revisto. |
 | **Maestro** | Canvas infinito com espaços, chats, notas, páginas e molduras. A saída de um chat só entra em outro por clique na seta, como dado. Peça uma missão e o Maestro monta as subtarefas, que você aprova antes de rodar. Ctrl+roda dá zoom; arrastar o vazio move. |
 | **Segundo plano** | Missões do Maestro e tarefas longas na nuvem (CLIs oficiais): acompanhar, aprovar, cancelar, trazer o resultado ou descartar. |
+| **Web** | Três abas. **Pesquisa profunda:** um tema e a profundidade (6, 12 ou 20 páginas); o Orion busca, lê, segue os links que importam e escreve um dossiê com fontes em `Pesquisas/` no vault; acompanhe, cancele e leia o dossiê ali. **Navegador ao vivo:** a página que o navegador guiado está vendo, os passos e as notas (Copiar, Limpar). **Monitores:** páginas vigiadas (endereço, intervalo e trecho opcional); quando o texto muda, chega um aviso. Precisa das Ferramentas da web. |
 | **Conhecimento** | Fatos que o Orion aprendeu, agrupados e com a fonte. Editar ou esquecer muda a nota no vault. |
 | **Arquivadas** | Conversas arquivadas a pedido: desarquivar devolve à lista; apagar é de vez. |
 

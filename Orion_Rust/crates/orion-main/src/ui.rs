@@ -8,6 +8,7 @@ use crate::link::Link;
 use crate::work::{Approvals, Projects, Routines};
 use crate::maestro::Maestro;
 use crate::segundo_plano::SegundoPlano;
+use crate::web::Web;
 use crate::automelhoria::Automelhoria;
 use crate::study::Estudo;
 use crate::model::{group_recents, parse_face_event, sendable, split_attachments, Attachment, Conv, FaceEvent, FaceState, Failure, Message, Phase, Role};
@@ -101,6 +102,8 @@ enum Page {
     Conhecimento,
     Arquivadas,
     Maestro,
+    /// Web (F21.02 a F21.04): pesquisa profunda, navegador guiado ao vivo e monitores de páginas.
+    Web,
 }
 
 /// Aparência escolhida em Configurações › Geral (índices das opções): fonte do chat, tamanho do texto,
@@ -592,6 +595,7 @@ fn icon(name: &str) -> Element {
         "chevD" => "<path d='M6 9l6 6 6-6'/>",
         "search" => "<circle cx='11' cy='11' r='6.5'/><path d='M16 16l4 4'/>",
         "bolt" => "<path d='M13 3L5 13h6l-1 8 8-10h-6z'/>",
+        "globe" => "<circle cx='12' cy='12' r='9'/><path d='M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18'/>",
         "cloud" => "<path d='M7 18a4 4 0 01-.6-7.96A5.5 5.5 0 0117 8.6 4.7 4.7 0 0117.5 18z'/>",
         "spark" => "<path d='M12 4v4M12 16v4M4 12h4M16 12h4M7 7l2 2M15 15l2 2M7 17l2-2M15 9l2-2'/>",
         "book" => "<path d='M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3zM5 17a3 3 0 013-3h11'/>",
@@ -645,6 +649,7 @@ fn App() -> Element {
             "conhecimento" => Page::Conhecimento,
             "arquivadas" => Page::Arquivadas,
             "maestro" => Page::Maestro,
+            "web" => Page::Web,
             "aprovacoes" => Page::Approvals,
             "projetos" => Page::Projects,
             "rotinas" => Page::Routines,
@@ -944,6 +949,7 @@ fn MainView(ctx: Ctx, ov: layers::Ov) -> Element {
                         c.write().push(Conv { id, title, day: "Mais antigos".into(), pinned: false });
                     } } },
                     Page::Maestro => rsx! { Maestro { link: ctx.link, en: ctx.en } },
+                    Page::Web => rsx! { Web { link: ctx.link, en: ctx.en } },
                 }
             }
             if *ctx.cfg_open.read() { SettingsHost { ctx } }
@@ -969,7 +975,7 @@ fn Sidebar(ctx: Ctx, ov: layers::Ov) -> Element {
     let name = if user.is_empty() { tr(en, "Conta", "Account").to_string() } else { user };
     let mut page = ctx.page;
     let mut more = use_signal(|| false);
-    let in_more = matches!(page_now, Page::Approvals | Page::Projects | Page::Routines | Page::Nuvem | Page::Automelhoria | Page::Estudo | Page::Conhecimento | Page::Arquivadas);
+    let in_more = matches!(page_now, Page::Approvals | Page::Projects | Page::Routines | Page::Nuvem | Page::Automelhoria | Page::Estudo | Page::Conhecimento | Page::Arquivadas | Page::Web);
     let more_open = *more.read() || in_more;
     rsx! {
         aside { class: "side",
@@ -988,6 +994,7 @@ fn Sidebar(ctx: Ctx, ov: layers::Ov) -> Element {
                         button { class: if page_now == Page::Projects { "item on" } else { "item" }, onclick: move |_| page.set(Page::Projects), {icon("folder")} span { {tr(en, "Projetos", "Projects")} } }
                         button { class: if page_now == Page::Routines { "item on" } else { "item" }, onclick: move |_| page.set(Page::Routines), {icon("clock")} span { {tr(en, "Rotinas", "Routines")} } }
                         button { class: if page_now == Page::Nuvem { "item on" } else { "item" }, onclick: move |_| page.set(Page::Nuvem), {icon("cloud")} span { {tr(en, "Segundo plano", "Background")} } }
+                        button { class: if page_now == Page::Web { "item on" } else { "item" }, onclick: move |_| page.set(Page::Web), {icon("globe")} span { "Web" } }
                         button { class: if page_now == Page::Automelhoria { "item on" } else { "item" }, onclick: move |_| page.set(Page::Automelhoria), {icon("spark")} span { {tr(en, "Automelhoria", "Self-improvement")} } }
                         button { class: if page_now == Page::Estudo { "item on" } else { "item" }, onclick: move |_| page.set(Page::Estudo), {icon("cards")} span { {tr(en, "Estudo", "Study")} } }
                         button { class: if page_now == Page::Conhecimento { "item on" } else { "item" }, onclick: move |_| page.set(Page::Conhecimento), {icon("book")} span { {tr(en, "Conhecimento", "Knowledge")} } }

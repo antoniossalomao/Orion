@@ -201,6 +201,9 @@ impl Janela {
                 if let Some(r) = self.github_op(other, &arg).await {
                     return r;
                 }
+                if let Some(r) = self.web_op(other, &arg).await {
+                    return r;
+                }
                 // avisos sem efeito aqui (`fechar`); a janela mostra o aviso por conta própria
                 self.extra(other, &arg).await.unwrap_or(Ok(Value::Null))
             }

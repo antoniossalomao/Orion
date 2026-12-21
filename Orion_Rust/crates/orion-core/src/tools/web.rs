@@ -127,7 +127,7 @@ fn podar_imagens(pasta: &Path) {
 
 pub fn web_tools(o: WebOpcoes) -> Vec<Tool> {
     let mut todas = web_tools_basicas(o);
-    todas.extend(super::navegador::navegador_tools(Arc::new(super::navegador::Navegador::default())));
+    todas.extend(super::navegador::navegador_tools(super::navegador::Navegador::compartilhado()));
     todas
 }
 

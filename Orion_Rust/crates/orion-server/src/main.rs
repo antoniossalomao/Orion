@@ -11,6 +11,7 @@ mod janela_avisos;
 mod janela_anexos;
 mod janela_extras;
 mod janela_github;
+mod janela_web;
 mod janela_comandos;
 mod janela_trabalho;
 mod janela_isso;
@@ -554,6 +555,8 @@ fn iniciar_fundo(st: &estado::Estado) -> Option<tokio::task::JoinHandle<()>> {
     if let Some(h) = ponte_navegador::iniciar(st) {
         st.rotinas_fundo.lock().push(h);
     }
+    // F21.04: monitores de páginas (o laço confere web, pânico e offline a cada volta)
+    st.rotinas_fundo.lock().push(estado::vigia_de_paginas(st.clone()));
     // F26: coleta, monitor da pausa e varredura (cada um confere se a automelhoria está ligada)
     st.automelhoria.start();
     // F26.02: PR automático, dentro da vez dada pela pausa

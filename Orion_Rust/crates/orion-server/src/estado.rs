@@ -78,6 +78,10 @@ pub struct AppState {
     /// `None` sem mcp.json, sem servidor habilitado ou sem gateway.
     pub mcp: Option<Arc<orion_core::mcp_client::McpManager>>,
     pub ler_depois: Arc<orion_core::ler_depois::LerDepois>,
+    /// F21.02: pesquisa profunda (lê páginas e escreve o dossiê no vault). Só sai com as Ferramentas da web.
+    pub pesquisa_profunda: Arc<orion_core::pesquisa_profunda::PesquisaProfunda>,
+    /// F21.04: monitores de páginas (o laço `vigia_de_paginas` lê e avisa).
+    pub monitores_web: Arc<orion_core::monitores_web::MonitoresWeb>,
     pub desfazer: orion_core::captura_rapida::Desfazer,
     pub export_credentials: Arc<orion_core::export_credentials::ExportCredentials>,
     pub export: Arc<orion_core::mcp_export::Export>,
@@ -859,6 +863,17 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         let _ = aprendizado.set_ligado(false);
     }
     aprendizado.carregar();
+    // F21.02 e F21.04: construir não faz chamada de rede; as rotas e o laço conferem as Ferramentas da web
+    // e o pânico na hora, e as ferramentas do agente ficam no grupo da web (opt-in)
+    let pesquisa_profunda = Arc::new(orion_core::pesquisa_profunda::PesquisaProfunda::new(
+        gateway.clone().map(|g| g as Arc<dyn orion_core::memory::Completer>),
+        Arc::new(orion_core::pesquisa_profunda::FontesWeb { brave_key: chave_de(vec![settings.brave_api_key.clone()], &["ORION_BRAVE_API_KEY"]) }),
+        settings.vault_dir.clone().or_else(orion_vault::detect_vault_path),
+        Some(modos.clone()),
+        true,
+        orion_core::painel_web::global(),
+    ));
+    let monitores_web = Arc::new(orion_core::monitores_web::MonitoresWeb::new(memory.clone(), true, orion_core::monitores_web::leitor_web()));
     let mut agent = None;
     let mut delegator = None;
     let mut processos = None;
@@ -953,6 +968,14 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
                 image_dir: Some(settings.data_dir.join("imagens")),
                 cidade_padrao: settings.weather_city.clone(),
             });
+            // F21.02 a F21.04: classes registradas aqui (o núcleo imutável não muda); entram no grupo da web
+            let _ = policy.register_tool(orion_core::painel_web::spec_anotar(), Some((60, 300)));
+            let _ = policy.register_tool(orion_core::pesquisa_profunda::spec(), Some((5, 600)));
+            for spec in orion_core::monitores_web::specs() {
+                let _ = policy.register_tool(spec, Some((10, 600)));
+            }
+            o.web.push(orion_core::pesquisa_profunda::ferramenta(pesquisa_profunda.clone()));
+            o.web.extend(orion_core::monitores_web::ferramentas(monitores_web.clone()));
         }
         desktop_tool_names = o.desktop.iter().map(|tool| tool.name.clone()).collect();
         web_tool_names = o.web.iter().map(|tool| tool.name.clone()).collect();
@@ -1460,6 +1483,8 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         jobs,
         mcp: mcp_geral,
         ler_depois,
+        pesquisa_profunda,
+        monitores_web,
         desfazer: Default::default(),
         export_credentials,
         export,
@@ -1775,6 +1800,34 @@ pub(crate) fn auditoria_de_dependencias(st: Estado) -> tokio::task::JoinHandle<(
                 }
             }
             tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+        }
+    })
+}
+
+/// F21.04: laço dos monitores de páginas. A cada minuto lê os monitores vencidos, um por vez; só com as
+/// Ferramentas da web ligadas, fora do pânico e do modo offline. A mudança vira aviso (app e Telegram, pela
+/// matriz de avisos). (REGRAS.md: agendamento avisa; não executa ferramenta sozinho.)
+pub(crate) fn vigia_de_paginas(st: Estado) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(90)).await;
+        loop {
+            let pode = st.tool_permissions.lock().web_tools && !st.modos.panico() && !orion_ai::rede::offline();
+            if pode {
+                for id in st.monitores_web.devidos(st.memory.now()) {
+                    if st.modos.panico() {
+                        break;
+                    }
+                    match st.monitores_web.verificar(&id).await {
+                        Ok(Some(ev)) => {
+                            tracing::info!(target: "orion.audit", "monitor_web id={id} evento");
+                            let _ = st.ops.notify("monitor", &ev.texto(), Some(&ev.marca(st.memory.now())), false);
+                        }
+                        Ok(None) => {}
+                        Err(e) => tracing::info!("monitor {id}: {e}"),
+                    }
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
         }
     })
 }
