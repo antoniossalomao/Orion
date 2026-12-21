@@ -370,6 +370,17 @@ enum Cmd {
         #[arg(long, default_value_t = 30)]
         segundos: u64,
     },
+    /// Homologa a palavra "Orion" no seu microfone (F15.06): conta acertos e falsos alarmes, sem gravar áudio.
+    #[command(name = "wake-homologar")]
+    WakeHomologar {
+        /// tudo, positivos ou negativos (as partes podem rodar em dias diferentes)
+        #[arg(long, default_value = "tudo")]
+        fase: String,
+        #[arg(long, default_value_t = 60)]
+        tentativas: usize,
+        #[arg(long, default_value_t = 2.0)]
+        horas: f64,
+    },
     /// Recupera a conta com o código salvo no primeiro uso, sem alterar os dados.
     #[command(name="conta-recuperar")]
     ContaRecuperar,
@@ -760,6 +771,7 @@ fn rodar(cli: Cli) -> anyhow::Result<i32> {
         Cmd::Rosto { acao, nome, fotos } => cli_extra::rosto(&s, acao, nome, *fotos),
         Cmd::Legenda { segundos } => cli_extra::legenda(&s, *segundos),
         Cmd::WakeTest { listar, segundos } => cli_extra::wake_test(&s, *listar, *segundos),
+        Cmd::WakeHomologar { fase, tentativas, horas } => cli_extra::wake_homologar(&s, fase, *tentativas, *horas),
         Cmd::App => appmode::run(s, cli.background),
         Cmd::Update { .. } => unreachable!("tratado antes da configuração"),
         #[cfg(feature = "http")]

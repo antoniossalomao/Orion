@@ -868,6 +868,69 @@ pub fn wake_test(#[allow(unused_variables)] s: &Settings, listar: bool, segundos
 }
 
 
+/// Bundle da palavra: `ORION_WAKE_MODEL` quando aponta para um `orion.onnx`, senão a pasta que a
+/// instalação usa (`modelos/orion-wake`).
+pub fn bundle_da_palavra(s: &Settings) -> std::path::PathBuf {
+    s.wake_model
+        .clone()
+        .filter(|m| m.file_name().is_some_and(|n| n == "orion.onnx"))
+        .unwrap_or_else(|| s.data_dir.join("modelos").join("orion-wake").join("orion.onnx"))
+}
+
+/// Homologa a palavra "Orion" no microfone e na sala do usuário (F15.06). Mede a mesma cascata da
+/// escuta: nada é gravado nem enviado, só a contagem vai para o `orion.json` do bundle.
+pub fn wake_homologar(#[allow(unused_variables)] s: &Settings, fase: &str, tentativas: usize, horas: f64) -> anyhow::Result<i32> {
+    anyhow::ensure!(["tudo", "positivos", "negativos"].contains(&fase), "--fase: tudo, positivos ou negativos");
+    anyhow::ensure!((10..=500).contains(&tentativas), "--tentativas entre 10 e 500");
+    anyhow::ensure!(horas.is_finite() && (0.05..=24.0).contains(&horas), "--horas entre 0,05 e 24");
+    #[cfg(windows)]
+    {
+        use orion_core::wake_homologacao::{medir_negativos, medir_positivos, Evento};
+        use orion_local::wake::{record_homologation, HomologationPhase};
+        let model = bundle_da_palavra(s);
+        let dir = model.parent().ok_or_else(|| anyhow::anyhow!("pasta do modelo ausente"))?.to_path_buf();
+        let acustico = orion_core::native_audio::OpenWakeWord::for_homologation(&model).map_err(|e| anyhow::anyhow!("{e} ({})", model.display()))?;
+        let vad = crate::estado::discover_model(s, "vad").and_then(|m| orion_core::vad_silero::Silero::load(&m).ok()).map(|v| Box::new(v) as Box<dyn orion_core::wake::SpeechVad>);
+        let mut detector = crate::estado::cascata_orion(s, Box::new(acustico), vad);
+        let pipeline = detector.pipeline();
+        let mut mic = orion_core::native_audio::CpalSource::open(&s.wake_device).map_err(|e| anyhow::anyhow!(e))?;
+        let parar = std::sync::atomic::AtomicBool::new(false);
+        let hoje = chrono::Local::now().format("%Y-%m-%d").to_string();
+        println!("Homologação da palavra Orion ({pipeline}). Nada é gravado nem enviado; só a contagem fica no orion.json.");
+        if fase != "negativos" {
+            println!("\nParte 1: diga \"Orion\" quando eu pedir, uma vez por pedido, e espere o próximo.");
+            let r = medir_positivos(&mut detector, &mut mic, tentativas, 4.0, 2.5, &parar, &mut |e| match e {
+                Evento::Pedir { n, total, jeito } => println!("({n}/{total}) Diga \"Orion\" agora, {jeito}."),
+                Evento::Resultado { acertou, .. } => println!("   {}", if acertou { "ouvi" } else { "não ouvi" }),
+                _ => {}
+            })
+            .map_err(|e| anyhow::anyhow!(e))?;
+            println!("Acertos: {} de {} ({:.1}%)", r.acertos, r.tentativas, 100.0 * r.acertos as f64 / r.tentativas.max(1) as f64);
+            record_homologation(&dir, HomologationPhase::Positives(r.tentativas, r.acertos), &pipeline, &hoje)?;
+        }
+        if fase != "positivos" {
+            println!("\nParte 2: deixe o Orion escutando por {horas:.1} h com o dia normal em volta (TV, música, conversa). Não diga \"Orion\".");
+            let r = medir_negativos(&mut detector, &mut mic, horas * 3600.0, &parar, &mut |e| match e {
+                Evento::FalsoAlarme { segundos, total } => println!("   falso alarme {total} aos {:.0} min", segundos / 60.0),
+                Evento::Progresso { segundos } if (segundos as u64) % 600 < 60 => println!("   {:.0} min", segundos / 60.0),
+                _ => {}
+            })
+            .map_err(|e| anyhow::anyhow!(e))?;
+            println!("Falsos alarmes: {} em {:.2} h ({:.2} por hora)", r.ativacoes, r.segundos / 3600.0, r.por_hora());
+            record_homologation(&dir, HomologationPhase::Negatives(r.ativacoes, r.segundos), &pipeline, &hoje)?;
+        }
+        let manifest = orion_local::wake::load(&dir, true)?.1;
+        match (&manifest.metrics, manifest.status.as_str()) {
+            (Some(_), "validated") => println!("\nHomologado. Ligue o motor openwakeword (ORION_WAKE_ENGINE=openwakeword) para usar o modelo novo."),
+            (Some(m), _) => println!("\nAinda não passou: {:.1}% de acerto (meta 95%) e {:.2} falso/h (meta 0,5). O motor Whisper continua.", m.recall * 100.0, m.false_alarms_per_hour),
+            (None, _) => println!("\nFalta a outra parte (rode com --fase {}).", if fase == "positivos" { "negativos" } else { "positivos" }),
+        }
+        Ok(0)
+    }
+    #[cfg(not(windows))]
+    anyhow::bail!("homologação nativa disponível no Windows ({tentativas} tentativas, {horas} h)")
+}
+
 /// Arquivo evolutivo do prompt de consolidação: só propõe, nunca troca o prompt em uso. Os casos
 /// são sintéticos e fixos; o texto deles vai ao modelo configurado (pode ser nuvem), por isso pergunta.
 pub fn evolve_prompt(s: &Settings, rounds: usize, sim: bool) -> anyhow::Result<i32> {

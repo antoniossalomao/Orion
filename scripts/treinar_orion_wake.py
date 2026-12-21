@@ -1,38 +1,46 @@
 # /// script
 # requires-python = ">=3.12"
 # dependencies = [
-#   "numpy==2.2.6", "onnx==1.18.0", "onnxruntime==1.22.1",
-#   "edge-tts==7.2.3", "truststore==0.10.4",
+#   "numpy>=2.2", "scipy>=1.14", "soundfile>=0.12", "onnx>=1.18", "onnxruntime>=1.22",
+#   "torch>=2.5", "wordfreq>=3.1",
 # ]
 # ///
-"""Treino local reproduzível do classificador Orion para o frontend oww-rs 0.3.3.
+"""Treino local e offline do modelo da palavra "Orion" para o frontend do oww-rs 0.3.3 (F15.06).
 
 Uso: uv run scripts/treinar_orion_wake.py sintetizar PASTA
-     uv run scripts/treinar_orion_wake.py treinar CORPUS.json BUNDLE
+     uv run scripts/treinar_orion_wake.py montar PASTA
+     uv run scripts/treinar_orion_wake.py treinar PASTA BUNDLE
      uv run scripts/treinar_orion_wake.py avaliar CORPUS_REAL.json BUNDLE
 
-Sintetizar envia somente frases fixas à Microsoft (edge-tts), não grava o microfone.
-Os sintéticos geram um candidato. Só uma avaliação separada com áudio real pode
-publicar status validated: recall >=95%, <=0,5 falso/h, >=50 positivos e >=1 h negativo.
-CORPUS.json contém synthetic (bool) e clips: path, split (train/validation/test),
-speaker (grupo sem vazamento entre splits), positive (bool), start_s/end_s (positivos).
-WAV: PCM16 mono 16 kHz. O corpus, o áudio e o treino nunca vão para provedor.
+sintetizar: falas offline com espeak-ng, MBROLA, flite e pico (nada sai do computador). Vozes de
+            validação e de teste nunca entram no treino. No Ubuntu: espeak-ng mbrola mbrola-br1
+            mbrola-br2 mbrola-br3 mbrola-br4 mbrola-pt1 mbrola-es1 mbrola-es2 mbrola-es3 mbrola-es4
+            mbrola-it3 mbrola-it4 mbrola-fr1 mbrola-fr4 mbrola-de4 mbrola-de5 mbrola-us1 mbrola-us2
+            mbrola-us3 mbrola-en1 flite libttspico-utils.
+montar:     ruído (branco, rosa, marrom, rede elétrica, ventilador, música, teclado, várias vozes),
+            eco, filtros e nível; calcula os recursos com o mesmo frontend do oww-rs.
+treinar:    MLP 1536 -> 256 -> 128 -> 1. Um modelo só com as vozes de treino escolhe o limiar na
+            validação e é medido no teste, com a regra de disparo do oww-rs; o modelo publicado
+            repete o treino com todas as vozes. O bundle sai "candidate": só áudio real promove a
+            "validated".
+avaliar:    corpus real (WAV PCM16 mono 16 kHz descrito num corpus.json, como antes); promove a
+            "validated" só com recall >=95%, <=0,5 falso/h, >=50 positivos e >=1 h negativo.
+
+No dia a dia, a homologação com áudio real é `orion wake-homologar` no Windows: mede a cascata inteira
+(acústico + Silero + Whisper) no microfone do usuário, sem gravar nada.
 """
 
 from __future__ import annotations
 
 import argparse
-import asyncio
 import hashlib
 import io
 import json
 import os
-import shutil
-import subprocess
+import sys
 import tarfile
 import urllib.request
 import wave
-from collections import deque
 from pathlib import Path
 
 FRONTEND_SHA = "d2a492188104214331630dee9125e20b13b7d54cc375f28e01163d1490884ac7"
@@ -41,7 +49,146 @@ FRONTEND_FILES = {
     "embedding_model.onnx": "70d164290c1d095d1d4ee149bc5e00543250a7316b59f31d056cff7bd3075c1f",
 }
 RATE = 16000
-HOP = 1280
+SEED = 0
+# Orçamento de falsos alarmes do modelo acústico sozinho, medido nas vozes sintéticas de validação
+# (fala contínua o tempo todo, bem mais densa que uma sala de verdade). A meta da F15.06 (<= 0,5/h)
+# vale para a cascata inteira: cada disparo acústico ainda passa pelo Silero e pelo Whisper, e a
+# homologação no microfone mede o conjunto. Aqui o acerto vem primeiro: o que o acústico perde, a
+# cascata não recupera; o que ele deixa passar, o Whisper ainda barra.
+ACOUSTIC_FA_BUDGET = 25.0
+THRESHOLDS = [0.3, 0.4, 0.5, 0.6, 0.7, 0.75, 0.8, 0.85, 0.9, 0.93, 0.95]
+
+sys.path.insert(0, str(Path(__file__).parent))
+
+
+def frontend_dir(base: Path) -> Path:
+    """Baixa (uma vez) e confere o frontend embutido no crate oww-rs 0.3.3."""
+    directory = base / "frontend"
+    directory.mkdir(parents=True, exist_ok=True)
+    names = list(FRONTEND_FILES)
+    if not all(
+        (directory / n).is_file()
+        and hashlib.sha256((directory / n).read_bytes()).hexdigest() == FRONTEND_FILES[n]
+        for n in names
+    ):
+        # URL fixa; valida o pacote inteiro antes de ler só os dois membros esperados.
+        with urllib.request.urlopen(
+            "https://crates.io/api/v1/crates/oww-rs/0.3.3/download", timeout=60
+        ) as response:
+            data = response.read(50 * 1024 * 1024)
+        if hashlib.sha256(data).hexdigest() != FRONTEND_SHA:
+            raise ValueError("SHA-256 do frontend openWakeWord não confere")
+        with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+            for name in names:
+                member = archive.extractfile(f"oww-rs-0.3.3/models/{name}")
+                if member is None:
+                    raise ValueError("Frontend incompleto")
+                content = member.read()
+                if hashlib.sha256(content).hexdigest() != FRONTEND_FILES[name]:
+                    raise ValueError("Hash do arquivo de frontend não confere")
+                (directory / name).write_bytes(content)
+    os.environ["ORION_WAKE_FRONTEND"] = str(directory)
+    return directory
+
+
+def synthesize(base: Path):
+    os.environ["ORION_WAKE_RAW"] = str(base / "falas")
+    (base / "falas").mkdir(parents=True, exist_ok=True)
+    from orion_wake import sintese
+
+    print("falas base:", sintese.run(extra=False))
+    print("frases extras:", sintese.run(extra=True))
+
+
+def assemble(base: Path):
+    frontend_dir(base)
+    os.environ["ORION_WAKE_RAW"] = str(base / "falas")
+    from orion_wake import montagem
+
+    out = base / "recursos"
+    out.mkdir(parents=True, exist_ok=True)
+    montagem.build("validation", 2, 1, out / "val")
+    montagem.build_streams("validation", 1, out / "val_stream")
+    montagem.build("test", 2, 1, out / "test")
+    montagem.build_streams("test", 1, out / "test_stream")
+    montagem.build("train", 4, 2, out / "train")
+
+
+def train(base: Path, bundle: Path):
+    import numpy as np
+    import onnxruntime as ort
+    import torch
+
+    from orion_wake import treino
+
+    data = base / "recursos"
+    # 1) Modelo de medida: treina só com as vozes de treino, escolhe o limiar na validação e mede no teste.
+    held = treino.train(data, ["train"], seed=SEED)
+    val = treino.evaluate(held, treino.Data(data, "val"), treino.Data(data, "val_stream"), THRESHOLDS)
+    chosen = treino.choose_threshold(val, ACOUSTIC_FA_BUDGET)
+    test = treino.evaluate(held, treino.Data(data, "test"), treino.Data(data, "test_stream"), [chosen["thr"]])[0]
+    # 2) Modelo publicado: mesmas escolhas, treinado com todas as vozes (mais gente, inclusive as duas
+    #    vozes MBROLA brasileiras que a medida deixou de fora). As métricas do relatório são as do passo 1.
+    net = treino.train(data, ["train", "val", "test", "val_stream", "test_stream"], seed=SEED)
+    bundle.mkdir(parents=True, exist_ok=True)
+    treino.export(net, bundle / "orion.onnx")
+    # O ONNX exportado tem de dar as mesmas notas que a rede treinada.
+    x = treino.Data(data, "val").windows(np.arange(64))
+    with torch.no_grad():
+        reference = torch.sigmoid(net(x)).numpy()
+    session = ort.InferenceSession(str(bundle / "orion.onnx"), providers=["CPUExecutionProvider"])
+    exported = np.array([session.run(None, {"input": w.reshape(1, 16, 96).numpy()})[0].item() for w in x])
+    if np.abs(exported - reference).max() > 1e-4:
+        raise ValueError("ONNX exportado diverge da rede treinada")
+    model = (bundle / "orion.onnx").read_bytes()
+    meta = [
+        json.loads(line)
+        for name in ("manifest.jsonl", "manifest_extra.jsonl")
+        for line in (base / "falas" / name).open(encoding="utf-8")
+    ]
+    voices = {s: sorted({m["speaker"] for m in meta if m["split"] == s}) for s in ("train", "validation", "test")}
+
+    def positives(name):
+        return sum(m["kind"] == "pos" for m in json.loads((data / f"{name}.meta.json").read_text()))
+
+    def report(r, name, split):
+        return {
+            "recall": r["recall"],
+            "false_alarms_per_hour": r["fa_h"],
+            "false_alarms": r["fa"],
+            "negative_hours": r["hours"],
+            "positive_clips": positives(name),
+            "voices": len(voices[split]),
+        }
+
+    manifest = {
+        "keyword": "Orion",
+        "status": "candidate",
+        "sha256": hashlib.sha256(model).hexdigest(),
+        "bytes": len(model),
+        "threshold": chosen["thr"],
+        "input_shape": [1, 16, 96],
+        "metrics": None,
+        "synthetic_report": {
+            "real_audio": False,
+            "pipeline": "acustico",
+            "acoustic_fa_budget_per_hour": ACOUSTIC_FA_BUDGET,
+            "measured_with": "modelo treinado só com as vozes de treino; o publicado usa também as de validação e teste",
+            "detection_rule": "oww-rs 0.3.3: nota < 0,1 com >= 4 das 12 últimas acima do limiar, 2 s entre disparos",
+            "validation": report(chosen, "val", "validation"),
+            "test": report(test, "test", "test"),
+            "test_voices": voices["test"],
+        },
+        "training_speakers": sorted(set(voices["train"]) | set(voices["validation"]) | set(voices["test"])),
+        "synthetic_training": True,
+        "seed": SEED,
+    }
+    (bundle / "orion.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(json.dumps({"validacao": val, "escolhido": chosen, "teste": test}, indent=2))
+    print("Candidato criado. Homologue no microfone: orion wake-homologar.")
+
+
+# ---- Avaliação com áudio real gravado (corpus.json, como antes) -----------------------------------
 
 
 def read_corpus(path: Path) -> dict:
@@ -82,252 +229,16 @@ def publishable(metrics: dict) -> bool:
     )
 
 
-def frontend(directory: Path):
-    import numpy as np
-    import onnxruntime as ort
-
-    directory.mkdir(parents=True, exist_ok=True)
-    names = list(FRONTEND_FILES)
-    if not all(
-        (directory / n).is_file()
-        and hashlib.sha256((directory / n).read_bytes()).hexdigest() == FRONTEND_FILES[n]
-        for n in names
-    ):
-        # URL fixa; valida o pacote inteiro antes de ler só os dois membros esperados.
-        with urllib.request.urlopen(
-            "https://crates.io/api/v1/crates/oww-rs/0.3.3/download", timeout=60
-        ) as response:
-            data = response.read(50 * 1024 * 1024)
-        if hashlib.sha256(data).hexdigest() != FRONTEND_SHA:
-            raise ValueError("SHA-256 do frontend openWakeWord não confere")
-        with tarfile.open(fileobj=io.BytesIO(data)) as archive:
-            for name in names:
-                member = archive.extractfile(f"oww-rs-0.3.3/models/{name}")
-                if member is None:
-                    raise ValueError("Frontend incompleto")
-                content = member.read()
-                if hashlib.sha256(content).hexdigest() != FRONTEND_FILES[name]:
-                    raise ValueError("Hash do arquivo de frontend não confere")
-                (directory / name).write_bytes(content)
-    options = ort.SessionOptions()
-    options.intra_op_num_threads = 1
-    sessions = [
-        ort.InferenceSession(str(directory / n), options, providers=["CPUExecutionProvider"])
-        for n in names
-    ]
-
-    def features(audio):
-        mel, embedding = sessions
-        lookback = np.zeros(480, dtype=np.float32)
-        mels = deque([np.zeros((8, 32), dtype=np.float32) for _ in range(10)], maxlen=10)
-        vectors = deque([np.zeros(96, dtype=np.float32) for _ in range(16)], maxlen=16)
-        for offset in range(0, len(audio), HOP):
-            chunk = np.zeros(HOP, dtype=np.float32)
-            part = audio[offset : offset + HOP]
-            chunk[: len(part)] = part
-            data = np.concatenate([lookback, chunk])[None, :]
-            lookback = chunk[-480:]
-            result = mel.run(None, {mel.get_inputs()[0].name: data})[0].reshape(8, 32)
-            mels.append(result / 10 + 2)
-            data = np.concatenate(mels)[4:].reshape(1, 76, 32, 1)
-            vectors.append(
-                embedding.run(None, {embedding.get_inputs()[0].name: data})[0].reshape(96)
-            )
-            yield np.stack(vectors).copy()
-
-    return features
-
-
 def read_audio(path: Path):
     import numpy as np
 
     with wave.open(str(path), "rb") as audio:
         if (audio.getframerate(), audio.getnchannels(), audio.getsampwidth()) != (RATE, 1, 2):
             raise ValueError(f"WAV precisa ser PCM16 mono 16 kHz: {path}")
-        return (
-            np.frombuffer(audio.readframes(audio.getnframes()), dtype="<i2").astype(np.float32)
-            / 32768
-        )
+        return np.frombuffer(audio.readframes(audio.getnframes()), dtype="<i2").astype(np.float32) / 32768
 
 
-def synthesize(directory: Path):
-    import truststore
-
-    # O edge-tts fixa certifi; a truststore mantém também as CAs do sistema/ambiente.
-    truststore.inject_into_ssl()
-    import edge_tts
-
-    directory.mkdir(parents=True, exist_ok=True)
-    ffmpeg = shutil.which("ffmpeg")
-    if ffmpeg is None:
-        raise ValueError("ffmpeg necessário para preparar WAVs")
-    voices = [
-        ("pt-BR-AntonioNeural", "train"),
-        ("pt-BR-FranciscaNeural", "train"),
-        ("pt-PT-DuarteNeural", "validation"),
-        ("pt-PT-RaquelNeural", "test"),
-    ]
-    phrases = [
-        ("Orion", True),
-        ("Órion", True),
-        ("Ei Orion", True),
-        ("O rio", False),
-        ("A origem", False),
-        ("Oriente", False),
-        ("Bom dia", False),
-        ("Que horas são", False),
-        ("Abra a janela", False),
-        ("Não quero nada", False),
-        ("A música está tocando", False),
-    ]
-    clips = []
-    for voice, split in voices:
-        for i, (phrase, positive) in enumerate(phrases):
-            stem = f"{voice}-{i}"
-            mp3, wav = directory / f"{stem}.mp3", directory / f"{stem}.wav"
-            asyncio.run(
-                edge_tts.Communicate(
-                    phrase,
-                    voice,
-                    proxy=os.environ.get("HTTPS_PROXY"),
-                    connect_timeout=15,
-                    receive_timeout=30,
-                ).save(str(mp3))
-            )
-            subprocess.run(  # noqa: S603 — argv fixo, ffmpeg absoluto, sem shell.
-                [
-                    ffmpeg,
-                    "-nostdin",
-                    "-v",
-                    "error",
-                    "-y",
-                    "-i",
-                    str(mp3),
-                    "-af",
-                    "adelay=640,apad=pad_dur=1.6",
-                    "-ar",
-                    str(RATE),
-                    "-ac",
-                    "1",
-                    "-c:a",
-                    "pcm_s16le",
-                    str(wav),
-                ],
-                check=True,
-                timeout=30,
-            )
-            mp3.unlink()
-            import numpy as np
-
-            audio = read_audio(wav)
-            active = np.flatnonzero(np.abs(audio) > 0.01)
-            if not len(active):
-                raise ValueError("TTS não produziu fala audível")
-            clips.append(
-                {
-                    "path": wav.name,
-                    "split": split,
-                    "speaker": voice,
-                    "positive": positive,
-                    "start_s": max(0.0, float(active[0]) / RATE - 0.04),
-                    "end_s": float(active[-1]) / RATE + 0.04,
-                }
-            )
-    output = directory / "corpus.json"
-    output.write_text(json.dumps({"synthetic": True, "clips": clips}, indent=2), encoding="utf-8")
-    print(output)
-
-
-def train(corpus_path: Path, bundle: Path):
-    import numpy as np
-    import onnx
-    from onnx import TensorProto, helper, numpy_helper
-
-    corpus = read_corpus(corpus_path)
-    bundle.mkdir(parents=True, exist_ok=True)
-    features = frontend(bundle / "frontend")
-    x, y = [], []
-    for clip in corpus["clips"]:
-        if clip["split"] != "train":
-            continue
-        for i, frame in enumerate(features(read_audio(clip["file"]))):
-            end = (i + 1) * 0.08
-            label = clip["positive"] and end >= clip["end_s"] and end - 1.28 <= clip["start_s"]
-            x.append(frame.reshape(-1))
-            y.append(float(label))
-    if not x or sum(y) < 10 or len(y) - sum(y) < 10:
-        raise ValueError("Treino exige janelas positivas e negativas suficientes")
-    data = np.asarray(x, dtype=np.float32)
-    labels = np.asarray(y, dtype=np.float32)[:, None]
-    mean, scale = data.mean(axis=0), np.maximum(data.std(axis=0), 0.01)
-    data = (data - mean) / scale
-    rng = np.random.default_rng(42)
-    w1 = (rng.standard_normal((1536, 32)) * 0.02).astype(np.float32)
-    b1 = np.zeros(32, dtype=np.float32)
-    w2 = (rng.standard_normal((32, 1)) * 0.02).astype(np.float32)
-    b2 = np.zeros(1, dtype=np.float32)
-    weights = np.where(labels > 0, len(y) / (2 * sum(y)), len(y) / (2 * (len(y) - sum(y))))
-    for _ in range(60):
-        for indices in np.array_split(rng.permutation(len(y)), max(1, len(y) // 64)):
-            batch, target = data[indices], labels[indices]
-            hidden = np.maximum(batch @ w1 + b1, 0)
-            prediction = 1 / (1 + np.exp(-np.clip(hidden @ w2 + b2, -30, 30)))
-            delta = ((prediction - target) * weights[indices] / len(indices)).astype(np.float32)
-            gradient = (delta @ w2.T) * (hidden > 0)
-            w2 -= 0.03 * hidden.T @ delta
-            b2 -= 0.03 * delta.sum(axis=0)
-            w1 -= 0.03 * batch.T @ gradient
-            b1 -= 0.03 * gradient.sum(axis=0)
-    constants = {
-        "shape": np.array([1, 1536], dtype=np.int64),
-        "mean": mean,
-        "scale": scale,
-        "w1": w1,
-        "b1": b1,
-        "w2": w2,
-        "b2": b2,
-    }
-    nodes = [
-        helper.make_node("Reshape", ["input", "shape"], ["flat"]),
-        helper.make_node("Sub", ["flat", "mean"], ["centered"]),
-        helper.make_node("Div", ["centered", "scale"], ["normalized"]),
-        helper.make_node("MatMul", ["normalized", "w1"], ["dense"]),
-        helper.make_node("Add", ["dense", "b1"], ["biased"]),
-        helper.make_node("Relu", ["biased"], ["hidden"]),
-        helper.make_node("MatMul", ["hidden", "w2"], ["score"]),
-        helper.make_node("Add", ["score", "b2"], ["logit"]),
-        helper.make_node("Sigmoid", ["logit"], ["probability"]),
-    ]
-    graph = helper.make_graph(
-        nodes,
-        "Orion",
-        [helper.make_tensor_value_info("input", TensorProto.FLOAT, [1, 16, 96])],
-        [helper.make_tensor_value_info("probability", TensorProto.FLOAT, [1, 1])],
-        [numpy_helper.from_array(value, name) for name, value in constants.items()],
-    )
-    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)], ir_version=8)
-    onnx.checker.check_model(model)
-    onnx.save(model, bundle / "orion.onnx")
-    data = (bundle / "orion.onnx").read_bytes()
-    manifest = {
-        "keyword": "Orion",
-        "status": "candidate",
-        "sha256": hashlib.sha256(data).hexdigest(),
-        "bytes": len(data),
-        "threshold": 0.5,
-        "input_shape": [1, 16, 96],
-        "metrics": None,
-        "training_speakers": sorted(
-            {c["speaker"] for c in corpus["clips"] if c["split"] == "train"}
-        ),
-        "synthetic_training": corpus["synthetic"],
-        "seed": 42,
-    }
-    (bundle / "orion.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-    print("Candidato criado. Avalie com corpus separado e teste o microfone: orion wake-test.")
-
-
-def evaluate(corpus_path: Path, bundle: Path):
+def evaluate_real(corpus_path: Path, bundle: Path):
     import onnxruntime as ort
 
     corpus = read_corpus(corpus_path)
@@ -335,7 +246,9 @@ def evaluate(corpus_path: Path, bundle: Path):
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if hashlib.sha256((bundle / "orion.onnx").read_bytes()).hexdigest() != manifest["sha256"]:
         raise ValueError("Hash do modelo não confere")
-    features = frontend(bundle / "frontend")
+    frontend_dir(bundle.parent)
+    from orion_wake import frontend, treino
+
     session = ort.InferenceSession(str(bundle / "orion.onnx"), providers=["CPUExecutionProvider"])
     positives = hits = false_alarms = 0
     negative_seconds = 0.0
@@ -346,22 +259,14 @@ def evaluate(corpus_path: Path, bundle: Path):
         if clip["speaker"] in training:
             raise ValueError("Avaliação contaminada por locutor usado no treino")
         audio = read_audio(clip["file"])
-        history: deque[float] = deque(maxlen=12)
-        detections = 0
-        last = -2.0
-        for i, frame in enumerate(features(audio)):
-            probability = float(session.run(None, {"input": frame[None, :, :]})[0].reshape(-1)[0])
-            history.append(probability)
-            above = [v for v in history if v > manifest["threshold"]]
-            time_s = (i + 1) * 0.08
-            if probability < 0.1 and len(above) > 3 and time_s - last > 2.0:
-                detections += 1
-                last = time_s
+        windows = frontend.windows(frontend.embeddings(audio))
+        probs = [session.run(None, {"input": w[None]})[0].item() for w in windows]
+        detections = treino._detect(probs, manifest["threshold"], -10.0)
         if clip["positive"]:
             positives += 1
-            hits += int(detections > 0)
+            hits += int(len(detections) > 0)
         else:
-            false_alarms += detections
+            false_alarms += len(detections)
             negative_seconds += len(audio) / RATE
     if not positives or not negative_seconds:
         raise ValueError("Teste exige positivos e áudio negativo")
@@ -374,27 +279,30 @@ def evaluate(corpus_path: Path, bundle: Path):
     }
     manifest["metrics"] = metrics
     manifest["status"] = "validated" if publishable(metrics) else "candidate"
-    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
     print(json.dumps({"status": manifest["status"], **metrics}, indent=2))
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("sintetizar").add_argument("directory", type=Path)
-    for command in ["treinar", "avaliar"]:
-        sub = commands.add_parser(command)
-        sub.add_argument("corpus", type=Path)
-        sub.add_argument("bundle", type=Path)
+    for command in ["sintetizar", "montar"]:
+        commands.add_parser(command).add_argument("directory", type=Path)
+    sub = commands.add_parser("treinar")
+    sub.add_argument("directory", type=Path)
+    sub.add_argument("bundle", type=Path)
+    sub = commands.add_parser("avaliar")
+    sub.add_argument("corpus", type=Path)
+    sub.add_argument("bundle", type=Path)
     args = parser.parse_args()
     if args.command == "sintetizar":
-        synthesize(args.directory)
+        synthesize(args.directory.resolve())
+    elif args.command == "montar":
+        assemble(args.directory.resolve())
     elif args.command == "treinar":
-        train(args.corpus, args.bundle)
+        train(args.directory.resolve(), args.bundle.resolve())
     else:
-        evaluate(args.corpus, args.bundle)
+        evaluate_real(args.corpus, args.bundle)
 
 
 if __name__ == "__main__":

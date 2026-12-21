@@ -22,6 +22,10 @@ impl OpenWakeWord {
     pub fn load(path: &Path, threshold: f32) -> Result<Self, String> {
         orion_voice::OrionWake::load(path, threshold).map(Self).map_err(|e| e.to_string())
     }
+    /// Aceita o bundle ainda candidato: só para o comando explícito de homologação (F15.06).
+    pub fn for_homologation(path: &Path) -> Result<Self, String> {
+        orion_voice::OrionWake::load_for_calibration(path).map(Self).map_err(|e| e.to_string())
+    }
 }
 impl Detector for OpenWakeWord {
     fn reset(&mut self) {
@@ -30,6 +34,18 @@ impl Detector for OpenWakeWord {
     fn feed(&mut self, pcm: &[u8]) -> bool {
         self.0.feed(pcm)
     }
+    fn name(&self) -> &'static str {
+        "openwakeword"
+    }
+}
+
+/// Etapa de confirmação da cascata (F15.06): o mesmo Whisper base da palavra, só nos ~2 s apontados.
+pub fn whisper_confirmation(model: &Path, gpu: bool) -> Result<crate::wake_whisper::Transcribe, String> {
+    if !model.is_file() {
+        return Err("modelo Whisper da palavra ausente".to_string());
+    }
+    let whisper = Arc::new(orion_voice::LocalWhisper::load(model, gpu).map_err(|e| e.to_string())?);
+    Ok(Arc::new(move |pcm: &[u8]| whisper.transcribe_short(pcm).ok()))
 }
 
 /// Palavra "Orion" por Whisper local (modelo `base` quantizado): sem treino, tolera variações de pronúncia.

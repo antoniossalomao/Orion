@@ -142,6 +142,10 @@ impl Detector for WhisperWake {
         }
         self.achou.swap(false, Ordering::SeqCst)
     }
+
+    fn name(&self) -> &'static str {
+        "whisper"
+    }
 }
 
 fn palavras(texto: &str) -> Vec<String> {
@@ -182,6 +186,14 @@ pub fn contem_orion(texto: &str) -> bool {
     ps.iter().any(|p| parece_orion(p)) || ps.windows(2).any(|w| parece_orion(&format!("{}{}", w[0], w[1])))
 }
 
+/// Versão da confirmação da cascata (F15.06): o modelo acústico já disse que soou como "Orion", então
+/// o texto só confirma. Duas palavras coladas valem só quando formam exatamente "orion" ("O Rion"),
+/// para "o rio" e "o ri" não passarem por distância de uma letra.
+pub fn contem_orion_estrito(texto: &str) -> bool {
+    let ps = palavras(texto);
+    ps.iter().any(|p| parece_orion(p)) || ps.windows(2).any(|w| matches!(format!("{}{}", w[0], w[1]).as_str(), "orion" | "oriom"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -191,6 +203,16 @@ mod tests {
     fn aceita_variacoes_de_pronuncia() {
         for t in ["Orion", "Órion.", "Oriom", "Hey, Orion!", "ei órion, abre isso", "O rion", "Orian", "Oryon", "ORIÃO", "Orrion"] {
             assert!(contem_orion(t), "{t}");
+        }
+    }
+
+    #[test]
+    fn confirmacao_estrita_recusa_o_rio() {
+        for t in ["o rio", "O rio está cheio", "o ri", "o rião"] {
+            assert!(!contem_orion_estrito(t), "{t}");
+        }
+        for t in ["Orion", "Órion.", "O Rion", "ei órion, abre isso", "Oriom"] {
+            assert!(contem_orion_estrito(t), "{t}");
         }
     }
 

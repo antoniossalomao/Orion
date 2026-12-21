@@ -1162,5 +1162,15 @@ pub async fn voice_status(_: Admin, State(st): State<Estado>) -> Json<Value> {
     let vad_instalado = crate::estado::discover_model(&current, "vad").is_some_and(|m| orion_core::vision_runtime::runtime_disponivel(&m));
     #[cfg(not(windows))]
     let vad_instalado = false;
-    Json(json!({"motor": current.voice_tts_engine, "voz": orion_core::gemini_voice::VOICE, "modelo": orion_core::gemini_voice::MODEL, "chave": has_key, "aviso_seq": seq, "aviso": notice, "gasto": spend, "vad": vad, "vad_instalado": vad_instalado}))
+    // F15.06: motor da palavra "Orion" em uso e o estado do modelo treinado (candidato ou homologado)
+    let detector = st.escuta.as_ref().map(|e| e.estado()["detector"].clone());
+    let modelo = crate::cli_extra::bundle_da_palavra(&current);
+    let bundle = tokio::task::spawn_blocking(move || {
+        let (_, m) = orion_local::wake::load(modelo.parent()?, true).ok()?;
+        Some(json!({"status": m.status, "metricas": m.metrics}))
+    })
+    .await
+    .ok()
+    .flatten();
+    Json(json!({"motor": current.voice_tts_engine, "voz": orion_core::gemini_voice::VOICE, "modelo": orion_core::gemini_voice::MODEL, "chave": has_key, "aviso_seq": seq, "aviso": notice, "gasto": spend, "vad": vad, "vad_instalado": vad_instalado, "palavra_motor": detector, "palavra_modelo": bundle}))
 }
