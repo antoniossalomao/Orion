@@ -38,7 +38,8 @@ A barra lateral traz Nova conversa, Memória e Maestro; o item **Mais** abre Bus
 **Camadas por cima da janela:**
 
 - **Paleta (Ctrl K):** busca conversas e notas do vault, abre páginas, Configurações, captura rápida e mini-janela, e oculta ou mostra a ilha de desktop.
-- **Isso? (Ctrl+Alt+I):** mostra a captura da tela e um campo "O que você quer saber sobre isso?"; a resposta aparece na própria camada.
+- **Isso? e Click to Do (Ctrl+Alt+I, ou Ctrl+K › Click to Do):** mostra a foto do monitor em que está o mouse, em tela cheia, com cada linha de texto clicável. Clique num texto para copiar, pesquisar na web, abrir o link, escrever o e-mail ou mandar ao Orion (resumir, explicar, traduzir, perguntar); arraste para escolher uma área e copiar o texto dela, salvar o recorte (Imagens/Orion/Recortes) ou perguntar sobre a imagem. O campo de baixo pergunta sobre a tela inteira. A imagem só sai do PC quando você pergunta; Esc fecha.
+- **Reuniões (F20.06):** ligue "Perceber reuniões" em Configurações › Voz e câmera. Com Meet, Teams ou Zoom abertos e o microfone em uso, um cartão no canto pergunta se quer gravar; "Gravar" liga a gravação (pílula vermelha no alto com o tempo e Parar), "Agora não" não pergunta de novo nesta reunião. Sem a detecção, Ctrl+K › Gravar reunião começa na hora. Ao parar, o cartão oferece "Gerar ata no computador" (Whisper e modelo locais) ou "com a nuvem" (a transcrição vai ao modelo); a ata e o áudio ficam em Documentos/Orion/Reuniões.
 - **Captura rápida (Ctrl+Alt+O):** anota uma tarefa, lembrete, gasto ou nota sem abrir a conversa.
 - **Mini-janela (Ctrl+Alt+Espaço):** a conversa num quadro pequeno; Esc volta.
 - **Editor de notas:** abre a nota do vault com prévia e diff. Quando a sua versão e a do Orion diferem, a tela de conflito deixa escolher qual fica.
@@ -87,7 +88,7 @@ O Chrome pode mostrar, ao abrir, um aviso sobre extensões no modo de desenvolve
 |---|---|---|
 | Ctrl+Alt+Espaço | Global | Mini-janela / ilha |
 | Ctrl+Alt+O | Global | Captura rápida |
-| Ctrl+Alt+I | Global | "Isso?": fotografa a tela e pergunta sobre ela (a imagem só sai do PC quando você envia a pergunta) |
+| Ctrl+Alt+I | Global | "Isso?" com Click to Do: fotografa o monitor do mouse; clique num texto ou arraste uma área para agir (a imagem só sai do PC quando você pergunta) |
 | Alt+Shift+O | Chrome e Edge, com a extensão do Orion | Salva a seleção, ou a página, no vault |
 | Ctrl+Alt+P | Global | Pânico |
 | Ctrl K | Janela | Paleta |

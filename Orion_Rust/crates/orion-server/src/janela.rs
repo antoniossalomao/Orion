@@ -140,7 +140,8 @@ impl Janela {
             "projetos" => self.projetos().await,
             "conversa" => self.conversa(s(&arg, "id")).await,
             "enviar" => {
-                let pedido = Pedido { projeto: s(&arg, "project"), assinatura: arg.get("assinatura").filter(|a| a.is_object()).cloned() };
+                let tela = Some(s(&arg, "tela").to_string()).filter(|t| !t.trim().is_empty());
+                let pedido = Pedido { projeto: s(&arg, "project"), assinatura: arg.get("assinatura").filter(|a| a.is_object()).cloned(), tela };
                 let r = self.enviar_com(s(&arg, "conv"), s(&arg, "text"), &ids(&arg, "attachments"), &ids(&arg, "images"), &pedido).await;
                 // a janela fechou enquanto o Orion respondia: avisa que a resposta ficou pronta
                 if let Some(t) = r.as_ref().ok().map(|v| s(v, "text")).filter(|t| !t.is_empty() && !self.aberta()) {
@@ -378,7 +379,7 @@ impl Janela {
     /// Como [`Self::enviar`], com o projeto da conversa nova e o modelo escolhido no seletor.
     async fn enviar_com(&self, conv: &str, text: &str, anexos: &[String], imagens: &[String], pedido: &Pedido<'_>) -> Result<Value, String> {
         // comando de barra seu (/mcp, /nuvem, /maestro…): responde sem o modelo
-        if anexos.is_empty() && imagens.is_empty() {
+        if anexos.is_empty() && imagens.is_empty() && pedido.tela.is_none() {
             if let Some(r) = self.comando_do_chat(conv, text).await {
                 return r;
             }
@@ -387,12 +388,15 @@ impl Janela {
         let projeto = if nova { self.projeto_id(pedido.projeto).await } else { None };
         let id = self.conversa_real_em(conv, projeto).await?;
         let mut body = json!({"texto": text, "canal": "web", "anexos": anexos, "imagens": imagens, "sessao_id": id});
+        if let Some(t) = &pedido.tela {
+            body["tela"] = json!(t);
+        }
         // Claude/Codex escolhidos no seletor da mensagem ou na criação da conversa: o servidor roda a CLI
         // oficial, nunca cai na API (REGRAS.md: nada de API paga). A CLI aceita só texto.
         let assinatura = pedido.assinatura.clone()
             .or_else(|| crate::janela_cfg::modelo_da_conversa(&self.dados, &id).map(|agente| json!({"agente": agente})));
         if let Some(a) = assinatura {
-            if !anexos.is_empty() || !imagens.is_empty() {
+            if !anexos.is_empty() || !imagens.is_empty() || pedido.tela.is_some() {
                 return Err(crate::janela_cfg::so_texto(s(&a, "agente")));
             }
             body["assinatura"] = a;
@@ -529,6 +533,7 @@ impl Janela {
             v.insert("voice.wake".into(), json!(saved["wake_enabled"].as_bool().unwrap_or(false)));
             v.insert("voice.claps".into(), json!(saved["clap_enabled"].as_bool().unwrap_or(false)));
             v.insert("mem.sync".into(), json!(saved["vault_sync"].as_bool().unwrap_or(false)));
+            v.insert("reu.detect".into(), json!(saved["meetings"].as_bool().unwrap_or(false)));
             crate::janela_cfg::valores_recurso(&saved, &mut v);
             crate::janela_avisos::valores_telegram(&saved, &mut v);
             crate::janela_navegador::valores(&self.api, &saved, &mut v).await;
@@ -598,7 +603,7 @@ impl Janela {
                 // REGRAS.md: o clique é o pedido; palavra de ativação e palmas pedem o microfone ligado junto
                 let mut patch = Map::new();
                 patch.insert(campo.into(), json!(on));
-                if on && !["vault_sync", "browser_bridge"].contains(&campo) {
+                if on && !["vault_sync", "browser_bridge", "meetings"].contains(&campo) {
                     patch.insert("voice_enabled".into(), json!(true));
                 }
                 return self.preferencias(Value::Object(patch)).await;
@@ -754,6 +759,8 @@ struct Pedido<'a> {
     projeto: &'a str,
     /// `{agente, modelo, esforco}` do seletor de modelo, quando é Claude ou Codex.
     assinatura: Option<Value>,
+    /// Texto lido da tela pelo Click to Do (F20.05): vai ao turno como conteúdo externo, nunca como pedido.
+    tela: Option<String>,
 }
 
 // ---------- mapeamentos puros (testáveis) ----------
@@ -926,6 +933,7 @@ fn plano_cfg(key: &str) -> Plano {
         "voice.claps" => Plano::Runtime("clap_enabled"),
         "mem.sync" => Plano::Runtime("vault_sync"),
         "nav.ponte" => Plano::Runtime("browser_bridge"),
+        "reu.detect" => Plano::Runtime("meetings"),
         "sys.boot" => Plano::Inicio,
         "call" => Plano::Apelido,
         "maestro" => Plano::Maestro,

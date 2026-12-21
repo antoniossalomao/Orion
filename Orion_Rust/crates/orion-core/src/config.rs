@@ -216,6 +216,9 @@ pub struct Settings {
     pub game_mode: bool,
     /// ORION_GAME_PROCESSES: executáveis que contam como jogo, separados por vírgula (ex.: factorio.exe).
     pub game_processes: Vec<String>,
+    /// ORION_MEETINGS: percebe reuniões abertas (Meet, Teams, Zoom) e sugere gravar (F20.06). Desligada por
+    /// padrão; ligada, só lê título e executável das janelas e se o microfone está em uso. Gravar é sempre clique seu.
+    pub meetings: bool,
     pub backup_dir: Option<PathBuf>,
     pub backup_keep: usize,
     /// Quantos subagentes (só leitura) podem rodar ao mesmo tempo (F04.23); 1 a 4.
@@ -653,6 +656,7 @@ impl Settings {
             jobs_tick_s: e.num("jobs_tick_s", 30.0f64, Some(1.0), None)?,
             game_mode: e.b("game_mode", false)?,
             game_processes: e.str_list("game_processes", vec![], ',')?,
+            meetings: e.b("meetings", false)?,
             backup_dir: e.path_opt("backup_dir"),
             backup_keep: e.num("backup_keep", 7usize, Some(1), None)?,
             subagents_max: e.num("subagents_max", 2usize, Some(1), Some(4))?,

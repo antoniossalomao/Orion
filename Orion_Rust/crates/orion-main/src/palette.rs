@@ -17,6 +17,10 @@ pub enum Pick {
     GoApprovals,
     GoProjects,
     GoRoutines,
+    /// Click to Do (F20.05): foto da tela para clicar no texto ou escolher uma área.
+    ClickToDo,
+    /// Gravar a reunião agora (F20.06), com indicador visível; parar gera a ata se você pedir.
+    RecordMeeting,
     /// Ocultar ou mostrar a ilha de desktop (só existe com ela aberta).
     ToggleIsland,
 }
@@ -88,6 +92,8 @@ pub fn items(query: &str, convs: &[Conv], notes: &[NoteHit], en: bool) -> Vec<It
         ("shield", format!("{go} {}", t("Aprovações", "Approvals")), go.to_string(), Pick::GoApprovals),
         ("folder", format!("{go} {}", t("Projetos", "Projects")), go.to_string(), Pick::GoProjects),
         ("clock", format!("{go} {}", t("Rotinas", "Routines")), go.to_string(), Pick::GoRoutines),
+        ("search", t("Click to Do: clicar na tela", "Click to Do: click on the screen"), format!("{act} · Ctrl + Alt + I"), Pick::ClickToDo),
+        ("mic", t("Gravar reunião", "Record meeting"), act.to_string(), Pick::RecordMeeting),
     ];
     for (icon, title, group, pick) in actions {
         if q.is_empty() || format!("{title} {group}").to_lowercase().contains(&q) {

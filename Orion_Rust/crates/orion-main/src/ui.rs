@@ -436,6 +436,12 @@ fn send(ctx: Ctx) {
 
 /// Envia `text` como mensagem nova (compositor do chat, do início e atalhos).
 fn send_text(ctx: Ctx, text: String) {
+    send_full(ctx, text, None);
+}
+
+/// Como [`send_text`], com o texto que o Click to Do leu da tela (F20.05): ele vai ao núcleo à parte e
+/// entra no turno como conteúdo externo, nunca como pedido seu.
+fn send_full(ctx: Ctx, text: String, tela: Option<String>) {
     let (mut msgs, mut busy, mut page, mut active, mut title, mut convs) = (ctx.msgs, ctx.busy, ctx.page, ctx.active, ctx.title, ctx.convs);
     if *busy.peek() {
         return;
@@ -459,6 +465,9 @@ fn send_text(ctx: Ctx, text: String) {
     attachments.set(Vec::new());
     // modelo escolhido no seletor (Claude e Codex rodam pela CLI oficial) e projeto das conversas novas
     let mut arg = json!({"conv":conv,"text":text,"attachments":docs,"images":images,"project":ctx.project.peek().clone()});
+    if let Some(t) = tela {
+        arg["tela"] = json!(t);
+    }
     if let Some(a) = crate::model::assinatura(&ctx.ex.model.peek(), *ctx.ex.effort.peek()) {
         arg["assinatura"] = a;
     }

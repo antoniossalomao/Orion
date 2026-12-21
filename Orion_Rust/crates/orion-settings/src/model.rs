@@ -344,7 +344,7 @@ const CONECTORES: Page = Page {
 const VOZ: Page = Page {
     id: "voz",
     label: "Voz e câmera",
-    keywords: "palavra orion palmas idioma estilo mini barra presença mesa cumprimentar onde eu deixei rosto face id objetos charon crédito webcam privacidade luz chave cortar",
+    keywords: "reunião reuniões ata gravar meet teams zoom palavra orion palmas idioma estilo mini barra presença mesa cumprimentar onde eu deixei rosto face id objetos charon crédito webcam privacidade luz chave cortar",
     sections: &[
         sec("Voz", &[
             row("Palavra Orion", "Acorda o Orion por voz, reconhecida no computador", Switch("voice.wake", false)),
@@ -359,6 +359,10 @@ const VOZ: Page = Page {
             row("Presença na mesa", "Cumprimenta quando você senta; esconde o Orion e segura os avisos quando você sai", Switch("cam.desk", false)),
             row("Onde eu deixei", "Lembra onde ficaram objetos que você mostrou", Switch("cam.objects", false)),
             row("Rosto", "Face ID para entrar e aprovar. Pede câmera e presença ligadas.", Btns(&[("face.enroll", "Cadastrar", Normal), ("face.delete", "Apagar", Normal)])),
+        ]),
+        sec("Reuniões", &[
+            Lede("Percebe Meet, Teams ou Zoom abertos e pergunta se você quer gravar para gerar a ata. Gravar é sempre clique seu."),
+            row("Perceber reuniões", "Lê só o título das janelas e se o microfone está em uso; nada é gravado sozinho", Switch("reu.detect", false)),
         ]),
     ],
 };

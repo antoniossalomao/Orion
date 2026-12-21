@@ -41,7 +41,7 @@ preferences! {
     presence_camera: bool, presence_camera_away_s: u32,
     object_model: Option<PathBuf>, face_model: Option<PathBuf>,
     subtitles: bool, subtitle_model: Option<PathBuf>, subtitle_device: String,
-    screen_memory: bool, screen_interval_s: u64, screen_retention_days: i64,
+    screen_memory: bool, meetings: bool, screen_interval_s: u64, screen_retention_days: i64,
     screen_exclude: String, screen_exclude_apps: String, screen_ocr_langs: String,
     clipboard_days: u32, command_history: bool,
     jobs_enabled: bool, briefing_at: String, briefing_weather: bool, deps_auto_update: bool, research_at: String, research_topics: String,

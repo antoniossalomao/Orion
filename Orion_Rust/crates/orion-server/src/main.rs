@@ -563,6 +563,22 @@ fn iniciar_fundo(st: &estado::Estado) -> Option<tokio::task::JoinHandle<()>> {
         let h = orion_core::modo_jogo::spawn_loop(st.modo_jogo.clone(), std::sync::Arc::new(move || m.now()));
         if let Some(old) = st.modo_jogo_fundo.lock().replace(h) { old.abort(); }
     }
+    // F20.06: a detecção de reuniões só sobe ligada (opt-in); a gravação por clique vale sem ela
+    if st.settings.meetings {
+        let m = st.memory.clone();
+        let modos = st.modos.clone();
+        let avisar: orion_core::reunioes::Avisar = std::sync::Arc::new(move |app: &str| {
+            if modos.nao_perturbe() || modos.panico() {
+                return;
+            }
+            let texto = format!("{app}: abra o Orion para gravar e gerar a ata. Nada é gravado sem o seu clique.");
+            std::thread::spawn(move || {
+                let _ = orion_core::tools::system_tools::notificar("Reunião em andamento", &texto, false, std::time::Duration::from_secs(15));
+            });
+        });
+        let h = orion_core::reunioes::spawn_loop(st.reunioes.clone(), std::sync::Arc::new(move || m.now()), avisar);
+        if let Some(old) = st.reunioes_fundo.lock().replace(h) { old.abort(); }
+    }
     if let Some(j) = st.jobs.clone() {
         let handle=tokio::spawn(j.run_forever(st.settings.jobs_tick_s));
         if let Some(old)=st.background_jobs.lock().replace(handle) { old.abort(); }
@@ -575,6 +591,7 @@ async fn encerrar_fundo(st: &estado::Estado, tarefa_telegram: Option<tokio::task
     if let Some(stop)=st.caption_stop.lock().take(){stop();}
     if let Some(task)=st.background_jobs.lock().take() { task.abort(); }
     if let Some(task)=st.modo_jogo_fundo.lock().take() { task.abort(); }
+    if let Some(task)=st.reunioes_fundo.lock().take() { task.abort(); }
     st.modo_jogo.desligar();
     if let Some(task)=st.vault_sync_task.lock().take() { task.abort(); }
     for task in st.rotinas_fundo.lock().drain(..) { task.abort(); }

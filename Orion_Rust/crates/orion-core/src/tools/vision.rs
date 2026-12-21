@@ -1,5 +1,7 @@
 //! Visão do `orion-desktop`: `capturar_tela`, `explicar_tela` e `analisar_imagem`.
 //!
+//! A foto da tela, no Windows, é uma chamada direta ao sistema, sem PowerShell (F20.01).
+//!
 //! Opt-in próprio (`ORION_VISION_TOOLS`). `explicar_tela` é execução (confirma sempre) e a
 //! captura explicada é apagada; a pasta guarda só as últimas 20; não há captura contínua
 //! (REGRAS.md: tela e imagem só saem do computador com aval).
@@ -62,10 +64,17 @@ fn podar(pasta: &Path) {
     }
 }
 
-/// Grava a tela e devolve o arquivo, ou o motivo do erro.
+/// Grava a tela e devolve o arquivo, ou o motivo do erro. No Windows a cópia é uma chamada direta ao
+/// sistema (F20.01, `tela_windows`); o PowerShell fica só como reserva se ela falhar.
 pub fn capturar(pasta: &Path, timeout: Duration) -> Result<PathBuf, String> {
     std::fs::create_dir_all(pasta).map_err(|e| format!("a captura falhou: {:?}", e.kind()))?;
     let destino = pasta.join(format!("tela-{}.jpg", (crate::util::agora() * 1000.0) as i64));
+    if let Some(bytes) = crate::tela_windows::capturar_tela_inteira().and_then(|p| crate::click_to_do::jpeg(&p).ok()) {
+        if std::fs::write(&destino, bytes).is_ok() {
+            podar(pasta);
+            return Ok(destino);
+        }
+    }
     let (argv, env) = argv_captura(&destino).ok_or("sem comando de captura de tela (no Linux instale grim, scrot ou imagemagick)")?;
     let r = rodar(&argv, None, timeout, Some(env)).map_err(|e| match e {
         ErroProcesso::Tempo => "a captura falhou: TimeoutExpired".to_string(),

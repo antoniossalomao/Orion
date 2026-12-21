@@ -23,6 +23,7 @@ pub mod vida;
 pub mod voz;
 pub mod workspace;
 pub mod resources;
+pub mod reunioes;
 pub mod trabalho;
 
 use crate::estado::Estado;
@@ -157,6 +158,12 @@ pub fn router(st: Estado) -> Router {
         .route("/lembretes/:id/:acao", post(agir_no_lembrete))
         .route("/tela", get(tela_estado).delete(tela_limpar))
         .route("/tela/pausa", post(tela_pausar))
+        .route("/reunioes", get(reunioes::estado))
+        .route("/reunioes/gravar", post(reunioes::gravar))
+        .route("/reunioes/parar", post(reunioes::parar))
+        .route("/reunioes/dispensar", post(reunioes::dispensar))
+        .route("/reunioes/esquecer", post(reunioes::esquecer))
+        .route("/reunioes/ata", post(reunioes::ata))
         .route("/tela/busca", get(tela_busca))
         .route("/camera/ver", post(camera_ver))
         .route("/camera/privacidade", get(camera_privacidade).post(camera_privacidade_definir))
