@@ -31,6 +31,8 @@ mod resumos;
 mod vault_auditoria;
 mod vault_sync;
 mod ponte_navegador;
+mod ponte_casa;
+mod janela_casa;
 mod onboarding;
 mod onboarding_drive;
 mod onboarding_hello;
@@ -557,6 +559,8 @@ fn iniciar_fundo(st: &estado::Estado) -> Option<tokio::task::JoinHandle<()>> {
     }
     // F21.04: monitores de páginas (o laço confere web, pânico e offline a cada volta)
     st.rotinas_fundo.lock().push(estado::vigia_de_paginas(st.clone()));
+    // F22: ponte da casa (PCs e celular, no IP do Tailscale) e gateway da Alexa, só se ligados
+    st.rotinas_fundo.lock().extend(ponte_casa::iniciar(st));
     // F26: coleta, monitor da pausa e varredura (cada um confere se a automelhoria está ligada)
     st.automelhoria.start();
     // F26.02: PR automático, dentro da vez dada pela pausa

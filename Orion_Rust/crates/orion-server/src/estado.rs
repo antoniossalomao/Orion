@@ -926,6 +926,22 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
                 policy.register_tool(orion_policy::ToolSpec { external: true, ..orion_policy::ToolSpec::new("buscar_tela", orion_policy::Risk::Read) }, None);
             extra.push(orion_core::screen_memory::screen_tool(memory.clone()));
         }
+        // F22: casa e celular. Cada ferramenta só entra com o que ela usa: o Tailscale instalado, o Home
+        // Assistant conectado (endereço + token no cofre) e a leitura do Phone Link ligada.
+        if orion_core::casa::tailscale::programa().is_some() {
+            let _ = policy.register_tool(orion_core::casa::spec_tailscale(), None);
+            extra.push(orion_core::casa::ferramenta_tailscale());
+        }
+        if orion_core::casa::home_assistant::Cliente::do_cofre(&settings.home_assistant_url).is_some() {
+            for spec in orion_core::casa::home_assistant::specs() {
+                let _ = policy.register_tool(spec, Some((30, 60)));
+            }
+            extra.extend(orion_core::casa::home_assistant::ferramentas(settings.home_assistant_url.clone()));
+        }
+        if settings.phone_link {
+            let _ = policy.register_tool(orion_core::casa::phone_link::spec(), None);
+            extra.push(orion_core::casa::phone_link::ferramenta());
+        }
         extra.extend(orion_core::historicos::ferramentas(historicos.clone(), &policy, settings.clipboard_days > 0, settings.command_history));
         // F04.23: subagentes só de leitura. A ferramenta é de leitura e `external` (o relatório contamina a
         // sessão); o limite de paralelos vem das configurações e as chamadas por janela de tempo são contadas.

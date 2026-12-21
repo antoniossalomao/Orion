@@ -156,6 +156,37 @@ pub fn ask(action: &str) -> Option<Ask> {
             ],
             ok: "Adicionar",
         },
+        // F22: casa e celular; códigos e tokens vão ao cofre e não voltam à tela
+        "casa.add_pc" => Ask {
+            title: "Adicionar um PC seu",
+            note: "No outro PC, em Casa e celular, toque em Gerar código deste PC e cole aqui, com o nome que o Tailscale mostra para ele. Este PC passa a buscar os fatos da memória pessoal de lá a cada 30 minutos, só somando. O código vai para o cofre do sistema.",
+            fields: &[
+                Field { key: "nome", label: "Nome do PC no Tailscale", placeholder: "ex.: notebook", secret: false },
+                Field { key: "codigo", label: "Código do outro PC", placeholder: "orion-token-…", secret: true },
+            ],
+            ok: "Adicionar",
+        },
+        "casa.rm_pc" => Ask {
+            title: "Remover um PC",
+            note: "Este PC para de buscar os fatos dele. Os fatos que já vieram ficam.",
+            fields: &[Field { key: "nome", label: "Nome do PC", placeholder: "ex.: notebook", secret: false }],
+            ok: "Remover",
+        },
+        "casa.ha.conectar" => Ask {
+            title: "Conectar o Home Assistant",
+            note: "Crie um token de acesso de longa duração no seu perfil do Home Assistant (Perfil › Segurança). O endereço pode ser o da rede de casa ou o do Tailscale; fora deles, use https. O token vai para o cofre do sistema. O Orion só liga e desliga luzes, tomadas, ventiladores e interruptores virtuais, e lê sensores.",
+            fields: &[
+                Field { key: "url", label: "Endereço", placeholder: "http://homeassistant.local:8123", secret: false },
+                Field { key: "token", label: "Token de acesso", placeholder: "eyJ…", secret: true },
+            ],
+            ok: "Conectar",
+        },
+        "casa.alexa.skill" => Ask {
+            title: "Id da sua skill da Alexa",
+            note: "No console de desenvolvedor da Alexa, abra a skill e copie o id (Skill ID). Pedidos de outra skill são recusados.",
+            fields: &[Field { key: "skill", label: "Skill ID", placeholder: "amzn1.ask.skill.…", secret: false }],
+            ok: "Guardar",
+        },
         "mcp.add" => Ask {
             title: "Adicionar servidor MCP",
             note: "Comando local: caminho completo do programa e os argumentos. O Orion vai executar esse comando neste computador; só adicione o que você confia. Endereço: https (http só em localhost).",
@@ -433,6 +464,51 @@ const VOZ: Page = Page {
     ],
 };
 
+const CASA: Page = Page {
+    id: "casa",
+    label: "Casa e celular",
+    keywords: "tailscale rede pcs computadores sincronizar fatos home assistant luz tomada ventilador sensor alexa echo skill funnel atalhos shortcuts iphone android celular phone link vincular notificações sms",
+    sections: &[
+        sec("Tailscale", &[
+            Lede("A rede privada que liga os seus aparelhos, cifrada ponta a ponta. O Orion só lê o Tailscale instalado; conta e login ficam com ele."),
+            Status("casa.ts", "Abra de novo para ver a rede."),
+        ]),
+        sec("Ponte da casa", &[
+            Lede("Deixa os seus outros PCs e o celular falarem com este Orion, só pela rede do Tailscale e só aparelhos da mesma conta, cada um com código próprio."),
+            row("Ponte da casa", "Escuta só no IP do Tailscale. Desligue para cortar na hora.", Switch("casa.ponte", false)),
+            Status("casa.ponte.estado", "Desligada."),
+        ]),
+        sec("Outros PCs", &[
+            Lede("Os fatos da memória pessoal passam de um PC para o outro, só somando: nada é apagado nem reescrito, e o que é de projeto fica onde está."),
+            Status("casa.pcs", "Nenhum PC adicionado."),
+            row("Este PC", "Gera o código que os outros PCs usam para ler daqui e copia. O anterior deixa de valer.", Btns(&[("casa.parear_pc", "Gerar código", Normal), ("casa.desparear_pc", "Revogar", Danger)])),
+            row("Buscar de outro PC", "Cole o código gerado lá", Btns(&[("casa.add_pc", "Adicionar PC", Normal), ("casa.sync", "Sincronizar agora", Normal), ("casa.rm_pc", "Remover", Danger)])),
+        ]),
+        sec("Home Assistant", &[
+            Lede("Luzes, tomadas, ventiladores e sensores, pelo chat, pela Alexa e pelos atalhos. Fechadura, alarme, portão, cena e script ficam de fora."),
+            Status("casa.ha.estado", "Não conectado."),
+            row("Conexão", "O token fica no cofre do sistema", Btns(&[("casa.ha.conectar", "Conectar", Normal), ("casa.ha.testar", "Testar", Normal), ("casa.ha.desconectar", "Desconectar", Danger)])),
+        ]),
+        sec("Alexa", &[
+            Lede("Uma skill sua, privada, no console de desenvolvedor da Alexa. O pedido chega pelo Tailscale Funnel; o Orion confere a assinatura da Amazon, a hora, o id da skill e a conta pareada. Aprovar nunca é por voz."),
+            row("Gateway da Alexa", "Escuta só em 127.0.0.1", Switch("casa.alexa", false)),
+            row("Perguntas pela Alexa", "Só leitura. Quem estiver perto do Echo pode perguntar.", Switch("casa.alexa.perguntas", false)),
+            Status("casa.alexa.estado", "Desligado."),
+            row("Skill e conta", "A primeira conta que falar com o Orion em 5 minutos fica pareada", Btns(&[("casa.alexa.skill", "Id da skill", Normal), ("casa.alexa.parear", "Parear", Normal), ("casa.alexa.desparear", "Esquecer conta", Danger)])),
+        ]),
+        sec("Atalhos do celular", &[
+            Lede("Atalhos do iPhone ou do Android chamam este PC pela ponte da casa: perguntar, capturar uma nota ou ligar e desligar um aparelho. O celular precisa estar no Tailscale com a mesma conta."),
+            Status("casa.atalhos.estado", "Sem celular pareado."),
+            row("Código do celular", "Gera um código novo e copia. O anterior deixa de valer.", Btns(&[("casa.parear_celular", "Gerar e copiar", Normal), ("casa.desparear_celular", "Desparear", Danger)])),
+        ]),
+        sec("Phone Link", &[
+            Lede("As notificações do celular que chegam ao Windows pelo Phone Link. O Orion lê só quando você pede, nada sai do computador. Responder SMS continua no Phone Link."),
+            row("Ler notificações do celular", "", Switch("casa.phonelink", false)),
+            Status("casa.phonelink.estado", "Desligado."),
+        ]),
+    ],
+};
+
 const LOGS: Item = row("Logs de depuração", "Arquivos de log detalhados para suporte", Btns(&[("logs.open", "Abrir pasta", Normal)]));
 
 const SISTEMA: Page = Page {
@@ -476,7 +552,7 @@ const SISTEMA: Page = Page {
 pub const GROUPS: [Group; 3] = [
     Group { label: "Você", pages: &[GERAL, CONTA, PRIVACIDADE] },
     Group { label: "Orion", pages: &[MODELOS, USO, MEMORIA, CONECTORES] },
-    Group { label: "Este computador", pages: &[VOZ, SISTEMA] },
+    Group { label: "Este computador", pages: &[VOZ, CASA, SISTEMA] },
 ];
 
 pub fn pages() -> impl Iterator<Item = &'static Page> {
@@ -706,8 +782,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn nine_pages_in_three_groups() {
-        assert_eq!(pages().count(), 9);
+    fn ten_pages_in_three_groups() {
+        assert_eq!(pages().count(), 10);
         assert_eq!(GROUPS.len(), 3);
         assert!(pages().all(|p| !p.sections.is_empty()));
     }
@@ -737,7 +813,8 @@ mod tests {
     #[test]
     fn search_ignores_case_and_accents() {
         let ids = |q: &str| search(q).iter().map(|p| p.id).collect::<Vec<_>>();
-        assert_eq!(ids("").len(), 9);
+        assert_eq!(ids("").len(), 10);
+        assert!(ids("alexa").contains(&"casa"));
         assert!(ids("MEMORIA").contains(&"memoria"));
         assert_eq!(ids("memória"), ids("memoria"));
         assert!(ids("charon").contains(&"voz"));
@@ -803,6 +880,16 @@ mod tests {
         assert_eq!(ask("cat.postgres").unwrap().fields.iter().map(|f| (f.key, f.secret)).collect::<Vec<_>>(), [("programa", false), ("endereco", true)]);
         assert!(ask("cat.slack").is_none() && ask("cat.notion").is_none(), "OAuth ainda não entra pela janela");
         assert_eq!(pages().find(|p| p.id == "conectores").unwrap().label, "Conectores e extensões");
+    }
+
+    #[test]
+    fn casa_esconde_codigo_e_token() {
+        assert_eq!(ask("casa.add_pc").unwrap().fields.iter().map(|f| (f.key, f.secret)).collect::<Vec<_>>(), [("nome", false), ("codigo", true)]);
+        assert_eq!(ask("casa.ha.conectar").unwrap().fields.iter().map(|f| (f.key, f.secret)).collect::<Vec<_>>(), [("url", false), ("token", true)]);
+        // tudo começa desligado
+        for k in ["casa.ponte", "casa.alexa", "casa.alexa.perguntas", "casa.phonelink"] {
+            assert!(page("casa").unwrap().sections.iter().flat_map(|s| s.items.iter()).any(|i| matches!(i, Row { ctl: Switch(x, false), .. } if *x == k)), "{k}");
+        }
     }
 
     #[test]

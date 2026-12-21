@@ -75,6 +75,10 @@ regex = "1"
 ignore = "0.4"
 sha2 = "0.10"
 hex = "0.4"
+# F22.03: assinatura dos pedidos da Alexa (certificado da Amazon conferido contra as raízes públicas)
+rustls-webpki = { version = "0.103", default-features = false, features = ["std", "ring"] }
+rustls-pki-types = { version = "1", features = ["std"] }
+webpki-roots = "1"
 rand = "0.8"
 base64 = "0.22"
 tracing = "0.1"

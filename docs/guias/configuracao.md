@@ -23,6 +23,10 @@ As escolhas feitas em **Configurações** prevalecem e a maioria vale na hora; c
 | `ORION_MCP_CONFIG`, `ORION_MCP_ENABLED` | `mcp.json` com os servidores MCP (exemplo em `mcp.example.json`) |
 | `ORION_VAULT_DIR` | Vault do Obsidian, reindexado de hora em hora (vazio: não indexa) |
 | `ORION_BROWSER_BRIDGE`, `ORION_BROWSER_BRIDGE_PORT` | Ponte da extensão do navegador (F19.07): só em `127.0.0.1`, porta `47823` por padrão (1024 a 65535); grava capturas no vault. Também em Configurações › Memória e fontes. Padrão: desligada |
+| `ORION_HOME_BRIDGE`, `ORION_HOME_BRIDGE_PORT` | Ponte da casa (F22.01, F22.04): só no IP do Tailscale deste PC, porta `47824` por padrão; seus outros PCs leem os fatos da memória pessoal e os atalhos do celular falam com o Orion, cada um com o seu código. Também em Configurações › Casa e celular. Padrão: desligada |
+| `ORION_ALEXA_GATEWAY`, `ORION_ALEXA_PORT`, `ORION_ALEXA_SKILL_ID`, `ORION_ALEXA_QUESTIONS` | Skill privada da Alexa (F22.03): gateway só em `127.0.0.1`, porta `47825`, atrás do Tailscale Funnel; id da sua skill; perguntas só de leitura. Padrão: tudo desligado |
+| `ORION_HOME_ASSISTANT_URL` | Endereço do Home Assistant (F22.02); o token fica no cofre do sistema (Configurações › Casa e celular › Conectar). Padrão: vazio |
+| `ORION_PHONE_LINK` | Ler as notificações do celular que chegam pelo Phone Link (F22.05), só quando você pede. Padrão: desligado |
 | `ORION_JOBS_ENABLED`, `ORION_CONSOLIDATE` | Jobs em segundo plano (lembretes, backup, consolidação) |
 
 ## Voz

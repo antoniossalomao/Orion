@@ -83,6 +83,40 @@ O Chrome pode mostrar, ao abrir, um aviso sobre extensões no modo de desenvolve
 
 **Segurança:** a ponte começa desligada e só escuta em 127.0.0.1, então nada de fora do computador a alcança. Página da web nenhuma consegue usá-la, mesmo sabendo o código: o Orion só aceita pedidos da extensão (ou de um programa sem origem de navegador, como o `curl`) e só com o código. O código vale só para gravar capturas; não abre a API do Orion nem as conversas. O que a extensão manda vira nota e nunca vai ao modelo. Texto com senha, token, CPF, cartão ou conta não vira nota. Modo pânico para a ponte. **Desparear** (ou gerar um código novo) corta o código na hora; desligar a ponte fecha a porta.
 
+## Casa e celular
+
+Tudo desta seção começa desligado e fica em Configurações › Casa e celular. Nada depende do Telegram.
+
+**Tailscale.** Instale o Tailscale nos seus PCs e no celular, com a mesma conta. A página mostra este computador e os outros aparelhos da rede; no chat, "quais aparelhos estão no meu Tailscale?" usa a mesma leitura.
+
+**Ponte da casa.** Ligue **Ponte da casa**. Ela escuta só no IP do Tailscale deste PC (porta 47824) e só atende aparelhos da mesma conta, cada um com código próprio. Página da web nenhuma consegue usá-la, e o código não abre a API do Orion.
+
+**Fatos entre os seus PCs.** No PC A, toque em **Gerar código** (o código vai para a área de transferência). No PC B, toque em **Adicionar PC**, informe o nome do PC A como o Tailscale mostra e cole o código. A partir daí o B busca os fatos da memória pessoal do A a cada 30 minutos (ou em **Sincronizar agora**). Para os dois lados, faça o mesmo ao contrário. A sincronia só soma: fato igual só renova a data, nada é apagado nem reescrito, fato de projeto fica onde está e texto com segredo não passa. Esquecer um fato continua sendo em cada PC.
+
+**Home Assistant.** No Home Assistant, crie um token em Perfil › Segurança › Tokens de acesso de longa duração. No Orion, **Conectar** com o endereço (o da rede de casa, como `http://homeassistant.local:8123`, ou o do Tailscale; fora disso, `https`) e o token, que vai para o cofre do sistema. Depois é pedir no chat: "liga a luz do escritório em 40%", "a cafeteira está ligada?", "qual a temperatura do escritório?". O Orion liga, desliga e ajusta o brilho de luzes, tomadas, ventiladores e interruptores virtuais e lê sensores; fechadura, alarme, portão, cena e script ficam de fora. Se um nome casar com mais de um aparelho, o Orion pede o nome inteiro.
+
+**Alexa (skill privada).**
+
+1. No [console de desenvolvedor da Alexa](https://developer.amazon.com/alexa/console/ask), crie uma skill personalizada em português do Brasil, com hospedagem própria ("Provision your own").
+2. Em **JSON Editor**, cole `tools/alexa/modelo-de-interacao.json` do repositório e troque os exemplos do tipo `APARELHO` pelos nomes dos seus aparelhos no Home Assistant. Salve e construa o modelo.
+3. No Orion, ligue **Gateway da Alexa** e, no terminal, `tailscale funnel --bg 47825`. A página mostra o endereço público (`https://<pc>.<rede>.ts.net`).
+4. Na skill, em **Endpoint**, escolha HTTPS, cole o endereço e marque "My development endpoint has a certificate from a trusted certificate authority".
+5. Copie o **Skill ID** e cole em **Id da skill** no Orion.
+6. Toque em **Parear** e, em até 5 minutos, diga "Alexa, abrir assistente orion". Só essa conta passa a falar com o Orion.
+
+Depois: "Alexa, peça ao assistente orion para ligar a luz do escritório". Com **Perguntas pela Alexa** ligado: "Alexa, peça ao assistente orion: pergunte qual é a minha agenda de hoje" (turno só de leitura; se passar de 6 segundos, a resposta fica nas conversas do Orion). Aprovar nunca é por voz. Quem estiver perto do Echo pode perguntar, por isso as perguntas têm chave própria.
+
+**Atalhos do celular.** Com o celular no Tailscale e a ponte ligada, toque em **Gerar e copiar** em Atalhos do celular e passe o código para o celular. O atalho faz um `POST` em `http://<IP do Tailscale do PC>:47824/v1/atalho`, com o cabeçalho `Authorization: Bearer <código>` e um JSON:
+
+- `{"acao": "perguntar", "texto": "o que tenho amanhã?"}`
+- `{"acao": "capturar", "texto": "ideia: ..."}` (nota na caixa de entrada do vault)
+- `{"acao": "ligar", "aparelho": "luz do escritório"}` e `{"acao": "desligar", ...}`
+- `{"acao": "ping"}`
+
+A resposta é `{"ok": true, "texto": "..."}`, para o atalho mostrar ou falar. No iPhone, use **Obter Conteúdo do URL** (método POST, cabeçalho e corpo JSON) e **Falar Texto** com o campo `texto`. No Android, o app HTTP Shortcuts ou o Tasker fazem o mesmo.
+
+**Phone Link.** Com o celular pareado no Phone Link do Windows, ligue **Ler notificações do celular** e pergunte no chat "o que chegou no celular?". O Orion lê, só quando você pede e só neste computador, as notificações que o Phone Link deixou na Central de Ações. Responder SMS continua no Phone Link: ele não deixa outro programa responder.
+
 ## Atalhos
 
 | Atalho | Onde | Ação |
