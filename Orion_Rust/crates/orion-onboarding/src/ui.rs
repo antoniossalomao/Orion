@@ -609,7 +609,13 @@ fn StepLinks(st: Signal<Form>, link: Link) -> Element {
     let (l_test, l_drive, l_oauth) = (link.clone(), link.clone(), link.clone());
     let tg = "ORION_TELEGRAM_TOKEN";
     rsx! {
-        Head { n: 5, topic: "TELEGRAM · BACKUP", title: tr(en, "Telegram e backup", "Telegram and backup"), lead: tr(en, "Tudo opcional.", "All optional.") }
+        if orion_ui::TELEGRAM_LIGADO {
+            Head { n: 5, topic: "TELEGRAM · BACKUP", title: tr(en, "Telegram e backup", "Telegram and backup"), lead: tr(en, "Tudo opcional.", "All optional.") }
+        } else {
+            Head { n: 5, topic: "BACKUP", title: tr(en, "Backup", "Backup"), lead: tr(en, "Tudo opcional.", "All optional.") }
+        }
+        // M3 adiada: sem o Telegram, a etapa pede só o backup (orion_ui::TELEGRAM_LIGADO)
+        if orion_ui::TELEGRAM_LIGADO {
         div { class: "two",
             TextField { label: tr(en, "Token do bot", "Bot token"), value: f.get(Field::Secret(tg)).to_string(), placeholder: "BotFather", secret: true, disabled: off,
                 on_input: move |v| st.write().input(Field::Secret(tg), v) }
@@ -624,6 +630,7 @@ fn StepLinks(st: Signal<Form>, link: Link) -> Element {
         div { class: "opts",
             Toggle { title: tr(en, "Pedir código do Telegram ao entrar", "Ask for a Telegram code at sign-in"), sub: "", on: f.telegram_2fa, disabled: f.busy,
                 toggle: move |_| { let v = st.read().telegram_2fa; st.write().telegram_2fa = !v; } }
+        }
         }
         PathField { label: tr(en, "Pasta das cópias locais", "Local backup folder"), value: f.backup.clone(), placeholder: tr(en, "Cifradas com sua senha · últimas 7", "Encrypted with your password · last 7"), note: "", disabled: off,
             choose_label: tr(en, "Escolher", "Choose"),

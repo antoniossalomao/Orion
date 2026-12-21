@@ -342,7 +342,7 @@ impl Janela {
     }
 
     /// Garante a conversa real (cria quando a interface ainda tem `novo-N`). O `/chat` recebe o id e ativa a sessão na mesma chamada.
-    async fn conversa_real(&self, conv: &str) -> Result<String, String> {
+    pub(crate) async fn conversa_real(&self, conv: &str) -> Result<String, String> {
         self.conversa_real_em(conv, None).await
     }
 

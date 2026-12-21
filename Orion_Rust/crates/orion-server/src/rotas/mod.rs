@@ -21,6 +21,7 @@ pub mod integracoes;
 pub mod memoria;
 pub mod modelos;
 pub mod ponte;
+pub mod study;
 pub mod vida;
 pub mod voz;
 pub mod workspace;
@@ -131,6 +132,17 @@ pub fn router(st: Estado) -> Router {
         .route("/aprendizado/rodar", post(aprendizado_rodar))
         .route("/aprendizado/voltar", post(aprendizado_voltar))
         .route("/aprendizado/ligado", axum::routing::put(aprendizado_ligar))
+        // F24: estudo (FSRS, cartões, lacunas e modo tutor)
+        .route("/estudo", get(study::resumo))
+        .route("/estudo/revisar", post(study::revisar))
+        .route("/estudo/cartoes", get(study::cartoes).post(study::criar))
+        .route("/estudo/cartoes/:id", axum::routing::patch(study::editar).delete(study::apagar))
+        .route("/estudo/cartoes/:id/suspender", post(study::suspender))
+        .route("/estudo/notas", get(study::notas))
+        .route("/estudo/gerar", post(study::gerar))
+        .route("/estudo/salvar", post(study::salvar))
+        .route("/estudo/lacunas", get(study::lacunas))
+        .route("/estudo/tutor", post(study::tutor_cmd))
         .route("/automelhoria", get(automelhoria::listar))
         .route("/automelhoria/ligar", post(automelhoria::ligar))
         .route("/automelhoria/prs", post(automelhoria::prs))
@@ -281,6 +293,7 @@ pub fn router(st: Estado) -> Router {
         .route("/modelos-locais", get(modelos::listar))
         .route("/modelos-locais/:id", delete(modelos::remover))
         .route("/modelos-locais/visao/baixar", post(modelos::baixar_visao))
+        .route("/modelos-locais/vad/baixar", post(modelos::baixar_vad))
         .route("/modelos-locais/:id/baixar", post(modelos::baixar))
         .route("/modelos-locais/:id/pausar", post(modelos::pausar))
         .route("/modelos-locais/:id/testar", post(modelos::testar))

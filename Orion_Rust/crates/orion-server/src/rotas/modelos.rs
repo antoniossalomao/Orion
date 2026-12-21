@@ -50,7 +50,7 @@ pub async fn listar(_: Admin, State(st): State<Estado>) -> Json<Value> {
         .filter(|a| a.kind != "gestures" && a.kind != "vision")
         .map(|a| {
             let caminho = dir.join(&a.filename);
-            let instalado = caminho.metadata().is_ok_and(|m| m.len() == a.bytes);
+            let instalado = caminho.metadata().is_ok_and(|m| m.len() == a.final_digest().1);
             let ativo = st.settings.local_model_path.as_ref().is_some_and(|p| p == &caminho);
             let (baixados, erro) = andamento.get(&a.id).map(|b| (b.feito, b.erro.clone())).unwrap_or((0, None));
             let baixando = andamento.get(&a.id).is_some_and(Baixa::rodando) && !instalado;
@@ -141,6 +141,42 @@ pub async fn baixar_visao(_: Admin, State(_st): State<Estado>) -> ApiResult<(axu
                 }
                 Some(e) => {
                     g.insert(ID.into(), Baixa { feito: 0, erro: Some(e), pausado: false, cancela: Arc::new(AtomicBool::new(false)) });
+                }
+            }
+        }
+    });
+    Ok((axum::http::StatusCode::ACCEPTED, Json(json!({"id": ID, "estado": "baixando"}))))
+}
+
+/// Instala o detector de fala Silero (F15.05) por pedido seu em Configurações › Voz e câmera: o ONNX
+/// Runtime vai para a pasta dos recursos de visão (se ainda não estiver lá) e o `silero_vad.onnx` para a
+/// pasta dos modelos. Cada peça confere tamanho e SHA-256 do catálogo fixado; a escuta usa o Silero na
+/// próxima vez que o Orion abrir e, sem ele, continua com o VAD de energia.
+pub async fn baixar_vad(_: Admin, State(st): State<Estado>) -> ApiResult<(axum::http::StatusCode, Json<Value>)> {
+    if let Err(e) = orion_ai::rede::exigir_online("o download de modelos") {
+        return erro(503, e.to_string()); // F27.02
+    }
+    const ID: &str = "vad";
+    let Some(runtime) = orion_core::vision_runtime::runtime_dir() else { return erro(409, "pasta dos recursos de visão indisponível") };
+    let modelos = pasta(&st);
+    {
+        let mut g = ANDAMENTO.lock().map_err(|_| ApiError::new(500, "estado dos downloads indisponível"))?;
+        if g.values().any(Baixa::rodando) {
+            return erro(409, "já há um download em andamento");
+        }
+        g.insert(ID.into(), Baixa { feito: 0, erro: None, pausado: false, cancela: Arc::new(AtomicBool::new(false)) });
+    }
+    let cancela = ANDAMENTO.lock().ok().and_then(|g| g.get(ID).map(|b| b.cancela.clone())).unwrap_or_default();
+    tokio::task::spawn_blocking(move || {
+        let r = orion_local::download::install(orion_local::catalog::VAD_RUNTIME[0], &runtime, &cancela, &|_, _| {})
+            .and_then(|_| orion_local::download::install(orion_local::catalog::VAD_RUNTIME[1], &modelos, &cancela, &|_, _| {}));
+        if let Ok(mut g) = ANDAMENTO.lock() {
+            match r {
+                Ok(_) => {
+                    g.remove(ID);
+                }
+                Err(e) => {
+                    g.insert(ID.into(), Baixa { feito: 0, erro: Some(e.to_string()), pausado: false, cancela: Arc::new(AtomicBool::new(false)) });
                 }
             }
         }

@@ -6372,6 +6372,7 @@ dependencies = [
  "cpal 0.18.2",
  "hound",
  "orion-local",
+ "ort",
  "oww-rs",
  "parking_lot",
  "symphonia",

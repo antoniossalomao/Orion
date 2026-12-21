@@ -11,7 +11,8 @@ pub struct Artifact {
     pub filename: String,
     pub sha256: String,
     pub bytes: u64,
-    /// Fonte fora do Hugging Face (pacote NuGet oficial da Microsoft), também fixada por versão.
+    /// Fonte fora do Hugging Face (pacote NuGet oficial da Microsoft, wheel oficial do Silero no PyPI),
+    /// também fixada por versão.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
     /// Arquivo de dentro do pacote baixado que vira `filename` (o pacote é conferido por `sha256`).
@@ -39,6 +40,8 @@ impl Artifact {
 pub const GESTURE_RUNTIME: [&str; 4] = ["onnxruntime-directml-1.24.4", "directml-1.15.4", "mediapipe-palm-detection", "mediapipe-hand-landmarks"];
 /// Recursos de visão instalados juntos, por escolha explícita, com revisão e SHA-256 fixados.
 pub const VISION_RUNTIME: [&str; 7] = ["onnxruntime-directml-1.24.4", "directml-1.15.4", "mediapipe-palm-detection", "mediapipe-hand-landmarks", "yunet-face-detection", "sface-face-recognition", "yolox-object-detection"];
+/// Detector de fala Silero (F15.05): o ONNX Runtime (pasta dos recursos de visão) e o modelo, nesta ordem.
+pub const VAD_RUNTIME: [&str; 2] = ["onnxruntime-directml-1.24.4", "silero-vad"];
 pub fn all() -> Vec<Artifact> {
     // Lido uma vez: o servidor e o instalador consultam o catálogo a cada pedido.
     static CATALOG: std::sync::OnceLock<Vec<Artifact>> = std::sync::OnceLock::new();
@@ -72,9 +75,12 @@ mod tests {
                 assert!(sha.len() == 64 && bytes > 0, "{}: hash do extraído", a.id);
             }
         }
-        for id in GESTURE_RUNTIME.iter().chain(VISION_RUNTIME.iter()) {
+        for id in GESTURE_RUNTIME.iter().chain(VISION_RUNTIME.iter()).chain(VAD_RUNTIME.iter()) {
             assert!(find(id).is_some(), "{id} fora do catálogo");
         }
         assert!(find("nao-existe").is_none());
+        let silero = find("silero-vad").unwrap();
+        assert_eq!((silero.kind.as_str(), silero.filename.as_str()), ("vad", "silero_vad.onnx"));
+        assert!(silero.url().starts_with("https://files.pythonhosted.org/"), "Silero do pacote oficial no PyPI");
     }
 }

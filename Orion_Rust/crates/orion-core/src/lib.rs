@@ -48,6 +48,7 @@ pub mod jobs;
 pub mod learning;
 pub mod progresso;
 pub mod subagente;
+pub mod study;
 pub mod legenda;
 pub mod ler_depois;
 pub mod canvas;
@@ -104,6 +105,7 @@ pub mod elevenlabs_voice;
 pub mod gemini_voice;
 pub mod wake;
 pub mod wake_whisper;
+pub mod vad_silero;
 
 pub use config::Settings;
 

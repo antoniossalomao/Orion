@@ -625,6 +625,13 @@ pub async fn chat(_: Admin, State(st): State<Estado>, Json(mut c): Json<Mensagem
         use sha2::{Digest, Sha256};
         external.push(orion_core::extensions::context::ExternalData { connection: "user-upload".into(), kind: "document".into(), key: id.clone(), digest: format!("{:x}", Sha256::digest(full.as_bytes())), truncated: text.len() < full.len() || chunks.len() == 80, text });
     }
+    // F24.02: com o modo tutor ligado nesta conversa, a nota vai junto, como dado (a CLI da assinatura fica sem)
+    if c.assinatura.is_none() {
+        let (st2, sid) = (st.clone(), s.id.clone());
+        if let Some(nota) = tokio::task::spawn_blocking(move || super::study::tutor_external(&st2, &sid)).await.map_err(anyhow::Error::from)? {
+            external.push(nota);
+        }
+    }
     if let Some(a) = c.assinatura.clone() {
         if !["claude", "codex"].contains(&a.agente.as_str()) {
             return erro(422, "assinatura: use claude ou codex");

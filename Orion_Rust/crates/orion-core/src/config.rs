@@ -197,6 +197,9 @@ pub struct Settings {
     pub voice_tts_budget_usd: f64,
     pub wake_enabled: bool,
     pub wake_engine: String,
+    /// Quem decide o que é fala na escuta (F15.05): `silero` (padrão; usa o VAD neural quando o modelo e o
+    /// motor ONNX estão instalados, senão a energia) ou `energia` (só o VAD de energia).
+    pub wake_vad: String,
     pub wake_model: Option<PathBuf>,
     pub wake_words: Vec<String>,
     pub wake_threshold: f64,
@@ -514,6 +517,10 @@ impl Settings {
         if !["whisper", "openwakeword", "vosk"].contains(&wake_engine.as_str()) {
             return erro("ORION_WAKE_ENGINE: whisper, openwakeword ou vosk");
         }
+        let wake_vad = e.s("wake_vad", "silero");
+        if !["silero", "energia"].contains(&wake_vad.as_str()) {
+            return erro("ORION_WAKE_VAD: silero ou energia");
+        }
         let research = match e.raw("research").map(str::trim).filter(|v| !v.is_empty()) {
             None => serde_json::json!({"enabled": false, "secret_ref": "ORION_RESEARCH_BRAVE_KEY"}),
             Some(t) => serde_json::from_str(t).map_err(|e| ConfigError(format!("ORION_RESEARCH: {e}")))?,
@@ -641,6 +648,7 @@ impl Settings {
             voice_tts_budget_usd: e.num("voice_tts_budget_usd", 10.0f64, Some(0.0), Some(1000.0))?,
             wake_enabled: e.b("wake_enabled", false)?,
             wake_engine,
+            wake_vad,
             wake_model: e.path_opt("wake_model"),
             wake_words: e.str_list("wake_words", vec!["orion".into(), "órion".into()], ',')?,
             wake_threshold: e.num("wake_threshold", 0.5f64, Some(0.0001), Some(0.9999))?,
