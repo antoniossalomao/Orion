@@ -953,7 +953,24 @@ pub fn linhas_voz(v: &Value) -> Value {
         ("energia", false) => out.push(json!({"title": "Detector de fala", "desc": "Pelo volume do som. Baixe o Silero para não cortar a fala com barulho em volta.", "badge": "volume", "tone": "plain"})),
         _ => {}
     }
+    if let Some(l) = linha_palavra(v) {
+        out.push(l);
+    }
     Value::Array(out)
+}
+
+/// F15.06: quem ouve o "Orion" agora e se o modelo treinado já foi homologado no seu microfone.
+fn linha_palavra(v: &Value) -> Option<Value> {
+    let homologado = s(&v["palavra_modelo"], "status") == "validated";
+    let modelo = v["palavra_modelo"].is_object();
+    Some(match (s(v, "palavra_motor"), homologado) {
+        ("cascata", _) => json!({"title": "Palavra Orion", "desc": "Modelo treinado, conferido pelo Silero e pelo Whisper, tudo no computador.", "badge": "modelo Orion", "tone": "ok"}),
+        ("openwakeword", _) => json!({"title": "Palavra Orion", "desc": "Modelo treinado, no computador. Baixe o Silero e o Whisper da palavra para menos falsos alarmes.", "badge": "modelo Orion", "tone": "plain"}),
+        ("whisper", true) => json!({"title": "Palavra Orion", "desc": "Modelo treinado homologado no seu microfone. Vale quando o motor openwakeword for ligado.", "badge": "Whisper", "tone": "plain"}),
+        ("whisper", false) if modelo => json!({"title": "Palavra Orion", "desc": "Pelo Whisper no computador. O modelo treinado espera homologação: orion wake-homologar.", "badge": "Whisper", "tone": "plain"}),
+        ("whisper", false) => json!({"title": "Palavra Orion", "desc": "Pelo Whisper, no computador.", "badge": "Whisper", "tone": "plain"}),
+        _ => return None,
+    })
 }
 
 fn mb(bytes: u64) -> String {
@@ -1151,6 +1168,11 @@ mod tests {
         assert_eq!(linhas_voz(&json!({"motor":"edge","vad":"silero"}))[1]["badge"], "Silero");
         assert!(s(&linhas_voz(&json!({"motor":"edge","vad":"energia","vad_instalado":true}))[1], "desc").contains("abrir de novo"));
         assert_eq!(linhas_voz(&json!({"motor":"edge","vad":null})).as_array().unwrap().len(), 1);
+        // F15.06: motor da palavra e estado do modelo treinado
+        assert_eq!(linhas_voz(&json!({"motor":"edge","palavra_motor":"cascata"}))[1]["badge"], "modelo Orion");
+        assert!(s(&linhas_voz(&json!({"motor":"edge","palavra_motor":"whisper","palavra_modelo":{"status":"candidate"}}))[1], "desc").contains("wake-homologar"));
+        assert!(s(&linhas_voz(&json!({"motor":"edge","palavra_motor":"whisper","palavra_modelo":{"status":"validated"}}))[1], "desc").contains("homologado"));
+        assert_eq!(linhas_voz(&json!({"motor":"edge","palavra_motor":null})).as_array().unwrap().len(), 1);
         let b = barras_memoria(300 * 1_048_576, &[("Núcleo".into(), 200 * 1_048_576), ("Janelas".into(), 100 * 1_048_576)]);
         assert_eq!((b[0]["pct"].as_u64(), b[0]["detail"].as_str()), (Some(66), Some("200 MB")));
         let modelos = escolha_modelos(&json!({"modelos":[{"id":"q","nome":"Qwen","tipo":"llm","bytes":4_700_000_000u64,"instalado":false},{"id":"w","tipo":"stt","instalado":false},{"id":"z","tipo":"llm","instalado":true}]}));

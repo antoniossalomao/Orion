@@ -395,6 +395,23 @@ fn discover_stt_model(settings: &Settings) -> Option<std::path::PathBuf> {
     discover_model(settings, "stt")
 }
 
+/// F15.06: modelo acústico treinado, depois o Silero (houve fala?) e por fim o Whisper base da palavra
+/// confirmando "Orion" nos ~2 s apontados. Etapa sem modelo instalado fica de fora, com aviso no log.
+#[cfg(windows)]
+pub(crate) fn cascata_orion(settings: &Settings, acustico: Box<dyn orion_core::wake::Detector>, vad: Option<Box<dyn orion_core::wake::SpeechVad>>) -> orion_core::wake_cascata::Cascata {
+    let mut c = orion_core::wake_cascata::Cascata::new(acustico);
+    if let Some(vad) = vad {
+        c = c.with_vad(vad);
+    }
+    match discover_model(settings, "wake-stt").map(|m| orion_core::native_audio::whisper_confirmation(&m, settings.local_stt_gpu)) {
+        Some(Ok(t)) => c = c.with_confirmation(t),
+        Some(Err(e)) => tracing::info!("confirmação da palavra pelo Whisper indisponível ({e}); segue sem ela"),
+        None => tracing::info!("sem o Whisper base da palavra; a confirmação da cascata fica de fora"),
+    }
+    tracing::info!("palavra Orion em cascata: {}", c.pipeline());
+    c
+}
+
 #[cfg(windows)]
 pub(crate) fn discover_model(settings: &Settings, kind: &str) -> Option<std::path::PathBuf> {
     let mut dirs = vec![settings.data_dir.join("modelos")];
@@ -1607,7 +1624,7 @@ fn listen_from_settings(
                 wake_on = false;
             } else if let Some(model) = &settings.wake_model {
                 match orion_core::native_audio::OpenWakeWord::load(model, settings.wake_threshold as f32) {
-                    Ok(d) => detector = Box::new(d),
+                    Ok(d) => detector = Box::new(cascata_orion(settings, Box::new(d), silero())),
                     Err(e) => {
                         // Motivo real (ex.: bundle "candidate" não validado com áudio real) vai ao estado da
                         // escuta; antes a palavra ficava desligada sem nenhum sinal para o usuário.

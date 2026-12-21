@@ -40,6 +40,14 @@ pub const PLAYERS: [&str; 5] = ["ffplay", "mpv", "afplay", "mpg123", "paplay"];
 pub trait Detector: Send + Sync {
     fn reset(&mut self);
     fn feed(&mut self, pcm_int16: &[u8]) -> bool;
+    /// Motor mostrado no estado da escuta (F15.06).
+    fn name(&self) -> &'static str {
+        "inerte"
+    }
+    /// Contagens do motor (só números), para o estado da escuta.
+    fn details(&self) -> Value {
+        Value::Null
+    }
 }
 
 /// Diz se um quadro de 32 ms é fala (F15.05). O Silero local implementa; sem ele vale a energia.
@@ -523,6 +531,8 @@ impl WakeListener {
             "ruido_pico": s.ruido_pico,
             "pico_recente": s.pico_recente,
             "vad": self.vad.lock().as_ref().map_or("energia", |v| v.name()),
+            "detector": self.detector.lock().name(),
+            "detector_detalhes": self.detector.lock().details(),
         })
     }
 
