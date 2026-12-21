@@ -402,11 +402,12 @@ const CONECTORES: Page = Page {
 const VOZ: Page = Page {
     id: "voz",
     label: "Voz e câmera",
-    keywords: "palavra orion palmas idioma estilo mini barra presença mesa cumprimentar onde eu deixei rosto face id objetos charon crédito webcam privacidade luz chave cortar",
+    keywords: "palavra orion palmas silero detector de fala ruído idioma estilo mini barra presença mesa cumprimentar onde eu deixei rosto face id objetos charon crédito webcam privacidade luz chave cortar",
     sections: &[
         sec("Voz", &[
             row("Palavra Orion", "Acorda o Orion por voz, reconhecida no computador", Switch("voice.wake", false)),
             row("Palmas", "Duas palmas só abrem; nunca aprovam nem executam", Switch("voice.claps", false)),
+            row("Detector de fala Silero", "Separa a sua fala de música e ruído, no computador (cerca de 20 MB)", Btns(&[("voz.vad", "Baixar", Normal)])),
             Status("voz.estado", "Voz do Orion desligada."),
         ]),
         sec("Câmera", &[
