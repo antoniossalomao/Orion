@@ -176,10 +176,10 @@ M1 (v1 Base) ──► M2 (Trabalho & Código: F11-F13)
 ---
 
 ### F24: Estudo, Conhecimento e Motor de Repetição Espaçada (Marco M8)
-- [ ] **F24.01** Implementação do algoritmo FSRS (Free Spaced Repetition Scheduler) para memorização otimizada.
-- [ ] **F24.02** Modo Tutor Socrático no chat: o Orion realiza perguntas para fixação de conteúdos a partir das notas do usuário.
-- [ ] **F24.03** Geração automática de cartões de estudo (*flashcards*) a partir de arquivos PDF ou notas de pesquisa.
-- [ ] **F24.04** Mapeamento automático de lacunas de conhecimento e sugestão de novos tópicos de estudo.
+- [~] **F24.01** Implementação do algoritmo FSRS (Free Spaced Repetition Scheduler) para memorização otimizada. *21/12/2026* (`orion-core/src/study/fsrs.rs`, `deck.rs`; tabelas `flashcards` e `card_reviews` no esquema v28): FSRS-5 com os 19 parâmetros padrão e retenção desejada de 90%, escrito no núcleo (a crate `fsrs` puxa o `burn`, pesado demais para o executável; ver o registro de decisões). Notas 1 (Esqueci, volta em 10 min), 2 (Difícil), 3 (Bom) e 4 (Fácil); revisão no mesmo dia pela fórmula curta do FSRS-5; intervalos sempre em ordem; até 20 cartões novos por dia. Cada revisão fica em `card_reviews` para otimizar os parâmetros no futuro. Página Mais › Estudo › Revisar (espaço vira o cartão, 1 a 4 dão a nota, o próximo prazo aparece no botão). 6 testes do FSRS e 3 do baralho no Linux. Falta o aceite no Windows e otimizar os parâmetros com o histórico.
+- [~] **F24.02** Modo Tutor Socrático no chat: o Orion realiza perguntas para fixação de conteúdos a partir das notas do usuário. *21/12/2026* (`orion-core/src/study/tutor.rs`, `/tutor` em `janela_comandos.rs`): `/tutor <nota ou tema>` liga o modo na conversa (acha a nota pelo caminho, nome ou título; sem nota, vira tema) e `/tutor sair` desliga. Enquanto ligado, o prompt de sistema ganha as regras do modo (uma pergunta por vez, corrige com base na nota, pista depois de dois erros, resumo a cada cinco perguntas) e a nota vai a cada turno como contexto externo `vault`/`note`, que conta como dado privado. Nota privada, arquivada ou em pasta bloqueada não é lida. Vale no chat do Orion (Auto/Orion); pela CLI da assinatura a nota não vai. Falta o aceite no Windows e o comando no Telegram.
+- [~] **F24.03** Geração automática de cartões de estudo (*flashcards*) a partir de arquivos PDF ou notas de pesquisa. *21/12/2026* (`orion-core/src/study/cards.rs`, rotas `/estudo/gerar` e `/estudo/salvar`): duas fontes, nota do vault ou PDF/texto escolhido no seletor (o PDF passa pelo extrator de sempre, num processo à parte). Por regra, sem modelo: pares que a nota já escreve (`pergunta :: resposta`, `P:`/`R:`), definições (`- **Termo**: …`, `Termo é um …`) e seções com o primeiro parágrafo. Com "Modelo local" marcado, o texto vai só ao modelo deste computador como dado e a resposta só é lida como lista JSON de pares; os da regra completam. Nada vira cartão sem você marcar; par com segredo ou dado pessoal é descartado. A fonte fica no cartão como `[[Título]]`. 4 testes no Linux. Falta o aceite no Windows com PDFs reais.
+- [~] **F24.04** Mapeamento automático de lacunas de conhecimento e sugestão de novos tópicos de estudo. *21/12/2026* (`orion-core/src/study/gaps.rs`, Mais › Estudo › Lacunas): sem modelo e sem rede, a partir do vault e das revisões: tópico citado por link e nunca escrito (o mais citado primeiro), nota curta que outras citam, cartões com muito esquecimento ou lembrança abaixo de 80% (com o comando `/tutor` para copiar), nota de estudo sem cartões (com Gerar cartões) e tag frequente sem nota-hub. Cobertura por pasta: notas, quantas têm cartões e a lembrança média. Só sugere; nada é criado sozinho. 2 testes no Linux. Falta o aceite no Windows com o vault real.
 
 ---
 
@@ -299,10 +299,10 @@ M1 (v1 Base) ──► M2 (Trabalho & Código: F11-F13)
 ---
 
 ### Implementação G: Motor de Repetição Espaçada FSRS e Estudo (F24.01, F24.03)
-- **Crates e Dependências:** `fsrs` (implementação pura em Rust do algoritmo FSRS v5).
+- **Crates e Dependências:** `fsrs` (implementação pura em Rust do algoritmo FSRS v5). *21/12/2026:* o agendamento foi escrito no núcleo (`orion-core/src/study/fsrs.rs`), sem a crate, que puxa o `burn`; a crate só faria falta para otimizar os parâmetros.
 - **Arquitetura Técnica:**
   1. *Modelagem no SQLite:* Criar tabelas `flashcards` e `card_reviews` armazenando estabilidade (*stability*), dificuldade (*difficulty*), repetições e data de agendamento calculado pelo FSRS.
-  2. *Extração Automática de Cartões:* O agente lê uma nota de estudo do vault (`03 Recursos/Conceitos/`) e gera pares de pergunta e resposta contextualizados com wikilinks.
+  2. *Extração Automática de Cartões:* O agente lê uma nota de estudo do vault (`03 Recursos/Conceitos/`) e gera pares de pergunta e resposta contextualizados com wikilinks. *21/12/2026:* feito por regra e, se você marcar, pelo modelo local; você escolhe o que salvar.
   3. *Interface de Estudo:* Na aba Conhecimento > Estudo, apresentar o card, permitir virar e registrar a nota de avaliação do usuário (1: Esqueci, 2: Difícil, 3: Bom, 4: Fácil).
 - **Critério de Aceite:**
   - Responder a uma rodada de revisão de 10 cartões; os próximos prazos de revisão devem ser calculados matematicamente conforme as curvas de esquecimento do FSRS.

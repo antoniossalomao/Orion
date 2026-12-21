@@ -130,6 +130,25 @@ impl Janela {
             "automelhoria_varrer" => self.api.post("/automelhoria/varrer", json!({})).await,
             "automelhoria_descartar" => self.api.post(&format!("/automelhoria/itens/{}/descartar", arg["id"].as_i64().unwrap_or(0)), json!({"motivo": s(arg, "motivo")})).await,
             "automelhoria_reabrir" => self.api.post(&format!("/automelhoria/itens/{}/reabrir", arg["id"].as_i64().unwrap_or(0)), json!({})).await,
+            // F24: página Estudo (a janela só mostra e pede; o núcleo decide e grava)
+            "estudo_resumo" => self.api.get(&format!("/estudo?en={}", arg["en"].as_bool().unwrap_or(false))).await,
+            "estudo_revisar" => self.api.post("/estudo/revisar", json!({"id": arg["id"].as_i64().unwrap_or(0), "nota": arg["nota"].as_i64().unwrap_or(0), "en": arg["en"].as_bool().unwrap_or(false)})).await,
+            "estudo_cartoes" => self.api.get(&format!("/estudo/cartoes?q={}&fonte={}&en={}", enc(s(arg, "q")), enc(s(arg, "fonte")), arg["en"].as_bool().unwrap_or(false))).await,
+            "estudo_criar" => self.api.post("/estudo/cartoes", json!({"front": s(arg, "front"), "back": s(arg, "back")})).await,
+            "estudo_editar" => self.api.patch(&format!("/estudo/cartoes/{}", arg["id"].as_i64().unwrap_or(0)), json!({"front": s(arg, "front"), "back": s(arg, "back")})).await,
+            "estudo_apagar" => self.api.delete(&format!("/estudo/cartoes/{}", arg["id"].as_i64().unwrap_or(0))).await,
+            "estudo_suspender" => self.api.post(&format!("/estudo/cartoes/{}/suspender", arg["id"].as_i64().unwrap_or(0)), json!({"on": arg["on"].as_bool().unwrap_or(true)})).await,
+            "estudo_notas" => self.api.get(&format!("/estudo/notas?q={}", enc(s(arg, "q")))).await,
+            "estudo_gerar_nota" => self.api.post_long("/estudo/gerar", json!({"fonte": "nota", "rel": s(arg, "rel"), "modelo": arg["modelo"].as_bool().unwrap_or(false)})).await,
+            // o seletor abre aqui; o PDF vai ao núcleo como documento e o texto sai no extrator de sempre (processo à parte)
+            "estudo_gerar_pdf" => match crate::janela_anexos::anexar(&self.api, None).await {
+                Ok(Value::Null) => Ok(Value::Null),
+                Ok(a) if s(&a, "kind") == "documento" => self.api.post_long("/estudo/gerar", json!({"fonte": "upload", "id": s(&a, "id"), "modelo": arg["modelo"].as_bool().unwrap_or(false)})).await,
+                Ok(_) => Err("Escolha um PDF, texto ou Markdown.".into()),
+                Err(e) => Err(e),
+            },
+            "estudo_salvar" => self.api.post("/estudo/salvar", json!({"source": s(arg, "source"), "source_title": s(arg, "source_title"), "drafts": arg["drafts"].clone()})).await,
+            "estudo_lacunas" => self.api.get("/estudo/lacunas").await,
             "nuvem_listar" => self.nuvem_listar().await,
             // Cancelar vem da lista das que rodam; Trazer e Descartar, da lista das paradas (`itens`)
             "nuvem_cancelar" => match self.nuvem_id(arg, false) {
