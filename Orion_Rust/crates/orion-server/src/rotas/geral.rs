@@ -1106,7 +1106,7 @@ pub async fn briefing_audio_ouvir(_: Admin, State(st): State<Estado>) -> ApiResu
         return erro(409, "o briefing em áudio já está tocando");
     }
     b.parar.store(false, Ordering::Release);
-    let r = tocar_briefing(g.arquivo.clone(), st.clone()).await;
+    let r = tocar_briefing(g.arquivo, st.clone()).await;
     b.tocando.store(false, Ordering::Release);
     r?;
     Ok(Json(json!({"ok": true, "data": g.data})))
@@ -1120,7 +1120,7 @@ pub async fn briefing_audio_parar(_: Admin, State(st): State<Estado>) -> Json<Va
 
 #[cfg(windows)]
 async fn tocar_briefing(arquivo: std::path::PathBuf, st: Estado) -> ApiResult<()> {
-    let audio = tokio::fs::read(&arquivo).await.map_err(|e| ApiError::new(404, format!("não deu para ler o áudio: {e}")))?;
+    let audio = tokio::fs::read(arquivo).await.map_err(|e| ApiError::new(404, format!("não deu para ler o áudio: {e}")))?;
     tokio::task::spawn_blocking(move || {
         let b = st.briefing_audio.clone();
         // até 15 minutos; o roteiro tem teto bem abaixo disso

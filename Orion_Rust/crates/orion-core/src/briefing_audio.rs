@@ -640,7 +640,7 @@ mod tests {
     #[test]
     fn gera_guarda_e_acha_o_de_hoje() {
         let tmp = tempfile::tempdir().unwrap();
-        let store = Arc::new(orion_store::Store::open(&tmp.path().join("orion.db")).unwrap());
+        let store = Arc::new(orion_store::Store::open(tmp.path().join("orion.db")).unwrap());
         let ops = Arc::new(Operations::new(store));
         let b = BriefingAudio::new(ops, tmp.path(), "Antônio", Arc::new(Fake));
         let agora = crate::util::agora();
@@ -664,7 +664,7 @@ mod tests {
     #[ignore]
     fn narra_com_a_voz_do_sistema() {
         let pasta = std::env::var("ORION_BRIEFING_AUDIO_SAIDA").map(PathBuf::from).unwrap_or_else(|_| std::env::temp_dir().join("orion-briefing-audio"));
-        let store = Arc::new(orion_store::Store::open(&pasta.join("orion.db")).unwrap());
+        let store = Arc::new(orion_store::Store::open(pasta.join("orion.db")).unwrap());
         let ops = Arc::new(Operations::new(store));
         let agora = crate::util::agora();
         ops.add_reminder("Ligar para o dentista", &orion_store::ops::When::Epoch(agora + 3600.0), "", 0).ok();
