@@ -61,6 +61,31 @@ struct Cli {
     cmd: Option<Cmd>,
 }
 
+/// Credenciais de ferramentas externas para o servidor de contexto (F19.06).
+#[derive(Subcommand)]
+enum AcaoMcp {
+    /// Cria a credencial da ferramenta (claude-code, cursor ou zed) e mostra ou grava a configuração.
+    Conectar {
+        ferramenta: String,
+        /// Id ou nome do projeto; sem ele, a memória pessoal.
+        #[arg(long)]
+        projeto: Option<String>,
+        /// search, facts, sources, artifacts (separadas por vírgula) ou "todas". Padrão: search,facts.
+        #[arg(long)]
+        permissoes: Option<String>,
+        /// Validade em dias (1 a 30).
+        #[arg(long, default_value_t = orion_core::mcp_contexto::DIAS_PADRAO)]
+        dias: i64,
+        /// Grava a entrada no arquivo da ferramenta (Cursor e Zed), com cópia do original.
+        #[arg(long)]
+        escrever: bool,
+    },
+    /// Revoga a credencial da ferramenta e tira a entrada do arquivo dela.
+    Desconectar { ferramenta: String },
+    /// Lista as ferramentas conectadas, com validade e permissões.
+    Clientes,
+}
+
 #[derive(Subcommand)]
 enum Cmd {
     /// Confere a inferência embarcada com um modelo GGUF já instalado, sem rede.
@@ -189,15 +214,17 @@ enum Cmd {
         #[arg(long)]
         sim: bool,
     },
-    /// O Orion como servidor MCP só de leitura (stdio) para o Claude Code ou o Codex.
+    /// O Orion como servidor de contexto MCP só de leitura (stdio) para Claude Code, Cursor e Zed.
     #[command(name = "mcp-servidor")]
     McpServidor {
-        /// Gera um token novo (revoga o anterior).
+        /// Servidor antigo (um token só): gera um token novo e revoga o anterior.
         #[arg(long)]
         token: bool,
-        /// Revoga o token: nada mais lê.
+        /// Servidor antigo: revoga o token; nada mais lê.
         #[arg(long)]
         revogar: bool,
+        #[command(subcommand)]
+        acao: Option<AcaoMcp>,
     },
     /// Converte um arquivo no computador (use '?' de formato para ver as opções).
     Converter {
@@ -520,6 +547,9 @@ fn iniciar_fundo(st: &estado::Estado) -> Option<tokio::task::JoinHandle<()>> {
     }
     // F26.04: roda com ou sem rotinas; para junto com os laços das rotinas em `encerrar_fundo`
     st.rotinas_fundo.lock().push(estado::auditoria_de_dependencias(st.clone()));
+    // F19.06: a ponte local do servidor de contexto MCP (Claude Code, Cursor, Zed); só leitura, com
+    // credencial por ferramenta; para junto com os laços em `encerrar_fundo`
+    st.rotinas_fundo.lock().push(tokio::spawn(orion_core::mcp_ponte::ouvir(st.export.clone(), orion_core::mcp_ponte::endereco(&st.settings.data_dir))));
     // F19.07: a ponte da extensão do navegador (só se ligada); para junto com os laços das rotinas
     if let Some(h) = ponte_navegador::iniciar(st) {
         st.rotinas_fundo.lock().push(h);
@@ -647,7 +677,8 @@ fn rodar(cli: Cli) -> anyhow::Result<i32> {
         }
     }
     // comandos que cuidam da própria senha não passam pelo prompt automático
-    let cuida_da_senha = matches!(cmd, Cmd::App | Cmd::ContaRecuperar | Cmd::BackupImportar { .. } | Cmd::BackupExportar { .. } | Cmd::DbCifrar { .. } | Cmd::DbSenha { .. } | Cmd::DbRecuperar { .. } | Cmd::DbNovaRecuperacao { .. } | Cmd::DbApagarClaro);
+    // `mcp-servidor` também: aberto pela ferramenta, sem terminal, fala com o app pela ponte (F19.06)
+    let cuida_da_senha = matches!(cmd, Cmd::App | Cmd::McpServidor { .. } | Cmd::ContaRecuperar | Cmd::BackupImportar { .. } | Cmd::BackupExportar { .. } | Cmd::DbCifrar { .. } | Cmd::DbSenha { .. } | Cmd::DbRecuperar { .. } | Cmd::DbNovaRecuperacao { .. } | Cmd::DbApagarClaro);
     if !cuida_da_senha {
         cli_db::unlock_if_needed(&s)?;
     }
@@ -670,7 +701,19 @@ fn rodar(cli: Cli) -> anyhow::Result<i32> {
         Cmd::Logs { dia } => cli_db::ler_logs(&s, dia.as_deref()),
         Cmd::LocalTest { .. } => Ok(0),
         Cmd::ExtrairDocumento { .. } => Ok(0),
-        Cmd::McpServidor { token, revogar } => cli_extra::mcp_servidor(&s, *token, *revogar),
+        Cmd::McpServidor { token, revogar, acao: None } => cli_extra::mcp_servidor(&s, *token, *revogar),
+        Cmd::McpServidor { acao: Some(AcaoMcp::Conectar { ferramenta, projeto, permissoes, dias, escrever }), .. } => {
+            cli_db::unlock_if_needed(&s)?;
+            cli_extra::mcp_conectar(&s, ferramenta, projeto.as_deref(), permissoes.as_deref(), *dias, *escrever)
+        }
+        Cmd::McpServidor { acao: Some(AcaoMcp::Desconectar { ferramenta }), .. } => {
+            cli_db::unlock_if_needed(&s)?;
+            cli_extra::mcp_desconectar(&s, ferramenta)
+        }
+        Cmd::McpServidor { acao: Some(AcaoMcp::Clientes), .. } => {
+            cli_db::unlock_if_needed(&s)?;
+            cli_extra::mcp_clientes(&s)
+        }
         Cmd::Converter { arquivo, formato, saida } => cli_extra::converter(&s, arquivo, formato, saida.as_deref()),
         Cmd::Estilo { repos, agente, ativar, sim } => cli_extra::estilo(&s, repos, agente, *ativar, *sim),
         Cmd::Doctor => cli_extra::doctor(&s),
