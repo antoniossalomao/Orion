@@ -1066,6 +1066,77 @@ async fn tocar(_: Vec<u8>, _: Estado) -> ApiResult<()> {
     Err(ApiError::new(501, "leitura em voz alta disponível no Windows"))
 }
 
+/// F15.09: estado do briefing em áudio para a tela Início: ligado, gerando, tocando e o último guardado.
+pub async fn briefing_audio_estado(_: Admin, State(st): State<Estado>) -> Json<Value> {
+    let b = st.briefing_audio.clone();
+    let agora = st.memory.now();
+    let ligado = st.runtime_preferences.lock().briefing_audio;
+    let (hoje, ultimo) = tokio::task::spawn_blocking(move || (b.de_hoje(agora).is_some(), b.ultimo())).await.unwrap_or((false, None));
+    let b = &st.briefing_audio;
+    Json(json!({
+        "ligado": ligado,
+        "gerando": b.gerando(),
+        "tocando": b.tocando.load(std::sync::atomic::Ordering::Acquire),
+        "hoje": hoje,
+        "ultimo": ultimo.map(|g| g.json()),
+        "ouvir_aqui": cfg!(windows),
+    }))
+}
+
+/// F15.09: gera agora o briefing de hoje em áudio (clique seu). Narração local, sem rede.
+pub async fn briefing_audio_gerar(_: Admin, State(st): State<Estado>) -> ApiResult<Json<Value>> {
+    let b = st.briefing_audio.clone();
+    if b.gerando() {
+        return erro(409, "o briefing em áudio já está sendo gerado");
+    }
+    let agora = st.memory.now();
+    let g = tokio::task::spawn_blocking(move || b.gerar(agora)).await.map_err(anyhow::Error::from)?.map_err(|e| ApiError::new(502, format!("não deu para gerar o briefing em áudio: {e}")))?;
+    Ok(Json(g.json()))
+}
+
+/// F15.09: toca o briefing em áudio mais recente (clique seu). Pânico e "Parar" cortam na hora.
+pub async fn briefing_audio_ouvir(_: Admin, State(st): State<Estado>) -> ApiResult<Json<Value>> {
+    use std::sync::atomic::Ordering;
+    if st.modos.panico() {
+        return erro(409, "modo pânico ativo: o áudio está cortado");
+    }
+    let b = st.briefing_audio.clone();
+    let Some(g) = b.ultimo() else { return erro(404, "nenhum briefing em áudio gerado ainda") };
+    if b.tocando.swap(true, Ordering::AcqRel) {
+        return erro(409, "o briefing em áudio já está tocando");
+    }
+    b.parar.store(false, Ordering::Release);
+    let r = tocar_briefing(g.arquivo.clone(), st.clone()).await;
+    b.tocando.store(false, Ordering::Release);
+    r?;
+    Ok(Json(json!({"ok": true, "data": g.data})))
+}
+
+/// F15.09: para o briefing em áudio que está tocando.
+pub async fn briefing_audio_parar(_: Admin, State(st): State<Estado>) -> Json<Value> {
+    st.briefing_audio.parar.store(true, std::sync::atomic::Ordering::Release);
+    Json(json!({"ok": true}))
+}
+
+#[cfg(windows)]
+async fn tocar_briefing(arquivo: std::path::PathBuf, st: Estado) -> ApiResult<()> {
+    let audio = tokio::fs::read(&arquivo).await.map_err(|e| ApiError::new(404, format!("não deu para ler o áudio: {e}")))?;
+    tokio::task::spawn_blocking(move || {
+        let b = st.briefing_audio.clone();
+        // até 15 minutos; o roteiro tem teto bem abaixo disso
+        orion_voice::play_long(&audio, 900, &|| st.modos.panico() || b.parar.load(std::sync::atomic::Ordering::Acquire))
+    })
+    .await
+    .map_err(anyhow::Error::from)?
+    .map_err(|e| ApiError::new(500, format!("falha ao tocar o áudio: {e}")))?;
+    Ok(())
+}
+
+#[cfg(not(windows))]
+async fn tocar_briefing(_: std::path::PathBuf, _: Estado) -> ApiResult<()> {
+    Err(ApiError::new(501, "tocar o briefing em áudio pelo Orion está disponível no Windows; o arquivo fica na pasta briefings"))
+}
+
 /// F06.17: backup manual do vault em zip, por clique seu, na pasta de backups do Orion.
 pub async fn vault_backup(_: Admin, State(st): State<Estado>) -> ApiResult<Json<Value>> {
     let vault = st.settings.vault_dir.clone().or_else(orion_vault::detect_vault_path).ok_or_else(|| ApiError::new(409, "nenhum vault configurado"))?;

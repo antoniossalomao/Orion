@@ -232,6 +232,7 @@ const AVISOS_ITENS: &[Item] = &[
 const AUTOMACOES_COM_TELEGRAM: &[Item] = &[
     row("Briefing da manhã", "Às 7h: agenda, lembretes e pendências do dia", Switch("auto.briefing", false)),
     row("Tempo no briefing", "Previsão de hoje da sua cidade (Open-Meteo: sai só o nome da cidade)", Switch("auto.weather", false)),
+    row("Briefing em áudio", "Depois do briefing, um episódio curto narrado pela voz do computador, sem rede. Ouça na tela Início", Switch("auto.briefing_audio", false)),
     row("Pesquisa em segundo plano", "Junta fontes e salva no vault", Switch("auto.research", false)),
     row("Telegram", "Avisos e aprovações pelo bot", Switch("auto.telegram", false)),
 ];
@@ -239,6 +240,7 @@ const AUTOMACOES_COM_TELEGRAM: &[Item] = &[
 const AUTOMACOES: &[Item] = &[
     row("Briefing da manhã", "Às 7h: agenda, lembretes e pendências do dia", Switch("auto.briefing", false)),
     row("Tempo no briefing", "Previsão de hoje da sua cidade (Open-Meteo: sai só o nome da cidade)", Switch("auto.weather", false)),
+    row("Briefing em áudio", "Depois do briefing, um episódio curto narrado pela voz do computador, sem rede. Ouça na tela Início", Switch("auto.briefing_audio", false)),
     row("Pesquisa em segundo plano", "Junta fontes e salva no vault", Switch("auto.research", false)),
 ];
 

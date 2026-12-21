@@ -118,8 +118,34 @@ pub fn texto_clima(local: &str, temp: Option<f64>, codigo: Option<i64>, max: Opt
     format!("🌤️ Tempo em {local}\n{}", linhas.iter().map(|l| format!("• {l}")).collect::<Vec<_>>().join("\n"))
 }
 
-pub fn build_briefing(ops: &Operations, agora: f64, nome: &str, agenda: Option<&Agenda>, clima: Option<&Clima>) -> String {
-    let dt = local(agora);
+/// O que entra no briefing do dia, já lido do banco (e da agenda e do clima, quando ligados).
+/// O texto (`texto_do_briefing`) e o roteiro falado (F15.09, `crate::briefing_audio`) saem daqui.
+#[derive(Debug, Clone, Default)]
+pub struct DadosBriefing {
+    pub agora: f64,
+    /// Previsão de hoje já em texto (seção "🌤️ Tempo em …"); vazio sem clima.
+    pub clima: String,
+    /// Agenda do Google já em texto; `None` sem agenda.
+    pub agenda: Option<String>,
+    /// `(vencimento, título)` de lembretes vencidos antes de hoje.
+    pub atrasados: Vec<(f64, String)>,
+    /// `(vencimento, título)` de lembretes de hoje.
+    pub lembretes: Vec<(f64, String)>,
+    /// `(próxima execução, título)` dos agendamentos de hoje.
+    pub agendados: Vec<(f64, String)>,
+    /// `(título, em andamento)` das tarefas em aberto, as em andamento primeiro.
+    pub tarefas: Vec<(String, bool)>,
+}
+
+impl DadosBriefing {
+    /// Nada pendente: sem agenda, lembrete, agendamento nem tarefa.
+    pub fn vazio(&self) -> bool {
+        self.agenda.is_none() && self.atrasados.is_empty() && self.lembretes.is_empty() && self.agendados.is_empty() && self.tarefas.is_empty()
+    }
+}
+
+/// Lê o que o briefing de hoje mostra. Agenda e clima bloqueiam (rede), quando vêm.
+pub fn coletar(ops: &Operations, agora: f64, agenda: Option<&Agenda>, clima: Option<&Clima>) -> DadosBriefing {
     let inicio = inicio_do_dia(agora);
     let fim = proximo_dia(agora);
     let lembretes: Vec<Value> = ops
@@ -129,37 +155,46 @@ pub fn build_briefing(ops: &Operations, agora: f64, nome: &str, agenda: Option<&
         .map(Value::Object)
         .filter(|r| f(r, "due_at") < fim)
         .collect();
-    let atrasados: Vec<String> = lembretes
-        .iter()
-        .filter(|r| f(r, "due_at") < inicio)
-        .map(|r| format!("{} — {}", local(f(r, "due_at")).format("%d/%m %H:%M"), s(r, "title")))
-        .collect();
-    let de_hoje: Vec<String> = lembretes
-        .iter()
-        .filter(|r| f(r, "due_at") >= inicio)
-        .map(|r| format!("{} — {}", local(f(r, "due_at")).format("%H:%M"), s(r, "title")))
-        .collect();
-    let agendados: Vec<String> = ops
+    let atrasados = lembretes.iter().filter(|r| f(r, "due_at") < inicio).map(|r| (f(r, "due_at"), s(r, "title"))).collect();
+    let de_hoje = lembretes.iter().filter(|r| f(r, "due_at") >= inicio).map(|r| (f(r, "due_at"), s(r, "title"))).collect();
+    let agendados = ops
         .list_schedules()
         .unwrap_or_default()
         .into_iter()
         .map(Value::Object)
         .filter(|x| x["active"].as_i64().unwrap_or(0) != 0 && x["next_run"].as_f64().is_some_and(|n| agora <= n && n < fim))
-        .map(|x| format!("{} — {}", local(f(&x, "next_run")).format("%H:%M"), s(&x, "title")))
+        .map(|x| (f(&x, "next_run"), s(&x, "title")))
         .collect();
     let mut tarefas: Vec<Value> = ops.list_tasks(None).unwrap_or_default().into_iter().map(Value::Object).filter(|t| s(t, "status") != "concluida").collect();
     // o que está em andamento vem primeiro (ordenação estável)
     tarefas.sort_by_key(|t| s(t, "status") != "em_andamento");
-    let linhas_tarefas: Vec<String> = tarefas
-        .iter()
-        .map(|t| format!("{}{}", s(t, "title"), if s(t, "status") == "em_andamento" { " (em andamento)" } else { "" }))
-        .collect();
-    let de_agenda = agenda.and_then(|a| a(agora));
-    let tempo = clima.and_then(|c| c()).unwrap_or_default();
+    DadosBriefing {
+        agora,
+        clima: clima.and_then(|c| c()).unwrap_or_default(),
+        agenda: agenda.and_then(|a| a(agora)),
+        atrasados,
+        lembretes: de_hoje,
+        agendados,
+        tarefas: tarefas.iter().map(|t| (s(t, "title"), s(t, "status") == "em_andamento")).collect(),
+    }
+}
+
+/// Nome do dia da semana em português, por extenso.
+pub fn dia_da_semana(agora: f64) -> &'static str {
+    DIAS[local(agora).weekday().num_days_from_monday() as usize]
+}
+
+/// O briefing em texto (aviso, Telegram e rotinas).
+pub fn texto_do_briefing(d: &DadosBriefing, nome: &str) -> String {
+    let dt = local(d.agora);
+    let atrasados: Vec<String> = d.atrasados.iter().map(|(t, x)| format!("{} — {x}", local(*t).format("%d/%m %H:%M"))).collect();
+    let de_hoje: Vec<String> = d.lembretes.iter().map(|(t, x)| format!("{} — {x}", local(*t).format("%H:%M"))).collect();
+    let agendados: Vec<String> = d.agendados.iter().map(|(t, x)| format!("{} — {x}", local(*t).format("%H:%M"))).collect();
+    let linhas_tarefas: Vec<String> = d.tarefas.iter().map(|(t, andamento)| format!("{t}{}", if *andamento { " (em andamento)" } else { "" })).collect();
     let partes = [
-        format!("☀️ Bom dia, {nome}. Hoje é {}, {}.", DIAS[dt.weekday().num_days_from_monday() as usize], dt.format("%d/%m/%Y")),
-        tempo,
-        de_agenda.map(|a| format!("📅 Agenda de hoje (Google)\n{a}")).unwrap_or_default(),
+        format!("☀️ Bom dia, {nome}. Hoje é {}, {}.", dia_da_semana(d.agora), dt.format("%d/%m/%Y")),
+        d.clima.clone(),
+        d.agenda.as_ref().map(|a| format!("📅 Agenda de hoje (Google)\n{a}")).unwrap_or_default(),
         secao("⏰ Atrasados", &atrasados),
         secao("🔔 Lembretes de hoje", &de_hoje),
         secao("🗓️ Agendamentos de hoje", &agendados),
@@ -171,6 +206,10 @@ pub fn build_briefing(ops: &Operations, agora: f64, nome: &str, agenda: Option<&
         corpo.push("Nada pendente por aqui.".into());
     }
     corpo.join("\n\n")
+}
+
+pub fn build_briefing(ops: &Operations, agora: f64, nome: &str, agenda: Option<&Agenda>, clima: Option<&Clima>) -> String {
+    texto_do_briefing(&coletar(ops, agora, agenda, clima), nome)
 }
 
 /// Resumo dos últimos 7 dias, só com contagens do que o Orion guarda (sem modelo).
