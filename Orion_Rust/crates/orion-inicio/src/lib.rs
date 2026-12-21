@@ -99,6 +99,26 @@ pub struct InicioProps {
     /// Anexos esperando o próximo envio (nomes).
     #[props(default)]
     pub anexos: Vec<String>,
+    /// F15.09: cartão do briefing em áudio; `None` esconde.
+    #[props(default)]
+    pub briefing_audio: Option<CartaoBriefing>,
+    /// Clique no botão do cartão, com a ação dele (`gerar`, `ouvir` ou `parar`).
+    #[props(default)]
+    pub on_briefing_audio: EventHandler<String>,
+}
+
+/// F15.09: o que o cartão do briefing em áudio mostra. Quem usa a tela monta os textos.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct CartaoBriefing {
+    /// "Briefing de hoje" ou "Briefing de sexta, 19/12".
+    pub titulo: String,
+    /// Linha fina embaixo: "3 min · narrado no seu computador", "Gerando…", um erro.
+    pub detalhe: String,
+    /// `gerar`, `ouvir` ou `parar`; vazio esconde o botão.
+    pub acao: String,
+    pub botao: String,
+    /// Enquanto gera: botão desligado.
+    pub ocupado: bool,
 }
 
 #[component]
@@ -178,6 +198,22 @@ pub fn Inicio(props: InicioProps) -> Element {
                     match props.seletor_modelo.clone() {
                         Some(el) => el,
                         None => rsx! { button { "{props.modelo}" span { dangerous_inner_html: I_CHEV } } },
+                    }
+                }
+            }
+            if let Some(c) = props.briefing_audio.clone() {
+                div { class: if c.acao == "parar" { "brief on" } else { "brief" }, role: "group", aria_label: "Briefing em áudio",
+                    span { class: "bars", aria_hidden: "true", i {} i {} i {} i {} }
+                    div { class: "txt",
+                        b { "{c.titulo}" }
+                        span { "{c.detalhe}" }
+                    }
+                    if !c.acao.is_empty() {
+                        button { class: "act", disabled: c.ocupado,
+                            onclick: { let h = props.on_briefing_audio; let a = c.acao.clone(); move |_| h.call(a.clone()) },
+                            span { dangerous_inner_html: if c.acao == "parar" { I_STOP } else { I_PLAY } }
+                            "{c.botao}"
+                        }
                     }
                 }
             }

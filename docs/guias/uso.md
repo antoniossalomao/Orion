@@ -13,16 +13,17 @@
 - **Voz e visão locais:** palavra "Orion" e duas palmas (sempre locais; o instalador as liga e Configurações desliga), ditado por Whisper local, voz ao vivo, Face ID com YuNet e SFace, objetos e gestos na GPU.
 - **Sempre à mão:** bandeja, ilha de desktop no topo da tela, mini-janela, captura rápida e atalhos globais.
 - **Salvar do navegador:** a extensão do Orion para Chrome e Edge guarda a página aberta ou o texto selecionado na caixa de entrada do vault (veja [Extensão do navegador](#extensão-do-navegador)).
+- **Briefing em áudio:** o briefing da manhã narrado pela voz do computador, como um podcast curto, com vinheta; ouça na tela Início (veja [Configurações](configuracao.md)).
 - **Rotinas:** por frase, palmas, tecla, horário (`gatilhos: [{tipo: horario, valor: "08:45"}]`) ou mudança numa pasta (`{tipo: pasta, valor: "~/Downloads"}`), sempre depois da sua concessão; o resultado chega como aviso no app.
 - **Canal do celular:** o Telegram está desligado por enquanto (M3 adiada em 20/12/2026). Quando voltar: texto, voz, foto e botões de aprovação, `/status`, `/nuvem`, `/briefing voz`, só para os IDs permitidos.
 
 ## Guia das telas
 
-A barra lateral traz Nova conversa, Memória e Maestro; o item **Mais** abre Buscar (Ctrl K), Aprovações, Projetos, Rotinas, Segundo plano, Vida, Conhecimento e Arquivadas. Abaixo ficam seus projetos (clique para abrir uma conversa nele) e as conversas recentes (Fixadas, Hoje, Ontem, Mais antigos). O menu da conta, no rodapé, abre Configurações (Ctrl ,), Privacidade e autonomia, Atalhos e Sair.
+A barra lateral traz Nova conversa, Memória e Maestro; o item **Mais** abre Buscar (Ctrl K), Aprovações, Projetos, Rotinas, Segundo plano, Vida, Web, Conhecimento e Arquivadas. Abaixo ficam seus projetos (clique para abrir uma conversa nele) e as conversas recentes (Fixadas, Hoje, Ontem, Mais antigos). O menu da conta, no rodapé, abre Configurações (Ctrl ,), Privacidade e autonomia, Atalhos e Sair.
 
 | Tela | Para que serve |
 |---|---|
-| **Início** | Orbe e caixa de conversa com anexar, ditar, voz, seletor de projeto e de modelo. É onde a janela abre depois de entrar. |
+| **Início** | Orbe e caixa de conversa com anexar, ditar, voz, seletor de projeto e de modelo. Com o briefing em áudio ligado (ou já gerado), um cartão com o briefing de hoje: Ouvir, Parar ou Gerar agora. É onde a janela abre depois de entrar. |
 | **Conversa** | Mensagens em streaming com Markdown, o modelo que respondeu, Copiar e Gerar outra resposta, e Editar no seu pedido (Enter envia, Esc cancela); ditado e voz, ferramentas em chip, cartões de aprovação e o aviso antes de enviar dado privado (**Enviar mesmo assim** ou **Cancelar**). No topo, o seletor de modelo (Auto, Orion pelas APIs gratuitas, ou Claude e Codex pela assinatura) e de esforço, e o menu da conversa (fixar, renomear, abrir nota no vault, arquivar e apagar com segundo clique). O painel de contexto à direita mostra o projeto e o branch, e tem as abas Contexto, Arquivos (árvore da pasta do projeto com `M` nos alterados), Diff (a escrita que espera aprovação, com Aprovar e Negar), Terminal (comando que não é leitura pede Enter de novo) e Artefatos. |
 | **Memória** | Grafo do vault indexado: notas e fatos como nós e as ligações entre eles, com filtros, busca, forças, zoom e linha do tempo. Clique num nó para abrir a nota no editor. |
 | **Aprovações** | Pendências das conversas e das rotinas, com histórico do que foi aprovado ou negado. Desfazer devolve o arquivo ao estado de antes de uma escrita do Orion (últimas 50). |
@@ -30,6 +31,7 @@ A barra lateral traz Nova conversa, Memória e Maestro; o item **Mais** abre Bus
 | **Rotinas** | Rotinas com horário: rodar agora, ligar, desligar e criar. Arquivo editado perde a concessão anterior até ser revisto. |
 | **Maestro** | Canvas infinito com espaços, chats, notas, páginas e molduras. A saída de um chat só entra em outro por clique na seta, como dado. Peça uma missão e o Maestro monta as subtarefas, que você aprova antes de rodar. Ctrl+roda dá zoom; arrastar o vazio move. |
 | **Segundo plano** | Missões do Maestro e tarefas longas na nuvem (CLIs oficiais): acompanhar, aprovar, cancelar, trazer o resultado ou descartar. |
+| **Web** | Três abas. **Pesquisa profunda:** um tema e a profundidade (6, 12 ou 20 páginas); o Orion busca, lê, segue os links que importam e escreve um dossiê com fontes em `Pesquisas/` no vault; acompanhe, cancele e leia o dossiê ali. **Navegador ao vivo:** a página que o navegador guiado está vendo, os passos e as notas (Copiar, Limpar). **Monitores:** páginas vigiadas (endereço, intervalo e trecho opcional); quando o texto muda, chega um aviso. Precisa das Ferramentas da web. |
 | **Conhecimento** | Fatos que o Orion aprendeu, agrupados e com a fonte. Editar ou esquecer muda a nota no vault. |
 | **Arquivadas** | Conversas arquivadas a pedido: desarquivar devolve à lista; apagar é de vez. |
 | **Vida** | Finanças (gastos do mês, contas abertas e **Importar OFX ou CSV**: prévia com categoria, conferência com o que você lançou à mão e Lançar só o que marcou), Agenda (Google Calendar: cole o ID do cliente OAuth, Conectar, próximos 14 dias, Novo evento com Confirmar), Preços (produto pela página da loja ou pela busca, histórico e aviso de menor preço) e Diário (pergunta da noite, humor dos últimos 30 dias e cápsula do tempo). Nada daqui vai a provedor de nuvem, fora a agenda que você conectou. |
@@ -39,7 +41,8 @@ A barra lateral traz Nova conversa, Memória e Maestro; o item **Mais** abre Bus
 **Camadas por cima da janela:**
 
 - **Paleta (Ctrl K):** busca conversas e notas do vault, abre páginas, Configurações, captura rápida e mini-janela, e oculta ou mostra a ilha de desktop.
-- **Isso? (Ctrl+Alt+I):** mostra a captura da tela e um campo "O que você quer saber sobre isso?"; a resposta aparece na própria camada.
+- **Isso? e Click to Do (Ctrl+Alt+I, ou Ctrl+K › Click to Do):** mostra a foto do monitor em que está o mouse, em tela cheia, com cada linha de texto clicável. Clique num texto para copiar, pesquisar na web, abrir o link, escrever o e-mail ou mandar ao Orion (resumir, explicar, traduzir, perguntar); arraste para escolher uma área e copiar o texto dela, salvar o recorte (Imagens/Orion/Recortes) ou perguntar sobre a imagem. O campo de baixo pergunta sobre a tela inteira. A imagem só sai do PC quando você pergunta; Esc fecha.
+- **Reuniões (F20.06):** ligue "Perceber reuniões" em Configurações › Voz e câmera. Com Meet, Teams ou Zoom abertos e o microfone em uso, um cartão no canto pergunta se quer gravar; "Gravar" liga a gravação (pílula vermelha no alto com o tempo e Parar), "Agora não" não pergunta de novo nesta reunião. Sem a detecção, Ctrl+K › Gravar reunião começa na hora. Ao parar, o cartão oferece "Gerar ata no computador" (Whisper e modelo locais) ou "com a nuvem" (a transcrição vai ao modelo); a ata e o áudio ficam em Documentos/Orion/Reuniões.
 - **Captura rápida (Ctrl+Alt+O):** anota uma tarefa, lembrete, gasto ou nota sem abrir a conversa.
 - **Mini-janela (Ctrl+Alt+Espaço):** a conversa num quadro pequeno; Esc volta.
 - **Editor de notas:** abre a nota do vault com prévia e diff. Quando a sua versão e a do Orion diferem, a tela de conflito deixa escolher qual fica.
@@ -88,7 +91,7 @@ O Chrome pode mostrar, ao abrir, um aviso sobre extensões no modo de desenvolve
 |---|---|---|
 | Ctrl+Alt+Espaço | Global | Mini-janela / ilha |
 | Ctrl+Alt+O | Global | Captura rápida |
-| Ctrl+Alt+I | Global | "Isso?": fotografa a tela e pergunta sobre ela (a imagem só sai do PC quando você envia a pergunta) |
+| Ctrl+Alt+I | Global | "Isso?" com Click to Do: fotografa o monitor do mouse; clique num texto ou arraste uma área para agir (a imagem só sai do PC quando você pergunta) |
 | Alt+Shift+O | Chrome e Edge, com a extensão do Orion | Salva a seleção, ou a página, no vault |
 | Ctrl+Alt+P | Global | Pânico |
 | Ctrl K | Janela | Paleta |

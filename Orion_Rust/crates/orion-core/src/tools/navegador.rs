@@ -9,12 +9,19 @@
 //! conexão sai por um proxy local que conecta no IP conferido, contra DNS rebinding); nada
 //! de `file:`/`chrome:`; sem downloads; nunca digita em campo de senha ou de cartão; o navegador
 //! fecha sozinho depois de 5 minutos parado e o perfil temporário é apagado.
+//!
+//! F21.03: cada passo vai para o painel ao vivo da página Web (`painel_web`), com endereço, título e, enquanto
+//! a janela olha o painel, uma captura da própria página aberta (nunca da sua tela).
 
 use chromiumoxide::browser::{Browser, BrowserConfig};
 use chromiumoxide::cdp::browser_protocol::browser::{SetDownloadBehaviorBehavior, SetDownloadBehaviorParams};
 use chromiumoxide::cdp::browser_protocol::fetch::{self, ContinueRequestParams, EventRequestPaused, FailRequestParams};
 use chromiumoxide::cdp::browser_protocol::network::ErrorReason;
+use chromiumoxide::cdp::browser_protocol::page::CaptureScreenshotFormat;
+use chromiumoxide::page::ScreenshotParams;
 use chromiumoxide::Page;
+use crate::painel_web::{Captura, PainelWeb};
+use base64::Engine as _;
 use futures::StreamExt;
 use orion_ai::{leitor, netguard};
 use serde_json::{json, Value};
@@ -105,6 +112,9 @@ const SCRIPT_ITENS: &str = r#"(() => {
 pub struct Navegador {
     estado: Mutex<HashMap<String, Aberto>>,
     silencioso: AtomicBool,
+    /// F21.03: painel ao vivo; `ultima` é o escopo usado por último (o que o painel mostra).
+    painel: Arc<PainelWeb>,
+    ultima: std::sync::Mutex<Option<String>>,
 }
 
 fn chave_do_escopo() -> String {
@@ -137,6 +147,8 @@ impl Default for Navegador {
         Navegador {
             estado: Mutex::new(HashMap::new()),
             silencioso: AtomicBool::new(padrao),
+            painel: crate::painel_web::global(),
+            ultima: std::sync::Mutex::new(None),
         }
     }
 }
@@ -250,7 +262,11 @@ impl Navegador {
                 tokio::time::sleep(Duration::from_secs(20)).await;
                 let parado = visto.lock().map(|t| t.elapsed()).unwrap_or_default();
                 if parado >= OCIOSO {
-                    me.estado.lock().await.remove(&chave);
+                    let mut g = me.estado.lock().await;
+                    g.remove(&chave);
+                    if g.is_empty() {
+                        me.painel.fechou();
+                    }
                     break;
                 }
             }
@@ -259,10 +275,60 @@ impl Navegador {
     }
 
     pub async fn fechar(&self) {
-        let aberto = self.estado.lock().await.remove(&chave_do_escopo());
+        let (aberto, vazio) = {
+            let mut g = self.estado.lock().await;
+            let a = g.remove(&chave_do_escopo());
+            (a, g.is_empty())
+        };
         if let Some(mut a) = aberto {
             let _ = a.browser.close().await;
             let _ = a.browser.wait().await;
+        }
+        if vazio {
+            self.painel.fechou();
+        }
+    }
+
+    /// O navegador do processo, já apresentado ao painel ao vivo como quem tira a captura (F21.03).
+    pub fn compartilhado() -> Arc<Self> {
+        let n = Arc::new(Self::default());
+        let fraco = Arc::downgrade(&n);
+        n.painel.definir_fotografo(Arc::new(move || {
+            let f = fraco.clone();
+            Box::pin(async move {
+                match f.upgrade() {
+                    Some(n) => n.capturar().await,
+                    None => None,
+                }
+            })
+        }));
+        n
+    }
+
+    /// Captura da página aberta por último (JPEG, só a área visível). Nunca abre o navegador.
+    async fn capturar(&self) -> Option<Captura> {
+        let chave = self.ultima.lock().ok()?.clone()?;
+        let page = self.estado.lock().await.get(&chave)?.page.clone();
+        let params = ScreenshotParams::builder().format(CaptureScreenshotFormat::Jpeg).quality(55).build();
+        let jpeg = tokio::time::timeout(Duration::from_secs(5), page.screenshot(params)).await.ok()?.ok()?;
+        let url = page.url().await.ok().flatten().unwrap_or_default();
+        let titulo = page.get_title().await.ok().flatten().unwrap_or_default();
+        Some((url, titulo, base64::engine::general_purpose::STANDARD.encode(jpeg)))
+    }
+
+    /// Conta ao painel o passo que acabou de rodar; com a janela olhando, tira a captura na hora.
+    async fn relatar(&self, acao: &str, detalhe: &str, r: &Result<Value, String>) {
+        match r {
+            Ok(v) => {
+                let url = v["url"].as_str().unwrap_or("");
+                self.painel.tela(url, v["titulo"].as_str().unwrap_or(""), acao);
+                let texto = if detalhe.is_empty() { url.to_string() } else { format!("{detalhe} · {url}") };
+                self.painel.passo("navegador", acao, &texto);
+                if self.painel.olhando() {
+                    self.painel.atualizar_captura().await;
+                }
+            }
+            Err(e) => self.painel.passo("navegador", "erro", &format!("{acao}: {e}")),
         }
     }
 
@@ -277,6 +343,9 @@ impl Navegador {
         let a = g.get(&chave).ok_or("navegador fechado")?;
         if let Ok(mut t) = a.ultimo_uso.lock() {
             *t = Instant::now();
+        }
+        if let Ok(mut u) = self.ultima.lock() {
+            *u = Some(chave.clone());
         }
         Ok(a.page.clone())
     }
@@ -364,6 +433,18 @@ impl Navegador {
 
     // ── ações ───────────────────────────────────────────────────────────────
     pub async fn ler(self: &Arc<Self>, acao: &str, url: Option<&str>, indice: Option<i64>) -> Result<Value, String> {
+        let r = self.ler_sem_painel(acao, url, indice).await;
+        if acao != "fechar" {
+            let detalhe = match (acao, indice) {
+                ("seguir", Some(i)) => format!("item {i}"),
+                _ => String::new(),
+            };
+            self.relatar(acao, &detalhe, &r).await;
+        }
+        r
+    }
+
+    async fn ler_sem_painel(self: &Arc<Self>, acao: &str, url: Option<&str>, indice: Option<i64>) -> Result<Value, String> {
         match acao {
             "abrir" => self.visitar(url.ok_or("informe a url")?).await,
             "ver" => {
@@ -407,6 +488,18 @@ impl Navegador {
 
     /// `sem_animacao` vale só para esta ação: não muda o modo do navegador já aberto.
     pub async fn agir_com(self: &Arc<Self>, acao: &str, indice: Option<i64>, texto: Option<&str>, enviar: bool, sem_animacao: Option<bool>) -> Result<Value, String> {
+        let r = self.agir_sem_painel(acao, indice, texto, enviar, sem_animacao).await;
+        // o texto digitado não vai ao painel: só o número do campo (pode ser dado seu)
+        let detalhe = match (acao, indice) {
+            ("tecla", _) => texto.map(|t| format!("tecla {}", t.chars().take(20).collect::<String>())).unwrap_or_default(),
+            (_, Some(i)) => format!("item {i}"),
+            _ => String::new(),
+        };
+        self.relatar(acao, &detalhe, &r).await;
+        r
+    }
+
+    async fn agir_sem_painel(self: &Arc<Self>, acao: &str, indice: Option<i64>, texto: Option<&str>, enviar: bool, sem_animacao: Option<bool>) -> Result<Value, String> {
         let p = self.pagina().await?;
         let _ = p.evaluate("window.__orionMarca = 1").await;
         let silencioso = sem_animacao.unwrap_or_else(|| self.eh_silencioso());
@@ -468,7 +561,7 @@ impl Navegador {
 pub fn navegador_tools(nav: Arc<Navegador>) -> Vec<super::registry::Tool> {
     use super::registry::{obj, Tool};
     let n1 = nav.clone();
-    let n2 = nav;
+    let n2 = nav.clone();
     vec![
         Tool::new(
             "navegador_ler",
@@ -497,6 +590,7 @@ pub fn navegador_tools(nav: Arc<Navegador>) -> Vec<super::registry::Tool> {
                 }
             },
         ),
+        crate::painel_web::ferramenta_anotar(nav.painel.clone()),
         Tool::new(
             "navegador_agir",
             "Age na página aberta pelo navegador guiado e sempre pede a confirmação do Antônio: clicar {indice}, digitar {indice, texto, enviar?} (enviar=true aperta Enter), selecionar {indice, texto} numa lista, tecla {texto}. Os números vêm de navegador_ler. Nunca digita senha nem cartão. Devolve a página depois da ação. Em modo visual anima cursor e destaca cliques estilo Playwright; com 'silencioso: true' esta ação sai sem animação.",

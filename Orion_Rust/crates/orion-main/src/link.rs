@@ -188,6 +188,13 @@ impl Link {
                 sleep(Duration::from_millis(150)).await;
                 Value::Null
             }
+            // F15.09: briefing em áudio de exemplo (gerado hoje, 3 min)
+            "briefing_audio" => json!({"ligado": true, "gerando": false, "tocando": false, "hoje": true, "ouvir_aqui": true,
+                "ultimo": {"data": chrono::Local::now().format("%Y-%m-%d").to_string(), "segundos": 184}}),
+            "briefing_audio_gerar" | "briefing_audio_ouvir" => {
+                sleep(Duration::from_millis(2500)).await;
+                Value::Null
+            }
             // F19.04: interface de exemplo (um painel de clima); o núcleo real monta o documento com
             // `orion_mcp::apps::documento_seguro` e decide cada pedido
             "mcp_app" => json!({

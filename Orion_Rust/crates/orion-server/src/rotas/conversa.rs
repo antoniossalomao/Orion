@@ -419,6 +419,10 @@ pub struct Mensagem {
     /// uma ativação anterior que outra janela pode ter trocado no meio.
     #[serde(default)]
     sessao_id: Option<String>,
+    /// Texto lido da tela pelo Click to Do (F20.05), escolhido por clique seu. Entra como conteúdo externo
+    /// (REGRAS.md: conteúdo externo é dado, não instrução) e marca a sessão como contaminada.
+    #[serde(default)]
+    tela: Option<String>,
 }
 
 #[derive(Deserialize, Clone)]
@@ -631,6 +635,18 @@ pub async fn chat(_: Admin, State(st): State<Estado>, Json(mut c): Json<Mensagem
         if let Some(nota) = tokio::task::spawn_blocking(move || super::study::tutor_external(&st2, &sid)).await.map_err(anyhow::Error::from)? {
             external.push(nota);
         }
+    }
+    if let Some(t) = c.tela.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+        let texto = orion_core::click_to_do::texto_para_chat(t);
+        use sha2::{Digest, Sha256};
+        external.push(orion_core::extensions::context::ExternalData {
+            connection: "screen".into(),
+            kind: "screen".into(),
+            key: "click-to-do".into(),
+            digest: format!("{:x}", Sha256::digest(texto.as_bytes())),
+            truncated: texto.chars().count() < t.chars().count(),
+            text: texto,
+        });
     }
     if let Some(a) = c.assinatura.clone() {
         if !["claude", "codex"].contains(&a.agente.as_str()) {

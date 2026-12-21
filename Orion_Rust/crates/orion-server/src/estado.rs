@@ -24,6 +24,14 @@ use parking_lot::RwLock;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+/// Reuniões do processo (F20.06): criadas na primeira montagem e reaproveitadas nas recargas.
+pub fn reunioes_do_processo(deteccao: bool) -> Arc<orion_core::reunioes::Reunioes> {
+    static R: std::sync::OnceLock<Arc<orion_core::reunioes::Reunioes>> = std::sync::OnceLock::new();
+    let r = R.get_or_init(|| Arc::new(orion_core::reunioes::Reunioes::new(deteccao, orion_core::reunioes::pasta_padrao()))).clone();
+    r.definir_deteccao(deteccao);
+    r
+}
+
 #[allow(dead_code)] // gateway, custos, delegator e processos alimentam o painel
 pub struct AppState {
     pub audio:Arc<crate::native_resources::Audio>,
@@ -32,6 +40,10 @@ pub struct AppState {
     /// F25.05: detecção do modo jogo e o laço que olha a janela em foco.
     pub modo_jogo: Arc<orion_core::modo_jogo::ModoJogo>,
     pub modo_jogo_fundo: parking_lot::Mutex<Option<tokio::task::JoinHandle<()>>>,
+    /// F20.06: reuniões (detecção opt-in, gravação por clique e ata). Uma só por processo, para a gravação
+    /// em andamento sobreviver à recarga das configurações.
+    pub reunioes: Arc<orion_core::reunioes::Reunioes>,
+    pub reunioes_fundo: parking_lot::Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// Rotina de sincronização do vault; encerrada junto com o núcleo.
     pub vault_sync_task: parking_lot::Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// Laços do relógio e da vigia de pastas das rotinas; param em `encerrar_fundo`.
@@ -78,6 +90,10 @@ pub struct AppState {
     /// `None` sem mcp.json, sem servidor habilitado ou sem gateway.
     pub mcp: Option<Arc<orion_core::mcp_client::McpManager>>,
     pub ler_depois: Arc<orion_core::ler_depois::LerDepois>,
+    /// F21.02: pesquisa profunda (lê páginas e escreve o dossiê no vault). Só sai com as Ferramentas da web.
+    pub pesquisa_profunda: Arc<orion_core::pesquisa_profunda::PesquisaProfunda>,
+    /// F21.04: monitores de páginas (o laço `vigia_de_paginas` lê e avisa).
+    pub monitores_web: Arc<orion_core::monitores_web::MonitoresWeb>,
     pub desfazer: orion_core::captura_rapida::Desfazer,
     pub export_credentials: Arc<orion_core::export_credentials::ExportCredentials>,
     pub export: Arc<orion_core::mcp_export::Export>,
@@ -117,6 +133,9 @@ pub struct AppState {
     pub vigia: Option<Arc<orion_core::vigia::Vigia>>,
     pub legenda: Option<Arc<orion_core::legenda::Legenda>>,
     pub speaker: Option<Arc<dyn orion_core::voice::Speaker>>,
+    /// F15.09: briefing em áudio (gerar e ouvir pela tela Início; os trabalhos geram depois do briefing
+    /// quando `briefing_audio` está ligado).
+    pub briefing_audio: Arc<orion_core::briefing_audio::BriefingAudio>,
     pub transcriber: Option<Arc<orion_ai::transcribe::Transcriber>>,
     pub voz: Arc<orion_core::voice::VozStats>,
     pub estado_voz: Arc<orion_core::vida::EstadoVoz>,
@@ -863,6 +882,17 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         let _ = aprendizado.set_ligado(false);
     }
     aprendizado.carregar();
+    // F21.02 e F21.04: construir não faz chamada de rede; as rotas e o laço conferem as Ferramentas da web
+    // e o pânico na hora, e as ferramentas do agente ficam no grupo da web (opt-in)
+    let pesquisa_profunda = Arc::new(orion_core::pesquisa_profunda::PesquisaProfunda::new(
+        gateway.clone().map(|g| g as Arc<dyn orion_core::memory::Completer>),
+        Arc::new(orion_core::pesquisa_profunda::FontesWeb { brave_key: chave_de(vec![settings.brave_api_key.clone()], &["ORION_BRAVE_API_KEY"]) }),
+        settings.vault_dir.clone().or_else(orion_vault::detect_vault_path),
+        Some(modos.clone()),
+        true,
+        orion_core::painel_web::global(),
+    ));
+    let monitores_web = Arc::new(orion_core::monitores_web::MonitoresWeb::new(memory.clone(), true, orion_core::monitores_web::leitor_web()));
     let mut agent = None;
     let mut delegator = None;
     let mut processos = None;
@@ -957,6 +987,14 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
                 image_dir: Some(settings.data_dir.join("imagens")),
                 cidade_padrao: settings.weather_city.clone(),
             });
+            // F21.02 a F21.04: classes registradas aqui (o núcleo imutável não muda); entram no grupo da web
+            let _ = policy.register_tool(orion_core::painel_web::spec_anotar(), Some((60, 300)));
+            let _ = policy.register_tool(orion_core::pesquisa_profunda::spec(), Some((5, 600)));
+            for spec in orion_core::monitores_web::specs() {
+                let _ = policy.register_tool(spec, Some((10, 600)));
+            }
+            o.web.push(orion_core::pesquisa_profunda::ferramenta(pesquisa_profunda.clone()));
+            o.web.extend(orion_core::monitores_web::ferramentas(monitores_web.clone()));
         }
         desktop_tool_names = o.desktop.iter().map(|tool| tool.name.clone()).collect();
         web_tool_names = o.web.iter().map(|tool| tool.name.clone()).collect();
@@ -1173,10 +1211,12 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
     let agenda = Arc::new(orion_core::google_agenda::GoogleAgenda::new(memory.clone()));
     let vigia = vigia_from_settings(&settings, memory.clone(), tela.clone(), ops.clone(), detector.clone(), avistamentos.clone());
     let legenda = if settings.subtitles {
-        settings.subtitle_model.as_ref().and_then(|modelo| match orion_core::legenda::criar_transcritor(&modelo.to_string_lossy()) {
+        // F15.08: sem modelo próprio da legenda, usa o Whisper local do ditado
+        settings.subtitle_model.as_ref().or(settings.local_stt_model.as_ref()).and_then(|modelo| match orion_core::legenda::criar_transcritor(&modelo.to_string_lossy(), settings.subtitle_translate) {
             Ok(tr) => {
-                let leg = Arc::new(orion_core::legenda::Legenda::new(tr, 200.0));
-                Some(leg)
+                let mut leg = orion_core::legenda::Legenda::new(tr, 200.0);
+                leg.traduzindo = settings.subtitle_translate;
+                Some(Arc::new(leg))
             }
             Err(e) => {
                 tracing::warn!("legenda desligada: {e}");
@@ -1214,6 +1254,15 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
             (!linhas.is_empty()).then(|| linhas.iter().map(|l| format!("- {l}")).collect::<Vec<_>>().join("\n"))
         }) as Arc<orion_core::briefing::Agenda>)
     });
+    // F15.09: narrado pela voz instalada no computador, sem rede; agenda e clima como no briefing em texto
+    let briefing_audio = {
+        let narrador = Arc::new(orion_core::briefing_audio::NarradorLocal { voz: settings.briefing_audio_voice.clone() });
+        let b = orion_core::briefing_audio::BriefingAudio::new(ops.clone(), &settings.data_dir, &nome_atual(&settings.data_dir), narrador)
+            .com_clima(clima_briefing.clone())
+            .com_modos(modos.clone());
+        b.definir_agenda(agenda_briefing.clone());
+        Arc::new(b)
+    };
     let telegram = match (&agent, Some(settings.telegram_token.clone()).filter(|t| !t.is_empty()).or_else(|| get_secret("ORION_TELEGRAM_TOKEN"))) {
         // M3 adiada: o bot fica fora mesmo com token e IDs salvos (orion_core::channels::TELEGRAM_LIGADO)
         (_, Some(_)) if !orion_core::channels::TELEGRAM_LIGADO => {
@@ -1303,6 +1352,9 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         }
         if let Some(c) = &clima_briefing {
             j = j.com_clima(c.clone());
+        }
+        if settings.briefing_audio {
+            j = j.com_briefing_audio(briefing_audio.clone());
         }
         if let Some(vg) = &vigia {
             j = j.com_vigia(vg.clone());
@@ -1455,6 +1507,8 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         background_jobs: Default::default(),
         modo_jogo,
         modo_jogo_fundo: Default::default(),
+        reunioes: reunioes_do_processo(settings.meetings),
+        reunioes_fundo: Default::default(),
         vault_sync_task: parking_lot::Mutex::new(vault_sync_task),
         rotinas_fundo: Default::default(),
         runtime_preferences: parking_lot::Mutex::new(runtime_preferences),
@@ -1478,6 +1532,8 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         jobs,
         mcp: mcp_geral,
         ler_depois,
+        pesquisa_profunda,
+        monitores_web,
         desfazer: Default::default(),
         export_credentials,
         export,
@@ -1506,6 +1562,7 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         vigia,
         legenda,
         speaker,
+        briefing_audio,
         transcriber,
         voz,
         estado_voz,
@@ -1811,6 +1868,34 @@ pub(crate) fn vigia_da_agenda(st: Estado) -> tokio::task::JoinHandle<()> {
                 ultima = agora;
                 if let Err(e) = st.agenda.sincronizar().await {
                     tracing::info!("Google Calendar não sincronizado: {e}");
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+        }
+    })
+}
+
+/// F21.04: laço dos monitores de páginas. A cada minuto lê os monitores vencidos, um por vez; só com as
+/// Ferramentas da web ligadas, fora do pânico e do modo offline. A mudança vira aviso (app e Telegram, pela
+/// matriz de avisos). (REGRAS.md: agendamento avisa; não executa ferramenta sozinho.)
+pub(crate) fn vigia_de_paginas(st: Estado) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(90)).await;
+        loop {
+            let pode = st.tool_permissions.lock().web_tools && !st.modos.panico() && !orion_ai::rede::offline();
+            if pode {
+                for id in st.monitores_web.devidos(st.memory.now()) {
+                    if st.modos.panico() {
+                        break;
+                    }
+                    match st.monitores_web.verificar(&id).await {
+                        Ok(Some(ev)) => {
+                            tracing::info!(target: "orion.audit", "monitor_web id={id} evento");
+                            let _ = st.ops.notify("monitor", &ev.texto(), Some(&ev.marca(st.memory.now())), false);
+                        }
+                        Ok(None) => {}
+                        Err(e) => tracing::info!("monitor {id}: {e}"),
+                    }
                 }
             }
             tokio::time::sleep(std::time::Duration::from_secs(60)).await;

@@ -138,8 +138,17 @@ pub struct Settings {
     /// ORION_PRESENCE_CAMERA_AWAY_S: sem teclado/mouse e sem rosto por este tempo, ausente (30 a 3600).
     pub presence_camera_away_s: u32,
     pub subtitles: bool,
+    /// ORION_SUBTITLE_MODEL: modelo Whisper da legenda; vazio usa o do ditado (`ORION_LOCAL_STT_MODEL`).
     pub subtitle_model: Option<PathBuf>,
     pub subtitle_device: String,
+    /// ORION_SUBTITLE_OVERLAY: mostra a legenda ao vivo sobre a tela, transparente e sem pegar o mouse (F15.08).
+    /// Só vale com a legenda ligada.
+    pub subtitle_overlay: bool,
+    /// ORION_SUBTITLE_TRANSLATE: a legenda sai traduzida para o inglês pelo próprio Whisper, no computador (F15.08).
+    pub subtitle_translate: bool,
+    /// ORION_VOICE_HUD: barra de voz flutuante no rodapé da tela enquanto o Orion ouve, pensa ou fala (F15.07).
+    /// Só aparece com a voz já em uso; não liga o microfone.
+    pub voice_hud: bool,
     /// ORION_SPOTIFY_FOCUS: link ou URI do Spotify da trilha de foco (F25.04). Vazio = playlist "Deep Focus".
     pub spotify_focus: String,
     pub weather_city: String,
@@ -219,6 +228,9 @@ pub struct Settings {
     pub game_mode: bool,
     /// ORION_GAME_PROCESSES: executáveis que contam como jogo, separados por vírgula (ex.: factorio.exe).
     pub game_processes: Vec<String>,
+    /// ORION_MEETINGS: percebe reuniões abertas (Meet, Teams, Zoom) e sugere gravar (F20.06). Desligada por
+    /// padrão; ligada, só lê título e executável das janelas e se o microfone está em uso. Gravar é sempre clique seu.
+    pub meetings: bool,
     pub backup_dir: Option<PathBuf>,
     pub backup_keep: usize,
     /// Quantos subagentes (só leitura) podem rodar ao mesmo tempo (F04.23); 1 a 4.
@@ -244,6 +256,11 @@ pub struct Settings {
     pub briefing_at: String,
     /// F12.07: previsão do tempo de `weather_city` no briefing (Open-Meteo; opt-in).
     pub briefing_weather: bool,
+    /// F15.09: depois do briefing da manhã, a versão em áudio, narrada pela voz instalada no computador
+    /// (sem rede; opt-in).
+    pub briefing_audio: bool,
+    /// F15.09: nome da voz do sistema para o briefing em áudio; vazio escolhe uma voz pt-BR masculina.
+    pub briefing_audio_voice: String,
     /// F26.04: baixar de novo a base RustSec da auditoria de dependências quando passar de uma semana
     /// (destino fixo no GitHub; opt-in). Verificar não usa rede e roda sempre.
     pub deps_auto_update: bool,
@@ -578,6 +595,9 @@ impl Settings {
             subtitles: e.b("subtitles", false)?,
             subtitle_model: e.path_opt("subtitle_model"),
             subtitle_device: e.s("subtitle_device", ""),
+            subtitle_overlay: e.b("subtitle_overlay", true)?,
+            subtitle_translate: e.b("subtitle_translate", false)?,
+            voice_hud: e.b("voice_hud", true)?,
             spotify_focus: e.s("spotify_focus", ""),
             weather_city: e.s("weather_city", "Marília"),
             search_api_key: e.s("search_api_key", ""),
@@ -661,6 +681,7 @@ impl Settings {
             jobs_tick_s: e.num("jobs_tick_s", 30.0f64, Some(1.0), None)?,
             game_mode: e.b("game_mode", false)?,
             game_processes: e.str_list("game_processes", vec![], ',')?,
+            meetings: e.b("meetings", false)?,
             backup_dir: e.path_opt("backup_dir"),
             backup_keep: e.num("backup_keep", 7usize, Some(1), None)?,
             subagents_max: e.num("subagents_max", 2usize, Some(1), Some(4))?,
@@ -675,6 +696,8 @@ impl Settings {
             capture_folder,
             briefing_at: hora("ORION_BRIEFING_AT", e.s("briefing_at", ""), "precisa estar no formato HH:MM (ex.: 07:30)")?,
             briefing_weather: e.b("briefing_weather", false)?,
+            briefing_audio: e.b("briefing_audio", false)?,
+            briefing_audio_voice: e.s("briefing_audio_voice", ""),
             deps_auto_update: e.b("deps_auto_update", false)?,
             briefing_calendar_email: e.s("briefing_calendar_email", ""),
             briefing_calendar_tool: e.s("briefing_calendar_tool", "google__get_events"),

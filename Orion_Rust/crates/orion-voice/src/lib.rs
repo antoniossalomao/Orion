@@ -72,6 +72,7 @@ impl ActivationLimit {
     }
 }
 
+pub mod gravador;
 #[cfg(windows)]
 mod native;
 #[cfg(windows)]
@@ -79,7 +80,7 @@ pub use native::*;
 #[cfg(windows)]
 mod duplex;
 #[cfg(windows)]
-pub use duplex::{play_audio,play_interruptible};
+pub use duplex::{play_audio,play_interruptible,play_long};
 pub mod level;
 pub mod vad;
 pub use vad::{SileroVad, SpeechGate};

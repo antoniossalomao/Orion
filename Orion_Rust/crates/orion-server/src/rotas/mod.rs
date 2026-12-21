@@ -24,8 +24,10 @@ pub mod ponte;
 pub mod study;
 pub mod vida;
 pub mod voz;
+pub mod web;
 pub mod workspace;
 pub mod resources;
+pub mod reunioes;
 pub mod trabalho;
 
 use crate::estado::Estado;
@@ -171,6 +173,12 @@ pub fn router(st: Estado) -> Router {
         .route("/lembretes/:id/:acao", post(agir_no_lembrete))
         .route("/tela", get(tela_estado).delete(tela_limpar))
         .route("/tela/pausa", post(tela_pausar))
+        .route("/reunioes", get(reunioes::estado))
+        .route("/reunioes/gravar", post(reunioes::gravar))
+        .route("/reunioes/parar", post(reunioes::parar))
+        .route("/reunioes/dispensar", post(reunioes::dispensar))
+        .route("/reunioes/esquecer", post(reunioes::esquecer))
+        .route("/reunioes/ata", post(reunioes::ata))
         .route("/tela/busca", get(tela_busca))
         .route("/camera/ver", post(camera_ver))
         .route("/camera/privacidade", get(camera_privacidade).post(camera_privacidade_definir))
@@ -178,6 +186,9 @@ pub fn router(st: Estado) -> Router {
         .route("/voz/escuta", post(escuta_pausar))
         .route("/voz/ouvir", post(voz_ouvir))
         .route("/voz/estado", get(voice_status))
+        .route("/briefing/audio", get(briefing_audio_estado).post(briefing_audio_gerar))
+        .route("/briefing/audio/ouvir", post(briefing_audio_ouvir))
+        .route("/briefing/audio/parar", post(briefing_audio_parar))
         .route("/vault/backup", post(vault_backup))
         .route("/deps", get(dependencias::estado))
         .route("/deps/verificar", post(dependencias::verificar))
@@ -220,6 +231,17 @@ pub fn router(st: Estado) -> Router {
         .route("/captura/:id", delete(desfazer_captura))
         .route("/ler-depois", get(ler_depois_listar).post(ler_depois_adicionar))
         .route("/ler-depois/:id", delete(ler_depois_descartar))
+        // F21.02 a F21.04: pesquisa profunda, painel ao vivo do navegador guiado e monitores de páginas
+        .route("/web", get(web::estado))
+        .route("/web/pesquisas", post(web::pesquisa_nova))
+        .route("/web/pesquisas/:id", get(web::pesquisa_ver))
+        .route("/web/pesquisas/:id/cancelar", post(web::pesquisa_cancelar))
+        .route("/web/notas", get(web::notas_markdown))
+        .route("/web/notas/limpar", post(web::notas_limpar))
+        .route("/web/monitores", post(web::monitor_novo))
+        .route("/web/monitores/:id", delete(web::monitor_remover))
+        .route("/web/monitores/:id/verificar", post(web::monitor_verificar))
+        .route("/web/monitores/:id/ligar", post(web::monitor_ligar))
         .route("/area-transferencia", get(ver_area).post(guardar_area).delete(limpar_area))
         .route("/comandos", get(ver_comandos).delete(limpar_comandos))
         .route("/comandos/importar", post(importar_comandos))

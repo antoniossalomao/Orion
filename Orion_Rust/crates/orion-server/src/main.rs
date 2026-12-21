@@ -12,6 +12,7 @@ mod janela_anexos;
 mod janela_extras;
 mod janela_github;
 mod janela_vida;
+mod janela_web;
 mod janela_comandos;
 mod janela_trabalho;
 mod janela_isso;
@@ -22,6 +23,7 @@ mod janela_uso;
 mod janela_cfg;
 mod janela_navegador;
 mod ilha;
+mod sobreposicoes;
 mod segundo_plano;
 mod camera_module;
 mod native_resources;
@@ -556,6 +558,8 @@ fn iniciar_fundo(st: &estado::Estado) -> Option<tokio::task::JoinHandle<()>> {
     }
     // F23.03: Google Calendar (o laço confere conta conectada, pânico e offline a cada volta)
     st.rotinas_fundo.lock().push(estado::vigia_da_agenda(st.clone()));
+    // F21.04: monitores de páginas (o laço confere web, pânico e offline a cada volta)
+    st.rotinas_fundo.lock().push(estado::vigia_de_paginas(st.clone()));
     // F26: coleta, monitor da pausa e varredura (cada um confere se a automelhoria está ligada)
     st.automelhoria.start();
     // F26.02: PR automático, dentro da vez dada pela pausa
@@ -565,6 +569,22 @@ fn iniciar_fundo(st: &estado::Estado) -> Option<tokio::task::JoinHandle<()>> {
         let m = st.memory.clone();
         let h = orion_core::modo_jogo::spawn_loop(st.modo_jogo.clone(), std::sync::Arc::new(move || m.now()));
         if let Some(old) = st.modo_jogo_fundo.lock().replace(h) { old.abort(); }
+    }
+    // F20.06: a detecção de reuniões só sobe ligada (opt-in); a gravação por clique vale sem ela
+    if st.settings.meetings {
+        let m = st.memory.clone();
+        let modos = st.modos.clone();
+        let avisar: orion_core::reunioes::Avisar = std::sync::Arc::new(move |app: &str| {
+            if modos.nao_perturbe() || modos.panico() {
+                return;
+            }
+            let texto = format!("{app}: abra o Orion para gravar e gerar a ata. Nada é gravado sem o seu clique.");
+            std::thread::spawn(move || {
+                let _ = orion_core::tools::system_tools::notificar("Reunião em andamento", &texto, false, std::time::Duration::from_secs(15));
+            });
+        });
+        let h = orion_core::reunioes::spawn_loop(st.reunioes.clone(), std::sync::Arc::new(move || m.now()), avisar);
+        if let Some(old) = st.reunioes_fundo.lock().replace(h) { old.abort(); }
     }
     if let Some(j) = st.jobs.clone() {
         let handle=tokio::spawn(j.run_forever(st.settings.jobs_tick_s));
@@ -578,6 +598,7 @@ async fn encerrar_fundo(st: &estado::Estado, tarefa_telegram: Option<tokio::task
     if let Some(stop)=st.caption_stop.lock().take(){stop();}
     if let Some(task)=st.background_jobs.lock().take() { task.abort(); }
     if let Some(task)=st.modo_jogo_fundo.lock().take() { task.abort(); }
+    if let Some(task)=st.reunioes_fundo.lock().take() { task.abort(); }
     st.modo_jogo.desligar();
     if let Some(task)=st.vault_sync_task.lock().take() { task.abort(); }
     for task in st.rotinas_fundo.lock().drain(..) { task.abort(); }
@@ -917,6 +938,11 @@ fn main() {
     // Processo filho da ilha de desktop: só a interface, eventos e pedidos por JSON.
     if std::env::var_os(orion_island::CHILD_ENV).is_some() {
         orion_island::app::run();
+        std::process::exit(0);
+    }
+    // Processo filho da barra de voz (F15.07) ou das legendas sobre a tela (F15.08): só a interface.
+    if std::env::var_os(orion_island::overlay::CHILD_ENV).is_some() {
+        orion_island::overlay::run();
         std::process::exit(0);
     }
     // Processo filho da janela principal: só a interface (Dioxus), sem núcleo; o principal atende os pedidos.

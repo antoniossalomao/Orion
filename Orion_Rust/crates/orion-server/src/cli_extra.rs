@@ -797,16 +797,17 @@ pub fn rosto(s: &Settings, acao: &str, nome: &str, fotos: usize) -> anyhow::Resu
 
 /// Legenda ao vivo (E11.7): abre a URL da legenda no navegador ou imprime por N segundos.
 pub fn legenda(s: &Settings, segundos: u64) -> anyhow::Result<i32> {
-    if !(s.subtitles && s.subtitle_model.is_some()) {
-        eprintln!("legenda desligada: defina ORION_SUBTITLES=true e ORION_SUBTITLE_MODEL");
+    let modelo = s.subtitle_model.as_ref().or(s.local_stt_model.as_ref());
+    if !s.subtitles || modelo.is_none() {
+        eprintln!("legenda desligada: ligue em Configurações › Voz e câmera (ou ORION_SUBTITLES=true) e tenha um modelo Whisper (ORION_SUBTITLE_MODEL ou ORION_LOCAL_STT_MODEL)");
         return Ok(1);
     }
     if segundos == 0 {
-        eprintln!("a janela da legenda fica no app; no terminal use `orion legenda <segundos>`");
+        eprintln!("a legenda aparece sobre a tela com o app aberto; no terminal use `orion legenda <segundos>`");
         return Ok(1);
     }
-    let Some(modelo) = &s.subtitle_model else { return Ok(1) };
-    let tr = match orion_core::legenda::criar_transcritor(&modelo.to_string_lossy()) {
+    let Some(modelo) = modelo else { return Ok(1) };
+    let tr = match orion_core::legenda::criar_transcritor(&modelo.to_string_lossy(), s.subtitle_translate) {
         Ok(t) => t,
         Err(e) => {
             eprintln!("{e}");

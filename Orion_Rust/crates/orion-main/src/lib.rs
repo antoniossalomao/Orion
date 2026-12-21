@@ -30,6 +30,7 @@ pub mod overlays;
 pub mod palette;
 pub mod segundo_plano;
 pub mod vida;
+pub mod web;
 pub mod automelhoria;
 pub mod notes;
 pub mod term;
