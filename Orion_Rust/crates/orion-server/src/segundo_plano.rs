@@ -113,7 +113,7 @@ pub fn iniciar(api: orion_client::net::Api, rt: tokio::runtime::Handle, d: Arc<D
 }
 
 /// Estado da câmera para a bandeja (F18.06).
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg(windows)]
 fn luz_da_bandeja() -> orion_platform::CameraLight {
     let c = orion_core::camera_privacy::status();
     orion_platform::CameraLight { on: c.in_use, allowed: c.allowed }
@@ -122,7 +122,7 @@ fn luz_da_bandeja() -> orion_platform::CameraLight {
 /// "Cortar câmera" da bandeja: o mesmo corte do botão da luz e das Configurações, sem precisar da janela nem do
 /// login, porque só restringe (liberar de novo exige as Configurações com login). Fecha o módulo de câmera aberto.
 /// (REGRAS.md: a câmera só liga por pedido seu, e cada uso fica registrado.)
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg(windows)]
 fn cortar_camera() {
     if let Err(e) = orion_core::camera_privacy::set_camera_allowed(false) {
         tracing::warn!("chave da câmera não foi gravada: {e}");
@@ -148,6 +148,7 @@ mod tests {
         assert!(d.saindo());
     }
 
+    #[cfg(windows)]
     #[test]
     fn bandeja_le_a_luz_do_nucleo() {
         let luz = luz_da_bandeja();
