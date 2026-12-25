@@ -265,6 +265,7 @@ impl Financas {
         Ok(json!({"id": rid, "description": descricao, "cents": cents, "due": due.to_string()}))
     }
 
+    /// Marca como paga e lança o gasto. Boleto sem valor (a linha digitável pode vir zerada) só é marcado.
     pub fn pagar_conta(&self, rid: i64) -> R<Value> {
         let rows = self.memory.query("SELECT * FROM bills WHERE id=?", &[&rid])?;
         let Some(conta) = rows.first() else { return erro("conta não encontrada") };
@@ -272,7 +273,9 @@ impl Financas {
             return erro("conta já paga");
         }
         self.memory.tx(|c| Ok(c.execute("UPDATE bills SET paid=1 WHERE id=?", [rid]).map(|_| ())?))?;
-        self.registrar_gasto(i(conta, "cents"), "contas", s(conta, "description"), "conta")?;
+        if i(conta, "cents") > 0 {
+            self.registrar_gasto(i(conta, "cents"), "contas", s(conta, "description"), "conta")?;
+        }
         Ok(json!({"id": rid, "paga": true}))
     }
 
@@ -1173,5 +1176,14 @@ mod tests {
         let b = parse_linha_digitavel(&linha).unwrap();
         assert_eq!(b["due"], json!("2025-02-22"));
         assert_eq!(b["cents"], json!(12345));
+    }
+
+    /// Boleto sem valor na linha digitável: pagar marca como paga, sem erro e sem lançar gasto.
+    #[test]
+    fn pagar_conta_sem_valor() {
+        let f = Financas::new(Arc::new(Store::open(":memory:").unwrap()));
+        let id = f.cadastrar_conta("luz", 0, NaiveDate::from_ymd_opt(2026, 12, 28).unwrap(), "", "").unwrap()["id"].as_i64().unwrap();
+        assert_eq!(f.pagar_conta(id).unwrap()["paga"], true);
+        assert!(f.contas_abertas().unwrap().is_empty() && f.historico_mensal(1).unwrap().is_empty());
     }
 }
