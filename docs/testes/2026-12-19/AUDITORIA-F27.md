@@ -61,7 +61,7 @@ Duas leituras independentes do código, uma do motor (`orion-policy` e onde ele 
 | B5 | baixa | Resultado de ferramenta MCP não contamina a sessão por padrão (`external: false`) | `mcp_client.rs` | **corrigido no #314** (contamina por padrão; `confiavel: true` desliga) |
 | B6 | baixa | Pânico não corta ferramentas de escrita que usam rede (`notificar_celular`, `gerar_imagem`) | `agent.rs` | **corrigido no #314** |
 | B7 | baixa | `delegar` repassa às CLIs variáveis com segredo que não começam por `ORION_` | `orion-ai/src/delegate.rs` | **corrigido no #314** (só o login das próprias CLIs passa) |
-| I1 | info | `executar_skill_script` roda os `scripts/` de skill revisada; o `REGRAS.md` diz que `scripts/` nunca roda | `extensions/skill_runtime.rs` | **decidir:** código ou texto |
+| I1 | info | `executar_skill_script` roda os `scripts/` de skill revisada; o `REGRAS.md` diz que `scripts/` nunca roda | `extensions/skill_runtime.rs` | decidido em 25/12/2026: mudar o texto (#354) |
 | I2 | info | 16 classes sem ferramenta (`ler_emails`, `criar_enxame`...) | `classes.rs` | corrigido em 25/12/2026 |
 | I3 | info | `approval_ttl_s` sem teto (a REGRAS diz 10 min) e no relógio de parede | `config.rs` | corrigido em 25/12/2026 |
 | I4 | info | O instalador oferece "Enviar relatório de falhas", mas nada lê nem envia isso | `orion-setup/src/ui/mod.rs` | corrigido em 25/12/2026 (opção retirada) |
@@ -189,7 +189,7 @@ No seu PC, com o Orion instalado e fechado, no PowerShell (sem administrador):
 
 Os 7 achados que faltavam (M6 a M9, B5 a B7) foram corrigidos no mesmo dia, nos PRs #314, #315, #316, #319 e #320. Resta:
 
-1. **I1:** `executar_skill_script` só existe fora do Windows e com `trusted_scripts` na fonte da skill, mas o `REGRAS.md` diz que `scripts/` nunca roda. Decidir: tirar a ferramenta ou mudar o texto da regra.
+1. **I1:** decidido em 25/12/2026. A regra passa a dizer que `scripts/` só roda fora do Windows, de fonte confiável e com aprovação a cada vez, e o código passa a cumprir isso mesmo com a autorização persistente (#354).
 2. **Modo offline na tela:** hoje liga pelo `.env`. Uma chave em Configurações › Geral e um selo "offline" na barra são o próximo passo, se você quiser.
 3. **Windows real:** rodar o roteiro acima; a normalização de caminhos do #310 (8.3, junção) só roda lá.
 
@@ -206,4 +206,4 @@ Os 7 achados foram conferidos de novo no código (`a0aa22c`): todos corrigidos. 
 | V5 | baixa | No pânico ficavam `consultar_clima` (Open-Meteo), ferramenta MCP `confiavel` de leitura e os botões de conectar e testar o Home Assistant. | cortados |
 | V6 | baixa | No modo offline ainda saíam o Home Assistant, o teste de conexão do `diagnosticar_rede` e o "Sincronizar agora" entre PCs. | barreira de `orion_ai::rede` |
 
-Informativos fechados: I2 (as 16 classes sem ferramenta saíram), I3 (aprovação vale no máximo 10 minutos, e vence se o relógio do sistema voltar) e I4 (o instalador não oferece mais o relatório de falhas). O I1 continua em Pendências.
+Informativos fechados: I2 (as 16 classes sem ferramenta saíram), I3 (aprovação vale no máximo 10 minutos, e vence se o relógio do sistema voltar) e I4 (o instalador não oferece mais o relatório de falhas). O I1 foi decidido no mesmo dia (#354).

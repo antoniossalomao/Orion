@@ -8,7 +8,7 @@ Pedido do Antônio: "melhora tudo q der, e vai fazendo tudo q tem pendente". Um 
 
 - **Achados pendentes:** os 7 da auditoria já estavam corrigidos (#314, #315, #316, #319 e #320); só o documento estava atrasado.
 - **Variantes:** 6 novas, corrigidas. As duas altas rodavam programa ao ler um repositório baixado: pelo filtro da config de um submódulo e pelo `uploadpack`/`ext::` do remoto num clone parcial. Tabela em [AUDITORIA-F27](../testes/2026-12-19/AUDITORIA-F27.md).
-- **Informativos:** I2, I3 e I4 fechados. O I1 (`scripts/` de skill) espera decisão, porque mexe no texto do `REGRAS.md`.
+- **Informativos:** I2, I3 e I4 fechados. No I1 (`scripts/` de skill), o Antônio escolheu ajustar o texto do `REGRAS.md` (#354).
 
 ## F22 inteira: casa e celular — 21/12/2026
 
