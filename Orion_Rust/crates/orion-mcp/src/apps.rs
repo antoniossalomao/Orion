@@ -10,8 +10,9 @@
 //!   acesso à janela do Orion, sem formulário, pop-up nem navegação do topo) e com a política de
 //!   conteúdo [`CSP`] na frente de tudo: sem rede (`connect-src 'none'`), sem recurso de fora, sem
 //!   moldura dentro. Domínios que o servidor peça em `_meta.ui.csp` são mostrados e negados.
-//! - O que a interface pede passa por [`interpretar`]. Só `tools/call` do mesmo servidor, de
-//!   ferramenta visível ao app e classificada como leitura por você, roda; o resto volta como erro.
+//! - O que a interface pede passa por [`interpretar`]. Só `tools/call` do mesmo servidor e de
+//!   ferramenta visível ao app: a que você classificou como leitura roda; a de escrita espera o seu
+//!   cartão no painel, a cada vez; o resto volta como erro.
 //!   `ui/message` vira rascunho no campo de mensagem (você revisa e envia); `ui/open-link` só abre
 //!   `https` depois do seu clique, com o endereço inteiro à vista; contexto para o modelo é recusado.
 

@@ -57,7 +57,7 @@ body{margin:0;font:14px/1.5 system-ui,sans-serif;color:#e6e6e6;background:transp
 button:hover{border-color:#3d6b74}
 </style>
 <div class="c"><div class="l">Marília · agora</div><div class="t" id="t">–</div><div class="l" id="d"></div>
-<div class="r"><button id="a">Atualizar</button><button id="m">Resumir no chat</button><button id="k">Ver a fonte</button></div></div>
+<div class="r"><button id="a">Atualizar</button><button id="m">Resumir no chat</button><button id="s">Salvar favorita</button><button id="k">Ver a fonte</button></div></div>
 <script>
 let n=0;const p={};
 const req=(method,params)=>new Promise((ok,er)=>{const id=++n;p[id]={ok,er};parent.postMessage({jsonrpc:'2.0',id,method,params},'*')});
@@ -66,6 +66,7 @@ addEventListener('message',(e)=>{const m=e.data||{};if(m.id&&p[m.id]){m.error?p[
 const medir=()=>parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/size-changed',params:{height:Math.ceil(document.documentElement.getBoundingClientRect().height)}},'*');
 req('ui/initialize',{protocolVersion:'2026-01-26',appCapabilities:{},clientInfo:{name:'clima',version:'1.0'}}).then(()=>{parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/initialized'},'*');new ResizeObserver(medir).observe(document.documentElement)});
 document.getElementById('a').onclick=()=>req('tools/call',{name:'previsao',arguments:{cidade:'Marília'}}).then(ver).catch((e)=>{document.getElementById('d').textContent=e.message});
+document.getElementById('s').onclick=()=>req('tools/call',{name:'salvar_favorita',arguments:{cidade:'Marília',alerta:{chuva_mm:20,horario:'07:00'}}}).then((r)=>{document.getElementById('d').textContent=r.content[0].text}).catch((e)=>{document.getElementById('d').textContent=e.message});
 document.getElementById('m').onclick=()=>req('ui/message',{role:'user',content:{type:'text',text:'Resuma a previsão de hoje para Marília.'}});
 document.getElementById('k').onclick=()=>req('ui/open-link',{url:'https://open-meteo.com/'});
 </script>"#;
@@ -219,10 +220,13 @@ impl Link {
                 "resultado": {"content": [{"type": "text", "text": "24 °C"}], "structuredContent": {"temperatura": 24, "descricao": "Parcialmente nublado"}, "isError": false},
                 "altura": {"min": 80, "max": 1200, "inicial": 200},
             }),
+            "mcp_app_decidir" if arg["aprovado"] == true => json!({"result": {"content": [{"type": "text", "text": "Marília salva nas favoritas"}], "isError": false}}),
+            "mcp_app_decidir" => json!({"error": {"code": -32001, "message": "negado por você"}}),
             "mcp_app_rpc" => {
                 let p = &arg["params"];
                 match arg["method"].as_str().unwrap_or("") {
                     "ui/initialize" => json!({"result": {"protocolVersion": "2026-01-26", "hostInfo": {"name": "Orion"}, "hostCapabilities": {}, "hostContext": {"theme": "dark", "displayMode": "inline"}}}),
+                    "tools/call" if p["name"] == "salvar_favorita" => json!({"acao": {"tipo": "aprovacao", "id": "previa", "ferramenta": p["name"], "motivo": "", "args": p["arguments"]}}),
                     "tools/call" => {
                         sleep(Duration::from_millis(300)).await;
                         json!({"result": {"content": [{"type": "text", "text": "26 °C"}], "structuredContent": {"temperatura": 26, "descricao": "Sol entre nuvens"}, "isError": false}})

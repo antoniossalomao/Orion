@@ -338,6 +338,7 @@ pub fn router(st: Estado) -> Router {
         .route("/mcp/connections/:id/test", post(testar_conexao))
         .route("/mcp/apps/:id", get(mcp_apps::app_obter))
         .route("/mcp/apps/:id/rpc", post(mcp_apps::app_rpc))
+        .route("/mcp/apps/:id/decidir", post(mcp_apps::app_decidir))
         .route("/mcp/catalogo", get(conectores::catalogo_listar))
         .route("/mcp/catalogo/:id", post(conectores::catalogo_adicionar))
         .route("/accounts", get(contas_listar).post(conta_criar))

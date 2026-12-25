@@ -90,6 +90,9 @@ pub fn token_urlsafe(n: usize) -> String {
 
 /// Validade máxima de uma aprovação (REGRAS.md: confirmação fora de banda, por 10 minutos).
 pub const TTL_MAXIMO_S: u64 = 600;
+/// Sessão dos pedidos que nascem na interface de um MCP App. O cartão deles vive só no painel da própria
+/// interface, então ficam fora da lista geral ([`ApprovalStore::pending`] sem sessão) e dos outros canais.
+pub const SESSAO_DE_INTERFACE: &str = "mcp-app:";
 /// Folga para o acerto normal do relógio do sistema.
 const FOLGA_DO_RELOGIO_S: f64 = 60.0;
 
@@ -200,6 +203,7 @@ impl ApprovalStore {
         false
     }
 
+    /// Pedidos à espera; sem `session_id`, todos menos os de [`SESSAO_DE_INTERFACE`].
     pub fn pending(&self, session_id: Option<&str>, include_approved: bool) -> Vec<Approval> {
         let mut items = self.items.lock();
         let mut out: Vec<Approval> = items
@@ -207,7 +211,7 @@ impl ApprovalStore {
             .filter_map(|a| {
                 self.expire(a);
                 let vivo = a.status == Status::Pending || (include_approved && a.status == Status::Approved);
-                (vivo && session_id.is_none_or(|s| a.session_id == s)).then(|| a.clone())
+                (vivo && session_id.map_or(!a.session_id.starts_with(SESSAO_DE_INTERFACE), |s| a.session_id == s)).then(|| a.clone())
             })
             .collect();
         out.sort_by(|a, b| a.created_at.total_cmp(&b.created_at));

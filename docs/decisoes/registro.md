@@ -4,6 +4,7 @@
 
 | Data | Consolidação | Efeito |
 |---|---|---|
+| 25/12/2026 | F19.04: ferramenta de escrita passa a rodar pela interface de MCP App com cartão no próprio painel, a cada chamada e mesmo com autorização permanente (substitui "escrita volta como erro" de 20/12); comando e exclusão seguem só pelo chat; o cartão não aparece na lista geral de aprovações nem em outros canais | Pedido do Antônio; muda o princípio dos MCP Apps em REGRAS.md. A interface é de terceiro e pode pedir sozinha, então a autorização permanente não vale para ela |
 | 25/12/2026 | F26.02: os prints de front end vêm das janelas de prévia, só da janela aberta pelo próprio Orion (`PrintWindow`; Xvfb no Linux), com três fotos por tela para descontar animação; o instalador nunca é aberto (ADR 0011) | Completar a F26; captura de tela contínua continua proibida |
 | 25/12/2026 | F26.05: propostas de inteligência entram na fila só com contagens e não viram PR automático (ADR 0012) | Sem o texto dos pedidos, um teste gerado seria palpite; apontam também a persona, que é imutável |
 | 25/12/2026 | F19.03: módulo WASM entra no `manifest.json` do plugin e só vira ferramenta depois da revisão, permissão por permissão, com tudo desmarcado; as concessões e os valores de configuração ficam na memória e caem ao desligar ou fechar; `read-file` recusa segredos e pastas bloqueadas mesmo dentro da pasta concedida | Pedido do Antônio (fazer os pendentes); "plugin é pacote sem poder próprio" |
