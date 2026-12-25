@@ -468,7 +468,6 @@ pub struct SetupChoices {
     pub enable_gestures: bool,
     pub wake_bundle: String,
     pub pin_to_taskbar: bool,
-    pub send_crash_reports: bool,
 }
 
 /// O instalador roda elevado e cria a pasta de dados com o ACL herdado de `C:\ProgramData`: usuário comum
@@ -510,7 +509,6 @@ impl SetupChoices {
             enable_gestures: false,
             wake_bundle: String::new(),
             pin_to_taskbar: true,
-            send_crash_reports: false,
         }
     }
 
@@ -895,7 +893,6 @@ impl InstallPlan {
                     "auto_update": true,
                     // baixa e confere na tarefa diária, mas só troca os arquivos quando o Orion fecha (F10.16)
                     "install_on_close": true,
-                    "crash_reports": choices.send_crash_reports,
                     "feed_url": if CHAVE_PUBLICA.trim().is_empty() { serde_json::Value::Null } else { serde_json::json!(feed_url()) },
                     "public_key": if CHAVE_PUBLICA.trim().is_empty() { serde_json::Value::Null } else { serde_json::json!(CHAVE_PUBLICA.trim()) },
                 });
