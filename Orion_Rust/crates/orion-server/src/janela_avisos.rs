@@ -174,8 +174,8 @@ fn cabe(texto: &str, escala: u32) -> bool {
         return false;
     }
     let largura = |c: char| match c {
+        'm' | 'w' | 'M' | 'W' | '@' | '%' | '—' | '…' => 4,
         '\u{1100}'.. => 5,
-        'm' | 'w' | '@' | '%' | '—' | '…' => 4,
         c if c.is_uppercase() || !c.is_ascii() => 3,
         _ => 2,
     };
@@ -268,7 +268,7 @@ fn notificar_pedido(j: &Arc<Janela>, desp: &Arc<Despacho>, a: Value) {
 }
 
 /// Clique na notificação de um pedido. `aprova`: ela mostrou o pedido inteiro e tinha o botão Aprovar.
-async fn decidir(j: &Janela, desp: &Despacho, id: &str, acao: &str, aprova: bool) {
+pub(crate) async fn decidir(j: &Janela, desp: &Despacho, id: &str, acao: &str, aprova: bool) {
     let permitir = match acao {
         "aprovar" if aprova => true,
         "negar" => false,
