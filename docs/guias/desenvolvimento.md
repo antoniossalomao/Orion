@@ -75,7 +75,7 @@ DISPLAY=:99 HOME=$(mktemp -d) ORION_GATEWAY_URL=http://127.0.0.1:9099/v1 ORION_G
 | **Gateway** | Camada que escolhe entre provedores gratuitos de IA e controla cotas |
 | **CLIs oficiais** | Claude Code e Codex usados como motor de nuvem, opt-in |
 | **Worker llama** | `orion-llama.exe`, processo que carrega modelos GGUF locais |
-| **Céu / constelação** | Fundo animado do instalador e do onboarding (`orion-sky`) |
+| **Céu / constelação** | Fundo animado do instalador, do onboarding e do login (`orion-ui/assets/sky.js`) |
 | **Cinturão** | Alnitak, Alnilam e Mintaka: as três estrelas do meio da constelação |
 | **Setup** | `Orion Setup.exe`, o instalador |
 | **Spike** | Experimento curto que mede um risco e termina em uma decisão escrita |

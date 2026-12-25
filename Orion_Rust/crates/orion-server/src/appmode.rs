@@ -917,6 +917,8 @@ pub fn run(mut s: Settings, fundo: bool) -> anyhow::Result<i32> {
     }
     let api = orion_client::net::Api::local(local, token);
     let _ = std::fs::remove_file(&mostrar);
+    // folha do código de recuperação que ficou para trás se o Orion caiu antes de apagá-la
+    orion_client::recovery::limpar_restos();
     // banco cifrado e trancado: mesmo no início com o Windows a janela abre já na tela de senha
     let fundo = fundo && !trancado && !primeiro_uso;
     // Atualização que ficou guardada (o fechamento anterior não chegou a trocar): troca já; vale na próxima abertura.
@@ -950,6 +952,7 @@ pub fn run(mut s: Settings, fundo: bool) -> anyhow::Result<i32> {
         }
     }
     *crate::onboarding::BACKUP_KEY.lock() = None;
+    orion_client::recovery::apagar_paginas();
     encerrar_tentativa();
     // "Instala ao fechar": o núcleo já encerrou, então é seguro trocar os arquivos.
     instalar_atualizacao_guardada("ao fechar");

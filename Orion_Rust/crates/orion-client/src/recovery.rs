@@ -2,7 +2,7 @@
 //! temporária logo depois. Nada disto vai para log (REGRAS.md: segredos nunca em log).
 
 const PREFIXO: &str = "orion-recuperacao-";
-/// Páginas de impressão criadas nesta execução, para apagar assim que o formulário fecha.
+/// Páginas de impressão criadas nesta execução, para apagar ao fechar o Orion.
 static PAGINAS: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(Vec::new());
 
 /// Apaga as páginas de impressão desta execução (o navegador já carregou a página; o arquivo não
@@ -29,8 +29,8 @@ pub fn limpar_restos() {
 }
 
 /// Imprime o código: grava uma página mínima na pasta temporária (só o dono lê), abre no navegador
-/// padrão, que já chama a janela de impressão, e apaga o arquivo em 60 segundos, quando o formulário
-/// fecha ou na próxima abertura do app, o que vier primeiro.
+/// padrão, que já chama a janela de impressão, e apaga o arquivo em 60 segundos, ao fechar o Orion ou na
+/// próxima abertura do app, o que vier primeiro.
 pub fn print(code: &str, english: Option<bool>) -> Result<(), String> {
     if code.is_empty() || !code.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
         return Err("Código inválido para impressão".into());

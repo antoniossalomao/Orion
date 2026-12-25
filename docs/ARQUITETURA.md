@@ -84,7 +84,7 @@ O alvo está atingido na estrutura: núcleo, API e UI em Rust, um executável, s
 | `orion-onboarding` | Primeiro uso (processo filho `ORION_PRIMEIRO_USO_UI`) | — |
 | `orion-island` | Ilha de desktop (`ORION_ILHA_UI`), HUD da câmera, pílula da voz, barra de voz flutuante e legendas sobre a tela (`ORION_SOBREPOSICAO_UI`) | Foco e DPI no Windows sem aceite |
 | `orion-setup` | Instalador `Orion Setup.exe` em Dioxus, com desinstalação e "O que mudou" | GPU pelo DXGI (Windows) |
-| `orion-sky` | Céu e constelação procedurais | — |
+| `orion-sky` | Ícone do Orion desenhado em código (a constelação animada é o `sky.js` do `orion-ui`) | — |
 | `orion-updater` | Feed minisign + SHA-256, `baixar_release`, `.bak`, rollback (`orion update`) | Falta chave, feed publicado e rollback automático |
 | `orion-deps` | Auditoria das dependências (F26.04): cruza o `Cargo.lock` com a base RustSec local (versão exata, plataforma, caminho de uso real pelo `cargo metadata --offline --filter-platform`, chamada à função afetada), calcula a correção e gera as sugestões da fila de automelhoria; `orion-core/src/dependencias.rs` decide quando roda e guarda o relatório | A etapa de RustSec da varredura da automelhoria usa este relatório (cai no `cargo audit` só sem base local); aceite no Windows pendente |
 | `orion-wasm` | Sandbox de plugins WebAssembly (F19.03): Wasmtime com Component Model e o contrato `wit/orion-plugin.wit`, sem WASI, 64 MB de memória e combustível por chamada; disco e configuração só pelo que foi concedido | Ainda não ligado ao manifesto de plugin, ao diálogo de permissões nem ao agente; aceite no Windows pendente |

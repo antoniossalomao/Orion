@@ -3,7 +3,18 @@ use crate::{estado::Estado, http::*};
 use axum::{extract::State, Json};
 use serde_json::{json, Value};
 
-pub async fn runtime_get(_: Admin, State(st): State<Estado>) -> ApiResult<Json<Value>> {
+#[derive(serde::Deserialize)]
+pub struct RuntimeQ {
+    #[serde(default)]
+    only_saved: bool,
+}
+
+/// Preferências salvas, em uso e o que há neste computador. `?only_saved=true` devolve só as salvas: é o que
+/// serve a quem consulta em laço, porque `availability` procura programas em todas as pastas do `PATH`.
+pub async fn runtime_get(_: Admin, State(st): State<Estado>, axum::extract::Query(q): axum::extract::Query<RuntimeQ>) -> ApiResult<Json<Value>> {
+    if q.only_saved {
+        return Ok(Json(json!({"saved": *st.runtime_preferences.lock()})));
+    }
     Ok(Json(
         json!({"saved":*st.runtime_preferences.lock(), "active":orion_core::runtime_preferences::RuntimePreferences::from_settings(&st.settings),
         // M12: a última rodada da sincronização do vault (ok, quando e o motivo da falha) aparece nas Configurações

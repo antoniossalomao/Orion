@@ -119,7 +119,10 @@ pub fn Web(link: Signal<Link>, en: bool) -> Element {
                 let vivo = *aba.peek() == "vivo" && *ao_vivo.peek();
                 l.call("web_estado", json!({"ao_vivo": vivo})).await.unwrap_or(Value::Null)
             };
-            dados.set(v);
+            // resposta igual não redesenha a página a cada 2 s
+            if *dados.peek() != v {
+                dados.set(v);
+            }
         });
     };
     use_hook(recarregar);

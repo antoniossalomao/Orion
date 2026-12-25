@@ -313,10 +313,6 @@ impl LocalModel {
         }
     }
 
-    pub fn meta_line(&self, lang: Language) -> String {
-        format!("{} · RAM ~{} GB", format_gb(self.size_gb, lang), self.ram_gb)
-    }
-
     /// Texto usado pelo campo de busca (nome, descrição nos dois idiomas, id e categoria).
     pub fn matches(&self, query: &str) -> bool {
         let q = query.trim().to_lowercase();

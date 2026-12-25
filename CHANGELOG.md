@@ -68,6 +68,7 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 
 ### Mudado
 
+- **Orion mais leve parado (F27.03):** o céu, a esfera do início e a constelação da Memória desenham menos quadros quando nada acontece e voltam ao ritmo cheio com voz, mouse ou movimento; sem foco na janela o ritmo cai mais, e a constelação não desenha quando está fora da tela. A barra de voz deixou de procurar o ffmpeg e o edge-tts no computador a cada 2 segundos.
 - **Telegram desligado por enquanto (M3 adiada):** o bot não sobe mais, mesmo com token e IDs salvos, e a janela deixou de mostrar o interruptor do Telegram, a coluna dele nos avisos e os campos do bot no primeiro uso. O código continua no projeto e volta trocando `TELEGRAM_LIGADO` para `true`. Quem já tinha o código do Telegram no login continua recebendo o código na janela.
 - **YAML por uma biblioteca mantida:** o `serde_yaml`, abandonado, foi trocado pelo `serde_norway`, a continuação dele com a mesma API; sai o `unsafe-libyaml` sem manutenção (RUSTSEC-2024-0449). Notas, skills e regras em YAML são lidas como antes.
 - **Documentação refeita:** README novo, com recursos, telas, instalação, arquitetura e roadmap; a pasta `docs/` ganhou índice, guias (instalação, uso, configuração, linha de comando, desenvolvimento), roadmap, decisões (uma ADR por arquivo) e histórico. O `ORION.md` voltou a ser um resumo do estado atual, e a `ARQUITETURA.md` começa pelo que existe hoje.
@@ -104,6 +105,7 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 - **Modo jogo (F25.05):** o lançador aberto (Riot, Battle.net, Heroic) não liga mais o modo jogo, que nesse caso não desligava.
 - **Tarefas na nuvem (F12.15):** tarefa descartada enquanto a lista é atualizada não volta, e a criada nesse meio-tempo não some.
 - **Pesquisa profunda (F21.01):** dossiê longo demais perde o fim do texto, com aviso, e não mais a lista de fontes; tema com barra invertida ou aspas não quebra o cabeçalho da nota.
+- **Folha do código de recuperação não fica para trás:** a página aberta para imprimir ou guardar o código de recuperação voltou a ser apagada quando o Orion fecha, e o que tiver sobrado de uma queda é apagado na próxima abertura. A limpeza tinha parado de rodar com a saída da janela antiga.
 - **Pânico e automelhoria:** o modo pânico agora interrompe e impede a automelhoria também pela pausa obrigatória (F26.03); a leitura do estado do pânico ali esperava outro formato e não via o pânico ligado.
 
 ### Removido

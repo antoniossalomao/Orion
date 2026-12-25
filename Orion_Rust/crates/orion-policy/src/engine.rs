@@ -166,16 +166,6 @@ impl PolicyEngine {
         self
     }
 
-    pub fn with_tools(self, tools: HashMap<String, ToolSpec>) -> Self {
-        *self.tools.write() = tools;
-        self
-    }
-
-    pub fn with_rate_limits(mut self, limites: HashMap<String, (u32, u64)>) -> Self {
-        self.rate = RateLimiter::new(limites, crate::monotonic_clock());
-        self
-    }
-
     pub fn with_audit(mut self, audit: AuditSink) -> Self {
         self.audit = Some(audit);
         self
@@ -183,10 +173,6 @@ impl PolicyEngine {
 
     pub fn spec(&self, name: &str) -> Option<ToolSpec> {
         self.tools.read().get(name).cloned()
-    }
-
-    pub fn tool_names(&self) -> Vec<String> {
-        self.tools.read().keys().cloned().collect()
     }
 
     /// Só o primeiro uso e as Configurações autenticadas publicam esta concessão.
