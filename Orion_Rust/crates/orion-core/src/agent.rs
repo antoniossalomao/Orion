@@ -1364,13 +1364,20 @@ pub fn error_with_guidance(erro: String) -> String {
 /// Junta a revisão ao resultado do commit para o modelo contar ao Antônio (sem trechos de código).
 /// Escrita que fala com a rede: manda texto ao Telegram ou o pedido ao provedor de imagem. A classe é
 /// escrita (roda direto), mas no pânico sai junto com as de rede (REGRAS.md: pânico é corte) (F27.01).
-const ESCRITA_COM_REDE: &[&str] = &["notificar_celular", "gerar_imagem", "criar_rascunho_email", "criar_evento"];
+/// O clima é leitura, mas manda o nome da cidade ao Open-Meteo.
+const COM_REDE: &[&str] = &["notificar_celular", "gerar_imagem", "criar_evento_agenda", "consultar_clima"];
+
+/// Ferramenta de servidor MCP (`servidor__ferramenta`): o servidor é outro programa e pode usar a rede,
+/// mesmo marcado `confiavel` e com classe de leitura no `mcp.json`.
+fn de_servidor_mcp(nome: &str) -> bool {
+    nome.contains("__")
+}
 
 /// Em pânico some tudo que fala com a rede, traz conteúdo de fora ou executa; sem classe também some.
 fn cortada_em_panico(nome: &str, spec: Option<&orion_policy::ToolSpec>) -> bool {
     match spec {
         None => true,
-        Some(s) => s.egress || s.external || ESCRITA_COM_REDE.contains(&nome) || matches!(s.risk, Some(Risk::Exec) | Some(Risk::Destructive) | None),
+        Some(s) => s.egress || s.external || COM_REDE.contains(&nome) || de_servidor_mcp(nome) || matches!(s.risk, Some(Risk::Exec) | Some(Risk::Destructive) | None),
     }
 }
 
@@ -1458,12 +1465,15 @@ mod panico_tests {
     #[test]
     fn panico_corta_escrita_com_rede_e_mantem_a_local() {
         let tools = orion_policy::default_tools();
-        for n in ["notificar_celular", "gerar_imagem", "buscar_url", "executar_comando", "esquecer_fato", "ler_documento"] {
+        for n in ["notificar_celular", "gerar_imagem", "consultar_clima", "buscar_url", "executar_comando", "esquecer_fato", "ler_documento"] {
             assert!(cortada_em_panico(n, tools.get(n)), "{n}");
         }
         for n in ["salvar_memoria", "gerenciar_lembretes", "escrever_arquivo", "listar_fatos", "calcular"] {
             assert!(!cortada_em_panico(n, tools.get(n)), "{n}");
         }
         assert!(cortada_em_panico("desconhecida", None));
+        // servidor MCP marcado como confiável e só leitura não contamina, mas ainda é rede
+        let mcp = orion_policy::ToolSpec::new("notas__buscar", orion_policy::Risk::Read);
+        assert!(cortada_em_panico("notas__buscar", Some(&mcp)));
     }
 }

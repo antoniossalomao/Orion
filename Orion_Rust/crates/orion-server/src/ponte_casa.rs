@@ -441,6 +441,7 @@ pub async fn sincronizar(st: &Estado) -> Vec<OutroPc> {
     for pc in pcs.iter_mut() {
         pc.ultima_vez = Some(agora());
         let resultado: Result<sincronia::Resumo, String> = async {
+            orion_ai::rede::exigir_online("a sincronia entre PCs").map_err(|e| e.to_string())?; // F27.02
             let rede = rede.as_ref().map_err(Clone::clone)?;
             let meu = rede.meu_usuario().ok_or("o Tailscale deste PC está sem conta")?;
             let alvo = rede.outros.iter().find(|a| a.nome.eq_ignore_ascii_case(&pc.nome)).ok_or("esse PC não aparece na sua rede do Tailscale")?;
@@ -803,6 +804,9 @@ pub struct Conexao {
 /// `POST /casa/ha/conectar {url, token}`: testa e guarda o token no cofre; o endereço vai às preferências
 /// pela janela (`home_assistant_url`).
 pub async fn conectar_ha(_: Admin, State(st): State<Estado>, Json(c): Json<Conexao>) -> ApiResult<Json<Value>> {
+    if st.modos.panico() {
+        return Err(ApiError::new(503, "modo pânico"));
+    }
     let token = zeroize::Zeroizing::new(c.token);
     let cliente = home_assistant::Cliente::novo(&c.url, &token).map_err(|e| ApiError::new(422, e))?;
     cliente.testar().await.map_err(|e| ApiError::new(409, e))?;
@@ -821,6 +825,9 @@ pub async fn desconectar_ha(_: Admin, State(st): State<Estado>) -> ApiResult<Jso
 
 /// `POST /casa/ha/testar`: confere a conexão e conta os aparelhos.
 pub async fn testar_ha(_: Admin, State(st): State<Estado>) -> ApiResult<Json<Value>> {
+    if st.modos.panico() {
+        return Err(ApiError::new(503, "modo pânico"));
+    }
     let c = home_assistant::Cliente::do_cofre(&st.settings.home_assistant_url).ok_or_else(|| ApiError::new(409, "o Home Assistant não está conectado"))?;
     let l = c.aparelhos().await.map_err(|e| ApiError::new(409, e))?;
     Ok(Json(json!({"ok": true, "aparelhos": l.len(), "controlaveis": l.iter().filter(|a| a.controlavel()).count()})))

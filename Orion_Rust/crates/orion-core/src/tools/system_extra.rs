@@ -744,7 +744,7 @@ fn rede_tool(panico: Arc<dyn Fn() -> bool + Send + Sync>) -> Tool {
         "Diagnóstico da rede deste computador: placas com IP e tráfego, Wi-Fi (rede e sinal), se a internet responde (Cloudflare e Google, com o tempo em ms) e se o DNS resolve. Os destinos do teste são fixos.",
         json!({"type": "object", "properties": {}}),
         move |_| {
-            let conexao = if panico() { json!({"pulado": "modo pânico ligado: o teste de conexão não sai"}) } else { conexao() };
+            let conexao = if panico() { json!({"pulado": "modo pânico ligado: o teste de conexão não sai"}) } else if orion_ai::rede::offline() { json!({"pulado": "modo offline: o teste de conexão não sai"}) } else { conexao() };
             Ok(json!({"interfaces": interfaces(), "wifi": wifi(), "conexao": conexao}))
         },
     )

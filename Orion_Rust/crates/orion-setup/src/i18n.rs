@@ -93,7 +93,6 @@ pub struct Texts {
     pub s4_wake_missing: &'static str,
     pub s4_wake_hint: &'static str,
     pub s4_opt_taskbar: (&'static str, &'static str),
-    pub s4_opt_crash: (&'static str, &'static str),
     pub s4_footer: &'static str,
     // Etapa 5
     pub s5_eyebrow: &'static str,
@@ -147,7 +146,6 @@ pub const PT_BR: Texts = Texts {
     s4_wake_missing: "Essa pasta não existe. Corrija o caminho ou deixe o campo vazio.",
     s4_wake_hint: "A palavra \"Orion\" já vem ligada e é ouvida só no PC (Whisper local); um modelo validado aqui troca o motor. Desliga em Configurações.",
     s4_opt_taskbar: ("Fixar na barra de tarefas", "O atalho no Menu Iniciar é sempre criado"),
-    s4_opt_crash: ("Enviar relatório de falhas", "Só para a automelhoria do Orion"),
     s4_footer: "Tudo pode ser mudado depois",
     s5_eyebrow: "Instalando",
     s5_title_installing: "Formando a constelação…",
@@ -200,7 +198,6 @@ pub const EN: Texts = Texts {
     s4_wake_missing: "That folder does not exist. Fix the path or leave the field empty.",
     s4_wake_hint: "The \"Orion\" wake word starts on and is heard only on this PC (local Whisper); a validated model here swaps the engine. Turn it off in Settings.",
     s4_opt_taskbar: ("Pin to taskbar", "Start Menu shortcut is always created"),
-    s4_opt_crash: ("Send crash reports", "Only for Orion self-improvement"),
     s4_footer: "Everything can be changed later",
     s5_eyebrow: "Installing",
     s5_title_installing: "Forming the constellation…",

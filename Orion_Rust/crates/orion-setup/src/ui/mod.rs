@@ -395,7 +395,6 @@ fn Step4(st: Signal<SetupState>) -> Element {
             Opt { text: t.s4_opt_autostart, on: c.start_with_windows, toggle: EventHandler::new(move |_| { let v = st.read().choices.start_with_windows; st.write().choices.start_with_windows = !v; }) }
             Opt { text: t.s4_opt_voice, on: c.enable_voice, toggle: EventHandler::new(move |_| { let v = st.read().choices.enable_voice; st.write().choices.enable_voice = !v; }) }
             Opt { text: t.s4_opt_taskbar, on: c.pin_to_taskbar, toggle: EventHandler::new(move |_| { let v = st.read().choices.pin_to_taskbar; st.write().choices.pin_to_taskbar = !v; }) }
-            Opt { text: t.s4_opt_crash, on: c.send_crash_reports, toggle: EventHandler::new(move |_| { let v = st.read().choices.send_crash_reports; st.write().choices.send_crash_reports = !v; }) }
         }
         input { class: "text", r#type: "text", placeholder: "{t.s4_wake_bundle}", value: "{wake}",
             oninput: move |e| st.write().choices.wake_bundle = e.value(),

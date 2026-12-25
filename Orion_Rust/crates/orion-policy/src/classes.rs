@@ -124,8 +124,8 @@ impl ToolSpec {
     }
 }
 
-/// As 55 ferramentas do legado, nos nomes em PT (contrato de function-calling), mais as da
-/// reescrita.
+/// Classes das ferramentas embutidas, nos nomes em PT (contrato de function-calling). Só entra aqui
+/// nome que tem ferramenta: classe sobrando seria permissão pronta para um nome que ninguém revisou.
 pub fn default_tools() -> HashMap<String, ToolSpec> {
     use Risk::*;
     let t = ToolSpec::new;
@@ -139,12 +139,9 @@ pub fn default_tools() -> HashMap<String, ToolSpec> {
         t("achar_arquivos_grandes", Read).read_path("pasta"),
         t("achar_duplicados", Read).read_path("pasta"),
         t("ler_clipboard", Read).external(),
-        t("analisar_clipboard_com_ia", Read).external(),
         t("ler_documento", Read).external().read_path("path"),
-        t("resumir_documento", Read).external(),
         // o áudio vai ao provedor de transcrição: pergunta antes (REGRAS.md: transcrever mídia é comando seu)
         t("transcrever_audio", Read).external().read_path("path").confirm(),
-        t("traduzir_texto", Read),
         // conta por analisador próprio, sem shell nem eval (F25.07)
         t("calcular", Read),
         t("consultar_git", Read).read_path("repo_path").external(),
@@ -159,7 +156,6 @@ pub fn default_tools() -> HashMap<String, ToolSpec> {
         t("listar_processos", Read),
         t("diagnosticar_rede", Read),
         t("informacoes_sistema", Read),
-        t("checar_servicos_orion", Read),
         // a imagem vai ao provedor de visão: pergunta antes (REGRAS.md: tela e imagem só saem do computador com aval)
         t("analisar_imagem", Read).external().read_path("path").confirm(),
         t("ler_texto_imagem", Read).external().read_path("path"),
@@ -167,9 +163,6 @@ pub fn default_tools() -> HashMap<String, ToolSpec> {
         // fica registrado)
         t("onde_vi", Read),
         t("consultar_clima", Read),
-        t("obter_topico_celular", Read),
-        t("status_enxame", Read),
-        t("listar_eventos", Read).external(),
         // leitura de conteúdo externo (fonte de prompt injection)
         t("pesquisar_internet", Read).external(),
         t("pesquisar_com_ia", Read).external(),
@@ -177,8 +170,6 @@ pub fn default_tools() -> HashMap<String, ToolSpec> {
         // navegador guiado (Edge/Chrome local): ler é navegação; agir muda a página e sempre confirma
         t("navegador_ler", Read).external().egress(),
         t("navegador_agir", Write).external().egress().confirm(),
-        t("ler_emails", Read).external(),
-        t("ler_email", Read).external(),
         // escrita (com log)
         t("escrever_arquivo", Write).path("path"),
         t("gerar_documento", Write).path("path"),
@@ -207,8 +198,6 @@ pub fn default_tools() -> HashMap<String, ToolSpec> {
         t("controlar_audio", Write),
         t("ajustar_energia", Write),
         t("timer", Write),
-        t("criar_rascunho_email", Write),
-        t("criar_evento", Write),
         t("gerar_imagem", Write),
         // a captura vira entrada de analisar_imagem; REGRAS.md: captura de tela confirma sempre (F27.01)
         t("capturar_tela", Exec),
@@ -216,11 +205,8 @@ pub fn default_tools() -> HashMap<String, ToolSpec> {
         t("controlar_midia", Write),
         // Spotify do computador: URI em lista fechada; o nome da música é texto de terceiros (F25.04)
         t("spotify", Write).external(),
-        t("backup_memoria", Write),
         t("iniciar_vigilancia_pasta", Write).read_path("pasta"),
         t("parar_vigilancia_pasta", Write),
-        t("criar_enxame", Write),
-        t("consolidar_enxame", Write),
         // execução
         t("executar_comando", Exec).cmd("cmd"),
         t("iniciar_processo_bg", Exec).cmd("comando"),
@@ -232,8 +218,6 @@ pub fn default_tools() -> HashMap<String, ToolSpec> {
         // foto da webcam: confirma sempre (REGRAS.md: a câmera só liga por pedido seu)
         t("ver_camera", Exec).external(),
         t("preparar_imagem_flow", Exec), // abre o navegador; não gera nem baixa (E11.8)
-        t("navegar_web", Exec).external().egress(),
-        t("consultar_especialista", Exec),
         // reescrita (fase 2)
         t("listar_fatos", Read),
         t("esquecer_fato", Destructive),
@@ -255,8 +239,6 @@ pub fn default_rate_limits() -> HashMap<String, (u32, u64)> {
         ("iniciar_processo_bg", (5, 300)),
         ("escrever_arquivo", (30, 60)),
         ("organizar_pasta", (3, 300)),
-        ("consultar_especialista", (3, 600)),
-        ("navegar_web", (10, 300)),
         ("navegador_ler", (60, 300)),
         ("navegador_agir", (30, 300)),
         ("enviar_teclas", (30, 60)),

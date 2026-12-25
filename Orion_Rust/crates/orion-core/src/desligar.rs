@@ -6,11 +6,10 @@
 use crate::downloads::PARCIAIS;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
-fn git(raiz: &Path, args: &[&str]) -> Option<String> {
-    let o = Command::new("git").arg("-C").arg(raiz).args(args).output().ok()?;
-    o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
+/// Git só de leitura: repositório cuja config roda programa é recusado (F27.01).
+fn git(raiz: &Path, args: &[&str]) -> Result<String, String> {
+    crate::git_seguro::ler(raiz, args).map(|o| String::from_utf8_lossy(&o).into_owned())
 }
 
 pub fn conferir_repo(raiz: &Path) -> Value {
@@ -19,8 +18,9 @@ pub fn conferir_repo(raiz: &Path) -> Value {
     if !raiz.join(".git").exists() {
         return json!({"id": id, "ok": true, "texto": format!("{nome}: não é um repositório Git")});
     }
-    let Some(sujo) = git(raiz, &["status", "--porcelain"]) else {
-        return json!({"id": id, "ok": false, "texto": format!("{nome}: não consegui consultar o Git")});
+    let sujo = match git(raiz, &["status", "--porcelain", crate::git_seguro::SEM_ENTRAR_EM_SUBMODULO]) {
+        Ok(s) => s,
+        Err(e) => return json!({"id": id, "ok": false, "texto": format!("{nome}: {e}")}),
     };
     // commits que não estão em nenhum remoto (cobre branch sem upstream também)
     let local = git(raiz, &["log", "--branches", "--not", "--remotes", "--oneline"]).unwrap_or_default();
