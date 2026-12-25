@@ -56,13 +56,13 @@ impl Channel {
         }
     }
 
-    /// Envia o pedido e espera a resposta.
-    pub async fn call(&self, op: &str, arg: Value) -> Result<Value, String> {
+    /// Envia o pedido já (mesmo que ninguém espere o futuro) e devolve a espera pela resposta.
+    pub fn call(&self, op: &str, arg: Value) -> impl std::future::Future<Output = Result<Value, String>> + Send + 'static {
         let (tx, rx) = tokio::sync::oneshot::channel();
         self.request(op, arg, Box::new(move |r| {
             let _ = tx.send(r);
         }));
-        rx.await.map_err(|_| SEM_RESPOSTA.to_string())?
+        async move { rx.await.map_err(|_| SEM_RESPOSTA.to_string())? }
     }
 
     /// Como [`Channel::call`], bloqueando a thread que chama (fora da thread de interface).

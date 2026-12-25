@@ -1487,6 +1487,30 @@ mod tests {
         assert_eq!(hist["messages"].as_array().unwrap().len(), 4, "{hist}");
         assert_eq!(hist["messages"][0]["role"], "user");
 
+        // Parar no meio: volta o que já tinha chegado, a conversa aceita o próximo pedido e o id provisório vale para renomear
+        assert_eq!(h("parar".into(), json!({"conv":real})).await.unwrap(), false, "nada em andamento");
+        let turno = tokio::spawn(h("enviar".into(), json!({"conv":"novo-parar","text":"conte tudo"})));
+        let mut parou = false;
+        for _ in 0..400 {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            if h("parar".into(), json!({"conv":"novo-parar"})).await.unwrap() == true {
+                parou = true;
+                break;
+            }
+        }
+        assert!(parou, "o turno começou e foi interrompido");
+        let r = turno.await.unwrap().unwrap();
+        assert_eq!(r["stopped"], true, "{r}");
+        assert!(!r["text"].as_str().unwrap().contains("Fim da resposta"), "o resto não veio: {r}");
+        let r3 = h("enviar".into(), json!({"conv":"novo-parar","text":"de novo"})).await.unwrap();
+        assert_eq!((r3["stopped"].clone(), r3["conv"].clone()), (json!(false), r["conv"].clone()));
+        h("renomear".into(), json!({"id":"novo-parar","title":"Parada"})).await.unwrap();
+        let convs = h("convs".into(), serde_json::Value::Null).await.unwrap();
+        assert!(convs.as_array().unwrap().iter().any(|c| c["title"] == "Parada"), "{convs}");
+        h("apagar".into(), json!({"id":"novo-parar"})).await.unwrap();
+        let convs = h("convs".into(), serde_json::Value::Null).await.unwrap();
+        assert!(convs.as_array().unwrap().iter().all(|c| c["title"] != "Parada"), "apagar pelo menu tira a conversa de vez: {convs}");
+
         // pedido que exige aprovação: nada é escrito antes de aprovar
         let r = h("enviar".into(), json!({"conv":real,"text":"ESCREVER"})).await.unwrap();
         let ap = r["approval"].clone();

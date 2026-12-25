@@ -80,7 +80,9 @@ impl Janela {
         };
         // F20.06: sugestão de gravar, gravação em andamento e ata (lido no mesmo processo, sem rede)
         let reuniao = self.api.get("/reunioes").await.unwrap_or(Value::Null);
-        json!({"voice":crate::janela_voz::pilula(&self.audio().await),"camera":camera,"camera_light":luz(),"reuniao":reuniao})
+        let audio = self.audio().await;
+        let nivel = crate::janela_voz::nivel(&audio);
+        json!({"voice":crate::janela_voz::pilula(&audio, nivel),"mic":crate::janela_voz::ditado(&audio, nivel),"camera":camera,"camera_light":luz(),"reuniao":reuniao})
     }
 }
 

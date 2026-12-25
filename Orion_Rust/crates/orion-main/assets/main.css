@@ -144,7 +144,8 @@ img.av { object-fit: cover; padding: 0; }
 .go.stop { background: rgba(255,255,255,.1); color: var(--ink); }
 .att { flex: none; width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; color: var(--ink2, #b8c2c4); background: transparent; border: 0; cursor: pointer; }
 .att:hover:not(:disabled) { background: rgba(255,255,255,.06); } .att:disabled { opacity: .3; cursor: default; }
-.att.on { color: var(--danger); background: rgba(240,124,136,.12); }
+/* anel do volume real do microfone (--mic, 0 a 1; overlays.rs) */
+.att.on { color: var(--danger); background: rgba(240,124,136,.12); box-shadow: 0 0 0 calc(var(--mic, 0) * 5px) rgba(240,124,136,.2); transition: box-shadow .12s linear; }
 .chips { width: min(640px, 100%); display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 .chip { display: inline-flex; align-items: center; gap: 4px; max-width: 220px; padding: 3px 4px 3px 10px; border-radius: 999px; font-size: 12px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.08); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chip-x { flex: none; width: 18px; height: 18px; display: grid; place-items: center; border: 0; border-radius: 999px; background: transparent; color: inherit; cursor: pointer; }

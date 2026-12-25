@@ -10,7 +10,9 @@
 //!   `face_cancelar {session}` (aviso; sem sessão cancela a leitura atual).
 //! - `convs` → `[{id,title,day,pinned}]`; `conversa {id}` → `{messages:[{role,text,tools,approval}]}`.
 //! - `enviar {conv,text}` → `{conv,text,tools,approval}` (`conv` é o id real quando a conversa era nova).
-//! - `aprovar {id,allow}` → `null` se negou; se aprovou, a continuação `{text,tools,approval}`.
+//!   Durante o turno chegam avisos `{"ev":"chat_delta","conv","real","text"}`; `parar {conv}` → `true` se
+//!   interrompeu, e a resposta de `enviar` volta com o que já havia e `"stopped":true`.
+//! - `aprovar {id,allow,conv}` → `null` se negou; se aprovou, a continuação `{text,tools,approval}`.
 //! - `cfg_set {key,value}` (aviso) e `cfg_action {name,arg}` → texto do aviso ou `{toast,values,pick}`: Configurações.
 //! - `abrir {page}`, `abrir_nota {path}`, `abrir_projeto {name}`, `fechar` (avisos).
 //! - Terminal ao vivo (F11.02, ver `terminal.rs`): `term_abrir {cols,rows,pasta,confirmado}` → `{id}` ou
@@ -108,7 +110,18 @@ impl Link {
         self.ch.call(op, arg).await
     }
 
-    /// Avisa o principal sem esperar resposta.
+    /// Envia o pedido já e entrega a resposta a `done`, mesmo que a tela que pediu tenha fechado.
+    pub fn act(&self, op: &'static str, arg: Value, done: impl FnOnce(Result<Value, String>) + 'static) {
+        if self.preview {
+            let me = self.clone();
+            dioxus::core::spawn_forever(async move { done(me.sample(op, arg).await) });
+        } else {
+            let reply = self.ch.call(op, arg);
+            dioxus::core::spawn_forever(async move { done(reply.await) });
+        }
+    }
+
+    /// Avisa o principal sem esperar resposta (falha some: para o que muda algo, use [`Self::act`]).
     pub fn notify(&self, op: &str, arg: Value) {
         if self.preview {
             return;
@@ -151,6 +164,7 @@ impl Link {
             }
             "overlay_estado" => match std::env::var("ORION_PREVIEW_OVERLAY").as_deref() {
                 Ok("voz") => json!({"voice":{"status":"speaking","reply":"Claro, vamos começar pelo vault.","level":0.5}}),
+                Ok("ditado") => json!({"voice":null,"camera":null,"mic":{"status":"recording","level":0.6}}),
                 Ok("camera") => {
                     let hand: Vec<Value> = orion_island::model::sample_frame(None, true).hand.unwrap_or_default().iter().map(|p| json!(p)).collect();
                     json!({"camera":{"gesture":"OPEN PALM","frame":{"w":640,"h":480,"face":[0.36,0.2,0.28,0.5],"hand":hand,"cpu":2.0,"accel":"directml","infer_ms":4.0}},

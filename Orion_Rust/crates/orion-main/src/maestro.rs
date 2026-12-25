@@ -336,10 +336,10 @@ struct Cv {
 }
 
 impl Cv {
-    fn notify(&self, op: &str, arg: Value) {
+    fn notify(&self, op: &'static str, arg: Value) {
         let mut touched = self.touched;
         touched.set(Some(std::time::Instant::now()));
-        self.link.peek().notify(op, arg);
+        crate::lista::tell(&self.link.peek(), op, arg);
     }
 
     /// Sem mudança local nos últimos 3 s: a leitura do núcleo pode substituir o canvas.
@@ -625,7 +625,10 @@ pub fn Maestro(link: Signal<Link>, en: bool) -> Element {
         spawn(async move {
             let l = cv.link.peek().clone();
             let preview = l.is_preview();
-            let v = load(l.clone(), "canvas_carregar", sample).await;
+            let v = load(l.clone(), "canvas_carregar", sample).await.unwrap_or_else(|e| {
+                crate::lista::toast(e);
+                Value::Null
+            });
             cv.apply(&v);
             if !preview {
                 cv.measure();
@@ -1069,7 +1072,7 @@ fn ChatBody(cv: Cv, n: Node, busy: bool) -> Element {
                     onmousedown: move |e| e.stop_propagation(),
                     oninput: move |e| { cv.drafts.write().insert(a1.clone(), e.value()); },
                     onkeydown: move |e| { e.stop_propagation(); if e.key() == Key::Enter { cv.send(a2.clone()); } } }
-                button { class: if draft.trim().is_empty() { "mz-send" } else { "mz-send on" }, disabled: draft.trim().is_empty() || busy, onmousedown: move |e| e.stop_propagation(), onclick: move |_| cv.send(a3.clone()), {ic("up")} }
+                button { class: if draft.trim().is_empty() { "mz-send" } else { "mz-send on" }, title: tr(cv.en, "Enviar", "Send"), aria_label: tr(cv.en, "Enviar", "Send"), disabled: draft.trim().is_empty() || busy, onmousedown: move |e| e.stop_propagation(), onclick: move |_| cv.send(a3.clone()), {ic("up")} }
             }
             div { class: "mz-seg-row",
                 div { class: "mz-seg",

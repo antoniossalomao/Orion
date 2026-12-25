@@ -375,6 +375,33 @@ impl Message {
     }
 }
 
+/// Pedido em andamento: a conversa como a janela a conhecia ao enviar e, se era nova, o id real do núcleo.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Turn {
+    pub id: String,
+    pub real: Option<String>,
+}
+
+impl Turn {
+    pub fn new(conv: &str) -> Self {
+        Self { id: conv.to_string(), real: None }
+    }
+
+    /// O turno é da conversa `conv` (por qualquer um dos dois ids)?
+    pub fn is(&self, conv: &str) -> bool {
+        !conv.is_empty() && (self.id == conv || self.real.as_deref() == Some(conv))
+    }
+}
+
+/// Id provisório de uma conversa nova. O núcleo guarda o par provisório → real enquanto está aberto, então
+/// o id não pode se repetir nem depois de apagar conversas ou de reabrir a janela.
+pub fn new_conv_id() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static N: AtomicU64 = AtomicU64::new(0);
+    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    format!("novo-{ms}-{}", N.fetch_add(1, Ordering::Relaxed))
+}
+
 /// Texto do compositor pronto para enviar: sem espaços nas pontas e nunca vazio.
 pub fn sendable(draft: &str) -> Option<String> {
     let t = draft.trim();
@@ -473,6 +500,22 @@ mod tests {
         assert_eq!(nomes, ["Fixadas", "Hoje", "Ontem"]);
         assert_eq!(g[0].1[0].id, "b");
         assert_eq!(g[1].1[0].id, "c");
+    }
+
+    #[test]
+    fn turno_reconhece_a_conversa_pelos_dois_ids() {
+        let mut t = Turn::new("novo-1");
+        assert!(t.is("novo-1") && !t.is("s9") && !t.is(""));
+        t.real = Some("s9".into());
+        assert!(t.is("s9") && t.is("novo-1"));
+        assert!(!Turn::default().is(""), "sem conversa, nada é do turno");
+    }
+
+    #[test]
+    fn conversa_nova_nunca_repete_o_id() {
+        let ids: std::collections::HashSet<String> = (0..50).map(|_| new_conv_id()).collect();
+        assert_eq!(ids.len(), 50);
+        assert!(ids.iter().all(|i| i.starts_with("novo-")), "o núcleo reconhece a conversa nova por este começo");
     }
 
     #[test]

@@ -12,12 +12,75 @@ pub fn tr<'a>(en: bool, pt: &'a str, english: &'a str) -> &'a str {
     }
 }
 
-/// Pede `op` ao núcleo. Na prévia devolve `sample()`; com o principal, a resposta dele (erro vira `Null`).
-pub async fn load(link: Link, op: &str, sample: fn() -> Value) -> Value {
+/// Pede `op` ao núcleo. Na prévia devolve `sample()`; com o principal, a resposta dele. O erro volta para a
+/// página dizer que não carregou, em vez de parecer uma lista vazia.
+pub async fn load(link: Link, op: &str, sample: fn() -> Value) -> Result<Value, String> {
     if link.is_preview() {
-        return sample();
+        return Ok(sample());
     }
-    link.call(op, json!({})).await.unwrap_or(Value::Null)
+    link.call(op, json!({})).await
+}
+
+/// Aviso curto no rodapé da janela (um por vez); `ui::layers` desenha.
+pub static TOAST: GlobalSignal<Option<String>> = Signal::global(|| None);
+const TOAST_MS: u64 = 3200;
+
+/// Mostra `msg` no rodapé da janela por alguns segundos.
+pub fn toast(msg: impl Into<String>) {
+    let msg = msg.into();
+    *TOAST.write() = Some(msg.clone());
+    dioxus::core::spawn_forever(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(TOAST_MS)).await;
+        if TOAST.peek().as_deref() == Some(msg.as_str()) {
+            *TOAST.write() = None;
+        }
+    });
+}
+
+/// Pede uma mudança que a tela já mostrou como feita: se o núcleo recusar, `undo` volta a tela e o motivo aparece.
+pub fn act(link: &Link, op: &'static str, arg: Value, undo: impl FnOnce() + 'static) {
+    link.act(op, arg, move |r| {
+        if let Err(e) = r {
+            undo();
+            toast(e);
+        }
+    });
+}
+
+/// Lê algo do núcleo para a tela. Falha mostra o motivo e devolve `None`: quem chama mantém o que já mostrava.
+pub async fn ask(link: &Link, op: &str, arg: Value) -> Option<Value> {
+    link.call(op, arg).await.map_err(toast).ok()
+}
+
+/// Pede algo que só tem o que mostrar quando falha ou quando o núcleo manda um `aviso`.
+pub fn tell(link: &Link, op: &'static str, arg: Value) {
+    link.act(op, arg, |r| match r {
+        Ok(v) => {
+            if let Some(a) = v["aviso"].as_str().filter(|a| !a.is_empty()) {
+                toast(a);
+            }
+        }
+        Err(e) => toast(e),
+    });
+}
+
+/// Devolve à lista o item que saiu da posição `i` (a lista pode ter mudado, ou a tela já ter fechado).
+pub fn put_back<T: 'static>(mut list: Signal<Vec<T>>, i: usize, item: T) {
+    if let Ok(mut l) = list.try_write() {
+        let i = i.min(l.len());
+        l.insert(i, item);
+    }
+}
+
+/// Tira da lista o primeiro item que casa; devolve onde ele estava.
+pub fn take<T: 'static>(mut list: Signal<Vec<T>>, is: impl Fn(&T) -> bool) -> Option<(usize, T)> {
+    let i = list.peek().iter().position(is)?;
+    Some((i, list.write().remove(i)))
+}
+
+/// Linha de "não carregou" das páginas de lista, com o motivo.
+pub fn failed(en: bool, e: &str) -> Element {
+    rsx! { p { class: "pg-none", role: "alert", {tr(en, "Não consegui carregar:", "I couldn't load this:")} " {e}" } }
 }
 
 pub fn s(v: &Value, k: &str) -> String {

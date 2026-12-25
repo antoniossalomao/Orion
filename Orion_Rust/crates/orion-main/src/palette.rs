@@ -72,7 +72,7 @@ pub fn items(query: &str, convs: &[Conv], notes: &[NoteHit], en: bool) -> Vec<It
     let mut out = vec![];
     if !only_actions {
         for c in convs.iter().filter(|c| q.is_empty() || c.title.to_lowercase().contains(&q)).take(MAX_CONVS) {
-            out.push(Item { icon: "chat", title: c.title.clone(), group: format!("{} · {}", if en { "Chat" } else { "Conversa" }, c.day), pick: Pick::Conv { id: c.id.clone(), title: c.title.clone() } });
+            out.push(Item { icon: "chat", title: crate::ui::conv_title(en, &c.title), group: format!("{} · {}", if en { "Chat" } else { "Conversa" }, crate::ui::day_label(en, &c.day)), pick: Pick::Conv { id: c.id.clone(), title: c.title.clone() } });
         }
         if !q.is_empty() {
             for n in notes.iter().take(MAX_NOTES) {
@@ -178,6 +178,41 @@ pub fn capture_line(kind: CapKind, text: &str, date: &str) -> Option<String> {
     })
 }
 
+// ---------- ditado ----------
+
+/// Botão de microfone: desligado, gravando ou transcrevendo o que foi gravado.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Mic {
+    #[default]
+    Off,
+    On,
+    Transcribing,
+}
+
+/// O que a janela faz quando o ditado que ela começou acaba sem o clique dela.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DictationEnd {
+    /// Ainda gravando (ou nada a fazer).
+    Going,
+    /// Acabou no tempo máximo ou com erro: busca o texto (ou o motivo).
+    Fetch,
+    /// Alguém cancelou (barra flutuante, ilha, pânico): só solta o botão.
+    Release,
+}
+
+/// `seen` diz se esta gravação já foi vista ativa: o estado que chega logo depois do clique ainda pode ser
+/// o do ditado anterior.
+pub fn dictation_end(mic: Mic, seen: bool, status: &str) -> DictationEnd {
+    if mic != Mic::On || !seen {
+        return DictationEnd::Going;
+    }
+    match status {
+        "starting" | "recording" => DictationEnd::Going,
+        "transcribing" | "done" | "error" => DictationEnd::Fetch,
+        _ => DictationEnd::Release,
+    }
+}
+
 // ---------- atalhos ----------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -185,15 +220,17 @@ pub enum Shortcut {
     Palette,
     QuickCapture,
     Mini,
+    Settings,
 }
 
-/// Atalhos dentro da janela: Ctrl K, Ctrl Alt O e Ctrl Alt Espaço (os globais continuam no principal).
+/// Atalhos dentro da janela: Ctrl K, Ctrl vírgula, Ctrl Alt O e Ctrl Alt Espaço (os globais continuam no principal).
 pub fn shortcut(ctrl: bool, alt: bool, shift: bool, key: &str) -> Option<Shortcut> {
     if !ctrl || shift {
         return None;
     }
     match (alt, key.to_lowercase().as_str()) {
         (false, "k") => Some(Shortcut::Palette),
+        (false, ",") => Some(Shortcut::Settings),
         (true, "o") => Some(Shortcut::QuickCapture),
         (true, " ") => Some(Shortcut::Mini),
         _ => None,
@@ -203,6 +240,20 @@ pub fn shortcut(ctrl: bool, alt: bool, shift: bool, key: &str) -> Option<Shortcu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ditado_que_acaba_sozinho_solta_o_botao() {
+        use DictationEnd::*;
+        assert_eq!(dictation_end(Mic::On, true, "recording"), Going);
+        assert_eq!(dictation_end(Mic::On, false, "done"), Going, "ainda é o estado do ditado anterior");
+        assert_eq!(dictation_end(Mic::On, true, "transcribing"), Fetch, "tempo máximo: o texto está vindo");
+        assert_eq!(dictation_end(Mic::On, true, "error"), Fetch, "o motivo aparece");
+        assert_eq!(dictation_end(Mic::On, true, "stopped"), Release);
+        assert_eq!(dictation_end(Mic::On, true, ""), Release);
+        assert_eq!(dictation_end(Mic::Transcribing, true, "done"), Going, "o clique já está buscando");
+        assert_eq!(dictation_end(Mic::Off, true, "done"), Going);
+    }
+
     use serde_json::json;
 
     fn conv(id: &str, title: &str) -> Conv {
@@ -283,6 +334,7 @@ mod tests {
         assert_eq!(shortcut(true, false, false, "K"), Some(Shortcut::Palette));
         assert_eq!(shortcut(true, true, false, "o"), Some(Shortcut::QuickCapture));
         assert_eq!(shortcut(true, true, false, " "), Some(Shortcut::Mini));
+        assert_eq!(shortcut(true, false, false, ","), Some(Shortcut::Settings));
         assert_eq!(shortcut(false, false, false, "k"), None);
         assert_eq!(shortcut(true, false, true, "k"), None);
     }

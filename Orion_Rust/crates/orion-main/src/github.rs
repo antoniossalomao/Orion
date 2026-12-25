@@ -299,7 +299,7 @@ pub fn GithubTab(link: Link, en: bool, active: Signal<Option<String>>) -> Elemen
     let l_abrir = link.clone();
     let abrir = use_callback(move |url: String| {
         if !url.is_empty() {
-            l_abrir.notify("github_abrir", json!({"url":url}));
+            crate::lista::tell(&l_abrir, "github_abrir", json!({"url":url}));
         }
     });
 
@@ -385,7 +385,9 @@ pub fn GithubTab(link: Link, en: bool, active: Signal<Option<String>>) -> Elemen
                                     {
                                         let u = c.url.clone();
                                         rsx! {
-                                            div { key: "{i}", class: if c.url.is_empty() { "ghc" } else { "ghc link" }, onclick: move |_| abrir.call(u.clone()),
+                                            div { key: "{i}", class: if c.url.is_empty() { "ghc" } else { "ghc link" }, role: if c.url.is_empty() { None } else { Some("link") }, tabindex: if c.url.is_empty() { None } else { Some("0") },
+                                                onkeydown: { let u = u.clone(); move |e: KeyboardEvent| if e.key() == Key::Enter && !u.is_empty() { abrir.call(u.clone()) } },
+                                                onclick: move |_| if !u.is_empty() { abrir.call(u.clone()) },
                                                 span { class: "ghdot {c.estado}" } span { class: "nm", "{c.nome}" }
                                             }
                                         }
@@ -480,7 +482,7 @@ pub fn GithubTab(link: Link, en: bool, active: Signal<Option<String>>) -> Elemen
                         {
                             let n = p.n;
                             rsx! {
-                                div { key: "{p.n}", class: if Some(p.n) == atual { "ghpr cur" } else { "ghpr" }, onclick: move |_| aberto.set(Some(n)),
+                                div { key: "{p.n}", class: if Some(p.n) == atual { "ghpr cur" } else { "ghpr" }, role: "button", tabindex: "0", onkeydown: move |e| if e.key() == Key::Enter { aberto.set(Some(n)) }, onclick: move |_| aberto.set(Some(n)),
                                     div { class: "ghprt", span { class: "num", "#{p.n}" } span { class: "tt", "{p.titulo}" } }
                                     div { class: "gh",
                                         Pill { estado: p.ci.clone(), en }
