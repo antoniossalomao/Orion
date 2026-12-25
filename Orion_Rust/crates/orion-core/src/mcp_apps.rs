@@ -3,8 +3,9 @@
 //! Quando o agente chama uma ferramenta MCP que anuncia `_meta.ui.resourceUri`, o Orion lê o recurso
 //! `ui://` do mesmo servidor, confere o HTML (`orion_mcp::apps::extrair_html`) e guarda aqui uma
 //! instância: documento isolado, argumentos e resultado. O resultado que vai ao modelo ganha só o id
-//! (`app_mcp`), e o chat mostra a interface pelo id. Nada é gravado em disco; as últimas
-//! [`MAX_INSTANCIAS`] ficam na memória enquanto o Orion está aberto.
+//! (`app_mcp`), e o chat mostra a interface pelo id. As últimas [`MAX_INSTANCIAS`] ficam na memória; a
+//! que apareceu numa conversa também é guardada no banco ([`arquivar`]) para voltar com o histórico, e
+//! sai com a conversa.
 //!
 //! A interface roda isolada e sem rede, e o que ela pede passa por [`orion_mcp::apps::interpretar`]
 //! e pela política (REGRAS.md: conteúdo externo é dado, não instrução).
@@ -13,21 +14,30 @@ use orion_mcp::apps::{documento_seguro, extrair_html, resultado_para_app, UiFerr
 use orion_mcp::{CallResult, McpClient};
 use parking_lot::Mutex;
 use regex::Regex;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::VecDeque;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
+use orion_store::Store;
+
 /// Interfaces guardadas ao mesmo tempo; a mais antiga sai primeiro.
 pub const MAX_INSTANCIAS: usize = 32;
 /// Chave do resultado da ferramenta que leva o id da interface.
 pub const CHAVE: &str = "app_mcp";
+/// Interfaces guardadas no banco, somando todas as conversas; a mais antiga sai primeiro.
+pub const MAX_ARQUIVADAS: usize = 60;
+/// Interface maior que isto (documento, argumentos e resultado) não é guardada: some ao fechar o Orion.
+const MAX_ARQUIVO: usize = 2 * 1024 * 1024;
+/// Chave no banco: `mcp_app:<conversa>:<ms com 14 dígitos>:<id>`. `Store::delete_session` apaga pelo começo.
+const PREFIXO: &str = "mcp_app:";
 const LEITURA: Duration = Duration::from_secs(20);
 
 static ID_NO_RESULTADO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""app_mcp":\{"id":"([a-f0-9]{32})""#).unwrap());
 
 /// De onde veio a ferramenta: um servidor do `mcp.json` ou uma conexão revisada (Conectores).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Origem {
     McpJson { servidor: String },
     Conexao { id: String },
@@ -42,7 +52,7 @@ impl Origem {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Instancia {
     pub id: String,
     pub origem: Origem,
@@ -83,7 +93,7 @@ pub struct Apps {
     lista: Mutex<VecDeque<Arc<Instancia>>>,
 }
 
-/// Registro único do processo (as interfaces só existem enquanto o Orion está aberto).
+/// Registro único do processo.
 pub static APPS: LazyLock<Apps> = LazyLock::new(Apps::default);
 
 impl Apps {
@@ -108,6 +118,46 @@ impl Apps {
     pub fn is_empty(&self) -> bool {
         self.lista.lock().is_empty()
     }
+}
+
+/// Chaves guardadas (sem o prefixo do banco), da mais antiga para a mais nova.
+fn chaves(m: &Store) -> Vec<String> {
+    let Ok(linhas) = m.query("SELECT key FROM meta WHERE key LIKE 'valor:mcp\\_app:%' ESCAPE '\\'", &[]) else { return vec![] };
+    let mut k: Vec<String> = linhas.iter().filter_map(|l| l.get("key")?.as_str()?.strip_prefix("valor:").map(String::from)).collect();
+    // `<conversa>:<ms>:<id>`: a ordem é a do instante, não a da conversa
+    k.sort_by(|a, b| a.rsplit(':').nth(1).cmp(&b.rsplit(':').nth(1)));
+    k
+}
+
+/// Guarda a interface com a conversa em que apareceu. Falha aqui só tira a interface do histórico.
+pub fn arquivar(m: &Store, sessao: &str, id: &str) {
+    let Some(i) = APPS.obter(id).filter(|_| !sessao.is_empty()) else { return };
+    let Ok(texto) = serde_json::to_string(&*i) else { return };
+    if texto.len() > MAX_ARQUIVO {
+        tracing::info!("interface de MCP App grande demais para o histórico ({} bytes)", texto.len());
+        return;
+    }
+    if let Err(e) = m.meta_set(&format!("{PREFIXO}{sessao}:{:014}:{id}", (m.now() * 1000.0) as u64), Some(&texto)) {
+        tracing::warn!("não guardei a interface de MCP App: {e}");
+        return;
+    }
+    let k = chaves(m);
+    for velha in k.iter().take(k.len().saturating_sub(MAX_ARQUIVADAS)) {
+        let _ = m.meta_set(velha, None);
+    }
+}
+
+/// A interface pelo id: da memória ou do banco. A que vem do banco ganha de novo a política de conteúdo
+/// desta versão (duas políticas somam restrição, nunca afrouxam).
+pub fn obter(m: &Store, id: &str) -> Option<Arc<Instancia>> {
+    if let Some(i) = APPS.obter(id) {
+        return Some(i);
+    }
+    let fim = format!(":{id}");
+    let chave = chaves(m).into_iter().find(|k| k.ends_with(&fim))?;
+    let mut i: Instancia = serde_json::from_str(&m.meta_get(&chave)?).ok().filter(|i: &Instancia| i.id == id)?;
+    i.documento = documento_seguro(&i.documento);
+    Some(APPS.guardar(i))
 }
 
 /// Lê o recurso `ui://` no mesmo servidor e monta a instância. Falha aqui não derruba a ferramenta:
@@ -194,6 +244,43 @@ mod tests {
         assert!(p["documento"].as_str().unwrap().starts_with("<!DOCTYPE html><meta http-equiv=\"Content-Security-Policy\""));
         assert_eq!(p["servidor"], "github");
         assert!(p.get("command").is_none() && p.get("url").is_none());
+    }
+
+    #[test]
+    fn a_interface_volta_com_a_conversa_e_sai_com_ela() {
+        let m = Store::open(":memory:").unwrap();
+        let s = m.new_session("local", None, None).unwrap();
+        let id = "cccccccccccccccccccccccccccccccc";
+        // só no banco: grava direto, como se o Orion tivesse sido reaberto
+        let mut i = inst(id, "mcp_painel");
+        i.documento = "<p>sem política</p>".into();
+        m.meta_set(&format!("{PREFIXO}{}:{:014}:{id}", s.id, 5), Some(&serde_json::to_string(&i).unwrap())).unwrap();
+        let v = obter(&m, id).expect("volta do banco");
+        assert_eq!(v.ferramenta, "painel");
+        assert!(v.documento.starts_with("<!DOCTYPE html><meta http-equiv=\"Content-Security-Policy\""), "a política volta na frente");
+        assert!(obter(&m, "dddddddddddddddddddddddddddddddd").is_none());
+
+        APPS.guardar(inst("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "mcp_painel"));
+        arquivar(&m, &s.id, "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee");
+        arquivar(&m, "outra", "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee");
+        assert_eq!(chaves(&m).len(), 3);
+        m.archive_session(&s.id).unwrap();
+        m.delete_session("local", &s.id).unwrap();
+        assert_eq!(chaves(&m).len(), 1, "só a da outra conversa ficou");
+    }
+
+    #[test]
+    fn o_banco_guarda_as_mais_novas() {
+        let m = Store::open(":memory:").unwrap();
+        for n in 0..MAX_ARQUIVADAS + 3 {
+            m.meta_set(&format!("{PREFIXO}s{}:{n:014}:{n:032x}", n % 7), Some("{}")).unwrap();
+        }
+        APPS.guardar(inst("ffffffffffffffffffffffffffffffff", "x"));
+        arquivar(&m, "s", "ffffffffffffffffffffffffffffffff");
+        let k = chaves(&m);
+        assert_eq!(k.len(), MAX_ARQUIVADAS);
+        assert!(k[0].ends_with(&format!("{:032x}", 4)), "{}", k[0]);
+        assert!(k.last().unwrap().ends_with("ffff"));
     }
 
     #[test]

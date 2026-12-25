@@ -26,7 +26,7 @@ use std::time::Duration;
 #[path = "layers.rs"]
 mod layers;
 
-const CSS: &str = include_str!("../assets/main.css");
+pub(crate) const CSS: &str = include_str!("../assets/main.css");
 /// Estilos das páginas Segundo plano, Conhecimento, Arquivadas e Maestro (classes `pg-`, `bg-`, `cn-`, `mz-`).
 const CSS_FUNDO: &str = include_str!("../assets/fundo.css");
 pub const WINDOW_W: f64 = 1440.0;

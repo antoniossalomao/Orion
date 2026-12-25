@@ -55,7 +55,7 @@ impl Janela {
                 Err(e) => Err(e),
             },
             "mcp_app_rpc" => match id_app(arg) {
-                Ok(id) => self.api.post(&format!("/mcp/apps/{id}/rpc"), json!({"method": s(arg, "method"), "params": arg["params"], "en": arg["en"].as_bool().unwrap_or(false)})).await,
+                Ok(id) => self.api.post(&format!("/mcp/apps/{id}/rpc"), json!({"method": s(arg, "method"), "params": arg["params"], "en": arg["en"].as_bool().unwrap_or(false), "cheia": arg["cheia"].as_bool().unwrap_or(false)})).await,
                 Err(e) => Err(e),
             },
             "terminal" => self.terminal(s(arg, "cmd"), arg["confirmed"].as_bool().unwrap_or(false)).await,
