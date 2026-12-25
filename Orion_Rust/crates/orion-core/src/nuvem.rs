@@ -200,13 +200,21 @@ impl Nuvem {
                 if let Ok(Some(s)) = self.rodar(&argv, &self.pasta).await {
                     if s.code == Some(0) {
                         if let Ok(j) = serde_json::from_str::<Value>(s.texto.trim()) {
-                            atualizar_codex(&mut v, &j);
-                            self.gravar(&v);
+                            v = self.aplicar_estados(&j);
                         }
                     }
                 }
             }
         }
+        v
+    }
+
+    /// Grava os estados que a CLI devolveu e devolve a lista atual. Relê a lista: a CLI leva segundos,
+    /// e gravar a de antes traria de volta a tarefa descartada e apagaria a criada nesse meio-tempo.
+    fn aplicar_estados(&self, j: &Value) -> Vec<TarefaNuvem> {
+        let mut v = self.carregar();
+        atualizar_codex(&mut v, j);
+        self.gravar(&v);
         v
     }
 
@@ -308,6 +316,21 @@ mod tests {
     fn so_aceita_claude_e_codex() {
         assert_eq!(servico_valido(" Claude "), Some("claude"));
         assert_eq!(servico_valido("gemini"), None);
+    }
+
+    #[test]
+    fn tarefa_descartada_durante_a_consulta_nao_volta() {
+        let n = Nuvem::new(Arc::new(Store::open(":memory:").unwrap()), PathBuf::from("."), String::new(), 5.0);
+        let t = |id: &str| TarefaNuvem { id: id.into(), servico: "codex".into(), titulo: "x".into(), url: String::new(), estado: "enviada".into(), criada: 0.0, pasta: ".".into() };
+        n.gravar(&[t("task_e_1"), t("task_e_2")]);
+        // enquanto a CLI responde, você descarta uma tarefa e cria outra
+        n.descartar("task_e_1").unwrap();
+        let mut v = n.carregar();
+        v.insert(0, t("task_e_3"));
+        n.gravar(&v);
+        let depois = n.aplicar_estados(&json!({"tasks": [{"id": "task_e_2", "status": "READY"}]}));
+        assert_eq!(depois.iter().map(|t| (t.id.as_str(), t.estado.as_str())).collect::<Vec<_>>(), vec![("task_e_3", "enviada"), ("task_e_2", "ready")]);
+        assert_eq!(n.carregar(), depois);
     }
 
     #[test]
