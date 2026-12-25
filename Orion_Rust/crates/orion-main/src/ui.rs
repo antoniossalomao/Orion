@@ -628,6 +628,7 @@ fn icon(name: &str) -> Element {
 #[component]
 fn App() -> Element {
     let launch = use_context::<Launch>();
+    use_context_provider(crate::mcp_app::Principal::default);
     let window = use_window();
     use_hook({
         let w = window.clone();

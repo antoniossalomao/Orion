@@ -14,12 +14,12 @@
 //! (REGRAS.md: conteúdo externo é dado, não instrução.)
 
 use crate::link::Link;
-use dioxus::desktop::tao::event::Event;
-use dioxus::desktop::tao::window::{Icon, WindowId};
-use dioxus::desktop::{use_wry_event_handler, window, Config, LogicalSize, WindowBuilder, WindowEvent};
+use dioxus::desktop::tao::window::Icon;
+use dioxus::desktop::{window, Config, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
 use serde_json::{json, Value};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
+use tokio::sync::watch;
 
 fn tr(en: bool, pt: &'static str, english: &'static str) -> &'static str {
     if en { english } else { pt }
@@ -138,7 +138,18 @@ struct Separada {
     en: bool,
     id: String,
     rascunho: UnboundedSender<String>,
-    principal: WindowId,
+    principal: watch::Receiver<()>,
+}
+
+/// Vive na raiz da janela principal. Quando ela fecha, a raiz cai, este lado do canal some e cada janela
+/// separada fecha também.
+#[derive(Clone)]
+pub struct Principal(std::rc::Rc<watch::Sender<()>>);
+
+impl Default for Principal {
+    fn default() -> Self {
+        Self(std::rc::Rc::new(watch::channel(()).0))
+    }
 }
 
 fn abrir_janela(s: Separada, titulo: &str) {
@@ -160,19 +171,18 @@ fn abrir_janela(s: Separada, titulo: &str) {
 fn JanelaSeparada() -> Element {
     let s = use_context::<Separada>();
     let link = use_signal(|| s.link.clone());
-    let (w, principal) = (window(), s.principal);
+    let w = window();
     // sem a janela principal não há núcleo para responder: fecha junto
-    let w_fim = w.clone();
-    use_wry_event_handler(move |event, _| {
-        if let Event::WindowEvent { window_id, event: WindowEvent::CloseRequested | WindowEvent::Destroyed, .. } = event {
-            if *window_id == principal {
-                w_fim.close();
-            }
-        }
+    let mut principal = s.principal.clone();
+    use_hook(|| {
+        spawn(async move {
+            while principal.changed().await.is_ok() {}
+            window().close();
+        })
     });
     rsx! {
         div { class: "mcpapp-w",
-            orion_ui::TitleBar { title: "Orion".to_string(), version: String::new(), maximizable: true, on_close: move |_| w.close() }
+            orion_ui::TitleBar { title: "Orion".to_string(), version: env!("CARGO_PKG_VERSION").to_string(), maximizable: true, on_close: move |_| w.close() }
             Painel { link, en: s.en, id: s.id.clone(), rascunho: Rascunho::Conversa(s.rascunho.clone()), separada: true }
         }
     }
@@ -192,9 +202,10 @@ pub fn McpApp(link: Signal<Link>, en: bool, draft: Signal<String>, id: String) -
         tx
     });
     let id_janela = id.clone();
+    let principal = use_context::<Principal>();
     rsx! {
         Painel { link, en, id, rascunho: Rascunho::Campo(draft), separada: false,
-            on_separar: move |titulo: String| abrir_janela(Separada { link: link.peek().clone(), en, id: id_janela.clone(), rascunho: canal.clone(), principal: window().id() }, &titulo) }
+            on_separar: move |titulo: String| abrir_janela(Separada { link: link.peek().clone(), en, id: id_janela.clone(), rascunho: canal.clone(), principal: principal.0.subscribe() }, &titulo) }
     }
 }
 

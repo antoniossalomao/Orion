@@ -208,6 +208,7 @@ img.av { object-fit: cover; padding: 0; }
 
 /* ---- F19.04: interface de MCP App. Moldura sóbria no fundo preto; o conteúdo é do servidor, isolado ---- */
 .mcpapp { margin-top: 12px; border: 1px solid rgba(255,255,255,.08); border-radius: 12px; background: #0c0d0f; overflow: hidden; animation: o-rise .3s var(--ease-out, var(--ease)) both; }
+.mcpapp:focus { outline: none; }
 .mcpapp.sem-borda { border-color: transparent; background: transparent; }
 .mcpapp-h { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 8px 12px; border-bottom: 1px solid rgba(255,255,255,.06); }
 .mcpapp.sem-borda .mcpapp-h { border-bottom-color: transparent; padding-left: 0; padding-right: 0; }
