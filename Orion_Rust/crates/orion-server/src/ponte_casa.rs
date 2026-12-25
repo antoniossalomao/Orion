@@ -427,6 +427,11 @@ pub async fn sincronizar(st: &Estado) -> Vec<OutroPc> {
     if pcs.is_empty() {
         return pcs;
     }
+    // F27.02: no modo offline nada sai do computador, nem pelo botão "sincronizar agora"
+    if let Err(e) = orion_ai::rede::exigir_online("a sincronia entre PCs") {
+        pcs.iter_mut().for_each(|pc| pc.erro = Some(e.to_string()));
+        return pcs;
+    }
     let rede = tokio::task::spawn_blocking(tailscale::status).await.unwrap_or_else(|_| Err("falha interna".into()));
     let http = reqwest::Client::builder().timeout(Duration::from_secs(20)).redirect(reqwest::redirect::Policy::none()).no_proxy().build();
     for pc in pcs.iter_mut() {

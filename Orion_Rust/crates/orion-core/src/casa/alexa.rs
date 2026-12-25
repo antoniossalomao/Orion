@@ -89,6 +89,7 @@ impl Certificados {
         if !url_do_certificado_valida(endereco) {
             return Err("endereço do certificado recusado".into());
         }
+        orion_ai::rede::exigir_url(endereco).map_err(|e| e.to_string())?; // F27.02
         if let Some((quando, pem)) = self.cache.lock().get(endereco) {
             if agora - quando < CACHE_S {
                 return Ok(pem.clone());
