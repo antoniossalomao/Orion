@@ -458,7 +458,9 @@ pub async fn sincronizar(st: &Estado) -> Vec<OutroPc> {
             let fatos: Vec<sincronia::FatoSync> = serde_json::from_value(v["fatos"].clone()).map_err(|_| "resposta inválida do outro PC")?;
             let memoria = st.memory.clone();
             let nome = alvo.nome.clone();
-            tokio::task::spawn_blocking(move || sincronia::importar(&memoria, &nome, &fatos)).await.map_err(|_| "falha interna".to_string())
+            // sem cursor é a primeira busca: o que já foi daqui volta (reinstalação)
+            let eu = rede.eu.as_ref().map(|e| e.nome.clone()).filter(|n| pc.ate > 0.0 && !n.is_empty());
+            tokio::task::spawn_blocking(move || sincronia::importar(&memoria, &nome, eu.as_deref(), &fatos)).await.map_err(|_| "falha interna".to_string())
         }
         .await;
         match resultado {
