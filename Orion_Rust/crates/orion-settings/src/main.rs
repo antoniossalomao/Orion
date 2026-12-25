@@ -1,5 +1,5 @@
 //! `orion-settings`: abre as Configurações sozinhas, com dados de exemplo, para ver e capturar as telas.
-//! Uso: `orion-settings [--page=geral|conta|privacidade|modelos|uso|memoria|conectores|voz|sistema]`.
+//! Uso: `orion-settings [--en] [--page=geral|conta|privacidade|modelos|uso|memoria|conectores|voz|sistema]`.
 //! Com a variável `ORION_CONFIGURACOES_UI` definida, é o filho do `orion.exe` e fala com ele por stdin/stdout.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -9,9 +9,10 @@ use serde_json::json;
 
 fn main() {
     let page = std::env::args().find_map(|a| a.strip_prefix("--page=").map(str::to_string));
+    let en = std::env::args().any(|a| a == "--en");
     if std::env::var_os(orion_settings::CHILD_ENV).is_some() {
         match Link::connect() {
-            Ok((link, init)) => run(Launch { init, link, page }),
+            Ok((link, init)) => run(Launch { init, link, page, en }),
             Err(e) => eprintln!("orion-settings: {e}"),
         }
         return;
@@ -50,5 +51,5 @@ fn main() {
         "sys.atualizacao":[{"title":"Atualizações","desc":"Baixa do GitHub Releases em segundo plano e instala ao fechar","badge":"versão 0.1.0","tone":"plain"}],
         "sys.backup":[{"title":"Backup automático","desc":"Banco e configurações, criptografados","badge":"11/12, 03:00","tone":"ok"}]
     }});
-    run(Launch { init, link: Link::preview(), page });
+    run(Launch { init, link: Link::preview(), page, en });
 }

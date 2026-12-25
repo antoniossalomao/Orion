@@ -96,7 +96,7 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 - **Rotinas:** o formulário "Nova rotina", que sempre dava erro, deu lugar a "Abrir pasta das rotinas" com um exemplo para copiar. A lista mostra o horário de cada uma, o erro de um arquivo inválido e o motivo quando "Rodar agora" não conclui
 - **Botões sem efeito:** Nova tarefa abre uma conversa com `/tarefa`; Privacidade e Atalhos do menu da conta abrem a página certa; Ctrl+vírgula abre as Configurações; saíram o cartão do GitHub sem ação na aba Arquivos e a promessa de citar nota com `@` no Início
 - **Texto que se perdia:** fechar o editor com texto não salvo pede confirmação, e o Diário, a Pesquisa profunda e os Monitores guardam o que você escreveu quando o núcleo recusa. Esquecer um fato pede confirmação
-- **Inglês e teclado:** Início e Memória seguem o idioma da janela; Face ID, a árvore de arquivos e as listas do GitHub funcionam pelo teclado
+- **Inglês e teclado:** Início, Memória e as Configurações inteiras (com a busca) seguem o idioma da janela; Face ID, a árvore de arquivos e as listas do GitHub funcionam pelo teclado
 - **Pânico e automelhoria:** o modo pânico agora interrompe e impede a automelhoria também pela pausa obrigatória (F26.03); a leitura do estado do pânico ali esperava outro formato e não via o pânico ligado.
 
 ### Removido

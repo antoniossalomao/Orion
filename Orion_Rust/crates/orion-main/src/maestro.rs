@@ -202,10 +202,20 @@ fn state_label(en: bool, st: &str) -> &'static str {
     }
 }
 
+/// Esforço da tarefa; o núcleo guarda `baixo`, `medio` e `alto`.
+fn effort_label(en: bool, effort: &str) -> &str {
+    match effort {
+        "baixo" => tr(en, "baixo", "low"),
+        "medio" => tr(en, "médio", "medium"),
+        "alto" => tr(en, "alto", "high"),
+        other => other,
+    }
+}
+
 fn label_of(en: bool, n: &Node) -> String {
     match n.kind.as_str() {
         "chat" => format!("{} · {}", tr(en, "Chat", "Chat"), agent_label(n)),
-        "tarefa" => format!("{} · {}", n.agent, n.effort),
+        "tarefa" => format!("{} · {}", n.agent, effort_label(en, &n.effort)),
         "nota" => tr(en, "Nota", "Note").into(),
         "pagina" => tr(en, "Página", "Page").into(),
         _ => tr(en, "Moldura", "Frame").into(),
@@ -1150,7 +1160,7 @@ fn TaskBody(en: bool, n: Node) -> Element {
             div { class: "mz-mt", "{n.title}" }
             div { class: "mz-tmeta",
                 span { class: "mz-chip", "{n.agent}" }
-                span { "{tr(en, \"esforço\", \"effort\")} {n.effort}" }
+                span { "{tr(en, \"esforço\", \"effort\")} {effort_label(en, &n.effort)}" }
                 div { class: "mz-grow" }
                 b { class: "{cor}", "{state_label(en, &n.state)}" }
             }

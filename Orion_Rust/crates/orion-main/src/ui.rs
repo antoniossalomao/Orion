@@ -1771,7 +1771,7 @@ fn SettingsHost(ctx: Ctx) -> Element {
                 // fechar visível: além de Esc e do clique fora, um X no canto como nos outros modais
                 button { class: "icon-btn set-x", aria_label: tr(ctx.en, "Fechar Configurações (Esc)", "Close Settings (Esc)"), title: tr(ctx.en, "Fechar (Esc)", "Close (Esc)"),
                     onclick: move |_| open.set(false), {icon("x")} }
-                orion_settings::ui::SettingsPane { key: "{n}", init, link: orion_settings::link::Link::hosted(bridge), page: pagina.read().clone(), on_escape: move |()| open.set(false) }
+                orion_settings::ui::SettingsPane { key: "{n}", init, link: orion_settings::link::Link::hosted(bridge), page: pagina.read().clone(), en: ctx.en, on_escape: move |()| open.set(false) }
             }
         }
         if let Some(t) = aviso.read().clone() { div { class: "ov-toast", role: "status", "{t}" } }

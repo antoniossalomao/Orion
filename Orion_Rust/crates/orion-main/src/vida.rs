@@ -58,6 +58,7 @@ const CSS: &str = r#"
 const ABAS: [(&str, &str, &str); 4] = [("financas", "Finanças", "Money"), ("agenda", "Agenda", "Calendar"), ("precos", "Preços", "Prices"), ("diario", "Diário", "Journal")];
 const CATEGORIAS: [&str; 11] = ["mercado", "transporte", "alimentação", "moradia", "saúde", "lazer", "contas", "compras", "educação", "transferências", "outros"];
 const MESES: [&str; 12] = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 fn arr(v: &Value) -> Vec<Value> {
     v.as_array().cloned().unwrap_or_default()
@@ -303,7 +304,7 @@ pub fn Vida(link: Signal<Link>, en: bool) -> Element {
                     rsx! {
                         div { class: "vd-total",
                             b { {reais(total)} }
-                            span { {format!("{} {} {ano}", tr(en, "gastos em", "spent in"), MESES[(m as usize).saturating_sub(1) % 12])} }
+                            span { {format!("{} {} {ano}", tr(en, "gastos em", "spent in"), (if en { MONTHS } else { MESES })[(m as usize).saturating_sub(1) % 12])} }
                             div { class: "vd-mes",
                                 button { class: "icon-btn", title: tr(en, "Mês anterior", "Previous month"), onclick: move |_| { let (a, m) = *mes.peek(); mes.set(if m == 1 { (a - 1, 12) } else { (a, m - 1) }); recarregar(); }, "‹" }
                                 button { class: "icon-btn", title: tr(en, "Próximo mês", "Next month"), onclick: move |_| { let (a, m) = *mes.peek(); mes.set(if m == 12 { (a + 1, 1) } else { (a, m + 1) }); recarregar(); }, "›" }

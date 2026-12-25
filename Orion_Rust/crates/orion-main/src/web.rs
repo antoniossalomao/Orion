@@ -276,7 +276,7 @@ pub fn Web(link: Signal<Link>, en: bool) -> Element {
                                                 div { class: "bg-meta",
                                                     b { class: "{cor}", "{rot}" }
                                                     span { class: "mono", "{lidas}/{orc}" }
-                                                    if n_fontes > 0 { span { {format!("{n_fontes} {}", tr(en, "fontes", "sources"))} } }
+                                                    if n_fontes > 0 { span { {if n_fontes == 1 { tr(en, "1 fonte", "1 source").to_string() } else { format!("{n_fontes} {}", tr(en, "fontes", "sources")) }} } }
                                                     if !meta.is_empty() { span { class: "bg-sum", "{meta}" } }
                                                 }
                                             }
