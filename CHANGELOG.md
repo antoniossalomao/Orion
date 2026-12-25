@@ -102,6 +102,7 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 - **Reuniões (F20.06):** parar e gravar de novo no mesmo minuto não apaga mais a primeira gravação, a ata de uma gravação não aparece como a da seguinte, e a ata avisa quando a reunião é longa e o modelo leu só o começo.
 - **Modo jogo (F25.05):** o lançador aberto (Riot, Battle.net, Heroic) não liga mais o modo jogo, que nesse caso não desligava.
 - **Tarefas na nuvem (F12.15):** tarefa descartada enquanto a lista é atualizada não volta, e a criada nesse meio-tempo não some.
+- **Pesquisa profunda (F21.01):** dossiê longo demais perde o fim do texto, com aviso, e não mais a lista de fontes; tema com barra invertida ou aspas não quebra o cabeçalho da nota.
 - **Pânico e automelhoria:** o modo pânico agora interrompe e impede a automelhoria também pela pausa obrigatória (F26.03); a leitura do estado do pânico ali esperava outro formato e não via o pânico ligado.
 
 ### Removido

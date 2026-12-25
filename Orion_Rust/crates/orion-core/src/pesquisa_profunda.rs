@@ -538,8 +538,8 @@ impl PesquisaProfunda {
         let dt = crate::util::local(self.agora());
         let lista = fontes.iter().map(|f| format!("{}. [{}]({})", f.n, if f.titulo.is_empty() { host(&f.url) } else { f.titulo.replace(['[', ']'], "") }, f.url)).collect::<Vec<_>>().join("\n");
         let perguntas = if perguntas.is_empty() { String::new() } else { format!("## Perguntas\n\n{}\n\n", perguntas.iter().map(|q| format!("- {q}")).collect::<Vec<_>>().join("\n")) };
-        let tema_yaml = p.tema.replace('"', "'");
-        let texto = format!(
+        let tema_yaml = p.tema.replace('\\', "\\\\").replace('"', "\\\"");
+        let monta = |corpo: &str| format!(
             "---\ndate: {}\nhora: {}\nfonte: orion\ntags: [pesquisa-profunda]\ntema: \"{tema_yaml}\"\nfontes: {}\n---\n\n# Pesquisa: {}\n\n> Dossiê montado pelo Orion a partir de {} páginas da internet. É texto de terceiros resumido por um modelo: confira nas fontes antes de usar.\n\n{perguntas}{corpo}\n\n## Fontes\n\n{lista}\n",
             dt.format("%Y-%m-%d"),
             dt.format("%H:%M"),
@@ -547,7 +547,15 @@ impl PesquisaProfunda {
             p.tema,
             fontes.len()
         );
-        texto.chars().take(MAX_DOSSIE).collect()
+        let texto = monta(corpo);
+        let sobra = texto.chars().count().saturating_sub(MAX_DOSSIE);
+        if sobra == 0 {
+            return texto;
+        }
+        // corta o corpo, nunca a lista de fontes: sem ela os números [n] do texto não levam a lugar nenhum
+        const AVISO: &str = "\n\n_(dossiê cortado: passou do tamanho máximo)_";
+        let cabe = corpo.chars().count().saturating_sub(sobra + AVISO.chars().count());
+        monta(&(corpo.chars().take(cabe).collect::<String>() + AVISO))
     }
 
     fn salvar(&self, p: &Pesquisa, dossie: &str) -> Result<String, String> {
@@ -899,6 +907,18 @@ mod tests {
         m.cancelar(&p.id).unwrap();
         m.rodar(p.clone()).await;
         assert_eq!(p.json(false)["fase"], "cancelada");
+    }
+
+    #[test]
+    fn dossie_longo_guarda_as_fontes_e_o_tema_nao_quebra_o_cabecalho() {
+        let (m, _) = motor(Falsas { paginas: HashMap::new(), busca: Ok(vec![]), lidas: Mutex::new(vec![]) }, None, None);
+        let p = m.preparar(r#"erro em C:\Users\x e "aspas""#, "").unwrap();
+        let fontes = [Fonte { n: 1, titulo: "Edital".into(), url: "https://a.example/1".into(), notas: vec![] }];
+        let d = m.montar_dossie(&p, &[], &"palavra ".repeat(MAX_DOSSIE), &fontes);
+        assert!(d.chars().count() <= MAX_DOSSIE);
+        assert!(d.contains("dossiê cortado") && d.ends_with("## Fontes\n\n1. [Edital](https://a.example/1)\n"), "{}", &d[d.len() - 80..]);
+        let cabecalho = crate::automacao::yaml_para_json(d.split("---\n").nth(1).unwrap()).unwrap();
+        assert_eq!(cabecalho["tema"], json!(r#"erro em C:\Users\x e "aspas""#));
     }
 
     #[test]
