@@ -67,6 +67,7 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 
 ### Mudado
 
+- **Script de skill pede aprovação a cada vez:** fora do Windows, um script de skill só roda de fonte que você marcou como confiável, e agora o cartão aparece em toda execução, mesmo com a autorização persistente ligada. No Windows, continua sem rodar.
 - **Telegram desligado por enquanto (M3 adiada):** o bot não sobe mais, mesmo com token e IDs salvos, e a janela deixou de mostrar o interruptor do Telegram, a coluna dele nos avisos e os campos do bot no primeiro uso. O código continua no projeto e volta trocando `TELEGRAM_LIGADO` para `true`. Quem já tinha o código do Telegram no login continua recebendo o código na janela.
 - **YAML por uma biblioteca mantida:** o `serde_yaml`, abandonado, foi trocado pelo `serde_norway`, a continuação dele com a mesma API; sai o `unsafe-libyaml` sem manutenção (RUSTSEC-2024-0449). Notas, skills e regras em YAML são lidas como antes.
 - **Documentação refeita:** README novo, com recursos, telas, instalação, arquitetura e roadmap; a pasta `docs/` ganhou índice, guias (instalação, uso, configuração, linha de comando, desenvolvimento), roadmap, decisões (uma ADR por arquivo) e histórico. O `ORION.md` voltou a ser um resumo do estado atual, e a `ARQUITETURA.md` começa pelo que existe hoje.

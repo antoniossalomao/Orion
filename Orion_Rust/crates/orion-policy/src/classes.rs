@@ -72,6 +72,8 @@ pub struct ToolSpec {
     pub origin: Option<String>,
     pub revision: Option<String>,
     pub require_confirmation: bool,
+    /// Pede aprovação a cada execução, mesmo com a autorização persistente ligada (script de skill).
+    pub always_confirm: bool,
     pub masked_args: Vec<String>,
     pub display_name: Option<String>,
     pub origin_label: Option<String>,
