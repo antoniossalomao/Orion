@@ -238,7 +238,7 @@
     }
 
     // ---- laço ----
-    var last = 0;
+    var last = 0, spinAt = 0;
     function frame(t) {
       if (!canvas.isConnected) { fechar(); return; }
       var dt = Math.min(0.05, (t - last) / 1000 || 0.016); last = t;
@@ -262,7 +262,11 @@
       // Configurações › Geral › Movimento reduzido para a rotação, além da preferência do sistema;
       // na bateria (efeitos automáticos) o grafo também para de girar sozinho (F17.04)
       var eco = window.OrionEfeitos && OrionEfeitos.economia();
-      if (S.spin && !S.drag && S.sel < 0 && !eco && !document.querySelector('.app.m-red')) { S.rot += dt * 0.045; S.dirty = true; }
+      if (S.spin && !S.drag && S.sel < 0 && !eco && !document.querySelector('.app.m-red')) {
+        // giro lento: redesenha 30 vezes por segundo (20 sem o foco da janela), não no ritmo da tela
+        S.rot += dt * 0.045;
+        if (t - spinAt >= (document.hasFocus() ? 30 : 48)) { spinAt = t; S.dirty = true; }
+      }
       // o brilho (F17.02) lê os nós de onde eles são desenhados: o canvas da placa de vídeo ou o 2D
       if (S.dirty && !busyGpu) { S.dirty = false; var t0 = performance.now(); draw(); meter.ms += performance.now() - t0; meter.draws++; if (window.OrionEfeitos) OrionEfeitos.quadro(gpu ? gpu.canvas : canvas); }
       if (t - meter.t0 >= 1000) { if (S.perf) emitPerf(t); meter.t0 = t; meter.draws = 0; meter.ms = 0; }
