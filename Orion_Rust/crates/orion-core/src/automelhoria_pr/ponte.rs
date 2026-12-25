@@ -4,6 +4,7 @@
 
 use super::regras::Categoria;
 use super::{Fila, Interrupcao, Item, Resultado, MAX_DESCRICAO, MAX_TITULO};
+use crate::self_improve::evidence::Category;
 use crate::self_improve::pause::Turn;
 use crate::self_improve::queue::{Item as Sugestao, Queue};
 use std::sync::Arc;
@@ -19,8 +20,13 @@ impl Interrupcao for Turn {
 pub const QUEM: &str = "PR automático (F26.02)";
 
 /// Categoria da fila → categoria do PR. Correção no backend ganha o limite do backend; o resto da correção
-/// é código, provado por teste (front end também: código Rust de janela se prova por teste, sem prints).
+/// é código, provado por teste (front end também: código Rust de janela se prova
+/// por teste). O que mexe só no visual (CSS, JS, HTML e SVG das janelas) se prova por prints.
 pub fn categoria(s: &Sugestao) -> Option<Categoria> {
+    // estilo e script de janela não têm teste em Rust: a prova são os prints
+    if s.area == "front_end" && [".css", ".js", ".html", ".svg"].iter().any(|e| s.path.ends_with(e)) {
+        return Some(Categoria::FrontEnd);
+    }
     Some(match s.category.as_str() {
         "correction" if s.area == "backend" => Categoria::Backend,
         "correction" => Categoria::Codigo,
@@ -33,6 +39,11 @@ pub fn categoria(s: &Sugestao) -> Option<Categoria> {
         _ => return None,
     })
 }
+
+/// Categorias que viram PR sozinhas. A inteligência fica de fora: a proposta da F26.05 só tem contagens (o
+/// texto dos pedidos não sai do banco), então um teste escrito a partir dela seria palpite. Ela espera você
+/// na página Automelhoria (ADR 0012).
+const AUTOMATICAS: [Category; 6] = [Category::Correction, Category::Security, Category::Performance, Category::Cleanup, Category::Dependencies, Category::Tools];
 
 fn cortar(t: &str, n: usize) -> String {
     t.chars().take(n).collect()
@@ -64,7 +75,7 @@ impl Fila for FilaDaAutomelhoria {
     fn proximo(&self) -> Option<Item> {
         // poucas voltas: sugestão cujo trecho saiu do código é fechada e a próxima é tentada
         for _ in 0..5 {
-            let s = self.queue.next(self.confianca_minima, &[])?;
+            let s = self.queue.next(self.confianca_minima, &AUTOMATICAS)?;
             let v = self.queue.reverify(s.id).ok()?;
             if !v.file_exists || !v.line_present {
                 let _ = self.queue.dismiss(s.id, "O trecho da evidência não está mais no código.");
@@ -133,6 +144,9 @@ mod tests {
     fn categorias_da_fila_viram_provas_do_pr() {
         assert_eq!(categoria(&sugestao("correction", "backend")), Some(Categoria::Backend));
         assert_eq!(categoria(&sugestao("correction", "front_end")), Some(Categoria::Codigo), "front end da fila se prova por teste");
+        let mut css = sugestao("correction", "front_end");
+        css.path = "Orion_Rust/crates/orion-main/assets/main.css".into();
+        assert_eq!(categoria(&css), Some(Categoria::FrontEnd), "visual se prova por prints");
         assert_eq!(categoria(&sugestao("dependencies", "build")), Some(Categoria::Frameworks));
         assert_eq!(categoria(&sugestao("intelligence", "backend")), Some(Categoria::Inteligencia));
         assert_eq!(categoria(&sugestao("outra", "backend")), None);

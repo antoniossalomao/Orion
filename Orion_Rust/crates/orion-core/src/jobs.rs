@@ -395,7 +395,7 @@ impl JobRunner {
                 let me = self.clone();
                 tokio::task::spawn_blocking(move || {
                     if let Some(r) = a.rodar("diaria") {
-                        if r.motivo.starts_with("interrompida") {
+                        if r.interrompida() {
                             // tenta de novo em umas duas horas, não amanhã
                             me.last.lock().insert("aprendizado", me.agora() - me.every["aprendizado"] * 0.9);
                         }

@@ -36,8 +36,18 @@ pub struct Evidencia {
     pub falhas_preexistentes: Vec<String>,
     /// Alvo do clippy (crates ou "workspace").
     pub clippy: Vec<String>,
-    /// Links ou nomes dos prints (antes, depois).
-    pub prints: Vec<(String, String)>,
+    /// Telas em que a mudança aparece, da que mais mudou para a que menos mudou.
+    pub prints: Vec<Print>,
+    /// Telas em que a mudança aparece, de quantas fotografadas.
+    pub telas: (usize, usize),
+}
+
+/// Uma tela antes e depois (links ou nomes das imagens).
+#[derive(Debug, Clone, Default)]
+pub struct Print {
+    pub tela: String,
+    pub antes: String,
+    pub depois: String,
 }
 
 pub fn mediana(v: &[u64]) -> u64 {
@@ -92,9 +102,11 @@ pub fn corpo(item: &Item, gerador: &str, sistema: &str, ev: &Evidencia, teste: O
         Prova::Workspace => s.push_str("- `cargo check`, `cargo clippy` e `cargo test` do workspace inteiro, antes e depois.\n"),
         Prova::Prints => {
             s.push_str("- Testes dos crates tocados passam antes e depois.\n");
-            for (antes, depois) in &ev.prints {
-                s.push_str(&format!("\n| Antes | Depois |\n|---|---|\n| ![antes]({antes}) | ![depois]({depois}) |\n"));
+            s.push_str(&format!("- A mudança aparece em {} de {} telas fotografadas, com dados de exemplo{}.\n", ev.telas.0, ev.telas.1, if ev.telas.0 > ev.prints.len() { format!(" (abaixo, as {} que mais mudaram)", ev.prints.len()) } else { String::new() }));
+            for Print { tela, antes, depois } in &ev.prints {
+                s.push_str(&format!("\n{tela}\n\n| Antes | Depois |\n|---|---|\n| ![antes]({antes}) | ![depois]({depois}) |\n"));
             }
+            s.push('\n');
         }
     }
     s.push_str(&format!("- Suíte de {} ({} testes) sem falha nova.\n", ev.suite.join(", "), ev.testes_na_suite));

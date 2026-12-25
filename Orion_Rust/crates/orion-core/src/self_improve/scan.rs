@@ -7,7 +7,7 @@
 //! no `Cargo.lock`, e o que as ferramentas gravam fica na pasta `target` e no cache do Cargo.
 
 use super::capture;
-use super::evidence::Source;
+use super::evidence::{Evidence, Source};
 use super::parsers::{self, Parsed};
 use super::pause::{Pause, Reason, RunError, SystemSensor, Turn};
 use super::queue::{Queue, Registered};
@@ -202,6 +202,19 @@ impl SelfImprove {
             evs.extend(capture::metric_snapshots());
         }
         evs.into_iter().map(|e| self.queue.register(e)).filter(|r| !matches!(r, Registered::Rejected(_))).count()
+    }
+
+    /// Avaliações de uma rodada completa da automelhoria de inteligência (F26.05): registra as que vieram e
+    /// fecha como resolvida a que não veio mais. Desligada ou sem repositório, não faz nada. Lê o Git: chame
+    /// fora do executor.
+    pub fn register_evaluations(&self, evidences: Vec<Evidence>) -> usize {
+        if !self.enabled() || self.queue.repo().is_none() {
+            return 0;
+        }
+        match registrar_em(&self.queue, Source::Evaluation, Parsed { evidences, complete: true }) {
+            StepOutcome::Done { registered, .. } => registered,
+            _ => 0,
+        }
     }
 
     /// Precisa varrer: commit novo ou 24 h desde a última varredura completa.

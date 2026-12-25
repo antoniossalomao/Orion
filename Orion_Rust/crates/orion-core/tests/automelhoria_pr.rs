@@ -4,8 +4,10 @@
 use orion_core::automelhoria_pr::gerador::{ErroGerador, Gerador};
 use orion_core::automelhoria_pr::git::Git;
 use orion_core::automelhoria_pr::regras::Categoria;
+use orion_core::automelhoria_pr::fotografo::Cena;
 use orion_core::automelhoria_pr::{Config, Fotografo, Interrupcao, Item, Motor, Publicador, Resultado};
 use parking_lot::Mutex;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -45,13 +47,16 @@ fn git(dir: &Path, args: &[&str]) -> String {
 }
 
 /// Remoto (`origin.git`) com o workspace mínimo do Orion e o crate `demo`.
-fn remoto(raiz: &Path) -> PathBuf {
+fn remoto(raiz: &Path, main: Option<&str>) -> PathBuf {
     let semente = raiz.join("semente");
     let ws = semente.join("Orion_Rust");
     std::fs::create_dir_all(ws.join("crates/demo/src")).unwrap();
     std::fs::write(ws.join("Cargo.toml"), "[workspace]\nresolver = \"2\"\nmembers = [\"crates/*\"]\n").unwrap();
     std::fs::write(ws.join("crates/demo/Cargo.toml"), "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n").unwrap();
     std::fs::write(ws.join("crates/demo/src/lib.rs"), LIB).unwrap();
+    if let Some(m) = main {
+        std::fs::write(ws.join("crates/demo/src/main.rs"), m).unwrap();
+    }
     let o = Command::new("cargo").args(["generate-lockfile", "--offline"]).current_dir(&ws).output().unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     git(&semente, &["init", "-q"]);
@@ -132,8 +137,12 @@ struct Cenario {
 }
 
 fn cenario() -> Cenario {
+    cenario_com(None)
+}
+
+fn cenario_com(main: Option<&str>) -> Cenario {
     let d = tempfile::tempdir().unwrap();
-    let bare = remoto(d.path());
+    let bare = remoto(d.path(), main);
     let pasta = d.path().join("dados").join("automelhoria");
     Cenario { bare, pasta, github: Arc::new(GithubFalso::default()), chave: Arc::new(Chave(AtomicBool::new(false))), _d: d }
 }
@@ -253,29 +262,48 @@ fn front_end_sem_fotografo_nem_comeca() {
     assert!(g.pedidos.lock().is_empty(), "nenhuma chamada de CLI gasta");
 }
 
+/// Roda o binário de verdade de cada lado e pinta a saída dele: a foto só muda se o programa mudou.
 struct FotografoFalso;
 impl Fotografo for FotografoFalso {
-    fn fotografar(&self, raiz: &Path, destino: &Path, _parar: &dyn Interrupcao) -> Result<Vec<PathBuf>, String> {
-        // o "print" é o próprio lib.rs, para antes e depois diferirem
-        let p = destino.join("janela.png");
-        std::fs::copy(raiz.join("crates/demo/src/lib.rs"), &p).map_err(|e| e.to_string())?;
-        Ok(vec![p])
+    fn cenas(&self, crates: &BTreeSet<String>) -> Vec<Cena> {
+        assert!(crates.contains("demo"));
+        ["2", "0"].map(|n| Cena { pacote: "demo".into(), args: vec![n.into()], nome: format!("demo {n}") }).to_vec()
+    }
+    fn fotografar(&self, exe: &Path, cena: &Cena, env: &HashMap<String, String>, _parar: &dyn Interrupcao) -> Result<image::RgbImage, String> {
+        let o = Command::new(exe).args(&cena.args).env_clear().envs(env).output().map_err(|e| e.to_string())?;
+        let v: u8 = String::from_utf8_lossy(&o.stdout).trim().parse().map_err(|_| "sem saída".to_string())?;
+        Ok(image::RgbImage::from_pixel(8, 8, image::Rgb([v; 3])))
     }
 }
+
+/// O `demo` ganha um binário que imprime `dobro(n) * 20`.
+const MAIN: &str = "fn main() {\n    let n: i32 = std::env::args().nth(1).and_then(|a| a.parse().ok()).unwrap_or(0);\n    println!(\"{}\", demo::dobro(n) * 20);\n}\n";
 
 #[test]
 fn front_end_com_prints_publica_as_imagens_fora_do_diff() {
     let _s = SERIAL.lock();
-    let c = cenario();
-    let g = gerador(vec![trocar("    x + x + 1\n", "    x + x + 1 // rótulo\n")]);
+    let c = cenario_com(Some(MAIN));
+    // dobro(2) muda de 5 para 4; dobro(0) continua 1
+    let g = gerador(vec![trocar("    x + x + 1\n", "    if x == 2 { 4 } else { x + x + 1 }\n")]);
     let r = c.motor(g, Some(Arc::new(FotografoFalso))).rodar(&item(Categoria::FrontEnd));
     assert!(matches!(r, Resultado::Aberto { .. }), "{r:?}");
     let corpo = c.github.abertos.lock()[0].1.clone();
+    assert!(corpo.contains("aparece em 1 de 2 telas") && corpo.contains("\ndemo 2\n") && !corpo.contains("demo 0"), "{corpo}");
     assert!(corpo.contains("| Antes | Depois |") && corpo.contains("antes-0.png"), "{corpo}");
     let imagens = git(&c.bare, &["ls-tree", "--name-only", "orion/automelhoria-prints/a1"]);
-    assert_eq!(imagens.lines().collect::<Vec<_>>(), ["antes-0.png", "depois-0.png"]);
+    assert_eq!(imagens.lines().collect::<Vec<_>>(), ["antes-0.png", "depois-0.png"], "só a tela que mudou");
     let no_pr = git(&c.bare, &["diff", "--name-only", "main", "orion/automelhoria/front-end-a1"]);
     assert_eq!(no_pr.trim(), "Orion_Rust/crates/demo/src/lib.rs", "os prints não entram no diff do PR");
+}
+
+#[test]
+fn front_end_que_nao_aparece_em_tela_nenhuma_e_descartado() {
+    let _s = SERIAL.lock();
+    let c = cenario_com(Some(MAIN));
+    let g = gerador(vec![trocar("    x + x + 1\n", "    x + x + 1 // rótulo\n")]);
+    let r = c.motor(g, Some(Arc::new(FotografoFalso))).rodar(&item(Categoria::FrontEnd));
+    assert!(matches!(&r, Resultado::Descartado { etapa: "prints", motivo } if motivo.contains("nenhuma das 2 telas")), "{r:?}");
+    assert!(git(&c.bare, &["branch", "--list", "orion/*"]).trim().is_empty(), "nada foi enviado");
 }
 
 #[test]

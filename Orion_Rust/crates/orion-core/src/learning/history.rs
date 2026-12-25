@@ -5,7 +5,7 @@
 //! curta à parte, para a tela mostrar o que o Orion mediu e por que não mudou. Só números e nomes de
 //! parâmetro, nunca texto de conversa.
 
-use super::cases::Sinais;
+use super::cases::{PorFamilia, Sinais};
 use super::score::Notas;
 use super::tuner::SemSolucao;
 use super::Knobs;
@@ -51,8 +51,18 @@ pub struct Rodada {
     pub casos_fixos: usize,
     #[serde(default)]
     pub casos_aprendidos: usize,
+    /// Os aprendidos, separados por família (ausente nas rodadas antigas).
+    #[serde(default)]
+    pub aprendidos: PorFamilia,
     #[serde(default)]
     pub sem_solucao: SemSolucao,
+}
+
+impl Rodada {
+    /// A rodada parou no meio porque você voltou a usar o computador: as contagens não valem como prova.
+    pub fn interrompida(&self) -> bool {
+        self.motivo.starts_with("interrompida")
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

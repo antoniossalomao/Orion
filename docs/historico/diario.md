@@ -2,6 +2,15 @@
 
 > Registro histórico, por data, do que entrou no Orion. Era o começo do antigo `ORION.md`. O estado atual fica em [ORION.md](../ORION.md); as notas por versão, no [CHANGELOG](../../CHANGELOG.md).
 
+## F26 completa no código: prints e propostas na fila — 25/12/2026
+
+Pedido do Antônio: "melhora tudo q der, e vai fazendo tudo q tem pendente". Um PR:
+
+- **Fotógrafo (F26.02):** `automelhoria_pr/fotografo.rs` abre as janelas de prévia antes e depois da mudança, fotografa só a janela do próprio processo e manda ao PR as telas em que a mudança aparece. Antes, todo item visual era descartado.
+- **Propostas na fila (F26.05):** `learning/evidence.rs` leva à fila da F26.01 o que o ajuste de parâmetros não resolve, só com contagens; não viram PR automático.
+- **Prévia:** `--screen=automelhoria`, `vida` e `web` da janela principal abriam a entrada; agora abrem a página.
+- **Falta:** aceite no Windows, dos PRs e dos prints.
+
 ## F22 inteira: casa e celular — 21/12/2026
 
 Pedido do Antônio: "vai fazendo ai tudo q puder, oq tiver faltando, tirando o telegram". Um PR, sem merge, com o check do Windows:
