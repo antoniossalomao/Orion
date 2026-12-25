@@ -244,8 +244,14 @@ impl Cliente {
         &self.base
     }
 
+    /// Barreira do modo offline, antes do DNS (F27.02).
+    fn exigir_rede(&self) -> Result<(), String> {
+        orion_ai::rede::exigir_url(&self.base).map_err(|e| e.to_string())
+    }
+
     /// `GET /api/`: confere endereço e token.
     pub async fn testar(&self) -> Result<String, String> {
+        self.exigir_rede()?;
         let r = self.http.get(format!("{}/api/", self.base)).bearer_auth(self.token.as_str()).send().await.map_err(erro_http)?;
         if !r.status().is_success() {
             return Err(erro_status(r.status()));
@@ -255,6 +261,7 @@ impl Cliente {
     }
 
     pub async fn aparelhos(&self) -> Result<Vec<Aparelho>, String> {
+        self.exigir_rede()?;
         let r = self.http.get(format!("{}/api/states", self.base)).bearer_auth(self.token.as_str()).send().await.map_err(erro_http)?;
         if !r.status().is_success() {
             return Err(erro_status(r.status()));
@@ -268,6 +275,7 @@ impl Cliente {
         let lista = self.aparelhos().await?;
         let a = achar(&lista, nome)?.clone();
         let (caminho, corpo) = chamada(&a, acao, brilho)?;
+        self.exigir_rede()?;
         let r = self.http.post(format!("{}{caminho}", self.base)).bearer_auth(self.token.as_str()).json(&corpo).send().await.map_err(erro_http)?;
         if !r.status().is_success() {
             return Err(erro_status(r.status()));

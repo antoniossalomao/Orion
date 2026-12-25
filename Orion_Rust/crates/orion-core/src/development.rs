@@ -81,7 +81,9 @@ impl Development {
         let saida = tempfile::tempfile().map_err(|_| MCPError::new("git_unavailable"))?;
         let erro = tempfile::tempfile().map_err(|_| MCPError::new("git_unavailable"))?;
         let mut filho = Command::new(git)
-            .args(["--no-pager", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "submodule.recurse=false", "-c", "core.untrackedCache=false"])
+            .arg("--no-pager")
+            .args(crate::git_seguro::LEITURA)
+            .args(["-c", "core.hooksPath=/dev/null", "-c", "submodule.recurse=false", "-c", "core.untrackedCache=false"])
             .args(args)
             .current_dir(root)
             .env_clear()

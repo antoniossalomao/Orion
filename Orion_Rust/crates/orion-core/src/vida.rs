@@ -17,7 +17,6 @@ use regex::Regex;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::{Arc, LazyLock};
 use unicode_normalization::UnicodeNormalization;
 
@@ -527,18 +526,10 @@ pub fn montar_diario(dia: NaiveDate, commits: &[String], gastos_cents: i64, por_
 pub fn commits_do_dia(repos: &[PathBuf], dia: NaiveDate) -> Vec<String> {
     let mut saida = vec![];
     for repo in repos {
-        let mut cmd = Command::new("git");
-        cmd.arg("-C").arg(repo).args(["log", &format!("--since={dia} 00:00"), &format!("--until={dia} 23:59:59"), "--format=%s"]);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: sem janela de console piscando
-        }
-        let Ok(o) = cmd.output() else { continue };
-        if o.status.success() {
-            let nome = repo.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            saida.extend(String::from_utf8_lossy(&o.stdout).lines().filter(|l| !l.is_empty()).map(|l| format!("{nome}: {l}")));
-        }
+        let desde = [format!("--since={dia} 00:00"), format!("--until={dia} 23:59:59")];
+        let Ok(o) = crate::git_seguro::ler(repo, &["log", &desde[0], &desde[1], "--format=%s"]) else { continue };
+        let nome = repo.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        saida.extend(String::from_utf8_lossy(&o).lines().filter(|l| !l.is_empty()).map(|l| format!("{nome}: {l}")));
     }
     saida
 }

@@ -33,7 +33,7 @@ const LOGIN_DAS_CLIS: &[&str] = &[
 ];
 
 /// A variável vai para a CLI? Fora `ORION_*` e qualquer segredo que não seja o login de uma CLI.
-fn repassa(nome: &str) -> bool {
+pub fn repassa(nome: &str) -> bool {
     let n = nome.to_uppercase();
     !n.starts_with("ORION_") && (!NOME_DE_SEGREDO.is_match(&n) || LOGIN_DAS_CLIS.contains(&n.as_str()))
 }

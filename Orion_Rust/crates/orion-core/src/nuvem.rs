@@ -105,7 +105,7 @@ impl Nuvem {
         Ok(exe.to_string_lossy().into_owned())
     }
 
-    /// Roda a CLI sem shell, sem `ORION_*`, na pasta do projeto, com tempo-limite.
+    /// Roda a CLI sem shell, sem `ORION_*` nem outros segredos, na pasta do projeto, com tempo-limite.
     async fn rodar(&self, argv: &[String], pasta: &std::path::Path) -> Result<Option<Saida>, NuvemError> {
         orion_ai::rede::exigir_online("a nuvem do Claude e do Codex").map_err(|e| erro(503, e.to_string()))?; // F27.02
         let mut cmd = Command::new(&argv[0]);
@@ -114,11 +114,8 @@ impl Nuvem {
         {
             cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: sem janela de console piscando
         }
-        for (k, _) in std::env::vars() {
-            if k.starts_with("ORION_") {
-                cmd.env_remove(k);
-            }
-        }
+        // só o login da própria CLI passa (REGRAS.md: segredos nunca em log, audit ou processo filho)
+        cmd.env_clear().envs(std::env::vars_os().filter(|(k, _)| orion_ai::delegate::repassa(&k.to_string_lossy())));
         let mut filho = cmd.spawn().map_err(|e| erro(500, format!("não executou: {e}")))?;
         let (Some(mut so), Some(mut se)) = (filho.stdout.take(), filho.stderr.take()) else { return Err(erro(500, "saída da CLI indisponível")) };
         let ler = async {

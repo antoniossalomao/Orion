@@ -545,11 +545,9 @@ fn git(git: &Path, pasta: &Path, args: &[&str], limite: usize) -> Result<Vec<u8>
     let saida = tempfile::tempfile().map_err(|_| FalhaGit::Indisponivel)?;
     let erro = tempfile::tempfile().map_err(|_| FalhaGit::Indisponivel)?;
     let mut cmd = Command::new(git);
-    cmd.args([
+    cmd.args(crate::git_seguro::LEITURA).args([
         "--no-pager",
         "--no-optional-locks",
-        "-c",
-        "core.fsmonitor=false",
         "-c",
         "core.hooksPath=/dev/null",
         "-c",

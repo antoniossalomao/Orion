@@ -150,7 +150,7 @@ impl Janela {
             if !root.is_dir() {
                 return Err("A pasta do projeto não foi encontrada.".to_string());
             }
-            let changed = git(&root, &["status", "--porcelain", "--untracked-files=normal"]).map(|s| alterados(&s)).unwrap_or_default();
+            let changed = git(&root, &["status", "--porcelain", "--untracked-files=normal", orion_core::git_seguro::SEM_ENTRAR_EM_SUBMODULO]).map(|s| alterados(&s)).unwrap_or_default();
             Ok(crate::file_tree::to_json(&crate::file_tree::listing(&root, &req), &changed))
         })
         .await
@@ -196,7 +196,8 @@ fn git(root: &std::path::Path, args: &[&str]) -> Option<String> {
     let mut c = std::process::Command::new(&exe);
     c.arg("-C")
         .arg(root)
-        .args(["--no-pager", "-c", "core.fsmonitor=false", "-c", "diff.external="])
+        .args(orion_core::git_seguro::LEITURA)
+        .args(["--no-pager", "-c", "diff.external="])
         .args(args)
         .env_clear()
         .envs(orion_core::util::env_limpo())
@@ -228,7 +229,7 @@ pub(crate) fn alterados(porcelana: &str) -> Vec<String> {
 /// Contexto da conversa: primeiro nível da pasta do projeto (filtrado pelo `.gitignore`), alterados e branch.
 /// A aba Arquivos pede o resto por `arvore` conforme as pastas são abertas.
 pub(crate) fn arvore(root: &std::path::Path) -> (Vec<Value>, Vec<String>, String) {
-    let mudados = git(root, &["status", "--porcelain", "--untracked-files=normal"]).map(|s| alterados(&s)).unwrap_or_default();
+    let mudados = git(root, &["status", "--porcelain", "--untracked-files=normal", orion_core::git_seguro::SEM_ENTRAR_EM_SUBMODULO]).map(|s| alterados(&s)).unwrap_or_default();
     let branch = git(root, &["rev-parse", "--abbrev-ref", "HEAD"]).map(|s| s.trim().to_string()).unwrap_or_default();
     let l = crate::file_tree::browse(root, &Default::default(), false);
     let nos = crate::file_tree::to_json(&l, &mudados)["nodes"].as_array().cloned().unwrap_or_default();
