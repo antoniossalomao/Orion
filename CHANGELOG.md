@@ -63,6 +63,7 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 - **Leitura de fora para no pânico (F19.06):** com o modo pânico ligado, nenhum cliente MCP de fora (Claude Code, Cursor, Zed ou o servidor de leitura) lê a memória.
 - **Auditoria final (F27.01):** repositório baixado não roda mais programa pelo `git status` (filtro, textconv e include da config dele) nas consultas de Git e ao abrir um projeto; `git` pelo terminal do modelo, caminho de rede (`\\host`) e curinga pedem confirmação; ler arquivo baixado conta como conteúdo externo; capturar a tela, analisar uma imagem e transcrever um áudio pedem confirmação antes de mandar ao provedor; no Windows, `\\?\`, nome 8.3, `.env::$DATA` e ponto no fim não passam mais pela pasta bloqueada nem pela regra de segredo; com a autorização persistente, gravar o `mcp.json`, as permissões ou o banco, ou apagar o código pelo shell, ainda pede a confirmação de auto-modificação; as credenciais do Claude, do Codex, do gh, do gcloud e do Azure pedem confirmação para ler. Detalhes em `docs/testes/2026-12-19/AUDITORIA-F27.md`.
 - **Auditoria final, segunda parte (F27.01):** no pânico, só o modelo local responde, a busca fica só por palavra e o Telegram só aceita `/panico`; o navegador guiado sai por um proxy local que conecta no IP conferido (contra DNS rebinding); a revisão do commit vale para todo comando e commit que ela não acompanha pede o cartão; o audit mascara chave privada, `Bearer`, senha em URL e `VAR_SECRETA=valor`; resultado de MCP conta como conteúdo externo (`"confiavel": true` desliga); a CLI delegada não recebe segredos de outros serviços.
+- **Auditoria final, revisão de 25/12 (F27.01):** abrir ou consultar um repositório baixado também não roda programa escondido num submódulo nem no endereço do remoto; "Posso desligar?" e o diário leem o Git com a mesma proteção, sem ver as chaves do Orion; a CLI usada na nuvem deixa de receber segredos do ambiente; o pânico corta também a consulta do clima, as ferramentas MCP de leitura e os botões do Home Assistant; o modo offline segura o Home Assistant, a Alexa, o teste de rede e a sincronização entre PCs; uma aprovação vale no máximo 10 minutos e vence se o relógio do computador voltar.
 - **Modo offline (F27.02):** com `ORION_OFFLINE=true`, nenhum byte sai do computador: o Orion usa só o modelo local e desliga provedores de nuvem, Telegram, web, voz na nuvem, embeddings remotos, MCP, sincronização do vault e a checagem de atualização. Uma barreira recusa qualquer conexão que não seja para o próprio computador, antes até de consultar o DNS.
 
 ### Mudado
@@ -93,6 +94,7 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 
 ### Removido
 
+- **"Enviar relatório de falhas" no instalador:** a opção não fazia nada; o Orion não envia relatório.
 - **Extensão do VS Code (F11.07)** saiu do plano: não será feita.
 
 ## [0.1.0] — 2026-12-12 · V1

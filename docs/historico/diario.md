@@ -1,6 +1,14 @@
-# Diário de entregas (até 21/12/2026)
+# Diário de entregas (até 25/12/2026)
 
 > Registro histórico, por data, do que entrou no Orion. Era o começo do antigo `ORION.md`. O estado atual fica em [ORION.md](../ORION.md); as notas por versão, no [CHANGELOG](../../CHANGELOG.md).
+
+## F27.01: revisão dos achados e busca por variantes — 25/12/2026
+
+Pedido do Antônio: "melhora tudo q der, e vai fazendo tudo q tem pendente". Um PR, sem merge:
+
+- **Achados pendentes:** os 7 da auditoria já estavam corrigidos (#314, #315, #316, #319 e #320); só o documento estava atrasado.
+- **Variantes:** 6 novas, corrigidas. As duas altas rodavam programa ao ler um repositório baixado: pelo filtro da config de um submódulo e pelo `uploadpack`/`ext::` do remoto num clone parcial. Tabela em [AUDITORIA-F27](../testes/2026-12-19/AUDITORIA-F27.md).
+- **Informativos:** I2, I3 e I4 fechados. O I1 (`scripts/` de skill) espera decisão, porque mexe no texto do `REGRAS.md`.
 
 ## F22 inteira: casa e celular — 21/12/2026
 

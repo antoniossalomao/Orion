@@ -61,10 +61,10 @@ Duas leituras independentes do código, uma do motor (`orion-policy` e onde ele 
 | B5 | baixa | Resultado de ferramenta MCP não contamina a sessão por padrão (`external: false`) | `mcp_client.rs` | **corrigido no #314** (contamina por padrão; `confiavel: true` desliga) |
 | B6 | baixa | Pânico não corta ferramentas de escrita que usam rede (`notificar_celular`, `gerar_imagem`) | `agent.rs` | **corrigido no #314** |
 | B7 | baixa | `delegar` repassa às CLIs variáveis com segredo que não começam por `ORION_` | `orion-ai/src/delegate.rs` | **corrigido no #314** (só o login das próprias CLIs passa) |
-| I1 | info | `executar_skill_script` roda os `scripts/` de skill revisada; o `REGRAS.md` diz que `scripts/` nunca roda | `extensions/skill_runtime.rs` | decidir: código ou texto |
-| I2 | info | 16 classes sem ferramenta (`ler_emails`, `criar_enxame`...) | `classes.rs` | inofensivo; limpar |
-| I3 | info | `approval_ttl_s` sem teto (a REGRAS diz 10 min) e no relógio de parede | `config.rs` | registrar |
-| I4 | info | O instalador oferece "Enviar relatório de falhas", mas nada lê nem envia isso | `orion-setup/src/ui/mod.rs` | tirar a opção ou implementar |
+| I1 | info | `executar_skill_script` roda os `scripts/` de skill revisada; o `REGRAS.md` diz que `scripts/` nunca roda | `extensions/skill_runtime.rs` | **decidir:** código ou texto |
+| I2 | info | 16 classes sem ferramenta (`ler_emails`, `criar_enxame`...) | `classes.rs` | corrigido em 25/12/2026 |
+| I3 | info | `approval_ttl_s` sem teto (a REGRAS diz 10 min) e no relógio de parede | `config.rs` | corrigido em 25/12/2026 |
+| I4 | info | O instalador oferece "Enviar relatório de falhas", mas nada lê nem envia isso | `orion-setup/src/ui/mod.rs` | corrigido em 25/12/2026 (opção retirada) |
 
 ### Cobertura por classe
 
@@ -80,8 +80,8 @@ Duas leituras independentes do código, uma do motor (`orion-policy` e onde ele 
 | `require_confirmation` | confirma sempre fora da autorização persistente | ok |
 | aprovações | sessão, hash dos argumentos, vínculo, uso único, prazo; o modelo não chega ao `decide` | ok |
 | audit que falha | nega o que não é leitura | ok |
-| pânico | corta exec, destrutiva, external, egress e sem classe | ok, salvo M9 e B6 |
-| MCP | classe do `mcp.json` (padrão exec), servidor sem segredos, descrição fixada | ok, salvo B5 |
+| pânico | corta exec, destrutiva, external, egress e sem classe | ok (M9 no #315, B6 no #314) |
+| MCP | classe do `mcp.json` (padrão exec), servidor sem segredos, descrição fixada | ok (B5 no #314) |
 | Telegram | só conversa privada da lista; aprovação só por botão do cartão; token fora de log | ok |
 | rotas | todas com login, salvo saúde, login e callback OAuth (validado por `state`); `/imagens` por regex; upload com limite | ok |
 
@@ -187,13 +187,23 @@ No seu PC, com o Orion instalado e fechado, no PowerShell (sem administrador):
 
 ## Pendências
 
-Sem correção nos PRs desta auditoria, em ordem de gravidade:
+Os 7 achados que faltavam (M6 a M9, B5 a B7) foram corrigidos no mesmo dia, nos PRs #314, #315, #316, #319 e #320. Resta:
 
-1. **M6:** navegador guiado sujeito a DNS rebinding. Correção: o Orion busca cada pedido com a netguard (IP fixado) e entrega ao Chrome por `Fetch.fulfillRequest`, ou um proxy local que só conecta no IP conferido.
-2. **M7:** revisão do commit cobrir `iniciar_processo_bg` e, sob a autorização persistente, confirmar todo comando com `commit` que a revisão não analisou.
-3. **M8:** audit guardar só hash e tamanho dos argumentos de conteúdo, mascarar PEM, `Bearer` e URL com senha; `consultar_audit_log` sem argumentos ou filtrado pela sessão e pelo escopo.
-4. **M9:** o pânico ligar o modo offline (hoje não corta o chat na nuvem, a busca por embeddings nem o Telegram).
-5. **B5, B6, B7:** MCP contaminar por padrão (separando "conteúdo de terceiros" de "saída de rede" no `mcp.json`); pânico cortar escrita com rede; ambiente do `delegar`.
-6. **Informativos I1 a I4:** decidir `scripts/` de skill (código ou `REGRAS.md`), limpar as 16 classes sem ferramenta, teto para `approval_ttl_s`, tirar a opção de relatório de falhas do instalador.
-7. **Modo offline na tela:** hoje liga pelo `.env`. Uma chave em Configurações › Geral e um selo "offline" na barra são o próximo passo, se você quiser.
-8. **Windows real:** rodar o roteiro acima; a normalização de caminhos do #310 (8.3, junção) só roda lá.
+1. **I1:** `executar_skill_script` só existe fora do Windows e com `trusted_scripts` na fonte da skill, mas o `REGRAS.md` diz que `scripts/` nunca roda. Decidir: tirar a ferramenta ou mudar o texto da regra.
+2. **Modo offline na tela:** hoje liga pelo `.env`. Uma chave em Configurações › Geral e um selo "offline" na barra são o próximo passo, se você quiser.
+3. **Windows real:** rodar o roteiro acima; a normalização de caminhos do #310 (8.3, junção) só roda lá.
+
+## Revisão de 25/12/2026
+
+Os 7 achados foram conferidos de novo no código (`a0aa22c`): todos corrigidos. A busca pelas mesmas falhas em outros lugares, incluindo o que entrou depois da auditoria (#317 a #347), achou estas, corrigidas em conjunto:
+
+| ID | Gravidade | Achado | Correção |
+|---|---|---|---|
+| V1 | alta | O A1 valia só para a config do repositório de cima. Com um submódulo dentro, `git status` e `git diff` entram nele e rodam o filtro da config **dele**. Abrir o projeto no painel bastava, sem cartão. Reproduzido com Git 2.43. | `--ignore-submodules=dirty` no painel e no `consultar_git` |
+| V2 | alta | Num clone parcial em que falta um objeto, `git diff` busca no remoto e roda o `remote.<nome>.uploadpack` ou o `ext::<programa>` da config do repositório. Reproduzido. | `uploadpack`, `receivepack` e `vcs` recusam o repositório; `-c protocol.ext.allow=never` e `credential.helper=` em toda leitura |
+| V3 | média | "Posso desligar?" e o diário rodavam `git` direto nas pastas de `ORION_REPOS`: sem a recusa do A1 e com as variáveis de segredo do Orion no processo filho. | `git_seguro::ler`, um caminho só |
+| V4 | baixa | A nuvem do Claude e do Codex repassava à CLI segredos que não começam por `ORION_` (o mesmo do B7). | a lista do `delegar` |
+| V5 | baixa | No pânico ficavam `consultar_clima` (Open-Meteo), ferramenta MCP `confiavel` de leitura e os botões de conectar e testar o Home Assistant. | cortados |
+| V6 | baixa | No modo offline ainda saíam o Home Assistant, o teste de conexão do `diagnosticar_rede` e o "Sincronizar agora" entre PCs. | barreira de `orion_ai::rede` |
+
+Informativos fechados: I2 (as 16 classes sem ferramenta saíram), I3 (aprovação vale no máximo 10 minutos, e vence se o relógio do sistema voltar) e I4 (o instalador não oferece mais o relatório de falhas). O I1 continua em Pendências.
