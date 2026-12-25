@@ -82,6 +82,9 @@ pub fn SettingsPane(init: Value, link: Link, page: Option<String>, on_escape: Ev
     let mut form = use_signal(std::collections::HashMap::<&'static str, String>::new);
     // escolha que o principal devolveu (ex.: modelos locais que cabem na placa)
     let mut picking = use_signal(|| None::<Pick>);
+    // diálogo de permissões de um plugin (F19.03) e o que foi digitado nele
+    let mut reviewing = use_signal(|| None::<model::Review>);
+    let mut review_form = use_signal(std::collections::HashMap::<String, String>::new);
 
     let found: Vec<&'static Page> = model::search(&query.read());
     let current = model::page(page()).filter(|p| found.iter().any(|f| f.id == p.id)).or(found.first().copied());
@@ -104,6 +107,10 @@ pub fn SettingsPane(init: Value, link: Link, page: Option<String>, on_escape: Ev
                 if reply.pick.is_some() {
                     picking.set(reply.pick);
                 }
+                if reply.review.is_some() {
+                    review_form.write().clear();
+                    reviewing.set(reply.review);
+                }
                 if let Some(t) = reply.toast {
                     let n = *toast_seq.peek() + 1;
                     toast_seq.set(n);
@@ -124,6 +131,9 @@ pub fn SettingsPane(init: Value, link: Link, page: Option<String>, on_escape: Ev
             } else if asking.peek().is_some() {
                 asking.set(None);
                 form.write().clear();
+            } else if reviewing.peek().is_some() {
+                reviewing.set(None);
+                review_form.write().clear();
             } else if picking.peek().is_some() {
                 picking.set(None);
             } else if !query.peek().is_empty() {
@@ -214,6 +224,45 @@ pub fn SettingsPane(init: Value, link: Link, page: Option<String>, on_escape: Ev
                                     act.call((name.to_string(), arg));
                                 },
                                 "{a.ok}"
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(rv) = reviewing() {
+                div { class: "veil",
+                    div { class: "dlg review", role: "dialog", aria_modal: "true",
+                        h2 { "{rv.title}" }
+                        p { class: "note", "{rv.note}" }
+                        div { class: "perms",
+                            for (n, p) in rv.permissions.iter().enumerate() {
+                                div { class: "srow", key: "{p.key}",
+                                    div { class: "rt", b { "{p.title}" } if !p.desc.is_empty() { span { "{p.desc}" } } }
+                                    div { class: "rc",
+                                        button { class: if p.on { "sw on" } else { "sw" }, role: "switch", aria_checked: "{p.on}", aria_label: "{p.title}",
+                                            onclick: move |_| if let Some(r) = reviewing.write().as_mut() { r.permissions[n].on = !r.permissions[n].on; } }
+                                    }
+                                }
+                            }
+                            for f in rv.fields.iter().filter(|f| rv.shows(f)) {
+                                label { class: "fld", key: "{f.key}",
+                                    span { "{f.label}" }
+                                    input { class: "sinp", r#type: if f.secret { "password" } else { "text" }, placeholder: "{f.placeholder}", autocomplete: "off",
+                                        value: "{review_form.read().get(&f.key).cloned().unwrap_or_default()}",
+                                        oninput: { let k = f.key.clone(); move |e: FormEvent| { review_form.write().insert(k.clone(), e.value()); } } }
+                                }
+                            }
+                        }
+                        div { class: "acts",
+                            button { class: "btn ghost", onclick: move |_| { reviewing.set(None); review_form.write().clear(); }, "Cancelar" }
+                            button { class: "btn primary", disabled: !rv.ready(&review_form.read()),
+                                onclick: { let rv = rv.clone(); move |_| {
+                                    let arg = rv.arg(&review_form.peek());
+                                    reviewing.set(None);
+                                    review_form.write().clear();
+                                    act.call((rv.then.clone(), arg));
+                                } },
+                                "{rv.ok}"
                             }
                         }
                     }

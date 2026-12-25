@@ -312,6 +312,7 @@ pub fn router(st: Estado) -> Router {
         .route("/plugins/builtin/:id", post(instalar_perfil))
         .route("/plugins/install", post(instalar_pasta))
         .route("/plugins/import", post(importar_zip).layer(axum::extract::DefaultBodyLimit::max(limite_zip())))
+        .route("/plugins/import-file", post(importar_arquivo))
         .route("/plugins/importar/previa", post(importar_previa).layer(axum::extract::DefaultBodyLimit::max(limite_zip())))
         .route("/plugins/importar", post(importar_externo).layer(axum::extract::DefaultBodyLimit::max(limite_zip())))
         .route("/plugins/catalogo", get(catalogo_listar))

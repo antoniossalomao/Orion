@@ -108,6 +108,8 @@ button.sw { padding: 0; }
 .dlg .fld { display: grid; gap: 6px; margin-top: 14px; font-size: 11.5px; color: var(--mute); }
 .dlg .fld .sinp { width: 100%; }
 .dlg .srow { padding: 8px 0; }
+.dlg.review { width: min(560px, calc(100% - 48px)); max-height: calc(100% - 48px); display: flex; flex-direction: column; }
+.dlg.review .perms { overflow-y: auto; min-height: 0; margin-top: 10px; }
 .dlg .btn:disabled { opacity: .45; pointer-events: none; }
 
 /* ---- Configurações por cima da janela principal: o fundo escurece e o painel surge em escala ---- */

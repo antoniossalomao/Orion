@@ -114,7 +114,44 @@ pub struct PluginGrants {
     pub read_roots: Vec<PathBuf>,
     /// Chaves que `get-config` devolve.
     pub config: BTreeMap<String, String>,
+    /// Veto por arquivo, além das pastas: o Orion recusa segredo e pasta bloqueada mesmo dentro do que
+    /// foi concedido.
+    pub guard: ReadGuard,
 }
+
+type GuardFn = dyn Fn(&Path) -> Option<String> + Send + Sync;
+
+/// Confere cada arquivo que `read-file` vai abrir, já com o caminho resolvido; `Some(motivo)` recusa.
+#[derive(Clone, Default)]
+pub struct ReadGuard(Option<Arc<GuardFn>>);
+
+impl ReadGuard {
+    pub fn new(f: impl Fn(&Path) -> Option<String> + Send + Sync + 'static) -> Self {
+        ReadGuard(Some(Arc::new(f)))
+    }
+
+    fn refuses(&self, path: &Path) -> bool {
+        self.0.as_ref().is_some_and(|f| f(path).is_some())
+    }
+}
+
+impl std::fmt::Debug for ReadGuard {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.is_some() { "ReadGuard(ligado)" } else { "ReadGuard(vazio)" })
+    }
+}
+
+impl PartialEq for ReadGuard {
+    fn eq(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (None, None) => true,
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+}
+
+impl Eq for ReadGuard {}
 
 /// Uma linha que o plugin registrou, já mascarada.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -188,13 +225,14 @@ impl orion::plugin::host::Host for HostState {
     }
 
     fn read_file(&mut self, path: String) -> Result<Vec<u8>, String> {
-        read_granted(&self.grants.read_roots, &path)
+        read_granted(&self.grants, &path)
     }
 }
 
 /// Lê `path` só se ele cair dentro de uma das pastas concedidas. O caminho é resolvido antes
 /// (symlink e `..` não saem da pasta).
-fn read_granted(roots: &[PathBuf], path: &str) -> Result<Vec<u8>, String> {
+fn read_granted(grants: &PluginGrants, path: &str) -> Result<Vec<u8>, String> {
+    let roots = &grants.read_roots;
     if roots.is_empty() {
         return Err("sandbox: acesso ao disco não concedido".into());
     }
@@ -205,6 +243,9 @@ fn read_granted(roots: &[PathBuf], path: &str) -> Result<Vec<u8>, String> {
     let dentro = roots.iter().filter_map(|r| std::fs::canonicalize(r).ok()).any(|r| alvo.starts_with(&r));
     if !dentro {
         return Err("sandbox: arquivo fora das pastas concedidas".into());
+    }
+    if grants.guard.refuses(&alvo) {
+        return Err("sandbox: arquivo protegido pelo Orion".into());
     }
     let meta = std::fs::metadata(&alvo).map_err(|_| "sandbox: arquivo indisponível".to_string())?;
     if !meta.is_file() {
@@ -361,7 +402,7 @@ mod tests {
 
     #[test]
     fn leitura_sem_concessao_e_negada() {
-        let err = read_granted(&[], "/etc/hosts").unwrap_err();
+        let err = read_granted(&PluginGrants::default(), "/etc/hosts").unwrap_err();
         assert!(err.starts_with("sandbox:"));
     }
 
@@ -372,11 +413,14 @@ mod tests {
         std::fs::create_dir(&dentro).unwrap();
         std::fs::write(dir.path().join("fora.txt"), b"segredo").unwrap();
         std::fs::write(dentro.join("ok.txt"), b"ok").unwrap();
-        let roots = vec![dentro.clone()];
+        let roots = PluginGrants { read_roots: vec![dentro.clone()], ..Default::default() };
         assert_eq!(read_granted(&roots, dentro.join("ok.txt").to_str().unwrap()).unwrap(), b"ok");
         let escapando = dentro.join("..").join("fora.txt");
         assert!(read_granted(&roots, escapando.to_str().unwrap()).unwrap_err().starts_with("sandbox:"));
         assert!(read_granted(&roots, dentro.to_str().unwrap()).unwrap_err().starts_with("sandbox:"));
+        let guard = ReadGuard::new(|p| p.ends_with("ok.txt").then(|| "segredo".to_string()));
+        let com_veto = PluginGrants { guard, ..roots };
+        assert_eq!(read_granted(&com_veto, dentro.join("ok.txt").to_str().unwrap()).unwrap_err(), "sandbox: arquivo protegido pelo Orion");
     }
 
     #[test]

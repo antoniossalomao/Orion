@@ -191,7 +191,7 @@ impl Local for Interno {
                         for review in pending{
                             let active=next.st.settings.plugins_enabled && (next.st.settings.mcp_enabled || !review.capabilities.iter().any(|c|c.starts_with("mcp:")||c.starts_with("resource:")||c.starts_with("prompt:")));
                             if !active{manager.retain_runtime_review(review);continue;}
-                            match manager.activate(&review.id,&review.digest,&review.capabilities,review.trusted_local,review.authorized_remote,&review.classifications,&review.scope).await{
+                            match manager.activate(&review).await{
                                 Ok(value) if value["state"].as_str()==Some("active")=>{},
                                 Err(e) if e.0=="plugin_dependency_unavailable"=>deferred.push(review),
                                 _=>{warnings.push(format!("Plugin {}: revise a conexão nas Configurações.",review.id));manager.retain_runtime_review(review);},
