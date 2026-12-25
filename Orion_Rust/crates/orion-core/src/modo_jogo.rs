@@ -51,8 +51,9 @@ const PASTAS_DE_JOGOS: [&str; 12] = [
     "/heroic/",
 ];
 
-/// Programas que ficam em tela cheia sem ser jogo: navegadores, players, reunião, escritório e o Orion.
-const NAO_SAO_JOGOS: [&str; 34] = [
+/// Programas que não são jogo mesmo em tela cheia ou numa pasta de jogos: navegadores, players, reunião,
+/// escritório, os lançadores (moram na pasta dos jogos e ficam na bandeja) e o Orion.
+const NAO_SAO_JOGOS: [&str; 42] = [
     "orion.exe",
     "orion",
     "explorer.exe",
@@ -86,6 +87,14 @@ const NAO_SAO_JOGOS: [&str; 34] = [
     "steam.exe",
     "steamwebhelper.exe",
     "epicgameslauncher.exe",
+    "battle.net.exe",
+    "battle.net launcher.exe",
+    "riot client.exe",
+    "riotclientservices.exe",
+    "riotclientux.exe",
+    "riotclientuxrender.exe",
+    "heroic.exe",
+    "heroic",
     "applicationframehost.exe",
 ];
 
@@ -429,6 +438,11 @@ mod tests {
         assert_eq!(parece_jogo(&janela(1, r"C:\Program Files\Google\Chrome\Application\chrome.exe", true), &l), None);
         assert_eq!(parece_jogo(&janela(1, r"C:\Program Files\VideoLAN\VLC\vlc.exe", true), &l), None);
         assert_eq!(parece_jogo(&janela(1, r"C:\Program Files (x86)\Steam\steam.exe", true), &l), None);
+        // o lançador aberto não é o jogo: o da Riot fica na bandeja e o modo jogo nunca desligaria
+        for lancador in [r"C:\Program Files (x86)\Battle.net\Battle.net.exe", r"C:\Riot Games\Riot Client\RiotClientServices.exe", r"C:\Riot Games\Riot Client\UX\RiotClientUx.exe", r"C:\Users\a\AppData\Local\Programs\heroic\Heroic.exe"] {
+            assert_eq!(parece_jogo(&janela(1, lancador, false), &l), None, "{lancador}");
+        }
+        assert_eq!(parece_jogo(&janela(1, r"C:\Riot Games\VALORANT\live\VALORANT.exe", false), &l), Some("está numa pasta de jogos"));
         assert_eq!(parece_jogo(&janela(1, r"C:\Windows\notepad.exe", false), &l), None);
         assert_eq!(parece_jogo(&janela(1, "", true), &l), None);
     }
