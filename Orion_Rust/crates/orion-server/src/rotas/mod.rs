@@ -1,6 +1,7 @@
 //! Rotas da API (as mesmas do `app.py`), com login em todas exceto descoberta e saúde
 //! (REGRAS.md: toda rota da API exige login). Sem `/docs` nem `/openapi.json`.
 
+pub mod agente_codigo;
 pub mod audios;
 pub mod automacao;
 pub mod automelhoria;

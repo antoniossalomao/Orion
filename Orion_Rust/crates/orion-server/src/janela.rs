@@ -143,7 +143,7 @@ impl Janela {
             "conversa" => self.conversa(s(&arg, "id")).await,
             "enviar" => {
                 let tela = Some(s(&arg, "tela").to_string()).filter(|t| !t.trim().is_empty());
-                let pedido = Pedido { projeto: s(&arg, "project"), assinatura: arg.get("assinatura").filter(|a| a.is_object()).cloned(), tela };
+                let pedido = Pedido { projeto: s(&arg, "project"), assinatura: arg.get("assinatura").filter(|a| a.is_object()).cloned(), agente_codigo: s(&arg, "agente_codigo"), tela };
                 let r = self.enviar_com(s(&arg, "conv"), s(&arg, "text"), &ids(&arg, "attachments"), &ids(&arg, "images"), &pedido).await;
                 // a janela fechou enquanto o Orion respondia: avisa que a resposta ficou pronta
                 if let Some(t) = r.as_ref().ok().map(|v| s(v, "text")).filter(|t| !t.is_empty() && !self.aberta()) {
@@ -406,10 +406,17 @@ impl Janela {
         if let Some(t) = &pedido.tela {
             body["tela"] = json!(t);
         }
+        let agente = pedido.agente_codigo;
+        if !agente.is_empty() {
+            if !anexos.is_empty() || !imagens.is_empty() || pedido.tela.is_some() {
+                return Err("O agente de código aceita só texto. Para anexos e imagens, escolha Auto ou Orion no seletor de modelo.".into());
+            }
+            body["agente_codigo"] = json!(agente);
+        }
         // Claude/Codex escolhidos no seletor da mensagem ou na criação da conversa: o servidor roda a CLI
         // oficial, nunca cai na API (REGRAS.md: nada de API paga). A CLI aceita só texto.
-        let assinatura = pedido.assinatura.clone()
-            .or_else(|| crate::janela_cfg::modelo_da_conversa(&self.dados, &id).map(|agente| json!({"agente": agente})));
+        let assinatura = pedido.assinatura.clone().filter(|_| agente.is_empty())
+            .or_else(|| crate::janela_cfg::modelo_da_conversa(&self.dados, &id).map(|agente| json!({"agente": agente}))).filter(|_| agente.is_empty());
         if let Some(a) = assinatura {
             if !anexos.is_empty() || !imagens.is_empty() || pedido.tela.is_some() {
                 return Err(crate::janela_cfg::so_texto(s(&a, "agente")));
@@ -420,6 +427,9 @@ impl Janela {
         // pela CLI da assinatura o fluxo não diz o modelo: vale o que foi pedido
         if let (true, Some(a)) = (r.model.is_empty(), &pedido.assinatura) {
             r.model = format!("assinatura:{}:{}", s(a, "agente"), s(a, "modelo"));
+        }
+        if !agente.is_empty() {
+            r.model = format!("agente:{agente}");
         }
         Ok(r.json(&id))
     }
@@ -476,7 +486,12 @@ impl Janela {
         if !ui.is_empty() {
             self.turnos.lock().insert(ui.to_string(), handle);
         }
-        let r = consumir(&self.api, path, body, registro, &|t| self.avisar(json!({"ev":"chat_delta","conv":ui,"real":real,"text":t}))).await;
+        let r = consumir(&self.api, path, body, registro, &|t| self.avisar(json!({"ev":"chat_delta","conv":ui,"real":real,"text":t})), &|v| {
+            // o que um agente de código está fazendo aparece na hora: o turno dele leva minutos
+            if s(v, "name") == "agente_de_codigo" {
+                self.avisar(json!({"ev":"chat_tool","conv":ui,"real":real,"id":s(v, "call_id"),"name":s(v, "label"),"detail":s(v, "summary")}));
+            }
+        }).await;
         self.turnos.lock().remove(ui);
         r
     }
@@ -805,6 +820,8 @@ struct Pedido<'a> {
     projeto: &'a str,
     /// `{agente, modelo, esforco}` do seletor de modelo, quando é Claude ou Codex.
     assinatura: Option<Value>,
+    /// `claude`, `codex` ou `gemini` do grupo Agentes de código (ACP); vazio nos outros modelos.
+    agente_codigo: &'a str,
     /// Texto lido da tela pelo Click to Do (F20.05): vai ao turno como conteúdo externo, nunca como pedido.
     tela: Option<String>,
 }
@@ -1065,7 +1082,7 @@ fn cartao_revisao(r: &Value) -> Value {
 
 /// `/approvals` → cartão da página Aprovações (args já vêm redigidos pelo núcleo).
 fn map_aprovacao(a: &Value) -> Value {
-    let mut fields: Vec<Value> = a["args"].as_object().map(|o| o.iter().map(|(k, v)| json!({"k":k,"v":v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())})).collect()).unwrap_or_default();
+    let mut fields: Vec<Value> = a["args"].as_object().map(|o| o.iter().map(|(k, v)| json!({"k":k,"v":if k == "detalhe" { detalhe(&a["args"]) } else { v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string()) }})).collect()).unwrap_or_default();
     if a["review"].is_object() {
         fields.push(json!({"k":"revisão","v":s(&a["review"],"resumo")}));
     }
@@ -1187,7 +1204,7 @@ fn humanizar(nome: &str) -> String {
 
 /// Lê o fluxo até o fim e junta texto, ferramentas e aprovação pendente; cada pedaço de texto também vai a
 /// `delta` (a janela mostra a resposta em fluxo). Erro do núcleo sem resposta vira `Err`.
-async fn consumir(api: &Api, path: &str, body: Value, registro: futures::future::AbortRegistration, delta: &(dyn Fn(&str) + Send + Sync)) -> Result<Reunido, String> {
+async fn consumir(api: &Api, path: &str, body: Value, registro: futures::future::AbortRegistration, delta: &(dyn Fn(&str) + Send + Sync), ferramenta: &(dyn Fn(&Value) + Send + Sync)) -> Result<Reunido, String> {
     let mut r = Reunido::default();
     let mut erro: Option<String> = None;
     let mut stream = futures::stream::Abortable::new(Box::pin(api.stream(path, body)), registro);
@@ -1198,11 +1215,17 @@ async fn consumir(api: &Api, path: &str, body: Value, registro: futures::future:
                 r.text.push_str(&t);
             }
             Chat::Model(m) => r.model = m,
-            Chat::Tool(v) => r.tool(&v),
-            Chat::Approval { id, tool, reason, args, review, .. } => {
+            Chat::Tool(v) => {
+                ferramenta(&v);
+                r.tool(&v);
+            }
+            Chat::Approval { id, tool, reason, args, review, truncated, .. } => {
                 r.aprovacao(&tool, &reason, &args);
                 if let Some(a) = r.approval.as_mut() {
                     a["id"] = json!(id);
+                    if crate::rotas::agente_codigo::owns(&tool) {
+                        a["code"] = cartao_agente(&tool, &args, truncated);
+                    }
                     if review.is_object() {
                         a["review"] = cartao_revisao(&review);
                     }
@@ -1223,6 +1246,22 @@ async fn consumir(api: &Api, path: &str, body: Value, registro: futures::future:
     Ok(r)
 }
 
+/// Pedido de um agente de código para o cartão do chat: quem pede, o alvo e o texto inteiro do que vai
+/// acontecer (REGRAS.md: só se aprova o que se vê inteiro).
+fn cartao_agente(tool: &str, args: &Value, cortado: bool) -> Value {
+    let (kind, target, full) = match tool {
+        orion_core::acp::TOOL_COMMAND => ("command", s(args, "pasta").to_string(), s(args, "comando").to_string()),
+        orion_core::acp::TOOL_EDIT => ("edit", s(args, "path").to_string(), detalhe(args)),
+        _ => ("other", [s(args, "acao"), s(args, "opcao")].iter().filter(|t| !t.is_empty()).copied().collect::<Vec<_>>().join(" · "), detalhe(args)),
+    };
+    json!({"agent": s(args, "agente"), "kind": kind, "target": target, "full": full, "truncated": cortado})
+}
+
+/// O detalhe viaja em pedaços (cada um cabe no limite do cartão); juntos são o texto original.
+fn detalhe(args: &Value) -> String {
+    arr(args, "detalhe").iter().filter_map(Value::as_str).collect()
+}
+
 /// Rotina do núcleo → linha da página: o horário vem do gatilho e arquivo com erro mostra o motivo.
 fn map_rotina(r: &Value) -> Value {
     let erro = s(r, "erro");
@@ -1241,6 +1280,17 @@ fn abrir_pasta(dir: &std::path::Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cartao_do_agente_mostra_a_mudanca_inteira() {
+        let longo = "linha\n".repeat(600);
+        let c = cartao_agente("agente_codigo_editar", &json!({"agente":"Codex","path":"/p/a.rs","detalhe":[&longo[..1800], &longo[1800..]]}), false);
+        assert_eq!((c["agent"].as_str(), c["kind"].as_str(), c["target"].as_str(), c["full"].as_str()), (Some("Codex"), Some("edit"), Some("/p/a.rs"), Some(longo.as_str())));
+        let c = cartao_agente("agente_codigo_comando", &json!({"agente":"Codex","comando":"cargo test","pasta":"/p"}), true);
+        assert_eq!((c["kind"].as_str(), c["full"].as_str(), c["truncated"].as_bool()), (Some("command"), Some("cargo test"), Some(true)));
+        let pagina = map_aprovacao(&json!({"id":"x","tool":"agente_codigo_editar","args":{"detalhe":["a\n","b"]}}));
+        assert_eq!(pagina["fields"][0]["v"], "a\nb");
+    }
 
     #[test]
     fn rotina_mostra_o_horario_e_o_motivo_do_arquivo_invalido() {

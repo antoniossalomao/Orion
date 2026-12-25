@@ -24,7 +24,7 @@ A barra lateral traz Nova conversa, Memória e Maestro; o item **Mais** abre Bus
 | Tela | Para que serve |
 |---|---|
 | **Início** | Orbe e caixa de conversa com anexar, ditar, voz, seletor de projeto e de modelo. Com o briefing em áudio ligado (ou já gerado), um cartão com o briefing de hoje: Ouvir, Parar ou Gerar agora. É onde a janela abre depois de entrar. |
-| **Conversa** | Mensagens em streaming com Markdown, o modelo que respondeu, Copiar e Gerar outra resposta, e Editar no seu pedido (Enter envia, Esc cancela); Parar enquanto a resposta vem; ditado e voz, ferramentas em chip, cartões de aprovação e o aviso antes de enviar dado privado (**Enviar mesmo assim** ou **Cancelar**). No topo, o seletor de modelo (Auto, Orion pelas APIs gratuitas, ou Claude e Codex pela assinatura) e de esforço, e o menu da conversa (fixar, renomear, abrir nota no vault, arquivar e apagar com segundo clique). O painel de contexto à direita mostra o projeto e o branch, e tem as abas Contexto, Arquivos (árvore da pasta do projeto com `M` nos alterados), Diff (a escrita que espera aprovação, com Aprovar e Negar), Terminal (comando que não é leitura pede Enter de novo) e Artefatos. |
+| **Conversa** | Mensagens em streaming com Markdown, o modelo que respondeu, Copiar e Gerar outra resposta, e Editar no seu pedido (Enter envia, Esc cancela); Parar enquanto a resposta vem; ditado e voz, ferramentas em chip, cartões de aprovação e o aviso antes de enviar dado privado (**Enviar mesmo assim** ou **Cancelar**). No topo, o seletor de modelo (Auto, Orion pelas APIs gratuitas, ou Claude e Codex pela assinatura, ou um [agente de código](#agentes-de-código)) e de esforço, e o menu da conversa (fixar, renomear, abrir nota no vault, arquivar e apagar com segundo clique). O painel de contexto à direita mostra o projeto e o branch, e tem as abas Contexto, Arquivos (árvore da pasta do projeto com `M` nos alterados), Diff (a escrita que espera aprovação, com Aprovar e Negar), Terminal (comando que não é leitura pede Enter de novo) e Artefatos. |
 | **Memória** | Grafo do vault indexado: notas e fatos como nós e as ligações entre eles, com filtros, busca, forças, zoom e linha do tempo. Clique num nó para abrir a nota no editor. |
 | **Aprovações** | Pendências das conversas e das rotinas, com histórico do que foi aprovado ou negado. Desfazer devolve o arquivo ao estado de antes de uma escrita do Orion (últimas 50). |
 | **Projetos** | Lista com busca e criação de projeto (nome, instruções, pasta e repositório do GitHub). |
@@ -133,3 +133,16 @@ A resposta é `{"ok": true, "texto": "..."}`, para o atalho mostrar ou falar. No
 | Esc | Janela | Fecha a camada, o menu ou as Configurações |
 
 Os quatro atalhos globais podem ser trocados em Configurações; se outro app já usa a combinação, o Orion volta à anterior e avisa. O menu da bandeja traz Abrir mini barra, Captura rápida, Isso?, Orçamento e rotinas, Pânico e Sair do Orion.
+
+## Agentes de código
+
+No seletor de modelo do chat, o grupo **Agentes de código** conversa com o Claude Code, o Codex ou o Gemini (Antigravity) dentro do Orion. O agente trabalha na pasta do projeto da conversa.
+
+1. Instale o que for usar, uma vez, no terminal, e entre com a sua conta:
+   - Claude Code: `npm install -g @agentclientprotocol/claude-agent-acp` e `claude`
+   - Codex: `npm install -g @agentclientprotocol/codex-acp` e `codex login`
+   - Gemini: o Antigravity CLI, e `agy`
+2. Ligue **Ferramentas do computador** nas Configurações.
+3. Comece a conversa num projeto que tenha pasta e escolha o agente no seletor.
+
+Quando ele quer mudar um arquivo ou rodar um comando, aparece um cartão com o texto inteiro, e ele espera até 10 minutos. Negar, ou deixar vencer, fecha o agente; o próximo pedido continua a sessão dele. Edição fora da pasta do projeto é recusada sozinha. Ler arquivos do projeto não pede aprovação: o agente lê por conta própria e manda à nuvem dele. Com pasta bloqueada, ele não abre. Este modo aceita só texto, e as configurações pessoais do Claude Code (regras de permissão, ganchos) não valem aqui.
