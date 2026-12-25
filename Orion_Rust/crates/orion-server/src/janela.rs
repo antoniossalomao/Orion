@@ -488,7 +488,12 @@ impl Janela {
     }
 
     pub(crate) async fn aprovar(&self, id: &str, allow: bool, conv: &str) -> Result<Value, String> {
-        self.api.post(&format!("/approvals/{id}/decide"), json!({"approved": allow})).await?;
+        self.aprovar_por(id, allow, conv, "web").await
+    }
+
+    /// `canal` fica gravado na decisão: `web` (janela) ou `notificacao` (botão da notificação do Windows).
+    pub(crate) async fn aprovar_por(&self, id: &str, allow: bool, conv: &str, canal: &str) -> Result<Value, String> {
+        self.api.post(&format!("/approvals/{id}/decide"), json!({"approved": allow, "channel": canal})).await?;
         if !allow {
             return Ok(Value::Null);
         }

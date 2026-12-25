@@ -2,6 +2,14 @@
 
 > Registro histórico, por data, do que entrou no Orion. Era o começo do antigo `ORION.md`. O estado atual fica em [ORION.md](../ORION.md); as notas por versão, no [CHANGELOG](../../CHANGELOG.md).
 
+## Aprovar e negar pela notificação do Windows — 25/12/2026
+
+Pedido do Antônio. Um PR, sobre a junção dos PRs da noite (#355):
+
+- **Botões:** `orion-platform/src/toast.rs` mostra a notificação pela API do Windows, com nome e ícone do Orion; o clique volta por uma função no próprio processo. Notificação de outra abertura do Orion não decide nada.
+- **Regras:** `janela_avisos.rs` só oferece Aprovar quando o pedido inteiro cabe nas três linhas, sem caractere invisível, segredo mascarado nem relatório de revisão. A decisão confere sessão aberta e tela desbloqueada, usa a mesma rota da janela e fica gravada com o canal `notificacao`.
+- **Aceite:** `cargo run -p orion-platform --example notificacao` mostra uma notificação de exemplo e escreve a ação clicada.
+
 ## F27.01: revisão dos achados e busca por variantes — 25/12/2026
 
 Pedido do Antônio: "melhora tudo q der, e vai fazendo tudo q tem pendente". Um PR, sem merge:

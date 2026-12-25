@@ -13,6 +13,7 @@ pub enum DesktopAction {
     Exit,
 }
 pub mod despertar;
+pub mod toast;
 pub mod tray_art;
 pub use tray_art::CameraLight;
 #[cfg(windows)]

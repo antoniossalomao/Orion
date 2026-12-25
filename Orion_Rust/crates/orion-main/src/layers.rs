@@ -133,6 +133,12 @@ pub fn on_action(ctx: Ctx, ov: Ov, nome: &str) {
         "painel" => {
             open_settings(ctx, None);
         }
+        // "Ver no Orion" da notificação de aprovação; na entrada, primeiro o login
+        "aprovacoes" if *ctx.screen.peek() != Screen::Login => {
+            let (mut page, mut cfg) = (ctx.page, ctx.cfg_open);
+            cfg.set(false);
+            page.set(Page::Approvals);
+        }
         // toque no Face ID da ilha de desktop: começa (na entrada) ou cancela a leitura
         "face" => {
             if ctx.face.peek().busy() {
