@@ -107,9 +107,11 @@ fn data_hora(ts: f64) -> (String, String) {
 pub fn fonte_categoria(en: bool, f: &str) -> &'static str {
     match (f, en) {
         ("aprendida", false) => "você já corrigiu",
+        ("lançada", false) => "a que você lançou",
         ("regra", false) => "por palavra",
         ("modelo", false) => "modelo local",
         ("aprendida", true) => "you corrected",
+        ("lançada", true) => "as you logged it",
         ("regra", true) => "by keyword",
         ("modelo", true) => "local model",
         _ => "",

@@ -454,39 +454,58 @@ pub fn identidade(conta: &str, l: &Lancamento, repeticao: usize) -> String {
     format!("h:{}", &hex::encode(Sha256::digest(base.as_bytes()))[..32])
 }
 
+/// Já entrou um lançamento com esta identidade? Com FITID, só vale se o valor e a data também baterem: há
+/// banco que repete o FITID, e o lançamento de outro mês sumiria como duplicado.
+fn ja_lancado(memory: &Store, ext: &str, l: &Lancamento) -> R<bool> {
+    let folga = (DIAS_CONCILIACAO + 1) as f64 * 86400.0;
+    let sql = "SELECT id FROM transactions WHERE ext_id=?1 AND (?1 LIKE 'h:%' OR (cents=?2 AND ABS(ts-?3)<=?4)) LIMIT 1";
+    Ok(!memory.query(sql, &[&ext, &l.cents.abs(), &ts_meio_dia(l.data), &folga])?.is_empty())
+}
+
 /// Prévia: cada linha com categoria sugerida, de onde veio, e se é nova, já importada ou conciliada com um
 /// gasto lançado à mão. Nada é gravado aqui.
 pub async fn previa(memory: &Store, extrato: &Extrato, gateway_local: Option<&Arc<dyn Completer>>) -> R<Value> {
     let aprendidas = regras_aprendidas(memory)?;
     let mut vistos: HashMap<String, usize> = HashMap::new();
     let mut usados: HashSet<i64> = HashSet::new();
+    let mut neste_arquivo: HashSet<String> = HashSet::new();
+    let mut por_fitid: HashMap<&str, HashSet<(NaiveDate, i64, &str)>> = HashMap::new();
+    for l in extrato.lancamentos.iter().filter(|l| !l.id_banco.is_empty()) {
+        por_fitid.entry(&l.id_banco).or_default().insert((l.data, l.cents, &l.descricao));
+    }
     let mut linhas: Vec<Value> = vec![];
     let mut sem_categoria: Vec<(usize, String)> = vec![];
     for (i, l) in extrato.lancamentos.iter().enumerate() {
         let chave_rep = format!("{}|{}|{}", l.data, l.cents, sem_acento(&l.descricao));
         let rep = vistos.entry(chave_rep).or_insert(0);
-        let ext = identidade(&extrato.conta, l, *rep);
+        let mut ext = identidade(&extrato.conta, l, *rep);
         *rep += 1;
+        let mut ja = ja_lancado(memory, &ext, l)?;
+        if !ja && !l.id_banco.is_empty() {
+            let repetido = por_fitid.get(l.id_banco.as_str()).is_some_and(|v| v.len() > 1);
+            // FITID que serve a mais de um lançamento não identifica nenhum: vale a impressão da linha
+            if repetido || !memory.query("SELECT id FROM transactions WHERE ext_id=? LIMIT 1", &[&ext])?.is_empty() {
+                ext = identidade(&extrato.conta, &Lancamento { id_banco: String::new(), ..l.clone() }, 0);
+                ja = ja_lancado(memory, &ext, l)?;
+            }
+        }
+        ja |= !neste_arquivo.insert(ext.clone());
         let gasto = l.cents < 0;
         let cents = l.cents.abs();
-        let (categoria, fonte) = match aprendidas.get(&chave_estabelecimento(&l.descricao)) {
+        let (mut categoria, mut fonte) = match aprendidas.get(&chave_estabelecimento(&l.descricao)) {
             Some(c) => (c.clone(), "aprendida"),
             None => match categoria_por_regra(&l.descricao) {
                 Some(c) => (c, "regra"),
                 None => ("outros".to_string(), ""),
             },
         };
-        if gasto && fonte.is_empty() {
-            sem_categoria.push((i, l.descricao.clone()));
-        }
-        let ja = !memory.query("SELECT id FROM transactions WHERE ext_id=? LIMIT 1", &[&ext])?.is_empty();
         let mut estado = if ja { "duplicado" } else { "novo" };
         let mut conciliado_com = Value::Null;
         if gasto && !ja {
             let ts = ts_meio_dia(l.data);
             let janela = DIAS_CONCILIACAO as f64 * 86400.0 + 43200.0;
             let marcas = ORIGENS_MANUAIS.iter().map(|_| "?").collect::<Vec<_>>().join(",");
-            let sql = format!("SELECT id, ts, description FROM transactions WHERE cents=? AND ext_id='' AND reconciled=0 AND source IN ({marcas}) AND ts BETWEEN ? AND ? ORDER BY ABS(ts - ?) LIMIT 5");
+            let sql = format!("SELECT id, ts, description, category FROM transactions WHERE cents=? AND ext_id='' AND reconciled=0 AND source IN ({marcas}) AND ts BETWEEN ? AND ? ORDER BY ABS(ts - ?) LIMIT 5");
             let (ini, fim) = (ts - janela, ts + janela);
             let mut params: Vec<&dyn orion_store::rusqlite::ToSql> = vec![&cents];
             for o in &ORIGENS_MANUAIS {
@@ -500,7 +519,14 @@ pub async fn previa(memory: &Store, extrato: &Extrato, gateway_local: Option<&Ar
                 usados.insert(id);
                 estado = "conciliado";
                 conciliado_com = json!({"id": id, "descricao": r.get("description").cloned().unwrap_or(Value::Null)});
+                // a categoria do gasto que você já tinha lançado vale mais que a sugestão
+                if let Some(sua) = r.get("category").and_then(Value::as_str).filter(|c| !c.is_empty() && *c != "outros") {
+                    (categoria, fonte) = (sua.to_string(), "lançada");
+                }
             }
+        }
+        if gasto && fonte.is_empty() {
+            sem_categoria.push((i, l.descricao.clone()));
         }
         let incluir = gasto && estado != "duplicado";
         linhas.push(json!({
@@ -692,5 +718,55 @@ mod tests {
         assert_ne!(identidade("c", &l, 0), identidade("c", &l, 1));
         let com_id = Lancamento { id_banco: "X9".into(), ..l };
         assert_eq!(identidade("c", &com_id, 3), "b:c:X9");
+    }
+
+    fn gasto(cents: i64, descricao: &str, id: &str) -> Lancamento {
+        Lancamento { data: NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(), cents: -cents, descricao: descricao.into(), id_banco: id.into() }
+    }
+
+    fn confirmadas(p: &Value) -> Vec<LinhaConfirmada> {
+        let linhas = p["linhas"].as_array().unwrap().iter();
+        linhas
+            .map(|l| {
+                let mut l = l.clone();
+                l["conciliar_com"] = l["conciliado_com"]["id"].clone();
+                serde_json::from_value(l).unwrap()
+            })
+            .collect()
+    }
+
+    /// Banco que repete o FITID em lançamentos diferentes: nenhum pode sumir, nem entrar duas vezes depois.
+    #[tokio::test]
+    async fn fitid_repetido_nao_perde_lancamento() {
+        let m = Store::open(":memory:").unwrap();
+        let ex = Extrato { conta: "c".into(), lancamentos: vec![gasto(1000, "padaria", "0"), gasto(2500, "farmacia", "0"), gasto(700, "uber", "U1")], ..Default::default() };
+        let p = previa(&m, &ex, None).await.unwrap();
+        assert_eq!(lancar(&m, "c", &confirmadas(&p), true).unwrap()["lancadas"], 3);
+        let de_novo = previa(&m, &ex, None).await.unwrap();
+        assert_eq!(de_novo["totais"]["duplicados"], 3);
+    }
+
+    /// Importado antes, quando o FITID repetido ainda era a identidade: continua reconhecido.
+    #[tokio::test]
+    async fn fitid_repetido_reconhece_o_que_ja_entrou() {
+        let m = Store::open(":memory:").unwrap();
+        let so_um = Extrato { conta: "c".into(), lancamentos: vec![gasto(1000, "padaria", "0")], ..Default::default() };
+        lancar(&m, "c", &confirmadas(&previa(&m, &so_um, None).await.unwrap()), true).unwrap();
+        let ex = Extrato { conta: "c".into(), lancamentos: vec![gasto(1000, "padaria", "0"), gasto(2500, "farmacia", "0")], ..Default::default() };
+        let p = previa(&m, &ex, None).await.unwrap();
+        assert_eq!((p["linhas"][0]["estado"].as_str(), p["linhas"][1]["estado"].as_str()), (Some("duplicado"), Some("novo")));
+    }
+
+    /// Conciliar com um gasto que você já categorizou mantém a sua categoria.
+    #[tokio::test]
+    async fn conciliar_mantem_a_sua_categoria() {
+        let m = Store::open(":memory:").unwrap();
+        let ts = ts_meio_dia(NaiveDate::from_ymd_opt(2026, 12, 1).unwrap());
+        m.tx(|c| Ok(c.execute("INSERT INTO transactions(ts, cents, category, description, source) VALUES (?,1000,'lazer','presente','chat')", [ts])?)).unwrap();
+        let ex = Extrato { conta: "c".into(), lancamentos: vec![gasto(1000, "XPTO 123", "A1")], ..Default::default() };
+        let p = previa(&m, &ex, None).await.unwrap();
+        assert_eq!(p["linhas"][0]["estado"], "conciliado");
+        lancar(&m, "c", &confirmadas(&p), true).unwrap();
+        assert_eq!(m.query("SELECT category FROM transactions", &[]).unwrap()[0]["category"], "lazer");
     }
 }
