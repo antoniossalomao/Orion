@@ -16,3 +16,4 @@ pub mod importar;
 pub mod catalogo;
 pub mod conectores;
 pub mod manager;
+pub mod wasm;

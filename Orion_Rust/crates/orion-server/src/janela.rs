@@ -1111,11 +1111,18 @@ fn map_historico(v: &Value) -> Value {
         .map(|m| {
             let prov = &m["provenance"];
             let model = ["model", "modelo", "endpoint", "tier"].iter().find_map(|k| prov.get(*k).and_then(Value::as_str)).unwrap_or("");
-            (m["id"].as_i64().unwrap_or(0), json!({"role":s(m,"role"),"text":s(m,"content"),"model":model}))
+            // F19.04: as interfaces de MCP App daquela resposta voltam pelo id
+            let mut apps: Vec<&str> = arr(prov, "atividades").iter().map(|a| s(a, "app")).filter(|a| id_de_app(a)).collect();
+            apps.dedup();
+            (m["id"].as_i64().unwrap_or(0), json!({"role":s(m,"role"),"text":s(m,"content"),"model":model,"apps":apps}))
         })
         .collect();
     msgs.sort_by_key(|m| m.0);
     Value::Array(msgs.into_iter().map(|m| m.1).collect())
+}
+
+fn id_de_app(id: &str) -> bool {
+    id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// Resposta do chat reunida do fluxo (SSE) para a janela.
@@ -1144,7 +1151,7 @@ impl Reunido {
         let call = s(v, "call_id").to_string();
         let detail = s(v, "summary").to_string();
         let app = s(v, "app");
-        if app.len() == 32 && app.bytes().all(|b| b.is_ascii_hexdigit()) && !self.apps.iter().any(|a| a == app) {
+        if id_de_app(app) && !self.apps.iter().any(|a| a == app) {
             self.apps.push(app.to_string());
         }
         if let Some(t) = self.tools.iter_mut().find(|t| !call.is_empty() && t.0 == call) {
@@ -1283,6 +1290,9 @@ mod tests {
         assert_eq!(h[1]["text"], "resposta");
         let v = json!({"mensagens":[{"id":1,"role":"assistant","content":"a","provenance":{"modelo":"assinatura:claude"}}]});
         assert_eq!(map_historico(&v)[0]["model"], "assinatura:claude");
+        let app = "0123456789abcdef0123456789abcdef";
+        let v = json!({"mensagens":[{"id":1,"role":"assistant","content":"a","provenance":{"atividades":[{"name":"x"},{"name":"painel","app":app},{"name":"painel","app":"<script>"}]}}]});
+        assert_eq!(map_historico(&v)[0]["apps"], json!([app]), "a interface volta com a conversa");
     }
 
     #[test]

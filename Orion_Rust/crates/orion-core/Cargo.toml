@@ -11,6 +11,7 @@ orion-policy.workspace = true
 orion-store.workspace = true
 orion-vault.workspace = true
 orion-mcp.workspace = true
+orion-wasm.workspace = true
 orion-ai.workspace = true
 orion-deps.workspace = true
 anyhow.workspace = true
@@ -82,3 +83,5 @@ sqlcipher = ["orion-store/sqlcipher"]
 
 [dev-dependencies]
 orion-testkit.workspace = true
+# módulos de plugin escritos em texto nos testes (F19.03)
+wat = "1"

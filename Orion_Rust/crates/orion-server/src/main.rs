@@ -21,6 +21,8 @@ mod janela_camera;
 mod janela_voz;
 mod janela_uso;
 mod janela_cfg;
+mod janela_plugins;
+mod context_tools;
 mod janela_navegador;
 mod ilha;
 mod sobreposicoes;

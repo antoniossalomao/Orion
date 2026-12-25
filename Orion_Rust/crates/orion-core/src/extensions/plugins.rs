@@ -15,7 +15,7 @@ static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z0-9][a-z0-9_-]{0
 static VERSAO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9]+\.[0-9]+\.[0-9]+(?:-[a-z0-9.-]+)?$").unwrap());
 static SEGREDO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^ORION_MCP_[A-Z0-9_]{1,80}$").unwrap());
 static CAPACIDADE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?:native:[a-z0-9_]{1,64}|mcp:[a-z0-9_-]{1,48}:[A-Za-z0-9_.-]{1,128}|resource:[a-z0-9_-]{1,48}|prompt:[a-z0-9_-]{1,48}|scripts)$").unwrap()
+    Regex::new(r"^(?:native:[a-z0-9_]{1,64}|mcp:[a-z0-9_-]{1,48}:[A-Za-z0-9_.-]{1,128}|resource:[a-z0-9_-]{1,48}|prompt:[a-z0-9_-]{1,48}|wasm(?:-read)?:[a-z0-9_-]{1,48}|wasm-config:[a-z0-9_-]{1,48}:[A-Za-z0-9_.-]{1,64}|scripts)$").unwrap()
 });
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -56,6 +56,18 @@ pub struct PluginConnection {
     pub prompts: Vec<String>,
 }
 
+/// Módulo WebAssembly do pacote (F19.03): vira uma ferramenta do agente depois da sua revisão.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WasmModule {
+    pub id: String,
+    /// Caminho do `.wasm` (componente `orion:plugin`) dentro do pacote.
+    pub module: String,
+    pub description: String,
+    /// Classe sugerida pelo pacote; vale a que você confirmar.
+    pub risk: Risk,
+    pub input_schema: Value,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PluginManifest {
     pub schema_version: i64,
@@ -67,6 +79,7 @@ pub struct PluginManifest {
     pub license: String,
     pub skills: Vec<String>,
     pub mcp: Vec<PluginConnection>,
+    pub wasm: Vec<WasmModule>,
     pub capabilities: Vec<String>,
     pub dependencies: Vec<Dependency>,
 }
@@ -81,7 +94,11 @@ impl PluginManifest {
                 json!({"id": c.id, "transport": c.transport, "entrypoint": c.entrypoint, "url": c.url, "secret_ref": c.secret_ref, "tools": tools, "resources": c.resources, "prompts": c.prompts})
             })
             .collect();
-        json!({"schema_version": self.schema_version, "orion_api": self.orion_api, "id": self.id, "version": self.version, "name": self.name, "description": self.description, "license": self.license, "skills": self.skills, "mcp": mcp, "capabilities": self.capabilities, "dependencies": self.dependencies.iter().map(|d| json!({"id": d.id, "version": d.version})).collect::<Vec<_>>()})
+        let mut v = json!({"schema_version": self.schema_version, "orion_api": self.orion_api, "id": self.id, "version": self.version, "name": self.name, "description": self.description, "license": self.license, "skills": self.skills, "mcp": mcp, "capabilities": self.capabilities, "dependencies": self.dependencies.iter().map(|d| json!({"id": d.id, "version": d.version})).collect::<Vec<_>>()});
+        if !self.wasm.is_empty() {
+            v["wasm"] = self.wasm.iter().map(|w| json!({"id": w.id, "module": w.module, "description": w.description, "risk": w.risk.as_str(), "input_schema": w.input_schema})).collect();
+        }
+        v
     }
 
     /// A partir do JSON já gravado (ou do corpo de uma requisição).
@@ -168,7 +185,7 @@ fn lista_texto(v: &Value, k: &str, max: usize) -> R<Vec<String>> {
 
 fn validar(v: &Value) -> R<PluginManifest> {
     let o = v.as_object().ok_or_else(|| perr("manifest_invalid"))?;
-    so_chaves(o, &["schema_version", "orion_api", "id", "version", "name", "description", "license", "skills", "mcp", "capabilities", "dependencies"])?;
+    so_chaves(o, &["schema_version", "orion_api", "id", "version", "name", "description", "license", "skills", "mcp", "wasm", "capabilities", "dependencies"])?;
     let um = |k: &str| match v.get(k) {
         None => Ok(1),
         Some(x) if x.as_i64() == Some(1) => Ok(1),
@@ -201,6 +218,25 @@ fn validar(v: &Value) -> R<PluginManifest> {
         }
         _ => return Err(perr("manifest_invalid")),
     }
+    let mut wasm = vec![];
+    match v.get("wasm") {
+        None => {}
+        Some(Value::Array(a)) if a.len() <= 16 => {
+            for w in a {
+                wasm.push(wasm_module(w)?);
+            }
+        }
+        _ => return Err(perr("manifest_invalid")),
+    }
+    let modules: HashSet<&str> = wasm.iter().map(|w: &WasmModule| w.id.as_str()).collect();
+    if modules.len() != wasm.len() {
+        return Err(perr("manifest_wasm_collision"));
+    }
+    // permissão de módulo só existe para módulo do próprio pacote, e todo módulo pede a de rodar
+    let of_module = |c: &String| c.strip_prefix("wasm").and_then(|c| c.split(':').nth(1)).map(String::from);
+    if capabilities.iter().filter_map(of_module).any(|id| !modules.contains(id.as_str())) || modules.iter().any(|id| !capabilities.contains(&format!("wasm:{id}"))) {
+        return Err(perr("manifest_capability_invalid"));
+    }
     let mut dependencies = vec![];
     match v.get("dependencies") {
         None => {}
@@ -217,7 +253,7 @@ fn validar(v: &Value) -> R<PluginManifest> {
         }
         _ => return Err(perr("manifest_invalid")),
     }
-    if skills.is_empty() && mcp.is_empty() {
+    if skills.is_empty() && mcp.is_empty() && wasm.is_empty() {
         return Err(perr("manifest_empty"));
     }
     if mcp.iter().map(|c| &c.id).collect::<HashSet<_>>().len() != mcp.len() {
@@ -226,7 +262,22 @@ fn validar(v: &Value) -> R<PluginManifest> {
     if dependencies.iter().any(|d| d.id == id) {
         return Err(perr("manifest_dependency_cycle"));
     }
-    Ok(PluginManifest { schema_version, orion_api, name: texto(v, "name", 1, 80)?, description: texto(v, "description", 1, 1024)?, license: texto(v, "license", 1, 128)?, id, version, skills, mcp, capabilities, dependencies })
+    Ok(PluginManifest { schema_version, orion_api, name: texto(v, "name", 1, 80)?, description: texto(v, "description", 1, 1024)?, license: texto(v, "license", 1, 128)?, id, version, skills, mcp, wasm, capabilities, dependencies })
+}
+
+fn wasm_module(w: &Value) -> R<WasmModule> {
+    let o = w.as_object().ok_or_else(|| perr("manifest_invalid"))?;
+    so_chaves(o, &["id", "module", "description", "risk", "input_schema"])?;
+    let (id, module) = (texto(w, "id", 1, 48)?, texto(w, "module", 1, 1024)?);
+    if !ID.is_match(&id) || !relative_path(&module)?.ends_with(".wasm") {
+        return Err(perr("manifest_wasm_invalid"));
+    }
+    let risk = w["risk"].as_str().and_then(Risk::parse).ok_or_else(|| perr("manifest_wasm_invalid"))?;
+    let input_schema = w.get("input_schema").cloned().unwrap_or_else(|| json!({"type": "object", "properties": {"entrada": {"type": "string", "description": "Texto de entrada do plugin"}}}));
+    if input_schema["type"] != "object" || input_schema.to_string().len() > 32000 || jsonschema::validator_for(&input_schema).is_err() {
+        return Err(perr("manifest_wasm_invalid"));
+    }
+    Ok(WasmModule { id, module, description: texto(w, "description", 1, 1000)?, risk, input_schema })
 }
 
 fn conexao(c: &Value) -> R<PluginConnection> {

@@ -32,6 +32,9 @@ pub const MAX_RASCUNHO: usize = 4000;
 pub const ALTURA_MIN: u32 = 80;
 pub const ALTURA_MAX: u32 = 1200;
 pub const ALTURA_PADRAO: u32 = 320;
+/// Modos de exibição da especificação que o Orion oferece.
+pub const MODO_NO_CHAT: &str = "inline";
+pub const MODO_TELA_CHEIA: &str = "fullscreen";
 
 /// Política de conteúdo do documento da interface: só script e estilo do próprio documento e
 /// imagens embutidas; nenhuma conexão, moldura, formulário ou base.
@@ -169,8 +172,8 @@ pub enum Pedido {
     AbrirLink { url: String },
     /// `ui/message`: texto para o campo de mensagem; nunca é enviado sozinho.
     Rascunho { texto: String },
-    /// `ui/request-display-mode`: o Orion só mostra no chat (`inline`).
-    ModoExibicao,
+    /// `ui/request-display-mode`: no chat (`inline`) ou tela cheia, que só abre com o seu clique.
+    ModoExibicao { tela_cheia: bool },
 }
 
 /// Valida o pedido JSON-RPC da interface. Método fora da lista é recusado; `ui/update-model-context`
@@ -213,7 +216,7 @@ pub fn interpretar(method: &str, params: &Value) -> Result<Pedido, ErroRpc> {
             }
             Ok(Pedido::Rascunho { texto: texto.to_string() })
         }
-        "ui/request-display-mode" => Ok(Pedido::ModoExibicao),
+        "ui/request-display-mode" => Ok(Pedido::ModoExibicao { tela_cheia: params["mode"] == MODO_TELA_CHEIA }),
         "ui/update-model-context" => Err(ErroRpc::novo(RECUSADO, "o Orion não passa ao modelo o que a interface escreve; mande pelo campo de mensagem")),
         _ => Err(ErroRpc::novo(-32601, "método não suportado pelo Orion")),
     }
@@ -233,8 +236,8 @@ pub fn validar_link(url: &str) -> Result<String, String> {
     Ok(u.to_string())
 }
 
-/// Resultado de `ui/initialize`: anfitrião, capacidades e contexto (tema escuro, só no chat).
-pub fn resposta_inicializar(ferramenta: &str, en: bool) -> Value {
+/// Resultado de `ui/initialize`: anfitrião, capacidades e contexto (tema escuro, no chat ou em tela cheia).
+pub fn resposta_inicializar(ferramenta: &str, en: bool, tela_cheia: bool) -> Value {
     json!({
         "protocolVersion": PROTOCOLO_UI,
         "hostInfo": {"name": "Orion", "version": env!("CARGO_PKG_VERSION")},
@@ -248,8 +251,8 @@ pub fn resposta_inicializar(ferramenta: &str, en: bool) -> Value {
         "hostContext": {
             "toolInfo": {"tool": {"name": ferramenta}},
             "theme": "dark",
-            "displayMode": "inline",
-            "availableDisplayModes": ["inline"],
+            "displayMode": if tela_cheia { MODO_TELA_CHEIA } else { MODO_NO_CHAT },
+            "availableDisplayModes": [MODO_NO_CHAT, MODO_TELA_CHEIA],
             "locale": if en { "en" } else { "pt-BR" },
             "platform": "desktop",
             "deviceCapabilities": {"touch": false, "hover": true},

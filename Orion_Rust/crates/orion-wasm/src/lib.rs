@@ -7,8 +7,8 @@
 //!   qualquer outra coisa (por exemplo `wasi:sockets` ou `wasi:filesystem`) é recusado antes de
 //!   rodar, com [`SandboxError::ImportDenied`]. Não há rede, relógio, variáveis de ambiente nem
 //!   processos. (REGRAS.md: plugin é pacote sem poder próprio)
-//! - **Teto de memória.** Cada instância tem no máximo [`DEFAULT_MEMORY_BYTES`] (64 MB) de memória
-//!   linear; pedir mais termina a chamada com [`SandboxError::MemoryLimit`].
+//! - **Teto de memória.** Cada chamada tem no máximo [`DEFAULT_MEMORY_BYTES`] (64 MB) de memória
+//!   linear, somando todas as memórias do plugin; pedir mais termina a chamada com [`SandboxError::MemoryLimit`].
 //! - **Combustível.** Cada chamada recebe uma cota de instruções ([`DEFAULT_FUEL`]); laço infinito
 //!   termina com [`SandboxError::OutOfFuel`].
 //! - **Store nova a cada chamada.** Nada sobrevive entre execuções; um plugin que travou não
@@ -35,7 +35,7 @@ pub use Metadata as PluginMetadata;
 
 /// A única interface que um plugin pode importar.
 pub const HOST_INTERFACE: &str = "orion:plugin/host@0.1.0";
-/// Teto de memória linear por instância: 64 MB (Implementação E do roadmap pós-V1).
+/// Teto de memória linear por chamada, somando as memórias do plugin: 64 MB (Implementação E do roadmap pós-V1).
 pub const DEFAULT_MEMORY_BYTES: usize = 64 * 1024 * 1024;
 /// Combustível por chamada. Cada unidade é, grosso modo, uma instrução WebAssembly.
 pub const DEFAULT_FUEL: u64 = 2_000_000_000;
@@ -114,7 +114,44 @@ pub struct PluginGrants {
     pub read_roots: Vec<PathBuf>,
     /// Chaves que `get-config` devolve.
     pub config: BTreeMap<String, String>,
+    /// Veto por arquivo, além das pastas: o Orion recusa segredo e pasta bloqueada mesmo dentro do que
+    /// foi concedido.
+    pub guard: ReadGuard,
 }
+
+type GuardFn = dyn Fn(&Path) -> Option<String> + Send + Sync;
+
+/// Confere cada arquivo que `read-file` vai abrir, já com o caminho resolvido; `Some(motivo)` recusa.
+#[derive(Clone, Default)]
+pub struct ReadGuard(Option<Arc<GuardFn>>);
+
+impl ReadGuard {
+    pub fn new(f: impl Fn(&Path) -> Option<String> + Send + Sync + 'static) -> Self {
+        ReadGuard(Some(Arc::new(f)))
+    }
+
+    fn refuses(&self, path: &Path) -> bool {
+        self.0.as_ref().is_some_and(|f| f(path).is_some())
+    }
+}
+
+impl std::fmt::Debug for ReadGuard {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.is_some() { "ReadGuard(ligado)" } else { "ReadGuard(vazio)" })
+    }
+}
+
+impl PartialEq for ReadGuard {
+    fn eq(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (None, None) => true,
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+}
+
+impl Eq for ReadGuard {}
 
 /// Uma linha que o plugin registrou, já mascarada.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -136,19 +173,30 @@ pub struct RunOutput {
 struct Limiter {
     limits: SandboxLimits,
     memory_denied: bool,
+    /// Memória linear de todas as instâncias da chamada, somada.
+    memory_used: usize,
+    /// Elementos de todas as tabelas da chamada, somados.
+    table_used: usize,
 }
 
 impl ResourceLimiter for Limiter {
-    fn memory_growing(&mut self, _current: usize, desired: usize, _maximum: Option<usize>) -> wasmtime::Result<bool> {
-        if desired > self.limits.memory_bytes {
+    fn memory_growing(&mut self, current: usize, desired: usize, _maximum: Option<usize>) -> wasmtime::Result<bool> {
+        let total = self.memory_used.saturating_add(desired.saturating_sub(current));
+        if total > self.limits.memory_bytes {
             self.memory_denied = true;
             return Err(wasmtime::Error::msg("orion-wasm: teto de memória"));
         }
+        self.memory_used = total;
         Ok(true)
     }
 
-    fn table_growing(&mut self, _current: usize, desired: usize, _maximum: Option<usize>) -> wasmtime::Result<bool> {
-        Ok(desired <= self.limits.table_elements)
+    fn table_growing(&mut self, current: usize, desired: usize, _maximum: Option<usize>) -> wasmtime::Result<bool> {
+        let total = self.table_used.saturating_add(desired.saturating_sub(current));
+        if total > self.limits.table_elements {
+            return Ok(false);
+        }
+        self.table_used = total;
+        Ok(true)
     }
 
     fn instances(&self) -> usize {
@@ -188,23 +236,32 @@ impl orion::plugin::host::Host for HostState {
     }
 
     fn read_file(&mut self, path: String) -> Result<Vec<u8>, String> {
-        read_granted(&self.grants.read_roots, &path)
+        read_granted(&self.grants, &path)
     }
 }
 
 /// Lê `path` só se ele cair dentro de uma das pastas concedidas. O caminho é resolvido antes
 /// (symlink e `..` não saem da pasta).
-fn read_granted(roots: &[PathBuf], path: &str) -> Result<Vec<u8>, String> {
+fn read_granted(grants: &PluginGrants, path: &str) -> Result<Vec<u8>, String> {
+    let roots = &grants.read_roots;
     if roots.is_empty() {
         return Err("sandbox: acesso ao disco não concedido".into());
     }
     if path.is_empty() || path.contains('\0') {
         return Err("sandbox: caminho inválido".into());
     }
+    // confere o texto do caminho antes de tocar no disco: no Windows, só resolver `\\servidor\pasta` já abre
+    // uma conexão de rede com a identidade do usuário
+    if !roots.iter().any(|r| names_inside(Path::new(path), r)) {
+        return Err("sandbox: arquivo fora das pastas concedidas".into());
+    }
     let alvo = std::fs::canonicalize(Path::new(path)).map_err(|_| "sandbox: arquivo fora das pastas concedidas".to_string())?;
     let dentro = roots.iter().filter_map(|r| std::fs::canonicalize(r).ok()).any(|r| alvo.starts_with(&r));
     if !dentro {
         return Err("sandbox: arquivo fora das pastas concedidas".into());
+    }
+    if grants.guard.refuses(&alvo) {
+        return Err("sandbox: arquivo protegido pelo Orion".into());
     }
     let meta = std::fs::metadata(&alvo).map_err(|_| "sandbox: arquivo indisponível".to_string())?;
     if !meta.is_file() {
@@ -214,6 +271,21 @@ fn read_granted(roots: &[PathBuf], path: &str) -> Result<Vec<u8>, String> {
         return Err(format!("sandbox: arquivo maior que {MAX_READ_BYTES} bytes"));
     }
     std::fs::read(&alvo).map_err(|_| "sandbox: arquivo indisponível".to_string())
+}
+
+/// O caminho, como foi escrito, começa pela pasta `root`. Não toca no disco e não resolve `..` nem symlink:
+/// é só a primeira peneira de [`read_granted`].
+fn names_inside(path: &Path, root: &Path) -> bool {
+    fn plain(p: &Path) -> PathBuf {
+        let text = p.to_string_lossy();
+        if !cfg!(windows) {
+            return p.to_path_buf();
+        }
+        // `\\?\C:\…` é o mesmo que `C:\…`; `\\?\UNC\…` é rede e fica como está
+        let text = text.strip_prefix(r"\\?\").filter(|t| !t.to_ascii_uppercase().starts_with("UNC")).unwrap_or(&text);
+        PathBuf::from(text.to_lowercase())
+    }
+    path.is_absolute() && plain(path).starts_with(plain(root))
 }
 
 /// Motor compartilhado: compila e instancia plugins. Barato de clonar.
@@ -290,7 +362,7 @@ impl LoadedPlugin {
 
     fn store(&self) -> R<Store<HostState>> {
         let estado = HostState {
-            limiter: Limiter { limits: self.limits, memory_denied: false },
+            limiter: Limiter { limits: self.limits, memory_denied: false, memory_used: 0, table_used: 0 },
             grants: self.grants.clone(),
             logs: vec![],
             plugin: self.id.clone(),
@@ -361,7 +433,7 @@ mod tests {
 
     #[test]
     fn leitura_sem_concessao_e_negada() {
-        let err = read_granted(&[], "/etc/hosts").unwrap_err();
+        let err = read_granted(&PluginGrants::default(), "/etc/hosts").unwrap_err();
         assert!(err.starts_with("sandbox:"));
     }
 
@@ -372,11 +444,43 @@ mod tests {
         std::fs::create_dir(&dentro).unwrap();
         std::fs::write(dir.path().join("fora.txt"), b"segredo").unwrap();
         std::fs::write(dentro.join("ok.txt"), b"ok").unwrap();
-        let roots = vec![dentro.clone()];
+        let roots = PluginGrants { read_roots: vec![dentro.clone()], ..Default::default() };
         assert_eq!(read_granted(&roots, dentro.join("ok.txt").to_str().unwrap()).unwrap(), b"ok");
         let escapando = dentro.join("..").join("fora.txt");
         assert!(read_granted(&roots, escapando.to_str().unwrap()).unwrap_err().starts_with("sandbox:"));
         assert!(read_granted(&roots, dentro.to_str().unwrap()).unwrap_err().starts_with("sandbox:"));
+        let guard = ReadGuard::new(|p| p.ends_with("ok.txt").then(|| "segredo".to_string()));
+        let com_veto = PluginGrants { guard, ..roots };
+        assert_eq!(read_granted(&com_veto, dentro.join("ok.txt").to_str().unwrap()).unwrap_err(), "sandbox: arquivo protegido pelo Orion");
+    }
+
+    #[test]
+    fn caminho_de_fora_e_recusado_sem_tocar_no_disco() {
+        let root = Path::new(if cfg!(windows) { r"C:\Notas" } else { "/notas" });
+        assert!(names_inside(&root.join("a").join("b.md"), root));
+        assert!(!names_inside(Path::new("a.md"), root), "relativo depende da pasta do processo");
+        // no Windows, abrir um destes já fala com a rede ou com um dispositivo
+        for p in [r"\\servidor\pasta\a.md", "//servidor/pasta/a.md", r"\\?\UNC\servidor\pasta\a.md", r"\\.\pipe\x"] {
+            assert!(!names_inside(Path::new(p), root), "{p}");
+        }
+        #[cfg(windows)]
+        {
+            assert!(names_inside(Path::new(r"c:\notas\a.md"), root), "o Windows não diferencia maiúsculas");
+            assert!(names_inside(Path::new(r"\\?\C:\Notas\a.md"), root));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn atalho_de_fora_que_aponta_para_dentro_nao_e_seguido() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("dentro");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("ok.txt"), b"ok").unwrap();
+        std::os::unix::fs::symlink(&root, dir.path().join("atalho")).unwrap();
+        let grants = PluginGrants { read_roots: vec![root], ..Default::default() };
+        // só daria certo se o caminho fosse resolvido antes da conferência
+        assert!(read_granted(&grants, dir.path().join("atalho/ok.txt").to_str().unwrap()).is_err());
     }
 
     #[test]

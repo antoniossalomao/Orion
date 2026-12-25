@@ -1037,6 +1037,7 @@ impl Agent {
         );
         // F19.04: a interface do MCP App que esta chamada criou aparece no chat
         if let Some(id) = crate::mcp_apps::da_chamada(&resultado, &c.name) {
+            crate::mcp_apps::arquivar(&self.memory, &sessao_atual, &id);
             info.insert("app".into(), json!(id));
         }
         eventos[0] = AgentEvent::new("tool", Value::Object(info));
@@ -1134,7 +1135,7 @@ impl Agent {
             let mut ctx = ctx_arc.lock();
             self.policy.note_result(chamada, &mut ctx);
             // F02.26: resultados de vault, arquivo e código são privados para este turno.
-            if matches!(chamada.name.as_str(), "buscar_memoria" | "ler_arquivo" | "listar_arquivos" | "consultar_git" | "subagente") {
+            if matches!(chamada.name.as_str(), "buscar_memoria" | "ler_arquivo" | "listar_arquivos" | "consultar_git" | "subagente") || chamada.name.starts_with(crate::extensions::wasm::PREFIX) {
                 ctx.private_data = true;
             }
             if chamada.name == "buscar_memoria" {

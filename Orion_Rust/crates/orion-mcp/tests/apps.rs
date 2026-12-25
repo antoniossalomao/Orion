@@ -65,7 +65,7 @@ fn pedidos_da_interface() {
     assert!(interpretar("ui/message", &json!({"content": {"type": "text", "text": "x".repeat(MAX_RASCUNHO + 1)}})).is_err());
     assert_eq!(interpretar("ui/update-model-context", &json!({"content": []})).unwrap_err().code, RECUSADO, "nada entra no modelo pela interface");
     assert_eq!(interpretar("sampling/createMessage", &json!({})).unwrap_err().code, -32601);
-    assert_eq!(interpretar("ui/request-display-mode", &json!({"mode": "fullscreen"})).unwrap(), Pedido::ModoExibicao);
+    assert_eq!(interpretar("ui/request-display-mode", &json!({"mode": "fullscreen"})).unwrap(), Pedido::ModoExibicao { tela_cheia: true });
 }
 
 #[test]
@@ -79,12 +79,13 @@ fn links_so_https_sem_credencial() {
 
 #[test]
 fn inicializar_altura_e_resultado() {
-    let r = resposta_inicializar("previsao", false);
+    let r = resposta_inicializar("previsao", false, false);
     assert_eq!(r["protocolVersion"], PROTOCOLO_UI);
     assert_eq!(r["hostContext"]["theme"], "dark");
     assert_eq!(r["hostContext"]["locale"], "pt-BR");
-    assert_eq!(r["hostContext"]["availableDisplayModes"], json!(["inline"]));
-    assert_eq!(resposta_inicializar("x", true)["hostContext"]["locale"], "en");
+    assert_eq!(r["hostContext"]["availableDisplayModes"], json!(["inline", "fullscreen"]));
+    assert_eq!(resposta_inicializar("x", true, true)["hostContext"]["locale"], "en");
+    assert_eq!(resposta_inicializar("x", true, true)["hostContext"]["displayMode"], "fullscreen");
     assert_eq!((limitar_altura(10.0), limitar_altura(5000.0), limitar_altura(f64::NAN), limitar_altura(300.2)), (ALTURA_MIN, ALTURA_MAX, ALTURA_PADRAO, 301));
     let res = resultado_para_app(&[json!({"type": "text", "text": "ok"})], Some(&json!({"t": 21})), false, &json!(null));
     assert_eq!(res, json!({"content": [{"type": "text", "text": "ok"}], "isError": false, "structuredContent": {"t": 21}}));

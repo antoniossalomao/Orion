@@ -40,6 +40,8 @@ fn main() {
             {"title":"Notion","desc":"Páginas e bancos de dados pelo servidor oficial da Notion. A Notion só aceita login OAuth no servidor oficial, e a janela ainda não faz login OAuth de servidor MCP.","badge":"precisa de OAuth","tone":"plain"},
             {"title":"Linear","desc":"Issues, projetos e times pelo servidor oficial do Linear.","badge":"disponível","tone":"plain"}
         ],
+        "plug.lista":[{"id":"contador","title":"Contador de palavras 1.0.0","desc":"Desligado; ligue para revisar as permissões. Conta palavras das suas notas.","on":false}],
+        "ctx.lista":[{"id":"claude-code","title":"Claude Code","desc":"Só leitura: busca, fatos. Vale até 24/01/2027","on":true},{"id":"cursor","title":"Cursor","desc":"Desconectado","on":false},{"id":"zed","title":"Zed","desc":"Desconectado","on":false}],
         "skills.lista":[{"id":"auditoria","title":"auditoria-seguranca","desc":"Revisão de segurança de mudanças","on":true}],
         "voz.estado":[{"title":"Voz do Orion","desc":"Charon, pelo Gemini. Usa a mesma chave do Gemini.","badge":"Charon","tone":"plain"},
             {"title":"Crédito de voz do mês","desc":"Ao chegar no teto, a voz fica indisponível até o dia 1º","badge":"US$ 0,40 de 10,00","tone":"plain"}],
