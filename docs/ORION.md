@@ -31,7 +31,7 @@ Antônio é o administrador: decide, aprova e pode desligar qualquer coisa. Nada
 | **Release** | Ainda não publicado: falta a tag `v0.1.0` e o feed assinado |
 | **Depois da V1** | M2 inteiro no código (F11, F12, F13; F12.05 em 20/12/2026), M5 inteiro (F16, F17), memória da tela (F20) e utilidades de documentos (F25.06), todos de 16 e 17/12/2026; a F25 inteira (Spotify, modo jogo e 19 ferramentas de sistema, arquivos, PDF, imagem e mídia) em 19/12/2026 |
 | **Aceite no Windows** | Pendente para quase tudo que entrou depois de 11/12/2026: o trabalho foi conferido no Linux (Xvfb, WebKitGTK, CLIs falsas) |
-| **Testes** | Testes novos pausados ([ADR 0007](decisoes/0007-testes-e-ci-pausados.md)); o CI de PR é `cargo check` no Windows (`pr-check.yml`) |
+| **Testes** | Testes novos pausados ([ADR 0007](decisoes/0007-testes-e-ci-pausados.md)); o CI de PR é `cargo clippy --workspace --all-targets -- -D warnings` no Windows (`pr-check.yml`) |
 
 ## Marcos
 

@@ -96,7 +96,7 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 - **Agenda no briefing (F20):** evento de vários dias, ou que virou a noite, aparece no briefing de hoje, não só no do dia em que começou.
 - **Monitores de páginas (F21.04):** numa página longa, o aviso não lista mais como novidade o texto que só passava do corte.
 - **Ler depois (E9.8):** página que responde erro (404, 500) não é mais salva como lida, link que falhou ou foi descartado volta para a fila quando você o guarda de novo, e no modo offline ele espera em vez de falhar.
-- **Contas (F23):** pagar um boleto cadastrado sem valor não mostra mais erro depois de já ter marcado a conta como paga.
+- **Contas (F23):** pagar um boleto cadastrado sem valor não mostra mais erro depois de já ter marcado a conta como paga. A simulação de gastos não conta mais o mês corrente, ainda pela metade, como um mês inteiro.
 - **Mapa de lacunas (F24.04):** link para nota privada, arquivada ou modelo não aparece mais como nota que falta escrever.
 - **Lembretes e rotinas por frase (F12):** "às 8 e meia", "às 14 e 30" e "9h30 da noite" marcam a hora certa (o Orion perdia os minutos ou o período), "daqui a 3 dias às 9h" marca às 9h, e "15 para as 8" pede a hora por inteiro em vez de marcar 15:00.
 - **Reuniões (F20.06):** parar e gravar de novo no mesmo minuto não apaga mais a primeira gravação, a ata de uma gravação não aparece como a da seguinte, e a ata avisa quando a reunião é longa e o modelo leu só o começo.

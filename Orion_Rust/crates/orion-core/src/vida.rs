@@ -214,13 +214,16 @@ impl Financas {
         Ok(json!({"id": rid, "cents": cents, "category": category, "description": description}))
     }
 
-    /// Total de gastos por mês nos últimos `meses` meses com gasto (base da simulação).
+    /// Total de gastos por mês nos últimos `meses` meses com gasto (base da simulação). O mês corrente,
+    /// ainda incompleto, só entra se for o único.
     pub fn historico_mensal(&self, meses: i64) -> R<Vec<i64>> {
         let rows = self.memory.query(
             "SELECT strftime('%Y-%m', ts, 'unixepoch', 'localtime') AS mes, SUM(cents) AS total FROM transactions GROUP BY mes ORDER BY mes DESC LIMIT ?",
-            &[&meses.max(1)],
+            &[&meses.max(1).saturating_add(1)],
         )?;
-        Ok(rows.iter().map(|r| i(r, "total")).collect())
+        let corrente = crate::util::local(self.memory.now()).format("%Y-%m").to_string();
+        let inteiros: Vec<i64> = rows.iter().filter(|r| s(r, "mes") != corrente).take(meses.max(1) as usize).map(|r| i(r, "total")).collect();
+        Ok(if inteiros.is_empty() { rows.iter().take(1).map(|r| i(r, "total")).collect() } else { inteiros })
     }
 
     /// Desfazer de captura (até 10 minutos, como os outros itens da captura).
@@ -1176,6 +1179,22 @@ mod tests {
         let b = parse_linha_digitavel(&linha).unwrap();
         assert_eq!(b["due"], json!("2025-02-22"));
         assert_eq!(b["cents"], json!(12345));
+    }
+
+    /// O mês que ainda corre não é um mês inteiro: no dia 2 ele diria que você quase não gasta.
+    #[test]
+    fn historico_da_simulacao_deixa_o_mes_corrente_de_fora() {
+        let st = Arc::new(Store::open(":memory:").unwrap());
+        let f = Financas::new(st.clone());
+        let lanca = |quando: f64, cents: i64| {
+            st.tx(|c| Ok(c.execute("INSERT INTO transactions(ts, cents, category, description, source) VALUES (?,?,'outros','x','chat')", orion_store::rusqlite::params![quando, cents])?)).unwrap();
+        };
+        let agora = st.now();
+        lanca(agora, 500);
+        assert_eq!(f.historico_mensal(12).unwrap(), vec![500], "só há o mês corrente: vale ele");
+        let mes = chrono::Datelike::with_day(&crate::util::local(agora).date_naive(), 1).unwrap();
+        lanca(ts_inicio_do_dia(mes - Dur::days(3)), 300_000);
+        assert_eq!(f.historico_mensal(12).unwrap(), vec![300_000]);
     }
 
     /// Boleto sem valor na linha digitável: pagar marca como paga, sem erro e sem lançar gasto.
