@@ -200,7 +200,7 @@ impl SkillRuntime {
         })
         .validando();
         let _ = registry.write().register(t);
-        let _ = policy.register_tool(ToolSpec { external: true, origin: Some("orion:skill-script".into()), masked_args: vec!["argv".into()], ..ToolSpec::new(name, Risk::Exec) }, Some((5, 60)));
+        let _ = policy.register_tool(ToolSpec { external: true, origin: Some("orion:skill-script".into()), masked_args: vec!["argv".into()], always_confirm: true, ..ToolSpec::new(name, Risk::Exec) }, Some((5, 60)));
     }
 
     pub fn summaries(&self) -> Vec<Value> {
@@ -305,5 +305,62 @@ impl SkillRuntime {
             }))
         };
         Ok(Selection { data, allowed_tools: scope, skills: provenance, authorities: autoridades, authorized })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use orion_policy::PathGuard;
+    #[cfg(unix)]
+    use orion_policy::{Action, Context, ToolCall};
+
+    const NOME: &str = "executar_skill_script";
+
+    /// Skill com um script, numa fonte com ou sem `trusted_scripts`, e a política com as ferramentas dela.
+    fn montar(confiavel: bool) -> (tempfile::TempDir, PolicyEngine) {
+        let d = tempfile::tempdir().unwrap();
+        // o caminho sem symlink (no macOS a pasta temporária passa por um)
+        let raiz = std::fs::canonicalize(d.path()).unwrap();
+        let skill = raiz.join("soma");
+        std::fs::create_dir_all(skill.join("scripts")).unwrap();
+        std::fs::write(skill.join("SKILL.md"), "---\nname: soma\ndescription: Soma dois numeros\n---\nRode [soma](scripts/soma.py).\n").unwrap();
+        std::fs::write(skill.join("scripts/soma.py"), "print(1)\n").unwrap();
+        let fonte = SkillSource::parse(&json!({"root": raiz, "namespace": "local", "enabled": true, "trusted_scripts": confiavel})).unwrap();
+        let rt = SkillRuntime::new(&[fonte]);
+        assert!(rt.inner.read().diagnostics.is_empty() && rt.inner.read().enabled.len() == 1, "a skill carregou");
+        let politica = PolicyEngine::new(PathGuard::default());
+        rt.attach_tools(&Arc::new(RwLock::new(ToolRegistry::default())), &politica);
+        (d, politica)
+    }
+
+    #[test]
+    fn script_de_fonte_nao_confiavel_nao_vira_ferramenta() {
+        assert!(montar(false).1.spec(NOME).is_none());
+    }
+
+    #[cfg(not(unix))]
+    #[test]
+    fn script_nunca_vira_ferramenta_no_windows() {
+        assert!(montar(true).1.spec(NOME).is_none());
+    }
+
+    /// REGRAS.md: skill é texto, não código. Nem a autorização persistente dispensa o cartão, e uma
+    /// aprovação vale para uma execução só.
+    #[cfg(unix)]
+    #[test]
+    fn script_pede_aprovacao_a_cada_vez() {
+        let chamada = ToolCall::new(NOME, json!({"skill": "local:soma", "script": "scripts/soma.py"}));
+        let ctx = Context::new("s1");
+        for livre in [false, true] {
+            // motor novo a cada volta: a ferramenta tem teto de 5 chamadas por minuto
+            let (_d, politica) = montar(true);
+            politica.configure_access(livre, Default::default());
+            let d = politica.evaluate(&chamada, &ctx);
+            assert_eq!(d.action, Action::Confirm, "autorização persistente: {livre}");
+            politica.approvals.decide(&d.approval_id.unwrap(), true, "web", "antonio").unwrap();
+            assert_eq!(politica.evaluate(&chamada, &ctx).action, Action::Allow, "aprovada, roda uma vez");
+            assert_eq!(politica.evaluate(&chamada, &ctx).action, Action::Confirm, "a próxima pede de novo");
+        }
     }
 }
