@@ -184,3 +184,50 @@ fn sem_uso_so_mede_e_nao_muda_nada() {
     let (n, _) = avaliar(&Knobs::default(), &refs, &Ambiente::novo(None));
     assert_eq!(r.antes.geral, n.geral);
 }
+
+/// Uma rodada com `erros` de `total` pedidos do roteador que nenhum ajuste acerta.
+fn rodada_com_rota(erros: usize, total: usize) -> orion_core::learning::Rodada {
+    serde_json::from_value(json!({
+        "em": 0.0, "origem": "diaria", "antes": {}, "motivo": "nenhum ajuste melhorou sem piorar algum caso",
+        "aprendidos": {"rota": total}, "sem_solucao": {"rota": erros},
+    }))
+    .unwrap()
+}
+
+#[test]
+fn proposta_vai_para_a_fila_fecha_sozinha_e_nunca_vira_pr_automatico() {
+    use orion_core::automelhoria_pr::{ponte::FilaDaAutomelhoria, Fila};
+    use orion_core::learning::evidence::evidencias;
+    use orion_core::self_improve::queue::Filter;
+    use orion_core::self_improve::scan::SelfImprove;
+
+    // o repositório de verdade: o local da evidência precisa existir nele
+    let raiz = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(3).unwrap();
+    let dados = tempfile::tempdir().unwrap();
+    let si = SelfImprove::new(Arc::new(Store::open(":memory:").unwrap()), Default::default(), dados.path(), Some(raiz.to_path_buf()));
+    let com_erro = || evidencias(&rodada_com_rota(8, 40));
+
+    // desligada (o padrão), nada entra
+    assert_eq!(si.register_evaluations(com_erro()), 0);
+    assert!(si.queue.list(&Filter::default()).is_empty());
+
+    si.set_enabled(true);
+    assert_eq!(si.register_evaluations(com_erro()), 1);
+    assert_eq!(si.register_evaluations(com_erro()), 1, "a segunda rodada soma na mesma sugestão");
+    let itens = si.queue.list(&Filter::default());
+    assert_eq!(itens.len(), 1);
+    let i = &itens[0];
+    assert_eq!((i.category.as_str(), i.status.as_str(), i.occurrences), ("intelligence", "open", 2));
+    assert_eq!((i.path.as_str(), i.symbol.as_str()), ("Orion_Rust/crates/orion-ai/src/router.rs", "fn classificar_com"));
+    assert!(i.title.contains("0.800 contra 1.000") && i.confidence >= 0.7, "{} ({})", i.title, i.confidence);
+
+    // só contagens: sem caso concreto, o PR automático não pega e a sugestão continua aberta para você
+    let fila = FilaDaAutomelhoria { queue: si.queue.clone(), confianca_minima: 0.7 };
+    assert!(fila.proximo().is_none());
+    assert_eq!(si.queue.get(i.id).unwrap().status, "open");
+
+    // a rodada seguinte não tem mais a proposta: resolvida
+    si.register_evaluations(evidencias(&rodada_com_rota(0, 40)));
+    assert_eq!(si.queue.get(i.id).unwrap().status, "resolved");
+    si.set_enabled(false);
+}

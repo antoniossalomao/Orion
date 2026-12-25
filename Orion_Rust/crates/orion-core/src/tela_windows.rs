@@ -162,6 +162,20 @@ pub fn capturar_tela_inteira() -> Option<crate::click_to_do::Pixels> {
     }
 }
 
+/// Copia só a maior janela visível do processo `pid`, mesmo coberta por outra (F26.02: prints das janelas que o
+/// próprio Orion abriu). Nada do resto da tela entra na imagem. `None` sem janela, fora do Windows ou se falhou.
+pub fn capturar_janela_do_processo(pid: u32) -> Option<crate::click_to_do::Pixels> {
+    #[cfg(windows)]
+    {
+        imp::capturar_janela_do_processo(pid)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
 /// Texto da imagem com a posição de cada palavra, pelo OCR do Windows (F20.05). `None` fora do
 /// Windows, sem pacote de idioma ou se a leitura falhou.
 pub fn ocr_com_caixas(p: &crate::click_to_do::Pixels) -> Option<Vec<crate::click_to_do::LinhaOcr>> {
@@ -189,11 +203,12 @@ mod imp {
         Security::Cryptography::CryptographicBuffer,
         Storage::{FileAccessMode, StorageFile},
         Win32::{
-            Foundation::{CloseHandle, POINT, RECT},
+            Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT},
             Graphics::Gdi::{
                 BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits, GetMonitorInfoW, MonitorFromPoint, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
-                CAPTUREBLT, DIB_RGB_COLORS, MONITORINFO, MONITOR_DEFAULTTOPRIMARY, SRCCOPY,
+                CAPTUREBLT, DIB_RGB_COLORS, HDC, MONITORINFO, MONITOR_DEFAULTTOPRIMARY, SRCCOPY,
             },
+            Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS},
             System::{
                 StationsAndDesktops::{CloseDesktop, OpenInputDesktop, DESKTOP_ACCESS_FLAGS, DESKTOP_CONTROL_FLAGS},
                 Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION},
@@ -203,7 +218,7 @@ mod imp {
                 HiDpi::{SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2},
                 Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO},
                 WindowsAndMessaging::{
-                    GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetWindowRect, IsIconic, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+                    EnumWindows, GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetWindowRect, IsIconic, IsWindowVisible, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, PW_RENDERFULLCONTENT, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
                     SM_YVIRTUALSCREEN,
                 },
             },
@@ -317,6 +332,11 @@ mod imp {
 
     /// Copia um retângulo da área virtual (pixels físicos) para BGRA com alfa opaco.
     unsafe fn copiar_area(x: i32, y: i32, largura: i32, altura: i32) -> Option<Vec<u8>> {
+        unsafe { desenhar_em_memoria(largura, altura, |memoria, tela| BitBlt(memoria, 0, 0, largura, altura, Some(tela), x, y, SRCCOPY | CAPTUREBLT).is_ok()) }
+    }
+
+    /// Bitmap em memória que `desenhar(memória, tela)` preenche, devolvido em BGRA com alfa opaco.
+    unsafe fn desenhar_em_memoria(largura: i32, altura: i32, desenhar: impl FnOnce(HDC, HDC) -> bool) -> Option<Vec<u8>> {
         unsafe {
             if largura <= 0 || altura <= 0 {
                 return None;
@@ -328,7 +348,7 @@ mod imp {
             let memoria = CreateCompatibleDC(Some(tela));
             let bitmap = CreateCompatibleBitmap(tela, largura, altura);
             let antigo = SelectObject(memoria, bitmap.into());
-            let copiou = BitBlt(memoria, 0, 0, largura, altura, Some(tela), x, y, SRCCOPY | CAPTUREBLT).is_ok();
+            let copiou = desenhar(memoria, tela);
             let mut info = BITMAPINFO {
                 bmiHeader: BITMAPINFOHEADER {
                     biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
@@ -381,6 +401,42 @@ mod imp {
             let r = info.rcMonitor;
             let (largura, altura) = (r.right - r.left, r.bottom - r.top);
             let bgra = copiar_area(r.left, r.top, largura, altura)?;
+            Some(crate::click_to_do::Pixels { bgra, largura: largura as u32, altura: altura as u32, x: r.left, y: r.top })
+        })
+    }
+
+    /// O que [`EnumWindows`] procura: a maior janela visível de um processo.
+    struct Procura {
+        pid: u32,
+        achada: Option<(HWND, RECT)>,
+    }
+
+    fn area(r: &RECT) -> i64 {
+        i64::from((r.right - r.left).max(0)) * i64::from((r.bottom - r.top).max(0))
+    }
+
+    unsafe extern "system" fn conferir_janela(janela: HWND, dado: LPARAM) -> windows::core::BOOL {
+        unsafe {
+            // SAFETY: `dado` é o `&mut Procura` de `capturar_janela_do_processo`, vivo durante o EnumWindows
+            let p = &mut *(dado.0 as *mut Procura);
+            let mut dono = 0u32;
+            GetWindowThreadProcessId(janela, Some(&mut dono));
+            let mut r = RECT::default();
+            if dono == p.pid && IsWindowVisible(janela).as_bool() && !IsIconic(janela).as_bool() && GetWindowRect(janela, &mut r).is_ok() && area(&r) > p.achada.as_ref().map_or(0, |(_, a)| area(a)) {
+                p.achada = Some((janela, r));
+            }
+            true.into()
+        }
+    }
+
+    pub fn capturar_janela_do_processo(pid: u32) -> Option<crate::click_to_do::Pixels> {
+        em_pixels_fisicos(|| unsafe {
+            let mut p = Procura { pid, achada: None };
+            EnumWindows(Some(conferir_janela), LPARAM(&mut p as *mut Procura as isize)).ok()?;
+            let (janela, r) = p.achada?;
+            let (largura, altura) = (r.right - r.left, r.bottom - r.top);
+            // PW_RENDERFULLCONTENT: sem ele o conteúdo do WebView2 (DirectComposition) sai preto
+            let bgra = desenhar_em_memoria(largura, altura, |memoria, _| PrintWindow(janela, memoria, PRINT_WINDOW_FLAGS(PW_RENDERFULLCONTENT)).as_bool())?;
             Some(crate::click_to_do::Pixels { bgra, largura: largura as u32, altura: altura as u32, x: r.left, y: r.top })
         })
     }

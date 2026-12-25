@@ -10,6 +10,15 @@ Pedido do Antônio: "melhora tudo q der, e vai fazendo tudo q tem pendente". Um 
 - **Variantes:** 6 novas, corrigidas. As duas altas rodavam programa ao ler um repositório baixado: pelo filtro da config de um submódulo e pelo `uploadpack`/`ext::` do remoto num clone parcial. Tabela em [AUDITORIA-F27](../testes/2026-12-19/AUDITORIA-F27.md).
 - **Informativos:** I2, I3 e I4 fechados. No I1 (`scripts/` de skill), o Antônio escolheu ajustar o texto do `REGRAS.md` (#354).
 
+## F26 completa no código: prints e propostas na fila — 25/12/2026
+
+Pedido do Antônio: "melhora tudo q der, e vai fazendo tudo q tem pendente". Um PR:
+
+- **Fotógrafo (F26.02):** `automelhoria_pr/fotografo.rs` abre as janelas de prévia antes e depois da mudança, fotografa só a janela do próprio processo e manda ao PR as telas em que a mudança aparece. Antes, todo item visual era descartado.
+- **Propostas na fila (F26.05):** `learning/evidence.rs` leva à fila da F26.01 o que o ajuste de parâmetros não resolve, só com contagens; não viram PR automático.
+- **Prévia:** `--screen=automelhoria`, `vida` e `web` da janela principal abriam a entrada; agora abrem a página.
+- **Falta:** aceite no Windows, dos PRs e dos prints.
+
 ## F22 inteira: casa e celular — 21/12/2026
 
 Pedido do Antônio: "vai fazendo ai tudo q puder, oq tiver faltando, tirando o telegram". Um PR, sem merge, com o check do Windows:

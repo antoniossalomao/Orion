@@ -1191,6 +1191,8 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
         &settings.data_dir,
         settings.self_improve_repo.clone(),
     );
+    // F26.05: o que os ajustes não resolvem vai para a fila, só com a automelhoria ligada
+    aprendizado.set_fila(automelhoria.clone());
     let automelhoria_prs = orion_core::automelhoria_pr::agenda::AgendaPrs::new(automelhoria.clone(), memory.clone(), settings.clone(), delegator.clone());
     // Maestro: o Sonnet planeja pela CLI da assinatura e o Orion executa (só lê e propõe)
     let canvas = Arc::new(orion_core::canvas::CanvasStore::open(&settings.data_dir));
