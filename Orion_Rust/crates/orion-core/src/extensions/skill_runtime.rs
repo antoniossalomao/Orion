@@ -311,7 +311,9 @@ impl SkillRuntime {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use orion_policy::{Action, Context, PathGuard, ToolCall};
+    use orion_policy::PathGuard;
+    #[cfg(unix)]
+    use orion_policy::{Action, Context, ToolCall};
 
     const NOME: &str = "executar_skill_script";
 
