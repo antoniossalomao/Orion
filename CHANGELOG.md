@@ -6,6 +6,7 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 
 ### Adicionado
 
+- **Aprovar e negar pela notificação do Windows:** com a janela fechada, o pedido de aprovação chega com os botões **Aprovar**, **Negar** e **Ver no Orion**. Aprovar só aparece quando o pedido inteiro cabe na notificação; os maiores ficam com Negar e Ver no Orion, que abre a página Aprovações. Só vale com você dentro do Orion e a tela desbloqueada, e a notificação some quando o pedido é decidido em outro lugar ou vence.
 - **Parar a resposta e microfone com volume real:** enquanto a resposta vem, o botão de enviar vira Parar (no chat, no Início e na mini janela) e o que já chegou fica na conversa. O botão do microfone no campo de mensagem mostra um anel que segue o volume da sua voz, o estado "transcrevendo" e solta sozinho quando o ditado termina
 - **`/tarefa` no chat:** `/tarefa <objetivo>` abre uma tarefa em segundo plano, que só lê e propõe. A página Segundo plano passa a listar essas tarefas com relatório, propostas (Usar no chat ou Descartar) e Cancelar, e se atualiza sozinha enquanto algo roda
 - **Prints nos PRs de automelhoria (F26.02):** mudança visual proposta pelo Orion agora vem com fotos de antes e depois das telas em que ela aparece. Ele abre as próprias janelas com dados de exemplo e fotografa só elas, nunca a sua tela. Mudança que não aparece em tela nenhuma é descartada.

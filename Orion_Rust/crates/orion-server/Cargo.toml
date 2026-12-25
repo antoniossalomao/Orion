@@ -25,6 +25,7 @@ orion-main = { path = "../orion-main" }
 orion-island = { path = "../orion-island" }
 orion-updater.workspace = true
 orion-term = { path = "../orion-term" }
+orion-platform = { path = "../orion-platform" }
 arboard.workspace = true
 sysinfo.workspace = true
 anyhow.workspace = true
@@ -58,7 +59,6 @@ toml = "0.8"
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.61", features = ["Security_Credentials_UI", "Foundation", "Win32_Foundation", "Win32_System_WinRT"] }
 windows-future = "0.2"
-orion-platform = { path = "../orion-platform" }
 
 [dev-dependencies]
 orion-settings = { path = "../orion-settings" }

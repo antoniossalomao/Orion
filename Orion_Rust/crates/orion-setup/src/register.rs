@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 pub const UNINSTALL_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Orion";
+/// Nome e ícone das notificações do Orion, gravados pelo app (`orion_platform::toast::APP_ID`).
+pub const TOAST_KEY: &str = r"HKCU\Software\Classes\AppUserModelId\Obelyx.Orion";
 pub const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 pub const AUTOSTART_NAME: &str = "Orion";
 pub const MANIFEST: &str = "orion-install.json";
@@ -112,6 +114,8 @@ impl Registrar for WindowsRegistrar {
 
     #[cfg(windows)]
     fn unregister_uninstall(&self) -> Result<(), String> {
+        // só existe se o app já abriu alguma vez
+        let _ = reg_delete(TOAST_KEY, None);
         reg_delete(UNINSTALL_KEY, None)
     }
     #[cfg(not(windows))]
