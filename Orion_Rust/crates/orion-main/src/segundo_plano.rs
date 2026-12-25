@@ -1,23 +1,30 @@
 //! Página "Segundo plano" (Nuvem): missões do Maestro e tarefas longas na nuvem, como na versão em iced.
 //!
-//! Operações com o núcleo: `nuvem_listar` → `{tarefas:[{svc,t,proj,running,at,link}], missoes:[{id,pedido,estado,
-//! resumo,erro,resultado,subtarefas:[{titulo,agente,agente_usado,esforco,estado,saida}]}], itens:[{t,svc,url,estado}]}`;
-//! avisos `nuvem_cancelar {i}`, `maestro_aprovar {id}`, `maestro_cancelar {id}`, `maestro_apagar {id}`,
-//! `nuvem_trazer {i}`, `nuvem_descartar {i}`, `nuvem_nova`.
+//! Operações com o núcleo: `nuvem_listar` → `{tarefas:[{id,tipo,svc,t,proj,running,at,link,
+//! relatorio,propostas:[{i,texto}]}], missoes:[{id,pedido,estado,
+//! resumo,erro,resultado,subtarefas:[{titulo,agente,agente_usado,esforco,estado,saida}]}], itens:[{id,t,svc,url,estado}]}`;
+//! `nuvem_cancelar {id}`, `tarefa_cancelar {id}`, `tarefa_proposta {id,i,aceitar}`, `maestro_aprovar {id}`,
+//! `maestro_cancelar {id}`, `maestro_apagar {id}`, `nuvem_trazer {id}`, `nuvem_descartar {id}`.
 use crate::link::Link;
-use crate::lista::{ic, load, s, spin, tr, ListPage};
+use crate::lista::{copy_text, failed, ic, load, s, spin, toast, tr, ListPage};
 use dioxus::prelude::*;
 use serde_json::{json, Value};
 
 #[derive(Clone, PartialEq)]
 struct Tarefa {
+    id: String,
+    /// Tarefa deste computador (`/tarefa`); as outras rodam na nuvem.
+    local: bool,
     svc: String,
     t: String,
-    /// Projeto, ou `na_fila` / `falhou` / `erro`.
+    /// Projeto ou, sem ele, o estado como o núcleo escreve (`na_fila`, `falhou`, `concluida`…).
     proj: String,
     running: bool,
     at: String,
     link: String,
+    relatorio: String,
+    /// Propostas que esperam você: posição na tarefa e texto.
+    propostas: Vec<(u64, String)>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -42,6 +49,7 @@ struct Missao {
 
 #[derive(Clone, PartialEq)]
 struct Item {
+    id: String,
     t: String,
     svc: String,
     url: String,
@@ -68,7 +76,20 @@ pub fn sample() -> Value {
 }
 
 fn tarefas_de(v: &Value) -> Vec<Tarefa> {
-    v["tarefas"].as_array().map(|a| a.iter().map(|c| Tarefa { svc: s(c, "svc"), t: s(c, "t"), proj: s(c, "proj"), running: c["running"].as_bool().unwrap_or(false), at: s(c, "at"), link: s(c, "link") }).collect()).unwrap_or_default()
+    v["tarefas"].as_array().map(|a| a.iter()
+        .map(|c| Tarefa {
+            id: s(c, "id"),
+            local: s(c, "tipo") == "local",
+            svc: s(c, "svc"),
+            t: s(c, "t"),
+            proj: s(c, "proj"),
+            running: c["running"].as_bool().unwrap_or(false),
+            at: s(c, "at"),
+            link: s(c, "link"),
+            relatorio: s(c, "relatorio"),
+            propostas: c["propostas"].as_array().map(|p| p.iter().filter_map(|x| Some((x["i"].as_u64()?, s(x, "texto")))).collect()).unwrap_or_default(),
+        })
+        .collect()).unwrap_or_default()
 }
 
 fn missoes_de(v: &Value) -> Vec<Missao> {
@@ -101,7 +122,7 @@ fn missoes_de(v: &Value) -> Vec<Missao> {
 }
 
 fn itens_de(v: &Value) -> Vec<Item> {
-    v["itens"].as_array().map(|a| a.iter().map(|c| Item { t: s(c, "t"), svc: s(c, "svc"), url: s(c, "url"), estado: s(c, "estado") }).collect()).unwrap_or_default()
+    v["itens"].as_array().map(|a| a.iter().map(|c| Item { id: s(c, "id"), t: s(c, "t"), svc: s(c, "svc"), url: s(c, "url"), estado: s(c, "estado") }).collect()).unwrap_or_default()
 }
 
 /// Rótulo e classe de cor de uma missão ou etapa. Cor só no que pede atenção.
@@ -121,6 +142,24 @@ fn status(en: bool, estado: &str) -> (&'static str, &'static str) {
     }
 }
 
+/// Estado de uma tarefa em palavras; o que não é estado conhecido (nome de projeto) volta como veio.
+fn estado_tarefa(en: bool, e: &str) -> String {
+    let t = |pt: &str, x: &str| if en { x.to_string() } else { pt.to_string() };
+    match e {
+        "na_fila" | "queued" => t("na fila", "queued"),
+        "rodando" | "running" => t("rodando", "running"),
+        "pausada" => t("pausada", "paused"),
+        "enviada" => t("enviada", "sent"),
+        "concluida" | "pronta" | "ready" | "done" | "completed" => t("pronta", "ready"),
+        "falhou" | "erro" | "error" | "failed" => t("falhou", "failed"),
+        "cancelada" | "cancelled" => t("cancelada", "cancelled"),
+        "interrompida" => t("interrompida", "interrupted"),
+        "estourou_tempo" => t("tempo esgotado", "out of time"),
+        "estourou_passos" => t("passos esgotados", "out of steps"),
+        _ => e.replace('_', " "),
+    }
+}
+
 fn esforco(en: bool, e: &str) -> &'static str {
     match (e, en) {
         ("baixo", false) => "baixo",
@@ -133,44 +172,99 @@ fn esforco(en: bool, e: &str) -> &'static str {
 }
 
 #[component]
-pub fn SegundoPlano(link: Signal<Link>, en: bool) -> Element {
+pub fn SegundoPlano(link: Signal<Link>, en: bool, on_pedir: EventHandler<String>) -> Element {
     let mut tarefas = use_signal(Vec::<Tarefa>::new);
     let mut missoes = use_signal(Vec::<Missao>::new);
     let mut itens = use_signal(Vec::<Item>::new);
     let mut aberta = use_signal(|| None::<String>);
     let mut erro = use_signal(|| None::<String>);
+    let mut falha = use_signal(|| None::<String>);
+    // relatório aberto (id da tarefa)
+    let mut lendo = use_signal(|| None::<String>);
     // lê tudo de novo; mantém aberta a missão que a pessoa abriu, se ela ainda existir
-    let recarregar = move || {
-        spawn(async move {
+    let ler = move || async move {
             let l = link.peek().clone();
-            let v = load(l, "nuvem_listar", sample).await;
+            let v = match load(l, "nuvem_listar", sample).await {
+                Ok(v) => v,
+                Err(e) => return falha.set(Some(e)),
+            };
+            falha.set(None);
             tarefas.set(tarefas_de(&v));
             let m = missoes_de(&v);
+            // primeira leitura abre a primeira missão; depois vale o que a pessoa abriu ou fechou
             let manter = aberta.peek().clone().filter(|id| m.iter().any(|x| &x.id == id));
-            aberta.set(manter.or_else(|| m.first().map(|x| x.id.clone())));
+            let primeira = missoes.peek().is_empty().then(|| m.first().map(|x| x.id.clone())).flatten();
+            aberta.set(manter.or(primeira));
             missoes.set(m);
             itens.set(itens_de(&v));
-        });
     };
-    use_hook(recarregar);
-    let notify = move |op: &'static str, arg: Value| link.peek().notify(op, arg);
+    let recarregar = move || {
+        spawn(ler());
+    };
+    // com algo rodando a lista se atualiza sozinha; parada, só quando você faz algo aqui
+    use_future(move || async move {
+        ler().await;
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            let roda = tarefas.peek().iter().any(|t| t.running || t.proj == "na_fila") || missoes.peek().iter().any(|m| ["planejando", "rodando", "integrando"].contains(&m.estado.as_str()));
+            if roda && !link.peek().is_preview() {
+                ler().await;
+            }
+        }
+    });
     // ações das missões: espera o núcleo, mostra a falha e relê o estado (antes os botões ficavam iguais)
     let agir = move |op: &'static str, arg: Value| {
         spawn(async move {
             let l = link.peek().clone();
             match l.call(op, arg).await {
-                Ok(_) => erro.set(None),
+                Ok(v) => {
+                    erro.set(None);
+                    // a nuvem só sai da lista do Orion: o núcleo diz isso no aviso
+                    if let Some(a) = v["aviso"].as_str().filter(|a| !a.is_empty()) {
+                        toast(a);
+                    }
+                }
                 Err(e) => erro.set(Some(e)),
             }
             recarregar();
         });
     };
     let (ts, ms, is) = (tarefas.read().clone(), missoes.read().clone(), itens.read().clone());
+    // Trazer devolve o que fazer (comando do teleporte) ou um aviso: sem mostrar, o clique parecia não funcionar
+    let trazer = move |id: String| {
+        spawn(async move {
+            let l = link.peek().clone();
+            match l.call("nuvem_trazer", json!({"id": id})).await {
+                Ok(v) => {
+                    erro.set(None);
+                    let cmd = s(&v, "comando");
+                    if !cmd.is_empty() {
+                        copy_text(&cmd);
+                        toast(format!("{} {cmd}", tr(en, "Comando copiado:", "Command copied:")));
+                    } else {
+                        toast(Some(s(&v, "aviso")).filter(|a| !a.is_empty()).unwrap_or_else(|| tr(en, "Resultado trazido", "Result brought back").to_string()));
+                    }
+                }
+                Err(e) => erro.set(Some(e)),
+            }
+            recarregar();
+        });
+    };
+    let proposta = move |id: String, i: u64, aceitar: bool| {
+        spawn(async move {
+            let l = link.peek().clone();
+            match l.call("tarefa_proposta", json!({"id": id, "i": i, "aceitar": aceitar})).await {
+                Ok(v) if aceitar => on_pedir.call(s(&v, "texto")),
+                Ok(_) => recarregar(),
+                Err(e) => erro.set(Some(e)),
+            }
+        });
+    };
     let vazio = ts.is_empty() && is.is_empty();
-    let acao = rsx! { button { class: "btn ghost", onclick: move |_| agir("nuvem_nova", Value::Null), {ic("cloud")} {tr(en, "Nova tarefa", "New task")} } };
+    let acao = rsx! { button { class: "btn ghost", onclick: move |_| on_pedir.call("/tarefa ".to_string()), {ic("cloud")} {tr(en, "Nova tarefa", "New task")} } };
     rsx! {
-        ListPage { title: tr(en, "Segundo plano", "Background").to_string(), desc: tr(en, "Tarefas longas que o Orion faz sozinho: só lê e propõe, dentro do tempo e dos passos que você deu. Crie com /tarefa.", "Long tasks Orion runs on its own: it only reads and proposes, within the time and steps you gave. Create one with /task.").to_string(), action: Some(acao),
-            if let Some(e) = erro() { p { class: "bg-err", "{e}" } }
+        ListPage { title: tr(en, "Segundo plano", "Background").to_string(), desc: tr(en, "Tarefas longas que o Orion faz sozinho: só lê e propõe, dentro do tempo e dos passos que você deu. Crie com /tarefa.", "Long tasks Orion runs on its own: it only reads and proposes, within the time and steps you gave. Create one with /tarefa.").to_string(), action: Some(acao),
+            if let Some(e) = erro() { p { class: "bg-err", role: "alert", "{e}" } }
             if !ms.is_empty() {
                 div { class: "bg-sec",
                     h2 { "Maestro" }
@@ -208,12 +302,12 @@ pub fn SegundoPlano(link: Signal<Link>, en: bool) -> Element {
                                             if ativa || espera {
                                                 button { class: "btn ghost sm", onclick: move |_| agir("maestro_cancelar", json!({"id": i2.clone()})), {tr(en, "Cancelar", "Cancel")} }
                                             } else {
-                                                button { class: "icon-btn", title: tr(en, "Apagar", "Delete"), onclick: move |_| {
+                                                button { class: "icon-btn", title: tr(en, "Apagar", "Delete"), aria_label: tr(en, "Apagar", "Delete"), onclick: move |_| {
                                                     missoes.write().retain(|x| x.id != i3);
                                                     agir("maestro_apagar", json!({"id": i3.clone()}));
                                                 }, {ic("trash")} }
                                             }
-                                            button { class: "icon-btn", title: if open { tr(en, "Fechar", "Close") } else { tr(en, "Ver", "View") },
+                                            button { class: "icon-btn", title: if open { tr(en, "Fechar", "Close") } else { tr(en, "Ver", "View") }, aria_label: tr(en, "Etapas", "Steps"), aria_expanded: open,
                                                 onclick: move |_| aberta.set(if open { None } else { Some(i4.clone()) }), if open { {ic("chevD")} } else { {ic("chevR")} } }
                                         }
                                     }
@@ -253,56 +347,72 @@ pub fn SegundoPlano(link: Signal<Link>, en: bool) -> Element {
                 }
                 h2 { class: "bg-h2", {tr(en, "Tarefas", "Tasks")} }
             }
-            if vazio {
+            if let Some(e) = falha.read().as_ref() {
+                {failed(en, e)}
+            } else if vazio {
                 div { class: "bg-empty",
                     b { {tr(en, "Nenhuma tarefa ainda", "No tasks yet")} }
-                    p { {tr(en, "Peça com /tarefa: o Orion segue sozinho, só lê e propõe, e avisa quando terminar.", "Ask with /task: Orion carries on alone, only reads and proposes, and tells you when it is done.")} }
+                    p { {tr(en, "Peça com /tarefa: o Orion segue sozinho, só lê e propõe, e avisa quando terminar.", "Ask with /tarefa: Orion carries on alone, only reads and proposes, and tells you when it is done.")} }
                 }
             } else {
                 div { class: "bg-list",
-                    for (i, c) in ts.iter().enumerate() {
+                    for c in ts.iter() {
                         {
                             let fila = c.proj == "na_fila";
-                            let falha = matches!(c.proj.as_str(), "falhou" | "erro");
-                            let estado = if c.running { tr(en, "rodando", "running").to_string() } else if fila { tr(en, "na fila", "queued").to_string() } else { c.proj.clone() };
+                            let falha = matches!(c.proj.as_str(), "falhou" | "erro" | "estourou_tempo" | "estourou_passos");
+                            let estado = estado_tarefa(en, if c.running && c.proj != "pausada" { "rodando" } else { &c.proj });
                             let cor = if c.running { "acc" } else if falha { "bad" } else { "mute" };
-                            let meta = if c.link.is_empty() { format!("{} · {}", c.svc, c.at) } else { format!("{} · {} · {}", c.svc, c.at, c.link) };
+                            let meta = [&c.svc, &c.at, &c.link].into_iter().filter(|x| !x.is_empty()).cloned().collect::<Vec<_>>().join(" · ");
+                            let (id_c, id_l, local) = (c.id.clone(), c.id.clone(), c.local);
+                            let aberto = !c.id.is_empty() && lendo.read().as_deref() == Some(c.id.as_str());
                             let cancelavel = c.running || fila;
                             rsx! {
-                                div { class: "bg-row", key: "{i}",
+                                div { class: "bg-row", key: "t{c.local}{c.id}{c.t}",
                                     span { class: "bg-lead", if c.running { {spin()} } else { i { class: if falha { "bg-dot bad" } else { "bg-dot dim" } } } }
                                     div { class: "bg-tx", div { class: "bg-t", "{c.t}" } div { class: "bg-meta", "{meta}" } }
                                     div { class: "bg-act",
                                         b { class: "{cor}", "{estado}" }
                                         if cancelavel {
-                                            button { class: "btn ghost sm", onclick: move |_| {
-                                                notify("nuvem_cancelar", json!({"i": i}));
-                                                if let Some(t) = tarefas.write().get_mut(i) { t.running = false; t.proj = "cancelada".into(); }
-                                            }, {tr(en, "Cancelar", "Cancel")} }
+                                            button { class: "btn ghost sm", onclick: move |_| agir(if local { "tarefa_cancelar" } else { "nuvem_cancelar" }, json!({"id": id_c.clone()})), {tr(en, "Cancelar", "Cancel")} }
+                                        }
+                                        if !c.relatorio.is_empty() {
+                                            button { class: "icon-btn", title: tr(en, "Relatório", "Report"), aria_label: tr(en, "Relatório", "Report"), aria_expanded: aberto,
+                                                onclick: move |_| lendo.set(if aberto { None } else { Some(id_l.clone()) }), if aberto { {ic("chevD")} } else { {ic("chevR")} } }
+                                        }
+                                    }
+                                }
+                                if aberto { p { class: "bg-res bg-rel", "{c.relatorio}" } }
+                                for (i, texto) in c.propostas.iter().cloned() {
+                                    {
+                                        let (a, b) = (c.id.clone(), c.id.clone());
+                                        rsx! {
+                                            div { class: "bg-row", key: "p{c.id}-{i}",
+                                                span { class: "bg-lead" }
+                                                div { class: "bg-tx", div { class: "bg-t", "{texto}" } div { class: "bg-meta", {tr(en, "Proposta", "Proposal")} } }
+                                                div { class: "bg-act",
+                                                    button { class: "btn ghost sm", onclick: move |_| proposta(a.clone(), i, true), {tr(en, "Usar no chat", "Use in chat")} }
+                                                    button { class: "btn ghost sm", onclick: move |_| proposta(b.clone(), i, false), {tr(en, "Descartar", "Discard")} }
+                                                }
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
                     }
-                    for (i, n) in is.iter().enumerate() {
+                    for n in is.iter() {
                         {
                             let falha = matches!(n.estado.as_str(), "error" | "failed" | "erro");
-                            let meta = if n.url.is_empty() { format!("{} · nuvem", n.svc) } else { format!("{} · {}", n.svc, n.url) };
+                            let (id_t, id_d) = (n.id.clone(), n.id.clone());
+                            let meta = if n.url.is_empty() { format!("{} · {}", n.svc, tr(en, "nuvem", "cloud")) } else { format!("{} · {}", n.svc, n.url) };
                             rsx! {
-                                div { class: "bg-row", key: "n{i}",
+                                div { class: "bg-row", key: "n{n.id}",
                                     span { class: "bg-lead", i { class: if falha { "bg-dot bad" } else { "bg-dot dim" } } }
                                     div { class: "bg-tx", div { class: "bg-t", "{n.t}" } div { class: "bg-meta", "{meta}" } }
                                     div { class: "bg-act",
-                                        b { class: if falha { "bad" } else { "mute" }, "{n.estado}" }
-                                        button { class: "btn ghost sm", onclick: move |_| notify("nuvem_trazer", json!({"i": i})), {tr(en, "Trazer", "Bring back")} }
-                                        button { class: "btn ghost sm", onclick: move |_| {
-                                            notify("nuvem_descartar", json!({"i": i}));
-                                            // dois cliques antes do redesenho não podem tirar além do fim da lista
-                                            if i < itens.peek().len() {
-                                                itens.write().remove(i);
-                                            }
-                                        }, {tr(en, "Descartar", "Discard")} }
+                                        b { class: if falha { "bad" } else { "mute" }, {estado_tarefa(en, &n.estado)} }
+                                        button { class: "btn ghost sm", onclick: move |_| trazer(id_t.clone()), {tr(en, "Trazer", "Bring back")} }
+                                        button { class: "btn ghost sm", onclick: move |_| agir("nuvem_descartar", json!({"id": id_d.clone()})), {tr(en, "Descartar", "Discard")} }
                                     }
                                 }
                             }
@@ -335,6 +445,13 @@ mod tests {
         assert_eq!(status(false, "falhou").1, "bad");
         assert_eq!(status(false, "concluida").1, "mute");
         assert_eq!(status(true, "qualquer").0, "pending");
+    }
+
+    #[test]
+    fn estado_da_tarefa_em_palavras_e_projeto_intacto() {
+        assert_eq!(estado_tarefa(false, "na_fila"), "na fila");
+        assert_eq!(estado_tarefa(true, "estourou_passos"), "out of steps");
+        assert_eq!(estado_tarefa(true, "Orion"), "Orion");
     }
 
     #[test]

@@ -1,9 +1,10 @@
-//! Comandos de barra no chat da janela: `/ajuda`, `/mcp`, `/skill`, `/nuvem`, `/maestro`, `/tutor` e `/voz`.
+//! Comandos de barra no chat da janela: `/ajuda`, `/mcp`, `/skill`, `/nuvem`, `/tarefa`, `/maestro`, `/tutor` e `/voz`.
 //!
 //! São comandos seus: não passam pelo modelo e nada que o modelo escreve vira um deles (REGRAS.md: o
 //! que o modelo escreve nunca vira comando para o computador). `/nuvem <claude|codex> <tarefa>` abre a
 //! tarefa na nuvem pela rota de sempre, que exige `ORION_NUVEM` e recusa o resto (REGRAS.md: tarefa
-//! na nuvem só por pedido seu, pelas CLIs oficiais). `/maestro <pedido>` cria a missão, que espera o
+//! na nuvem só por pedido seu, pelas CLIs oficiais). `/tarefa <objetivo>` abre uma tarefa em segundo
+//! plano, que só lê e propõe. `/maestro <pedido>` cria a missão, que espera o
 //! Aprovar quando usa CLI. `/tutor <nota ou tema>` liga o modo tutor socrático nesta conversa e `/tutor sair`
 //! desliga (F24.02); a nota vai ao modelo como dado. Texto que não começa por um destes segue para o chat normal.
 use crate::janela::Janela;
@@ -13,7 +14,7 @@ fn s<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or("")
 }
 
-pub const AJUDA: &str = "Comandos do chat:\n- `/mcp`: servidores MCP e o estado de cada um\n- `/skill`: skills e se estão ligadas\n- `/nuvem`: tarefas na nuvem; `/nuvem claude <tarefa>` ou `/nuvem codex <tarefa>` abre uma\n- `/maestro <pedido>`: monta uma missão no Maestro (com CLI, espera o seu Aprovar)\n- `/tutor <nota ou tema>`: o Orion vira tutor e faz perguntas sobre a nota; `/tutor sair` encerra\n- `/voz`: liga ou desliga a voz ao vivo\n- `/ajuda`: mostra isto";
+pub const AJUDA: &str = "Comandos do chat:\n- `/mcp`: servidores MCP e o estado de cada um\n- `/skill`: skills e se estão ligadas\n- `/nuvem`: tarefas na nuvem; `/nuvem claude <tarefa>` ou `/nuvem codex <tarefa>` abre uma\n- `/tarefa <objetivo>`: o Orion pesquisa sozinho em segundo plano, só lê e propõe\n- `/maestro <pedido>`: monta uma missão no Maestro (com CLI, espera o seu Aprovar)\n- `/tutor <nota ou tema>`: o Orion vira tutor e faz perguntas sobre a nota; `/tutor sair` encerra\n- `/voz`: liga ou desliga a voz ao vivo\n- `/ajuda`: mostra isto";
 
 /// Comando reconhecido: `(nome, resto)`. `None` para texto comum (inclusive caminho como `/home/...`).
 pub fn comando(texto: &str) -> Option<(&'static str, String)> {
@@ -24,6 +25,7 @@ pub fn comando(texto: &str) -> Option<(&'static str, String)> {
         "/mcp" => "mcp",
         "/skill" | "/skills" => "skill",
         "/nuvem" => "nuvem",
+        "/tarefa" | "/task" => "tarefa",
         "/maestro" => "maestro",
         "/tutor" => "tutor",
         "/voz" => "voz",
@@ -104,6 +106,8 @@ impl Janela {
                     .map(|t| format!("Tarefa aberta no {}: {}. Acompanhe em Segundo plano.", s(&t, "servico"), s(&t, "titulo"))),
                 _ => Err("Use /nuvem claude <tarefa> ou /nuvem codex <tarefa>.".into()),
             },
+            "tarefa" if resto.is_empty() => Err("Diga o objetivo: /tarefa <o que pesquisar ou preparar>.".into()),
+            "tarefa" => self.api.post("/tarefas-bg", json!({"objetivo":resto})).await.map(|_| "Tarefa aberta. Acompanhe em Segundo plano; eu aviso quando terminar.".to_string()),
             "maestro" if resto.is_empty() => Err("Diga o pedido: /maestro <o que fazer>.".into()),
             "maestro" => self
                 .api
@@ -129,6 +133,7 @@ mod tests {
 
     #[test]
     fn so_comandos_conhecidos() {
+        assert_eq!(comando("/tarefa comparar bancos"), Some(("tarefa", "comparar bancos".into())));
         assert_eq!(comando("/nuvem codex corrigir o CI"), Some(("nuvem", "codex corrigir o CI".into())));
         assert_eq!(comando("  /MCP "), Some(("mcp", String::new())));
         assert_eq!(comando("/home/antonio/notas.md o que tem aqui?"), None);

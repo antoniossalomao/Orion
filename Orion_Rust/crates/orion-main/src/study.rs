@@ -7,7 +7,7 @@
 //! `estudo_gerar_pdf {modelo}`; `estudo_salvar {source,source_title,drafts}`; `estudo_lacunas`.
 //! A janela só mostra e pede; o núcleo decide e grava. Preto e sóbrio, cor só no que pede atenção.
 use crate::link::Link;
-use crate::lista::{copy_text, ic, s, spin, tr, ListPage};
+use crate::lista::{ask, copy_text, ic, s, spin, tr, ListPage};
 use dioxus::prelude::*;
 use serde_json::{json, Value};
 
@@ -85,7 +85,7 @@ pub fn Estudo(link: Signal<Link>, en: bool) -> Element {
     let recarregar = move || {
         spawn(async move {
             let l = link.peek().clone();
-            let v = if l.is_preview() { sample() } else { l.call("estudo_resumo", json!({"en": en})).await.unwrap_or(Value::Null) };
+            let Some(v) = (if l.is_preview() { Some(sample()) } else { ask(&l, "estudo_resumo", json!({"en": en})).await }) else { return };
             dados.set(v);
             virado.set(false);
         });
@@ -97,7 +97,7 @@ pub fn Estudo(link: Signal<Link>, en: bool) -> Element {
                 lista.set(sample()["queue"]["cards"].as_array().cloned().unwrap_or_default());
                 return;
             }
-            let v = l.call("estudo_cartoes", json!({"q": busca.peek().clone(), "en": en})).await.unwrap_or(Value::Null);
+            let Some(v) = ask(&l, "estudo_cartoes", json!({"q": busca.peek().clone(), "en": en})).await else { return };
             lista.set(v["cards"].as_array().cloned().unwrap_or_default());
         });
     };

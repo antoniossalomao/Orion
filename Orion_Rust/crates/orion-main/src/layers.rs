@@ -1,7 +1,7 @@
 //! Camadas por cima da janela: paleta (Ctrl K), captura rápida (Ctrl Alt O) e mini-janela (Ctrl Alt Espaço).
 //! Módulo filho de `ui` (usa o `Ctx` e as ações dele); regras testáveis em [`crate::palette`]; CSS `.ov-*` em `layers.css`.
 use super::*;
-use crate::palette::{self, CapKind, NoteHit, Pick, Shortcut, CAP_KINDS};
+use crate::palette::{self, CapKind, DictationEnd, Mic, NoteHit, Pick, Shortcut, CAP_KINDS};
 
 pub const CSS: &str = include_str!("../assets/layers.css");
 
@@ -9,7 +9,6 @@ pub const CSS: &str = include_str!("../assets/layers.css");
 const MINI_W: f64 = 660.0;
 const MINI_H: f64 = 360.0;
 const MAIN_MIN: (f64, f64) = (1000.0, 640.0);
-const TOAST_MS: u64 = 2600;
 
 /// Estado das camadas. Os sinais são `Copy`: o `App` cria uma vez e passa adiante.
 #[derive(Clone, Copy, PartialEq)]
@@ -25,9 +24,10 @@ pub struct Ov {
     /// Aberto pela paleta: tira uma foto nova (a janela sai da frente antes).
     isso_fresh: Signal<bool>,
     mini: Signal<bool>,
-    /// Voz da mini-janela: microfone aberto.
-    mic: Signal<bool>,
-    toast: Signal<Option<String>>,
+    /// Ditado: desligado, gravando ou transcrevendo.
+    mic: Signal<Mic>,
+    /// A gravação atual já apareceu ativa no núcleo.
+    mic_seen: Signal<bool>,
     /// Tamanho e posição da janela antes da mini-janela, para voltar.
     saved: Signal<Option<(f64, f64)>>,
 }
@@ -46,8 +46,8 @@ pub fn use_ov(scene: &str) -> Ov {
         isso_open: use_signal(|| scene == "isso"),
         isso_fresh: use_signal(|| false),
         mini: use_signal(|| scene == "mini"),
-        mic: use_signal(|| false),
-        toast: use_signal(|| None),
+        mic: use_signal(|| if scene == "ditado" { Mic::On } else { Mic::Off }),
+        mic_seen: use_signal(|| false),
         saved: use_signal(|| None),
     }
 }
@@ -55,18 +55,6 @@ pub fn use_ov(scene: &str) -> Ov {
 impl Ov {
     fn any_open(&self) -> bool {
         *self.pal_open.peek() || *self.qcap_open.peek() || *self.isso_open.peek()
-    }
-
-    fn toast(&self, msg: String) {
-        let mut t = self.toast;
-        t.set(Some(msg.clone()));
-        let mut t2 = self.toast;
-        dioxus::core::spawn_forever(async move {
-            tokio::time::sleep(Duration::from_millis(TOAST_MS)).await;
-            if t2.peek().as_deref() == Some(msg.as_str()) {
-                t2.set(None);
-            }
-        });
     }
 }
 
@@ -76,7 +64,7 @@ static HIDDEN_BY_PRESENCE: std::sync::atomic::AtomicBool = std::sync::atomic::At
 
 /// Aviso da presença na mesa: `ausente` esconde a janela; `presente` a mostra de novo (se foi a presença
 /// que escondeu) e mostra a saudação (REGRAS.md: presença só pausa e retoma, cumprimenta).
-pub fn on_presence(ov: Ov, ev: &serde_json::Value) {
+pub fn on_presence(ev: &serde_json::Value) {
     use std::sync::atomic::Ordering;
     let window = dioxus::desktop::window();
     match ev["estado"].as_str() {
@@ -91,16 +79,11 @@ pub fn on_presence(ov: Ov, ev: &serde_json::Value) {
                 window.set_visible(true);
             }
             if let Some(t) = ev["texto"].as_str().filter(|t| !t.is_empty()) {
-                ov.toast(t.to_string());
+                toast(t.to_string());
             }
         }
         _ => {}
     }
-}
-
-/// Aviso curto no rodapé da janela (some sozinho).
-pub fn show_toast(ov: Ov, msg: String) {
-    ov.toast(msg);
 }
 
 /// Tecla pressionada na janela: atalhos das camadas e Esc. Devolve `true` se tratou.
@@ -116,6 +99,7 @@ pub fn on_key(ctx: Ctx, ov: Ov, e: &KeyboardEvent) -> bool {
             Shortcut::Palette => toggle_palette(ov),
             Shortcut::QuickCapture => open_capture(ov),
             Shortcut::Mini => toggle_mini(ctx, ov),
+            Shortcut::Settings => open_settings(ctx, None),
         }
         return true;
     }
@@ -147,8 +131,7 @@ pub fn on_action(ctx: Ctx, ov: Ov, nome: &str) {
         "isso" => open_isso(ov, false),
         "mini" if !*ov.mini.peek() => toggle_mini(ctx, ov),
         "painel" => {
-            let mut open = ctx.cfg_open;
-            open.set(true);
+            open_settings(ctx, None);
         }
         // toque no Face ID da ilha de desktop: começa (na entrada) ou cancela a leitura
         "face" => {
@@ -192,7 +175,49 @@ fn refocus() {
 
 /// O microfone do ditado está ligado?
 pub(crate) fn listening(ov: Ov) -> bool {
-    *ov.mic.read()
+    *ov.mic.read() == Mic::On
+}
+
+/// O ditado acabou e o texto ainda está sendo transcrito?
+pub(crate) fn transcribing(ov: Ov) -> bool {
+    *ov.mic.read() == Mic::Transcribing
+}
+
+/// Dica do botão de microfone.
+pub(crate) fn mic_title(en: bool, ov: Ov) -> &'static str {
+    match *ov.mic.read() {
+        Mic::Off => tr(en, "Ditar", "Dictate"),
+        Mic::On => tr(en, "Parar e transcrever", "Stop and transcribe"),
+        Mic::Transcribing => tr(en, "Transcrevendo…", "Transcribing…"),
+    }
+}
+
+/// Acompanha o ditado no núcleo: se ele acaba sem o clique da janela (tempo máximo, erro, cancelado pela
+/// barra flutuante), o botão solta e o texto vem do mesmo jeito.
+pub(crate) fn use_dictation_watch(ctx: Ctx, ov: Ov) {
+    use_effect(move || {
+        let status = crate::overlays::DICTATION.read().status.clone();
+        let (mut mic, mut seen) = (ov.mic, ov.mic_seen);
+        if *mic.peek() == Mic::On && matches!(status.as_str(), "starting" | "recording") && !*seen.peek() {
+            seen.set(true);
+        }
+        let (state, was_seen) = (*mic.peek(), *seen.peek());
+        match palette::dictation_end(state, was_seen, &status) {
+            DictationEnd::Going => {}
+            DictationEnd::Fetch => record(ctx, ov, false),
+            DictationEnd::Release => mic.set(Mic::Off),
+        }
+    });
+}
+
+/// Liga ou encerra a conversa por voz; se o núcleo recusar (voz desligada, sem Whisper), mostra o motivo.
+pub(crate) fn live_voice(ctx: Ctx) {
+    let link = ctx.link();
+    dioxus::core::spawn_forever(async move {
+        if let Err(e) = link.call("voz_ao_vivo", Value::Null).await {
+            toast(e);
+        }
+    });
 }
 
 pub fn toggle_palette(ov: Ov) {
@@ -249,7 +274,7 @@ fn run_pick(ctx: Ctx, ov: Ov, pick: Pick) {
         Pick::Conv { id, title } => open_conv(ctx, id, title),
         Pick::Note { path } => crate::extras::open_note(ctx.ex, ctx.link(), path),
         Pick::NewChat => new_chat(ctx),
-        Pick::Settings => ctx.cfg_open.clone().set(true),
+        Pick::Settings => open_settings(ctx, None),
         Pick::QuickCapture => open_capture(ov),
         Pick::Mini => toggle_mini(ctx, ov),
         Pick::GoMemory => page.set(Page::Memory),
@@ -257,13 +282,13 @@ fn run_pick(ctx: Ctx, ov: Ov, pick: Pick) {
         Pick::GoProjects => page.set(Page::Projects),
         Pick::GoRoutines => page.set(Page::Routines),
         Pick::ClickToDo => open_isso(ov, true),
-        Pick::RecordMeeting => crate::overlays::gravar_reuniao(ctx.link(), ctx.en, move |m| ov.toast(m)),
+        Pick::RecordMeeting => crate::overlays::gravar_reuniao(ctx.link(), ctx.en, toast),
         Pick::ToggleIsland => {
             let en = ctx.en;
             crate::ilha::toggle(ctx.link(), move |r| match r {
-                Ok(true) => ov.toast(tr(en, "Ilha oculta. Ctrl K › Mostrar a ilha traz de volta.", "Island hidden. Ctrl K › Show the island brings it back.").into()),
-                Ok(false) => ov.toast(tr(en, "Ilha de volta", "Island is back").into()),
-                Err(e) => ov.toast(e),
+                Ok(true) => toast(tr(en, "Ilha oculta. Ctrl K › Mostrar a ilha traz de volta.", "Island hidden. Ctrl K › Show the island brings it back.")),
+                Ok(false) => toast(tr(en, "Ilha de volta", "Island is back")),
+                Err(e) => toast(e),
             });
         }
     }
@@ -284,7 +309,7 @@ fn save_capture(ctx: Ctx, ov: Ov) {
             Ok(_) => tr(en, "Salvo em 00 Inbox", "Saved to 00 Inbox").to_string(),
             Err(e) => e,
         };
-        ov.toast(msg);
+        toast(msg);
     });
 }
 
@@ -309,13 +334,13 @@ fn ico(name: &str) -> Element {
 
 #[component]
 pub fn Layers(ctx: Ctx, ov: Ov) -> Element {
-    let toast = ov.toast.read().clone();
+    let notice = TOAST.read().clone();
     rsx! {
         if *ov.pal_open.read() { Palette { ctx, ov } }
         if *ov.qcap_open.read() { QuickCapture { ctx, ov } }
         if *ov.isso_open.read() { Isso { ctx, ov } }
         if *ov.mini.read() { MiniWindow { ctx, ov } }
-        if let Some(t) = toast { div { class: "ov-toast", key: "{t}", "{t}" } }
+        if let Some(t) = notice { div { class: "ov-toast", key: "{t}", role: "status", "{t}" } }
     }
 }
 
@@ -605,8 +630,8 @@ fn Isso(ctx: Ctx, ov: Ov) -> Element {
         let link = ctx.link();
         spawn(async move {
             match link.call("isso_acao", json!({"acao":acao,"texto":texto})).await {
-                Ok(r) => ov.toast(r["toast"].as_str().unwrap_or("").to_string()),
-                Err(e) => ov.toast(e),
+                Ok(r) => toast(r["toast"].as_str().unwrap_or("").to_string()),
+                Err(e) => toast(e),
             }
         });
     };
@@ -626,8 +651,8 @@ fn Isso(ctx: Ctx, ov: Ov) -> Element {
                     answer.set(Some(tr(en, "Escreva a pergunta sobre a área escolhida.", "Type your question about the picked area.").into()));
                     let _ = document::eval("setTimeout(()=>{const i=document.querySelector('.ctd-bar input');if(i)i.focus();},30)");
                 }
-                Ok(r) => ov.toast(r["toast"].as_str().unwrap_or("").to_string()),
-                Err(e) => ov.toast(e),
+                Ok(r) => toast(r["toast"].as_str().unwrap_or("").to_string()),
+                Err(e) => toast(e),
             }
         });
     };
@@ -782,15 +807,23 @@ fn Isso(ctx: Ctx, ov: Ov) -> Element {
 
 /// Microfone da mini-janela: ligado grava; desligado transcreve e põe o texto no campo (a pessoa revisa e envia).
 pub(crate) fn record(ctx: Ctx, ov: Ov, on: bool) {
-    let mut mic = ov.mic;
+    let (mut mic, mut seen) = (ov.mic, ov.mic_seen);
+    if *mic.peek() == Mic::Transcribing {
+        return;
+    }
     let (link, en, mut draft) = (ctx.link(), ctx.en, ctx.draft);
-    mic.set(on);
+    seen.set(false);
+    mic.set(if on { Mic::On } else { Mic::Transcribing });
     dioxus::core::spawn_forever(async move {
-        match link.call("voz_gravar", json!({"on":on})).await {
+        let r = link.call("voz_gravar", json!({"on":on})).await;
+        if !on {
+            mic.set(Mic::Off);
+        }
+        match r {
             Ok(v) if !on => {
                 let text = v["text"].as_str().unwrap_or("").trim().to_string();
                 if text.is_empty() {
-                    ov.toast(tr(en, "Não ouvi nada.", "I heard nothing.").to_string());
+                    toast(tr(en, "Não ouvi nada.", "I heard nothing.").to_string());
                 } else {
                     let now = draft.peek().clone();
                     draft.set(if now.trim().is_empty() { text } else { format!("{} {}", now.trim_end(), text) });
@@ -798,8 +831,8 @@ pub(crate) fn record(ctx: Ctx, ov: Ov, on: bool) {
             }
             Ok(_) => {}
             Err(e) => {
-                mic.set(false);
-                ov.toast(e);
+                mic.set(Mic::Off);
+                toast(e);
             }
         }
     });
@@ -808,13 +841,12 @@ pub(crate) fn record(ctx: Ctx, ov: Ov, on: bool) {
 #[component]
 fn MiniWindow(ctx: Ctx, ov: Ov) -> Element {
     let en = ctx.en;
-    let mic = ov.mic;
-    let (mut draft, busy) = (ctx.draft, *ctx.busy.read());
-    let listening = *mic.read();
+    let (mut draft, busy) = (ctx.draft, busy_here(ctx));
+    let (listening, writing) = (listening(ov), transcribing(ov));
     let value = draft.read().clone();
     let empty = sendable(&value).is_none();
     let answer = ctx.msgs.read().iter().rev().find(|m| m.role == Role::Assistant).map(|m| m.text.replace("**", ""));
-    let status = if listening { tr(en, "Ouvindo você", "Listening") } else if busy { tr(en, "Pensando…", "Thinking…") } else { tr(en, "Estou por aqui", "I'm here") };
+    let status = if listening { tr(en, "Ouvindo você", "Listening") } else if writing { tr(en, "Transcrevendo…", "Transcribing…") } else if busy { tr(en, "Pensando…", "Thinking…") } else { tr(en, "Estou por aqui", "I'm here") };
     let shortcut = tr(en, "Ctrl + Alt + Espaço", "Ctrl + Alt + Space");
     rsx! {
         div { class: "ov-mini", role: "dialog", aria_label: tr(en, "Mini-janela", "Mini window"),
@@ -836,14 +868,14 @@ fn MiniWindow(ctx: Ctx, ov: Ov) -> Element {
                 }
             }
             div { class: "ov-ctl",
-                button { class: if listening { "icon-btn on" } else { "icon-btn" }, title: tr(en, "Falar (clique para gravar)", "Speak (click to record)"), aria_label: tr(en, "Falar", "Speak"),
-                    onclick: move |_| record(ctx, ov, !*mic.peek()), {ico("mic")} }
+                button { class: if listening { "icon-btn on" } else { "icon-btn" }, disabled: writing, title: mic_title(en, ov), aria_label: mic_title(en, ov),
+                    onclick: move |_| record(ctx, ov, !listening), {ico("mic")} }
                 button { class: "icon-btn", title: tr(en, "Voz ao vivo", "Live voice"), aria_label: tr(en, "Voz ao vivo", "Live voice"),
-                    onclick: move |_| ctx.link().notify("voz_ao_vivo", Value::Null), {ico("wave")} }
-                span { class: "ov-hint", { if listening { tr(en, "Microfone em uso", "Microphone in use") } else { tr(en, "Clique no microfone para falar", "Click the microphone to speak") } } }
+                    onclick: move |_| live_voice(ctx), {ico("wave")} }
+                span { class: "ov-hint", { if listening { tr(en, "Microfone em uso", "Microphone in use") } else if writing { "" } else { tr(en, "Clique no microfone para falar", "Click the microphone to speak") } } }
                 span { class: "ov-sp" }
-                button { class: if busy { "go stop" } else { "go" }, disabled: empty && !busy, aria_label: tr(en, "Enviar", "Send"),
-                    onclick: move |_| if !busy { send(ctx) }, {icon(if busy { "stop" } else { "send" })} }
+                button { class: if busy { "go stop" } else { "go" }, disabled: empty && !busy, title: go_label(en, busy), aria_label: go_label(en, busy),
+                    onclick: move |_| if busy { stop(ctx) } else { send(ctx) }, {icon(if busy { "stop" } else { "send" })} }
             }
             div { class: "ov-mf", span { "{shortcut}" } span { {tr(en, "Esc para voltar", "Esc to go back")} } }
         }

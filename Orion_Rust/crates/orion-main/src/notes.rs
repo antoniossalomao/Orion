@@ -383,14 +383,6 @@ pub fn diff_totals(files: &[DiffFile]) -> (usize, usize) {
     })
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Github {
-    pub repo: String,
-    pub ci_ok: bool,
-    pub branch: String,
-    pub pr: String,
-}
-
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CtxData {
     pub project: String,
@@ -410,7 +402,6 @@ pub struct CtxData {
     pub tree: Vec<TreeNode>,
     pub diff: Vec<DiffFile>,
     pub terminal: Vec<String>,
-    pub github: Option<Github>,
     pub artifacts: Vec<String>,
     /// Aprovação pendente mostrada na aba Diff (vazio: nada a decidir).
     pub diff_id: String,
@@ -477,7 +468,6 @@ impl CtxData {
                 "test cache::lru_respeita_64mb ... ok".into(),
                 "test result: ok. 2 passed; 0 failed".into(),
             ],
-            github: Some(Github { repo: "antoniossalomao/Orion".into(), ci_ok: true, branch: "main · 1bda05d".into(), pr: "#29 quirky-dijkstra".into() }),
             artifacts: vec![],
             diff_id: "previa".into(),
         }
@@ -538,13 +528,6 @@ impl CtxData {
         }
         if let Some(a) = v["tree"].as_array() {
             d.tree = a.iter().filter_map(TreeNode::from_json).collect();
-        }
-        match v.get("github") {
-            Some(g) if g.is_object() => {
-                d.github = Some(Github { repo: g["repo"].as_str().unwrap_or("").into(), ci_ok: g["ci"].as_str() == Some("ok"), branch: g["branch"].as_str().unwrap_or("").into(), pr: g["pr"].as_str().unwrap_or("").into() })
-            }
-            Some(Value::Null) => d.github = None,
-            _ => {}
         }
         d
     }
@@ -664,14 +647,11 @@ mod tests {
 
     #[test]
     fn contexto_do_nucleo_nunca_mistura_o_exemplo() {
-        let d = CtxData::from_json(&json!({"branch":"main","used_pct":250,"diff":[{"file":"a.rs","lines":["+ x","- y","  z"]}],"github":null}));
+        let d = CtxData::from_json(&json!({"branch":"main","used_pct":250,"diff":[{"file":"a.rs","lines":["+ x","- y","  z"]}]}));
         assert_eq!(d.branch, "main");
         assert_eq!(d.used_pct, 100);
         assert_eq!((d.plus, d.minus), (1, 1));
-        assert!(d.github.is_none());
         assert_eq!(d.project, "", "campo ausente fica vazio");
-        // o servidor não manda `github`: não pode aparecer o repositório de exemplo
-        assert!(CtxData::from_json(&json!({"project":"Orion"})).github.is_none());
         assert_eq!(CtxData::from_json(&Value::Null), CtxData::default());
     }
 

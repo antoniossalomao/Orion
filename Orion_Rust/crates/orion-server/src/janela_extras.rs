@@ -65,14 +65,33 @@ pub fn map_nuvem(v: &Value) -> Nuvem {
     for t in arr(&v["tarefas"]) {
         let id = s(t, "id").to_string();
         if nuvem_rodando(t) {
-            n.tarefas.push(json!({"svc":s(t,"servico"),"t":s(t,"titulo"),"proj":"","running":true,"at":"","link":s(t,"url")}));
+            n.tarefas.push(json!({"id":id,"tipo":"nuvem","svc":s(t,"servico"),"t":s(t,"titulo"),"proj":"","running":true,"at":"","link":s(t,"url")}));
             n.ids_tarefas.push(id);
         } else {
-            n.itens.push(json!({"t":s(t,"titulo"),"svc":s(t,"servico"),"url":s(t,"url"),"estado":s(t,"estado")}));
+            n.itens.push(json!({"id":id,"t":s(t,"titulo"),"svc":s(t,"servico"),"url":s(t,"url"),"estado":s(t,"estado")}));
             n.ids_itens.push(id);
         }
     }
     n
+}
+
+/// `/tarefas-bg` → linhas da página: tarefa em segundo plano deste computador, com o relatório e as propostas
+/// que ainda esperam você (`i` é a posição que a rota pede de volta).
+pub fn map_tarefas_bg(v: &Value) -> Vec<Value> {
+    arr(&v["tarefas"])
+        .iter()
+        .map(|t| {
+            let estado = s(t, "status");
+            let propostas: Vec<Value> = arr(&t["proposals"])
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| s(p, "estado") == "pendente")
+                .map(|(i, p)| json!({"i":i,"texto":s(p,"texto")}))
+                .collect();
+            json!({"id":t["id"].to_string(),"tipo":"local","svc":"Orion","t":s(t,"objective"),"proj":estado,
+                "running":matches!(estado, "rodando" | "pausada"),"at":"","link":"","relatorio":s(t,"report"),"propostas":propostas})
+        })
+        .collect()
 }
 
 /// Tarefas da nuvem separadas para a página Segundo plano.
@@ -84,6 +103,11 @@ pub struct Nuvem {
 }
 
 impl Janela {
+    /// Id da conversa no núcleo: a janela pode ainda ter o provisório de uma conversa nova.
+    pub(crate) fn id_real(&self, id: &str) -> String {
+        self.alias.lock().get(id).cloned().unwrap_or_else(|| id.to_string())
+    }
+
     pub(crate) async fn extra(&self, op: &str, arg: &Value) -> Option<Result<Value, String>> {
         Some(match op {
             "buscar_notas" => {
@@ -111,12 +135,19 @@ impl Janela {
             "apagar_arquivada" => self.api.delete(&format!("/sessoes/{}", s(arg, "id"))).await.map(|_| Value::Null),
             // conversa nova: a janela ainda pode ter o id `novo-N`; o núcleo só conhece o id real
             "fixar" => {
-                let id = self.alias.lock().get(s(arg, "id")).cloned().unwrap_or_else(|| s(arg, "id").to_string());
+                let id = self.id_real(s(arg, "id"));
                 self.api.patch(&format!("/sessoes/{id}"), json!({"favorita":arg["pinned"].as_bool().or(arg["on"].as_bool()).unwrap_or(true)})).await.map(|_| Value::Null)
             }
-            "renomear" => self.api.patch(&format!("/sessoes/{}", s(arg, "id")), json!({"titulo":s(arg,"title")})).await.map(|_| Value::Null),
-            "arquivar" => self.api.patch(&format!("/sessoes/{}", s(arg, "id")), json!({"arquivada":true})).await.map(|_| Value::Null),
-            "apagar" => self.api.delete(&format!("/sessoes/{}", s(arg, "id"))).await.map(|_| Value::Null),
+            "renomear" => self.api.patch(&format!("/sessoes/{}", self.id_real(s(arg, "id"))), json!({"titulo":s(arg,"title")})).await.map(|_| Value::Null),
+            "arquivar" => self.api.patch(&format!("/sessoes/{}", self.id_real(s(arg, "id"))), json!({"arquivada":true})).await.map(|_| Value::Null),
+            // o núcleo só apaga o que está arquivado; a janela já pediu a confirmação, então arquiva e apaga
+            "apagar" => {
+                let rota = format!("/sessoes/{}", self.id_real(s(arg, "id")));
+                match self.api.patch(&rota, json!({"arquivada":true})).await {
+                    Ok(_) => self.api.delete(&rota).await.map(|_| Value::Null),
+                    Err(e) => Err(e),
+                }
+            }
             // F26: página Automelhoria (a janela só mostra e pede; o núcleo decide e grava)
             "automelhoria_listar" => {
                 let q = format!("/automelhoria?lista={}&categoria={}&en={}", enc(s(arg, "lista")), enc(s(arg, "categoria")), arg["en"].as_bool().unwrap_or(false));
@@ -152,11 +183,11 @@ impl Janela {
             "nuvem_listar" => self.nuvem_listar().await,
             // Cancelar vem da lista das que rodam; Trazer e Descartar, da lista das paradas (`itens`)
             "nuvem_cancelar" => match self.nuvem_id(arg, false) {
-                Some(id) => self.api.delete(&format!("/nuvem/{}", enc(&id))).await.map(|_| Value::Null),
+                Some(id) => self.api.delete(&format!("/nuvem/{}", enc(&id))).await,
                 None => Err("Essa tarefa saiu da lista: abra a página de novo.".into()),
             },
             "nuvem_descartar" => match self.nuvem_id(arg, true) {
-                Some(id) => self.api.delete(&format!("/nuvem/{}", enc(&id))).await.map(|_| Value::Null),
+                Some(id) => self.api.delete(&format!("/nuvem/{}", enc(&id))).await,
                 None => Err("Essa tarefa saiu da lista: abra a página de novo.".into()),
             },
             "nuvem_trazer" => match self.nuvem_id(arg, true) {
@@ -171,6 +202,12 @@ impl Janela {
                     self.api.post("/nuvem", json!({"servico":servico,"tarefa":tarefa,"env":env})).await
                 }
             },
+            "tarefa_cancelar" => self.api.post(&format!("/tarefas-bg/{}/cancelar", enc(s(arg, "id"))), json!({})).await.map(|_| Value::Null),
+            // aceitar só devolve o texto da proposta para o campo de mensagem; nada é executado aqui
+            "tarefa_proposta" => {
+                let acao = if arg["aceitar"].as_bool().unwrap_or(false) { "aceitar" } else { "descartar" };
+                self.api.post(&format!("/tarefas-bg/{}/propostas/{}", enc(s(arg, "id")), arg["i"].as_u64().unwrap_or(0)), json!({"acao":acao})).await
+            }
             "maestro_aprovar" => self.api.post(&format!("/maestro/{}/aprovar", s(arg, "id")), json!({})).await.map(|_| Value::Null),
             "maestro_cancelar" => self.api.post(&format!("/maestro/{}/cancelar", s(arg, "id")), json!({})).await.map(|_| Value::Null),
             "maestro_apagar" => self.api.delete(&format!("/maestro/{}", s(arg, "id"))).await.map(|_| Value::Null),
@@ -202,11 +239,16 @@ impl Janela {
     }
 
     async fn nuvem_listar(&self) -> Result<Value, String> {
-        let t = self.api.get("/nuvem").await.unwrap_or(Value::Null);
-        let n = map_nuvem(&t);
+        let (t, m, b) = tokio::join!(self.api.get("/nuvem"), self.api.get("/maestro"), self.api.get("/tarefas-bg"));
+        // uma parte fora do ar não esconde as outras; sem nenhuma, a página diz que não carregou
+        if let (Err(e), Err(_), Err(_)) = (&t, &m, &b) {
+            return Err(e.clone());
+        }
+        let (t, m, b) = (t.unwrap_or(Value::Null), m.unwrap_or(Value::Null), b.unwrap_or(Value::Null));
+        let mut n = map_nuvem(&t);
+        n.tarefas.extend(map_tarefas_bg(&b));
         *self.nuvem.lock() = n.ids_tarefas;
         *self.nuvem_itens.lock() = n.ids_itens;
-        let m = self.api.get("/maestro").await.unwrap_or(Value::Null);
         let missoes: Vec<Value> = arr(&m["missoes"])
             .iter()
             .map(|x| json!({"id":s(x,"id"),"pedido":s(x,"pedido"),"estado":s(x,"estado"),"resumo":s(x,"resumo"),
@@ -270,7 +312,7 @@ impl Janela {
     /// Lê a nota do vault pelo caminho relativo (só dentro do vault, sem `..`).
     /// Grava (ou atualiza) a nota da conversa no vault e devolve o texto dela para o editor.
     async fn nota_conversa(&self, conv: &str) -> Result<Value, String> {
-        let id = self.alias.lock().get(conv).cloned().unwrap_or_else(|| conv.to_string());
+        let id = self.id_real(conv);
         if id.is_empty() || id.starts_with("novo-") {
             return Err("Envie uma mensagem antes: a nota nasce da conversa.".into());
         }
@@ -308,7 +350,7 @@ impl Janela {
     /// Painel de contexto do chat: só o que o núcleo sabe da conversa; o resto fica vazio (nunca exemplo).
     /// `/sessoes/:id/contexto` não diz o modelo nem o uso da janela: esses campos não vão (a tela esconde).
     async fn contexto(&self, conv: &str) -> Result<Value, String> {
-        let id = self.alias.lock().get(conv).cloned().unwrap_or_else(|| conv.to_string());
+        let id = self.id_real(conv);
         if id.is_empty() || id.starts_with("novo-") {
             return Ok(json!({}));
         }
@@ -370,6 +412,15 @@ mod tests {
         assert_eq!(n.tarefas[0]["running"], true);
         assert_eq!(n.itens[0]["url"], "https://x");
         assert_eq!(n.itens[1]["estado"], "enviada");
+        assert_eq!((n.tarefas[1]["id"].as_str(), n.itens[1]["id"].as_str()), (Some("c"), Some("d")));
+    }
+
+    #[test]
+    fn tarefa_local_mostra_so_as_propostas_pendentes_com_a_posicao_original() {
+        let t = map_tarefas_bg(&json!({"tarefas":[{"id":4,"objective":"Comparar bancos","status":"concluida","report":"R",
+            "proposals":[{"texto":"a","estado":"aceita"},{"texto":"b","estado":"pendente"}]}]}));
+        assert_eq!((t[0]["id"].as_str(), t[0]["running"].as_bool(), t[0]["relatorio"].as_str()), (Some("4"), Some(false), Some("R")));
+        assert_eq!(t[0]["propostas"], json!([{"i":1,"texto":"b"}]));
     }
 
 

@@ -3,9 +3,34 @@
 use crate::janela::Janela;
 use serde_json::{json, Value};
 
+/// Volume real de agora (0 a 1): o do microfone enquanto ouve, o da fala enquanto o Orion fala.
+/// Só o número sai do núcleo; o áudio não.
+pub fn nivel(audio: &Value) -> f32 {
+    use orion_voice::level;
+    let faixas = match audio["status"].as_str().unwrap_or("") {
+        "starting" | "recording" => {
+            // renovado a cada leitura da janela: sem ela aberta, ninguém mede
+            level::want_mic_level_for(1500);
+            level::mic_level()
+        }
+        "speaking" => level::output_level(),
+        _ => None,
+    };
+    faixas.map_or(0.0, |b| level::loudness(&b))
+}
+
+/// Ditado (microfone por clique, sem conversa ao vivo) para o botão de microfone da janela; `null` sem ele.
+/// O estado final (`done`, `stopped`, `error`) também vai: é como a janela sabe que a gravação acabou sozinha.
+pub fn ditado(audio: &Value, nivel: f32) -> Value {
+    match audio["status"].as_str().unwrap_or("") {
+        "" | "idle" => Value::Null,
+        _ if audio["live"].as_bool().unwrap_or(false) => Value::Null,
+        status => json!({"status":status,"level":nivel}),
+    }
+}
+
 /// Estado do áudio do núcleo → pílula da voz ao vivo (`null` quando não há conversa ao vivo).
-/// O núcleo não informa o nível do microfone: a pílula recebe um valor fixo por estado.
-pub fn pilula(audio: &Value) -> Value {
+pub fn pilula(audio: &Value, nivel: f32) -> Value {
     if !audio["live"].as_bool().unwrap_or(false) {
         return Value::Null;
     }
@@ -13,12 +38,7 @@ pub fn pilula(audio: &Value) -> Value {
     if matches!(status, "" | "idle" | "stopped" | "error" | "done") {
         return Value::Null;
     }
-    let level = match status {
-        "recording" => 0.35,
-        "speaking" => 0.5,
-        _ => 0.1,
-    };
-    json!({"status":status,"reply":audio["reply"],"transcript":audio["transcript"],"level":level})
+    json!({"status":status,"reply":audio["reply"],"transcript":audio["transcript"],"level":nivel})
 }
 
 /// Estado do áudio → mensagem `state` da ilha.
@@ -51,6 +71,10 @@ impl Janela {
             return Ok(json!({"text":""}));
         }
         let r = self.api.post("/resources/audio/finish", json!({})).await?;
+        // ninguém falou: não é falha do microfone, a janela diz "Não ouvi nada"
+        if r["error"] == "gravação vazia" {
+            return Ok(json!({"text":""}));
+        }
         if r["status"] == "error" {
             return Err(r["error"].as_str().unwrap_or("falha no microfone").to_string());
         }
@@ -81,11 +105,21 @@ mod tests {
 
     #[test]
     fn pilula_so_na_conversa_ao_vivo() {
-        assert!(pilula(&json!({"status":"recording","live":false})).is_null());
-        assert!(pilula(&json!({"status":"stopped","live":true})).is_null());
-        let p = pilula(&json!({"status":"speaking","live":true,"reply":"Oi","transcript":"olá"}));
+        assert!(pilula(&json!({"status":"recording","live":false}), 0.4).is_null());
+        assert!(pilula(&json!({"status":"stopped","live":true}), 0.4).is_null());
+        let p = pilula(&json!({"status":"speaking","live":true,"reply":"Oi","transcript":"olá"}), 0.5);
         assert_eq!(p["status"], "speaking");
         assert_eq!(p["reply"], "Oi");
+        assert_eq!(p["level"], 0.5, "o nível medido, não um valor fixo");
+    }
+
+    #[test]
+    fn ditado_mostra_o_nivel_e_o_fim_da_gravacao() {
+        assert!(ditado(&json!({"status":"idle"}), 0.5).is_null());
+        assert!(ditado(&json!({"status":"recording","live":true}), 0.5).is_null(), "voz ao vivo é da pílula");
+        assert_eq!(ditado(&json!({"status":"recording","live":false}), 0.5), json!({"status":"recording","level":0.5}));
+        assert_eq!(ditado(&json!({"status":"done","transcript":"oi"}), 0.0)["status"], "done", "acabou sozinha: a janela busca o texto");
+        assert_eq!(nivel(&json!({"status":"thinking"})), 0.0);
     }
 
     #[test]

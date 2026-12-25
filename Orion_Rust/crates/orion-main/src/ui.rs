@@ -5,6 +5,7 @@ use crate::arquivadas::Arquivadas;
 use crate::conhecimento::Conhecimento;
 use crate::extras::{self, AccountMenu, ChatHead, Editor, Extras, Host, ModelChip, Panel, VaultConflict};
 use crate::link::Link;
+use crate::lista::{toast, TOAST};
 use crate::work::{Approvals, Projects, Routines};
 use crate::maestro::Maestro;
 use crate::segundo_plano::SegundoPlano;
@@ -12,7 +13,7 @@ use crate::vida::Vida;
 use crate::web::Web;
 use crate::automelhoria::Automelhoria;
 use crate::study::Estudo;
-use crate::model::{group_recents, parse_face_event, sendable, split_attachments, Attachment, Conv, FaceEvent, FaceState, Failure, Message, Phase, Role};
+use crate::model::{group_recents, new_conv_id, parse_face_event, sendable, split_attachments, Attachment, Conv, FaceEvent, FaceState, Failure, Message, Phase, Role, Turn};
 use dioxus::desktop::tao::window::Icon;
 use dioxus::desktop::{use_window, Config, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
@@ -182,6 +183,8 @@ struct Ctx {
     title: Signal<String>,
     msgs: Signal<Vec<Message>>,
     busy: Signal<bool>,
+    /// Conversa do pedido em andamento: a resposta é dela, mesmo que outra esteja aberta quando chegar.
+    turn: Signal<Option<Turn>>,
     /// Texto da resposta chegando em fluxo (`chat_delta`); vazio fora de um turno.
     live: Signal<String>,
     /// Anexos enviados ao núcleo e esperando o próximo pedido.
@@ -191,6 +194,8 @@ struct Ctx {
     draft: Signal<String>,
     /// Configurações abertas em modal no meio da janela.
     cfg_open: Signal<bool>,
+    /// Página em que as Configurações abrem (`None`: a primeira).
+    cfg_page: Signal<Option<&'static str>>,
     /// Editor de notas, menus, painel de contexto e conflito do vault (`extras.rs`).
     ex: Extras,
 }
@@ -357,9 +362,22 @@ fn refresh_convs(ctx: Ctx) {
     });
 }
 
+/// Abre as Configurações na página `page` (`None`: a primeira).
+fn open_settings(ctx: Ctx, page: Option<&'static str>) {
+    let (mut open, mut at) = (ctx.cfg_open, ctx.cfg_page);
+    at.set(page);
+    open.set(true);
+}
+
 /// Volta à entrada sem nada da sessão na tela (Sair do menu da conta ou das Configurações).
 fn reset_to_login(ctx: Ctx) {
     let (mut screen, mut page, mut msgs, mut active, mut convs, mut title, mut project) = (ctx.screen, ctx.page, ctx.msgs, ctx.active, ctx.convs, ctx.title, ctx.project);
+    let (mut draft, mut attachments, mut live) = (ctx.draft, ctx.attachments, ctx.live);
+    draft.set(String::new());
+    attachments.set(vec![]);
+    live.set(String::new());
+    *TOAST.write() = None;
+    ctx.ex.reset();
     msgs.set(vec![]);
     active.set(None);
     convs.set(vec![]);
@@ -393,18 +411,37 @@ fn new_chat(ctx: Ctx) {
     title.set(String::new());
 }
 
+/// Conversa nova com `text` já no campo, para a pessoa completar e enviar.
+fn ask_in_new_chat(ctx: Ctx, text: String) {
+    new_chat(ctx);
+    let mut draft = ctx.draft;
+    draft.set(text);
+}
+
 fn open_conv(ctx: Ctx, id: String, name: String) {
     let (mut page, mut active, mut msgs, mut title) = (ctx.page, ctx.active, ctx.msgs, ctx.title);
+    // outra conversa: a anterior sai da tela na hora, para ninguém ler (nem responder) a errada
+    if active.peek().as_deref() != Some(id.as_str()) {
+        msgs.set(vec![]);
+    }
     active.set(Some(id.clone()));
     title.set(name);
     page.set(Page::Chat);
-    let link = ctx.link();
+    let (link, en) = (ctx.link(), ctx.en);
     dioxus::core::spawn_forever(async move {
-        if let Ok(v) = link.call("conversa", json!({"id":id})).await {
-            if let Some(a) = v["messages"].as_array() {
-                msgs.set(a.iter().map(Message::from_json).collect());
-                scroll_end();
+        let r = link.call("conversa", json!({"id":id})).await;
+        // a pessoa já abriu outra enquanto esta carregava
+        if active.peek().as_deref() != Some(id.as_str()) {
+            return;
+        }
+        match r {
+            Ok(v) => {
+                if let Some(a) = v["messages"].as_array() {
+                    msgs.set(a.iter().map(Message::from_json).collect());
+                    scroll_end();
+                }
             }
+            Err(e) => msgs.set(vec![Message::error(format!("{} {e}", tr(en, "Não consegui abrir esta conversa:", "I couldn't open this chat:")))]),
         }
     });
 }
@@ -439,8 +476,94 @@ const LIVE_EVERY: Duration = Duration::from_millis(50);
 fn send(ctx: Ctx) {
     let mut draft = ctx.draft;
     let Some(text) = sendable(&draft.peek()) else { return };
+    // com um turno em andamento o texto fica no campo
+    if !free(ctx) {
+        return;
+    }
     draft.set(String::new());
     send_text(ctx, text);
+}
+
+/// Nenhum pedido em andamento? Se houver, diz o que fazer.
+fn free(ctx: Ctx) -> bool {
+    if !*ctx.busy.peek() {
+        return true;
+    }
+    toast(tr(ctx.en, "O Orion ainda está respondendo. Espere ou pare a resposta.", "Orion is still answering. Wait or stop the reply.").to_string());
+    false
+}
+
+/// Começa um turno na conversa `conv`.
+fn begin_turn(ctx: Ctx, conv: &str) {
+    let (mut busy, mut live, mut turn) = (ctx.busy, ctx.live, ctx.turn);
+    live.set(String::new());
+    turn.set(Some(Turn::new(conv)));
+    busy.set(true);
+}
+
+/// Fecha o turno e entrega a resposta à conversa dele. `real` é o id que o núcleo devolveu (conversa nova).
+/// Com outra conversa aberta a resposta não entra nela: já está no histórico e um aviso diz onde.
+fn finish_turn(ctx: Ctx, real: Option<&str>, reply: Option<Message>) {
+    let (mut busy, mut live, mut turn, mut active, mut msgs) = (ctx.busy, ctx.live, ctx.turn, ctx.active, ctx.msgs);
+    let done = turn.write().take().unwrap_or_default();
+    live.set(String::new());
+    busy.set(false);
+    // saiu da conta enquanto a resposta vinha
+    if *ctx.screen.peek() == Screen::Login {
+        return;
+    }
+    let real = real.filter(|r| !r.is_empty());
+    let open = active.peek().clone();
+    if open.as_deref().is_some_and(|a| done.is(a) || Some(a) == real) {
+        if let Some(r) = real.filter(|r| open.as_deref() != Some(*r)) {
+            active.set(Some(r.to_string()));
+        }
+        // reaberta no meio do turno, a resposta pode já ter vindo com o histórico
+        let repeated = reply.as_ref().is_some_and(|m| msgs.peek().last().is_some_and(|l| l.role == Role::Assistant && !m.text.is_empty() && l.text == m.text));
+        if let Some(m) = reply.filter(|_| !repeated) {
+            msgs.write().push(m);
+        }
+        scroll_end();
+    } else if reply.is_some() {
+        let title = ctx.convs.peek().iter().find(|c| done.is(&c.id) || Some(c.id.as_str()) == real).map(|c| c.title.clone());
+        toast(match title {
+            Some(t) => format!("{} {t}", tr(ctx.en, "Resposta pronta em:", "Reply ready in:")),
+            None => tr(ctx.en, "Resposta pronta em outra conversa.", "Reply ready in another chat.").to_string(),
+        });
+    }
+    refresh_convs(ctx);
+}
+
+/// O turno em andamento é o da conversa aberta?
+fn busy_here(ctx: Ctx) -> bool {
+    *ctx.busy.read() && ctx.turn.read().as_ref().zip(ctx.active.read().as_deref()).is_some_and(|(t, a)| t.is(a))
+}
+
+/// Interrompe a resposta em andamento: o núcleo fecha o fluxo e devolve o que já tinha escrito.
+fn stop(ctx: Ctx) {
+    let Some(conv) = ctx.turn.peek().as_ref().map(|t| t.id.clone()) else { return };
+    let link = ctx.link();
+    dioxus::core::spawn_forever(async move {
+        let msg = match link.call("parar", json!({"conv":conv})).await {
+            Ok(v) if v.as_bool() == Some(true) => return,
+            Ok(_) => tr(ctx.en, "Este pedido não dá para interromper agora.", "This request can't be stopped right now.").to_string(),
+            Err(e) => e,
+        };
+        // a resposta pode ter terminado nesse meio-tempo
+        if *ctx.busy.peek() {
+            toast(msg);
+        }
+    });
+}
+
+/// Resposta do núcleo como mensagem; interrompida, diz isso no fim do texto.
+fn reply_message(en: bool, v: &Value, asked: &str) -> Message {
+    let mut m = Message::from_reply(v, asked);
+    if v["stopped"].as_bool() == Some(true) {
+        let note = tr(en, "*Resposta interrompida.*", "*Reply stopped.*");
+        m.text = if m.text.trim().is_empty() { note.to_string() } else { format!("{}\n\n{note}", m.text.trim_end()) };
+    }
+    m
 }
 
 /// Envia `text` como mensagem nova (compositor do chat, do início e atalhos).
@@ -451,12 +574,12 @@ fn send_text(ctx: Ctx, text: String) {
 /// Como [`send_text`], com o texto que o Click to Do leu da tela (F20.05): ele vai ao núcleo à parte e
 /// entra no turno como conteúdo externo, nunca como pedido seu.
 fn send_full(ctx: Ctx, text: String, tela: Option<String>) {
-    let (mut msgs, mut busy, mut page, mut active, mut title, mut convs) = (ctx.msgs, ctx.busy, ctx.page, ctx.active, ctx.title, ctx.convs);
-    if *busy.peek() {
+    let (mut msgs, mut page, mut active, mut title, mut convs) = (ctx.msgs, ctx.page, ctx.active, ctx.title, ctx.convs);
+    if !free(ctx) {
         return;
     }
     if active.peek().is_none() {
-        let id = format!("novo-{}", convs.peek().len() + 1);
+        let id = new_conv_id();
         let name: String = text.chars().take(40).collect();
         convs.write().insert(0, Conv { id: id.clone(), title: name.clone(), day: "Hoje".into(), pinned: false });
         active.set(Some(id));
@@ -464,11 +587,9 @@ fn send_full(ctx: Ctx, text: String, tela: Option<String>) {
     }
     msgs.write().push(Message::user(&text));
     page.set(Page::Chat);
-    busy.set(true);
-    scroll_end();
     let (link, conv, en) = (ctx.link(), active.peek().clone().unwrap_or_default(), ctx.en);
-    let mut live = ctx.live;
-    live.set(String::new());
+    begin_turn(ctx, &conv);
+    scroll_end();
     let mut attachments = ctx.attachments;
     let (docs, images) = split_attachments(&attachments.peek());
     attachments.set(Vec::new());
@@ -482,25 +603,17 @@ fn send_full(ctx: Ctx, text: String, tela: Option<String>) {
     }
     let picked = ctx.ex.model.peek().clone();
     dioxus::core::spawn_forever(async move {
-        let reply = match link.call("enviar", arg).await {
+        match link.call("enviar", arg).await {
             Ok(v) => {
-                // conversa nova: o núcleo devolve o id real, que passa a valer nos próximos pedidos
-                if let Some(real) = v["conv"].as_str().filter(|r| !r.is_empty() && Some(*r) != active.peek().as_deref()) {
-                    active.set(Some(real.to_string()));
-                }
-                let mut m = Message::from_reply(&v, &text);
+                let mut m = reply_message(en, &v, &text);
                 if m.model.is_empty() && picked != "Auto" {
                     m.model = picked.clone();
                 }
-                m
+                // conversa nova: o núcleo devolve o id real, que passa a valer nos próximos pedidos
+                finish_turn(ctx, v["conv"].as_str(), Some(m));
             }
-            Err(e) => Message::error(format!("{} {e}", tr(en, "Não consegui responder:", "I couldn't answer:"))),
-        };
-        msgs.write().push(reply);
-        live.set(String::new());
-        busy.set(false);
-        scroll_end();
-        refresh_convs(ctx);
+            Err(e) => finish_turn(ctx, None, Some(Message::error(format!("{} {e}", tr(en, "Não consegui responder:", "I couldn't answer:"))))),
+        }
     });
 }
 
@@ -528,7 +641,10 @@ fn attach(ctx: Ctx) {
 
 /// Resposta ao pedido de envio privado: só reenvia com o sim da pessoa (REGRAS.md: nada vai a quem treina sem confirmação).
 fn decide_private(ctx: Ctx, index: usize, allow: bool) {
-    let (mut msgs, mut busy) = (ctx.msgs, ctx.busy);
+    let mut msgs = ctx.msgs;
+    if allow && !free(ctx) {
+        return;
+    }
     let text = {
         let mut m = msgs.write();
         let Some(p) = m.get_mut(index).and_then(|m| m.private.as_mut()) else { return };
@@ -538,27 +654,26 @@ fn decide_private(ctx: Ctx, index: usize, allow: bool) {
         p.decision = Some(allow);
         p.text.clone()
     };
-    if !allow || *busy.peek() {
+    if !allow {
         return;
     }
-    busy.set(true);
-    let mut live = ctx.live;
-    live.set(String::new());
     let (link, conv, en) = (ctx.link(), ctx.active.peek().clone().unwrap_or_default(), ctx.en);
+    begin_turn(ctx, &conv);
     dioxus::core::spawn_forever(async move {
         let reply = match link.call("permitir_privado", json!({"conv":conv,"text":text})).await {
-            Ok(v) => Message::from_reply(&v, &text),
+            Ok(v) => reply_message(en, &v, &text),
             Err(e) => Message::error(format!("{} {e}", tr(en, "Não consegui enviar:", "I couldn't send:"))),
         };
-        msgs.write().push(reply);
-        live.set(String::new());
-        busy.set(false);
-        scroll_end();
+        finish_turn(ctx, None, Some(reply));
     });
 }
 
 fn decide(ctx: Ctx, index: usize, allow: bool) {
-    let (mut msgs, mut busy) = (ctx.msgs, ctx.busy);
+    let mut msgs = ctx.msgs;
+    // aprovar retoma a conversa, então espera a vez; negar vale a qualquer hora
+    if allow && !free(ctx) {
+        return;
+    }
     let id = {
         let mut m = msgs.write();
         let Some(a) = m.get_mut(index).and_then(|m| m.approval.as_mut()) else { return };
@@ -568,22 +683,27 @@ fn decide(ctx: Ctx, index: usize, allow: bool) {
         a.decision = Some(allow);
         a.id.clone()
     };
-    let (link, en) = (ctx.link(), ctx.en);
+    let (link, conv, en) = (ctx.link(), ctx.active.peek().clone().unwrap_or_default(), ctx.en);
     if allow {
-        busy.set(true);
+        begin_turn(ctx, &conv);
     }
     dioxus::core::spawn_forever(async move {
-        match link.call("aprovar", json!({"id":id,"allow":allow})).await {
+        let reply = match link.call("aprovar", json!({"id":id,"allow":allow,"conv":conv})).await {
             // aprovada: o núcleo retoma a conversa e devolve o que veio depois
-            Ok(v) if allow && v.is_object() => msgs.write().push(Message::from_reply(&v, "")),
-            Ok(_) => {}
-            Err(e) => msgs.write().push(Message::error(format!("{} {e}", tr(en, "Não consegui aplicar a decisão:", "I couldn't apply the decision:")))),
-        }
+            Ok(v) if allow && v.is_object() => Some(reply_message(en, &v, "")),
+            Ok(_) => None,
+            Err(e) => {
+                // a decisão não valeu: o cartão volta a perguntar
+                if let Some(a) = msgs.write().iter_mut().filter_map(|m| m.approval.as_mut()).find(|a| a.id == id) {
+                    a.decision = None;
+                }
+                Some(Message::error(format!("{} {e}", tr(en, "Não consegui aplicar a decisão:", "I couldn't apply the decision:"))))
+            }
+        };
         if allow {
-            let mut live = ctx.live;
-            live.set(String::new());
-            busy.set(false);
-            scroll_end();
+            finish_turn(ctx, None, reply);
+        } else if let Some(m) = reply {
+            toast(m.text);
         }
     });
 }
@@ -642,8 +762,8 @@ fn App() -> Element {
     });
     let user = init["user"].as_str().unwrap_or("").to_string();
     let scene = launch.scene.clone();
-    let main_scene = matches!(scene.as_str(), "home" | "chat" | "memoria" | "configuracoes" | "aprovacoes" | "projetos" | "rotinas" | "voz" | "camera" | "camera-luz" | "paleta" | "captura" | "mini" | "nuvem" | "estudo" | "conhecimento" | "arquivadas" | "maestro") || extras::is_chat_scene(&scene);
-    let chat_scene = extras::is_chat_scene(&scene) || matches!(scene.as_str(), "paleta" | "mini");
+    let main_scene = matches!(scene.as_str(), "home" | "chat" | "memoria" | "configuracoes" | "aprovacoes" | "projetos" | "rotinas" | "voz" | "ditado" | "camera" | "camera-luz" | "paleta" | "captura" | "mini" | "nuvem" | "vida" | "web" | "automelhoria" | "estudo" | "conhecimento" | "arquivadas" | "maestro") || extras::is_chat_scene(&scene);
+    let chat_scene = extras::is_chat_scene(&scene) || matches!(scene.as_str(), "paleta" | "mini" | "ditado");
     let ctx = Ctx {
         link: use_signal(|| launch.link.clone()),
         en: launch.english,
@@ -686,11 +806,13 @@ fn App() -> Element {
         title: use_signal(|| if chat_scene { "Janela principal em Dioxus".to_string() } else { String::new() }),
         msgs: use_signal(|| if chat_scene { sample_chat() } else { vec![] }),
         busy: use_signal(|| false),
+        turn: use_signal(|| None),
         live: use_signal(String::new),
         attachments: use_signal(Vec::new),
         attaching: use_signal(|| false),
         draft: use_signal(String::new),
         cfg_open: use_signal(|| scene == "configuracoes"),
+        cfg_page: use_signal(|| None),
         ex: Extras::new(&scene),
     };
     if scene.starts_with("face-") && FACE_HUD.peek().is_none() {
@@ -699,6 +821,7 @@ fn App() -> Element {
     use_hook(|| crate::ilha::init(init));
     crate::ilha::use_focus_report(ctx.link());
     let ov = layers::use_ov(&scene);
+    layers::use_dictation_watch(ctx, ov);
     // F17.04: fora da tomada o modo Automático corta os efeitos. A leitura roda numa thread à parte, porque o
     // sistema pode demorar a responder, e só troca a classe quando o estado muda.
     let mut bateria = use_signal(|| false);
@@ -722,8 +845,8 @@ fn App() -> Element {
             if v["ev"] == "acao" {
                 layers::on_action(ctx, ov, v["nome"].as_str().unwrap_or(""));
             } else if v["ev"] == "presenca" {
-                layers::on_presence(ov, &v);
-            } else if v["ev"] == "chat_delta" && *ctx.busy.peek() {
+                layers::on_presence(&v);
+            } else if v["ev"] == "chat_delta" && of_turn(ctx, &v) {
                 // Resposta em fluxo, só do turno em andamento desta janela. Os pedaços que chegam em até
                 // LIVE_EVERY desde o último redesenho entram juntos: cada redesenho refaz o layout e a pintura
                 // da conversa no WebView, e o modelo manda centenas de pedaços por segundo. O primeiro pedaço
@@ -733,7 +856,11 @@ fn App() -> Element {
                 let until = last_live + LIVE_EVERY;
                 loop {
                     match tokio::time::timeout_at(until, rx.recv()).await {
-                        Ok(Some(v)) if v["ev"] == "chat_delta" => chunk.push_str(v["text"].as_str().unwrap_or("")),
+                        Ok(Some(v)) if v["ev"] == "chat_delta" => {
+                            if of_turn(ctx, &v) {
+                                chunk.push_str(v["text"].as_str().unwrap_or(""));
+                            }
+                        }
                         Ok(Some(v)) => {
                             next = Some(v);
                             break;
@@ -752,7 +879,7 @@ fn App() -> Element {
                     if v["ev"] == "acao" {
                         layers::on_action(ctx, ov, v["nome"].as_str().unwrap_or(""));
                     } else if v["ev"] == "presenca" {
-                        layers::on_presence(ov, &v);
+                        layers::on_presence(&v);
                     }
                 }
             }
@@ -785,6 +912,23 @@ fn App() -> Element {
             if screen == Screen::Main { layers::Layers { ctx, ov } }
         }
     }
+}
+
+/// O pedaço de resposta é do turno em andamento? (A ilha e a página Aprovações também geram pedaços.)
+/// De quebra guarda o id real, que chega junto quando a conversa é nova.
+fn of_turn(ctx: Ctx, v: &Value) -> bool {
+    let mut turn = ctx.turn;
+    let conv = v["conv"].as_str().unwrap_or("");
+    let known = match turn.peek().as_ref() {
+        Some(t) if t.id == conv => t.real.is_some(),
+        _ => return false,
+    };
+    if let (false, Some(real)) = (known, v["real"].as_str().filter(|r| !r.is_empty())) {
+        if let Some(t) = turn.write().as_mut() {
+            t.real = Some(real.to_string());
+        }
+    }
+    true
 }
 
 /// Conversa de exemplo da prévia (`--screen=chat`).
@@ -865,16 +1009,18 @@ fn Island(ctx: Ctx) -> Element {
             }
         };
     }
+    let touch = move || match phase {
+        Phase::Standby => face_start(ctx),
+        Phase::Reading => face_cancel(ctx),
+        _ => {}
+    };
     rsx! {
         if let Some(frame) = hud {
             div { class: "mhud", Hud { telemetry: face_telemetry(&frame, tone), frame, tone, tag, width: 360.0 } }
         }
-        div { class: "{class}", role: "button", aria_label: "Face ID",
-            onclick: move |_| match phase {
-                Phase::Standby => face_start(ctx),
-                Phase::Reading => face_cancel(ctx),
-                _ => {}
-            },
+        div { class: "{class}", role: "button", tabindex: "0", aria_label: "Face ID. {label}",
+            onclick: move |_| touch(),
+            onkeydown: move |e| if matches!(e.key(), Key::Enter) || e.key() == Key::Character(" ".into()) { e.prevent_default(); touch(); },
             div { class: "glyph",
                 if phase == Phase::Reading {
                     svg { class: "ring", view_box: "0 0 40 40", circle { cx: "20", cy: "20", r: "17" } }
@@ -954,14 +1100,11 @@ fn MainView(ctx: Ctx, ov: layers::Ov) -> Element {
                     Page::Approvals => rsx! { Approvals { link: ctx.link(), en: ctx.en, on_open_conv: move |(id, name): (String, String)| open_conv(ctx, id, name) } },
                     Page::Projects => rsx! { Projects { link: ctx.link(), en: ctx.en, on_open: move |name: String| open_project(ctx, name) } },
                     Page::Routines => rsx! { Routines { link: ctx.link(), en: ctx.en } },
-                    Page::Nuvem => rsx! { SegundoPlano { link: ctx.link, en: ctx.en } },
+                    Page::Nuvem => rsx! { SegundoPlano { link: ctx.link, en: ctx.en, on_pedir: move |t: String| ask_in_new_chat(ctx, t) } },
                     Page::Automelhoria => rsx! { Automelhoria { link: ctx.link, en: ctx.en } },
                     Page::Estudo => rsx! { Estudo { link: ctx.link, en: ctx.en } },
                     Page::Conhecimento => rsx! { Conhecimento { link: ctx.link, en: ctx.en, on_grafo: move |()| { let mut p = ctx.page; p.set(Page::Memory); } } },
-                    Page::Arquivadas => rsx! { Arquivadas { link: ctx.link, en: ctx.en, on_desarquivar: move |(id, title): (String, String)| {
-                        let mut c = ctx.convs;
-                        c.write().push(Conv { id, title, day: "Mais antigos".into(), pinned: false });
-                    } } },
+                    Page::Arquivadas => rsx! { Arquivadas { link: ctx.link, en: ctx.en, on_desarquivar: move |()| refresh_convs(ctx) } },
                     Page::Maestro => rsx! { Maestro { link: ctx.link, en: ctx.en } },
                     Page::Vida => rsx! { Vida { link: ctx.link, en: ctx.en } },
                     Page::Web => rsx! { Web { link: ctx.link, en: ctx.en } },
@@ -971,7 +1114,7 @@ fn MainView(ctx: Ctx, ov: layers::Ov) -> Element {
             Host { ex: ctx.ex, link: ctx.link(), active: ctx.active }
             Editor { ex: ctx.ex, link: ctx.link(), en: ctx.en }
             VaultConflict { ex: ctx.ex, link: ctx.link(), en: ctx.en }
-            AccountMenu { ex: ctx.ex, en: ctx.en, name: ctx.user.read().clone(), on_settings: move |()| ctx.cfg_open.set(true), on_logout: move |()| logout(ctx) }
+            AccountMenu { ex: ctx.ex, en: ctx.en, name: ctx.user.read().clone(), on_settings: move |p: Option<&'static str>| open_settings(ctx, p), on_logout: move |()| logout(ctx) }
         }
     }
 }
@@ -1042,7 +1185,7 @@ fn Sidebar(ctx: Ctx, ov: layers::Ov) -> Element {
                             let on = active.as_deref() == Some(c.id.as_str());
                             let pinned = c.pinned;
                             rsx! { button { class: if on { "item conv on" } else { "item conv" }, key: "{c.id}", onclick: move |_| open_conv(ctx, id.clone(), title.clone()),
-                                span { "{c.title}" }
+                                span { {conv_title(en, &c.title)} }
                                 if pinned { i { class: "pin-mark", title: tr(en, "Fixada", "Pinned"), {crate::lista::ic("pin")} } } } }
                         }
                     }
@@ -1051,13 +1194,21 @@ fn Sidebar(ctx: Ctx, ov: layers::Ov) -> Element {
             div { class: "side-foot",
                 button { class: "me", onclick: move |_| ctx.ex.toggle_menu(extras::Menu::Account), if avatar.is_empty() { span { class: "av", "{initial}" } } else { img { class: "av", src: "{avatar}", alt: "" } } span { class: "nm", "{name}" } }
                 button { class: "icon-btn", aria_label: tr(en, "Configurações", "Settings"), title: tr(en, "Configurações (Ctrl ,)", "Settings (Ctrl ,)"),
-                    onclick: move |_| ctx.cfg_open.set(true), {icon("tune")} }
+                    onclick: move |_| open_settings(ctx, None), {icon("tune")} }
             }
         }
     }
 }
 
-fn day_label(en: bool, day: &str) -> String {
+/// Título da conversa no idioma da janela (sem título, o núcleo manda o aviso em português).
+pub(crate) fn conv_title(en: bool, title: &str) -> String {
+    match title {
+        "" | "Sem título" | "Conversa sem título" => tr(en, "Conversa sem título", "Untitled chat").to_string(),
+        t => t.to_string(),
+    }
+}
+
+pub(crate) fn day_label(en: bool, day: &str) -> String {
     match (day, en) {
         ("Fixadas", true) => "Pinned",
         ("Hoje", true) => "Today",
@@ -1077,7 +1228,7 @@ fn Home(ctx: Ctx, ov: layers::Ov) -> Element {
     };
     let mut page = ctx.page;
     let projects = ctx.projects.read().clone();
-    let current = ctx.project.read().clone().unwrap_or_else(|| tr(ctx.en, "Sem projeto", "No project").to_string());
+    let current = ctx.project.read().clone().unwrap_or_default();
     let anexos: Vec<String> = ctx.attachments.read().iter().map(|a| a.name.clone()).collect();
     let ditando = layers::listening(ov);
     // F15.09: briefing em áudio (estado lido do núcleo; gerar e ouvir esperam a resposta)
@@ -1116,6 +1267,7 @@ fn Home(ctx: Ctx, ov: layers::Ov) -> Element {
     };
     rsx! {
         Inicio {
+            en: ctx.en,
             briefing_audio: cartao,
             on_briefing_audio: acao_briefing,
             nome: ctx.name.read().clone(),
@@ -1125,13 +1277,14 @@ fn Home(ctx: Ctx, ov: layers::Ov) -> Element {
             texto: Some(ctx.draft),
             anexos,
             ditando,
-            on_enviar: move |t: String| { let mut d = ctx.draft; d.set(String::new()); send_text(ctx, t) },
+            // ocupado, o texto volta ao campo em vez de se perder
+            on_enviar: move |t: String| { let mut d = ctx.draft; if free(ctx) { send_text(ctx, t) } else { d.set(t) } },
             on_atalho: move |t: String| send_text(ctx, t),
             on_abrir_projeto: move |p: String| open_project(ctx, p),
             on_projeto: move |p: String| { let mut sel = ctx.project; sel.set(Some(p).filter(|p| !p.is_empty())); },
             on_anexar: move |()| attach(ctx),
             on_ditar: move |()| layers::record(ctx, ov, !layers::listening(ov)),
-            on_voz: move |()| ctx.link().notify("voz_ao_vivo", Value::Null),
+            on_voz: move |()| layers::live_voice(ctx),
             on_memoria: move |_| page.set(Page::Memory),
             seletor_modelo: rsx! { ModelChip { ex: ctx.ex, en: ctx.en } },
         }
@@ -1202,11 +1355,20 @@ fn MemoryPage(ctx: Ctx) -> Element {
     let on_abrir = move |path: String| extras::open_note(ctx.ex, ctx.link(), path);
     let state = data.read().clone();
     match state {
-        _ if preview => rsx! { Memoria { on_abrir_nota: on_abrir } },
-        Some(Ok(Some(vault))) => rsx! { Memoria { vault: Some(vault), lidas: Vec::<String>::new(), on_abrir_nota: on_abrir } },
+        _ if preview => rsx! { Memoria { en, on_abrir_nota: on_abrir } },
+        Some(Ok(Some(vault))) => rsx! { Memoria { en, vault: Some(vault), lidas: Vec::<String>::new(), on_abrir_nota: on_abrir } },
         Some(Ok(None)) => rsx! { div { class: "mem-wait", p { {tr(en, "Nenhuma nota indexada no vault ainda.", "No notes indexed in the vault yet.")} } small { {tr(en, "Confira a pasta do vault nas Configurações.", "Check the vault folder in Settings.")} } } },
         Some(Err(e)) => rsx! { div { class: "mem-wait", p { {tr(en, "Não consegui carregar o grafo do vault.", "I couldn't load the vault graph.")} } small { "{e}" } } },
         _ => rsx! { div { class: "mem-wait load", p { {tr(en, "Lendo o vault…", "Reading the vault…")} } } },
+    }
+}
+
+/// Nome do botão do compositor: enviar, ou parar enquanto a resposta vem.
+fn go_label(en: bool, busy: bool) -> &'static str {
+    if busy {
+        tr(en, "Parar a resposta", "Stop the reply")
+    } else {
+        tr(en, "Enviar", "Send")
     }
 }
 
@@ -1214,7 +1376,7 @@ fn MemoryPage(ctx: Ctx) -> Element {
 fn Composer(ctx: Ctx, ov: layers::Ov) -> Element {
     let en = ctx.en;
     let mut draft = ctx.draft;
-    let busy = *ctx.busy.read();
+    let busy = busy_here(ctx);
     let empty = sendable(&draft.read()).is_none();
     let value = draft.read().clone();
     let files = ctx.attachments.read().clone();
@@ -1239,12 +1401,12 @@ fn Composer(ctx: Ctx, ov: layers::Ov) -> Element {
             textarea { class: "ta", rows: "1", value: "{value}", placeholder: tr(en, "Pergunte ou peça algo ao Orion", "Ask Orion anything"),
                 oninput: move |e| draft.set(e.value()),
                 onkeydown: move |e| if e.key() == Key::Enter && !e.modifiers().shift() { e.prevent_default(); send(ctx); } }
-            button { class: if ditando { "att on" } else { "att" }, aria_label: tr(en, "Ditar", "Dictate"), title: if ditando { tr(en, "Parar e transcrever", "Stop and transcribe") } else { tr(en, "Ditar", "Dictate") },
+            button { class: if ditando { "att on" } else { "att" }, disabled: layers::transcribing(ov), aria_label: layers::mic_title(en, ov), title: layers::mic_title(en, ov),
                 onclick: move |_| layers::record(ctx, ov, !layers::listening(ov)), {icon("mic")} }
             button { class: "att", aria_label: tr(en, "Conversa por voz", "Voice chat"), title: tr(en, "Conversa por voz", "Voice chat"),
-                onclick: move |_| ctx.link().notify("voz_ao_vivo", Value::Null), {icon("wave")} }
-            button { class: if busy { "go stop" } else { "go" }, disabled: empty && !busy, aria_label: tr(en, "Enviar", "Send"),
-                onclick: move |_| if !busy { send(ctx) }, {icon(if busy { "stop" } else { "send" })} }
+                onclick: move |_| layers::live_voice(ctx), {icon("wave")} }
+            button { class: if busy { "go stop" } else { "go" }, disabled: empty && !busy, title: go_label(en, busy), aria_label: go_label(en, busy),
+                onclick: move |_| if busy { stop(ctx) } else { send(ctx) }, {icon(if busy { "stop" } else { "send" })} }
         }
     }
 }
@@ -1252,11 +1414,11 @@ fn Composer(ctx: Ctx, ov: layers::Ov) -> Element {
 #[component]
 fn Chat(ctx: Ctx, ov: layers::Ov) -> Element {
     let en = ctx.en;
-    let busy = *ctx.busy.read();
+    let busy = busy_here(ctx);
     let msgs = ctx.msgs.read();
     rsx! {
         div { class: "chat",
-            ChatHead { ex: ctx.ex, link: ctx.link(), en, convs: ctx.convs, active: ctx.active, title: ctx.title, on_home: move |()| new_chat(ctx), on_aviso: move |m: String| layers::show_toast(ov, m) }
+            ChatHead { ex: ctx.ex, link: ctx.link(), en, convs: ctx.convs, active: ctx.active, title: ctx.title, on_home: move |()| new_chat(ctx) }
             div { class: "msgs", id: "msgs",
                 div { class: "col",
                     for (i, m) in msgs.iter().enumerate() {
@@ -1293,9 +1455,9 @@ fn LiveReply(ctx: Ctx) -> Element {
 /// Refaz o turno a partir do pedido `index`: com texto novo é editar; com o mesmo texto é regenerar.
 /// O núcleo guarda a versão antiga como substituída; aqui some tudo do pedido em diante.
 fn resend(ctx: Ctx, index: usize, text: String) {
-    let (mut msgs, mut busy) = (ctx.msgs, ctx.busy);
+    let mut msgs = ctx.msgs;
     let text = text.trim().to_string();
-    if *busy.peek() || text.is_empty() {
+    if text.is_empty() || !free(ctx) {
         return;
     }
     let (original, ordem) = {
@@ -1306,11 +1468,9 @@ fn resend(ctx: Ctx, index: usize, text: String) {
     let Some(conv) = ctx.active.peek().clone() else { return };
     msgs.write().truncate(index);
     msgs.write().push(Message::user(&text));
-    busy.set(true);
+    begin_turn(ctx, &conv);
     scroll_end();
     let (link, en) = (ctx.link(), ctx.en);
-    let mut live = ctx.live;
-    live.set(String::new());
     let mut arg = json!({"conv":conv,"original":original,"ordem":ordem,"text":text});
     if let Some(a) = crate::model::assinatura(&ctx.ex.model.peek(), *ctx.ex.effort.peek()) {
         arg["assinatura"] = a;
@@ -1319,7 +1479,7 @@ fn resend(ctx: Ctx, index: usize, text: String) {
     dioxus::core::spawn_forever(async move {
         let reply = match link.call("editar", arg).await {
             Ok(v) => {
-                let mut m = Message::from_reply(&v, &text);
+                let mut m = reply_message(en, &v, &text);
                 if m.model.is_empty() && picked != "Auto" {
                     m.model = picked.clone();
                 }
@@ -1327,10 +1487,7 @@ fn resend(ctx: Ctx, index: usize, text: String) {
             }
             Err(e) => Message::error(format!("{} {e}", tr(en, "Não consegui refazer:", "I couldn't redo it:"))),
         };
-        msgs.write().push(reply);
-        live.set(String::new());
-        busy.set(false);
-        scroll_end();
+        finish_turn(ctx, None, Some(reply));
     });
 }
 
@@ -1482,8 +1639,11 @@ fn SettingsHost(ctx: Ctx) -> Element {
         move || {
             let link = link.clone();
             async move {
-                let v = link.call("cfg_values", Value::Null).await.unwrap_or(Value::Null);
-                values.set(Some(v));
+                // sem os valores reais o painel mostraria os do desenho como se fossem seus: melhor não abrir
+                match crate::lista::ask(&link, "cfg_values", Value::Null).await {
+                    Some(v) => values.set(Some(v)),
+                    None => open.set(false),
+                }
             }
         }
     });
@@ -1521,7 +1681,7 @@ fn SettingsHost(ctx: Ctx) -> Element {
     // interruptor voltar ao valor real.
     let resposta = use_signal_sync(|| None::<(String, Result<Value, String>)>);
     let mut rev = use_signal(|| 0u64);
-    let mut pagina = use_signal(|| None::<String>);
+    let mut pagina = use_signal(|| ctx.cfg_page.peek().as_ref().map(|p| p.to_string()));
     let mut aviso = use_signal(|| None::<String>);
     let l_reload = link.clone();
     use_effect(move || {
@@ -1611,7 +1771,7 @@ fn SettingsHost(ctx: Ctx) -> Element {
                 // fechar visível: além de Esc e do clique fora, um X no canto como nos outros modais
                 button { class: "icon-btn set-x", aria_label: tr(ctx.en, "Fechar Configurações (Esc)", "Close Settings (Esc)"), title: tr(ctx.en, "Fechar (Esc)", "Close (Esc)"),
                     onclick: move |_| open.set(false), {icon("x")} }
-                orion_settings::ui::SettingsPane { key: "{n}", init, link: orion_settings::link::Link::hosted(bridge), page: pagina.read().clone(), on_escape: move |()| open.set(false) }
+                orion_settings::ui::SettingsPane { key: "{n}", init, link: orion_settings::link::Link::hosted(bridge), page: pagina.read().clone(), en: ctx.en, on_escape: move |()| open.set(false) }
             }
         }
         if let Some(t) = aviso.read().clone() { div { class: "ov-toast", role: "status", "{t}" } }
@@ -1651,6 +1811,7 @@ mod tests {
         assert!(orion_settings::model::page(p).is_some());
         assert!(super::settings_page_of("notif.1").is_some(), "chave da matriz de avisos");
         assert_eq!(super::settings_page_of("tg.2").is_some(), orion_ui::TELEGRAM_LIGADO, "a coluna do Telegram só existe com ele ligado");
+        assert!(super::settings_page_of("sound.2").is_some(), "chave da matriz de avisos");
         assert_eq!(super::settings_page_of("nao-existe"), None);
     }
 

@@ -45,7 +45,7 @@ impl Janela {
                             let blocos: Vec<usize> = b.iter().filter_map(Value::as_u64).map(|i| i as usize).collect();
                             self.aprovar_por_bloco(id, &blocos, s(arg, "base")).await.map(|_| Value::Null)
                         }
-                        _ => self.aprovar(id, allow).await.map(|_| Value::Null),
+                        _ => self.aprovar(id, allow, "").await.map(|_| Value::Null),
                     }
                 }
             }
@@ -135,7 +135,7 @@ impl Janela {
     /// Aba Arquivos: navegação e busca na pasta do projeto da conversa, com o filtro do `.gitignore`.
     async fn arvore(&self, arg: &Value) -> Result<Value, String> {
         let conv = s(arg, "conv");
-        let id = self.alias.lock().get(conv).cloned().unwrap_or_else(|| conv.to_string());
+        let id = self.id_real(conv);
         if id.is_empty() || id.starts_with("novo-") {
             return Ok(json!({"nodes":[],"truncated":false,"gitignore":false,"no_project":true}));
         }

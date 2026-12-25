@@ -1,8 +1,9 @@
 //! Aprovações, Projetos e Rotinas em Dioxus, fiéis às telas anteriores (iced `views/pages.rs`).
 //! Dados vêm de `init.approvals|acts|projects_full|routines` (núcleo, fase 2) ou de exemplo na prévia.
 //! Operações novas no protocolo: `aprovar {id,allow}`, `desfazer {id}`, `projeto_criar {…}`, `rotina_rodar {id}`,
-//! `rotina_ativar {id,on}`, `rotina_criar {…}` (abrir um projeto é local: conversa nova nele).
+//! `rotina_ativar {id,on}`, `rotinas_pasta` (abrir um projeto é local: conversa nova nele).
 use crate::link::Link;
+use crate::lista::{act, copy_text, failed, toast};
 use crate::ui::Launch;
 use dioxus::prelude::*;
 use serde_json::{json, Value};
@@ -164,6 +165,12 @@ pub fn routines_from(v: &Value) -> Vec<Routine> {
         .unwrap_or_default()
 }
 
+/// Nome do repositório para a etiqueta: o último trecho da URL (ou de `dono/repo`), sem `.git`.
+pub fn repo_name(url: &str) -> String {
+    let last = url.trim_end_matches('/').rsplit(['/', ':']).next().unwrap_or("");
+    last.strip_suffix(".git").unwrap_or(last).to_string()
+}
+
 /// Filtro do histórico: 0 todas, 1 aguardando, 2 negadas ou com falha, 3 concluídas.
 pub fn act_visible(filter: usize, kind: &str) -> bool {
     match filter {
@@ -200,6 +207,39 @@ pub fn routine_line(r: &Routine, en: bool) -> String {
         parts.push(format!("{} {}", tr(en, "última", "last"), r.last));
     }
     parts.join(" · ")
+}
+
+/// Resultado de "Rodar agora": estado da linha e o motivo a mostrar (vazio quando deu certo).
+fn run_result(r: &Result<Value, String>) -> (&'static str, String) {
+    match r {
+        Err(e) => ("falhou", e.clone()),
+        Ok(v) => {
+            let st = match v["status"].as_str().unwrap_or("concluida") {
+                "concluida" => "ok",
+                "aguardando_aprovacao" => "aguardando",
+                "recusada" => "recusada",
+                "nao_concedida" => "desligada",
+                _ => "falhou",
+            };
+            (st, if st == "ok" { String::new() } else { s(v, "motivo") })
+        }
+    }
+}
+
+/// Estado da rotina em palavras.
+fn routine_state(en: bool, st: &str) -> String {
+    let (pt, english) = match st {
+        "ok" => ("ok", "ok"),
+        "falhou" => ("falhou", "failed"),
+        "invalida" => ("arquivo inválido", "invalid file"),
+        "rodando" => ("rodando", "running"),
+        "aguardando" => ("aguardando aprovação", "waiting for approval"),
+        "recusada" => ("recusada", "denied"),
+        "desligada" => ("desligada", "off"),
+        "pulada" => ("pulada", "skipped"),
+        _ => return st.to_string(),
+    };
+    tr(en, pt, english).to_string()
 }
 
 fn sample_approvals() -> Value {
@@ -284,9 +324,40 @@ fn Chip(icon: &'static str, label: String, tone: &'static str) -> Element {
 
 // ---------- Aprovações ----------
 
+/// Lista atual de pendências e histórico do núcleo.
+async fn reload(link: Link, mut pending: Signal<Vec<Approval>>, mut acts: Signal<Vec<Act>>, mut err: Signal<Option<String>>) {
+    let r = link.call("aprovacoes", Value::Null).await;
+    // a página pode ter fechado enquanto o núcleo respondia
+    let (Ok(mut p), Ok(mut a), Ok(mut e)) = (pending.try_write(), acts.try_write(), err.try_write()) else { return };
+    match r {
+        Ok(v) => {
+            *p = approvals_from(&v["approvals"]);
+            *a = acts_from(&v["acts"]);
+            *e = None;
+        }
+        Err(m) => *e = Some(m),
+    }
+}
+
+/// Texto da etiqueta do histórico no idioma da janela (o núcleo manda em português).
+fn act_label(en: bool, label: &str) -> String {
+    let t = match label {
+        "aprovada" => "approved",
+        "negada" => "denied",
+        "aguardando" => "waiting",
+        "falhou" => "failed",
+        "concluído" | "concluída" => "done",
+        "automático" | "automática" => "automatic",
+        "desfeito" => "undone",
+        _ => return label.to_string(),
+    };
+    tr(en, label, t).to_string()
+}
+
 #[component]
 pub fn Approvals(link: Link, en: bool, on_open_conv: EventHandler<(String, String)>) -> Element {
     let launch = use_context::<Launch>();
+    let load_err = use_signal(|| None::<String>);
     let mut pending = use_signal(|| approvals_from(&pick(&launch.init, "approvals", sample_approvals)));
     let mut acts = use_signal(|| acts_from(&pick(&launch.init, "acts", sample_acts)));
     // o `init` só traz as listas de quem já tinha entrado ao abrir a janela: a página pede as atuais ao abrir
@@ -298,14 +369,7 @@ pub fn Approvals(link: Link, en: bool, on_open_conv: EventHandler<(String, Strin
                 if link.is_preview() {
                     return;
                 }
-                if let Ok(v) = link.call("aprovacoes", Value::Null).await {
-                    if v["approvals"].is_array() {
-                        pending.set(approvals_from(&v["approvals"]));
-                    }
-                    if v["acts"].is_array() {
-                        acts.set(acts_from(&v["acts"]));
-                    }
-                }
+                reload(link, pending, acts, load_err).await;
             }
         }
     });
@@ -323,7 +387,16 @@ pub fn Approvals(link: Link, en: bool, on_open_conv: EventHandler<(String, Strin
                 let (label, kind) = if allow { (tr(en, "aprovada", "approved"), "ok") } else { (tr(en, "negada", "denied"), "err") };
                 acts.write().insert(0, Act { id: format!("n-{}", a.id), when: tr(en, "agora", "now").into(), text: a.text.replace('`', ""), kind: kind.into(), label: label.into(), undoable: false, undone: false });
             }
-            link.notify("aprovar", json!({"id":id,"allow":allow}));
+            let l = link.clone();
+            link.act("aprovar", json!({"id":id,"allow":allow}), move |r| {
+                if let Err(e) = r {
+                    toast(e);
+                }
+                // recusado ou feito, o que vale é a lista do núcleo
+                if !l.is_preview() {
+                    dioxus::core::spawn_forever(reload(l, pending, acts, load_err));
+                }
+            });
         }
     };
     rsx! {
@@ -332,6 +405,11 @@ pub fn Approvals(link: Link, en: bool, on_open_conv: EventHandler<(String, Strin
                 h1 { class: "wk-h1", {tr(en, "Aprovações", "Approvals")} }
                 p { class: "wk-sub", {tr(en, "Pendências de conversas e rotinas, e o histórico do que o Orion fez fora do chat", "Pending items from chats and routines, and a history of what Orion did outside the chat")} }
                 h3 { class: "wk-h3 first", {format!("{} · {}", tr(en, "Aguardando você", "Waiting for you"), list.len())} }
+                if let Some(e) = load_err.read().as_ref() {
+                    {failed(en, e)}
+                } else if list.is_empty() {
+                    p { class: "wk-none", {tr(en, "Nada esperando você", "Nothing waiting for you")} }
+                }
                 div { class: "wk-cards",
                     for a in list {
                         {
@@ -371,12 +449,12 @@ pub fn Approvals(link: Link, en: bool, on_open_conv: EventHandler<(String, Strin
                                 let id = a.id.clone();
                                 let link = link.clone();
                                 let tone = match a.kind.as_str() { "ok" => "ok", "warn" => "warn", _ => "err" };
-                                let plain = a.label == "revert";
+                                let plain = a.undone || a.label == "revert";
                                 rsx! {
                                     div { class: "wk-li", key: "{a.id}",
-                                        div { class: "wk-lm", p { class: "wk-lt", "{a.text}" if a.undone && a.label == "desfeito" { span { class: "wk-chip", {tr(en, "desfeito", "undone")} } } } p { class: "wk-ld", "{a.when}" } }
+                                        div { class: "wk-lm", p { class: "wk-lt", "{a.text}" } p { class: "wk-ld", "{a.when}" } }
                                         div { class: "wk-lr",
-                                            span { class: if plain { "wk-chip" } else { "wk-chip {tone}" }, "{a.label}" }
+                                            span { class: if plain { "wk-chip" } else { "wk-chip {tone}" }, {act_label(en, &a.label)} }
                                             if a.undoable && !a.undone {
                                                 button { class: "wk-btn wk-ghost sm", onclick: move |_| {
                                                     for x in acts.write().iter_mut() { if x.id == id { x.undone = true; x.label = "desfeito".into(); } }
@@ -406,6 +484,7 @@ pub fn Approvals(link: Link, en: bool, on_open_conv: EventHandler<(String, Strin
 #[component]
 pub fn Projects(link: Link, en: bool, on_open: EventHandler<String>) -> Element {
     let launch = use_context::<Launch>();
+    let mut load_err = use_signal(|| None::<String>);
     let mut items = use_signal(|| projects_from(&pick(&launch.init, "projects_full", sample_projects)));
     use_future({
         let link = link.clone();
@@ -415,10 +494,9 @@ pub fn Projects(link: Link, en: bool, on_open: EventHandler<String>) -> Element 
                 if link.is_preview() {
                     return;
                 }
-                if let Ok(v) = link.call("projetos_cheio", Value::Null).await {
-                    if v.is_array() {
-                        items.set(projects_from(&v));
-                    }
+                match link.call("projetos_cheio", Value::Null).await {
+                    Ok(v) => items.set(projects_from(&v)),
+                    Err(e) => load_err.set(Some(e)),
                 }
             }
         }
@@ -478,12 +556,18 @@ pub fn Projects(link: Link, en: bool, on_open: EventHandler<String>) -> Element 
                     }
                 }
                 label { class: "wk-search", {wk_icon("search")} input { placeholder: tr(en, "Buscar projetos", "Search projects"), value: "{q}", oninput: move |e| q.set(e.value()) } }
-                if shown.is_empty() { p { class: "wk-none", {tr(en, "Nenhum projeto encontrado", "No projects found")} } }
+                if let Some(e) = load_err.read().as_ref() {
+                    {failed(en, e)}
+                } else if all.is_empty() {
+                    p { class: "wk-none", {tr(en, "Nenhum projeto ainda. Crie um para juntar conversas, instruções e pasta.", "No projects yet. Create one to group chats, instructions and a folder.")} }
+                } else if shown.is_empty() {
+                    p { class: "wk-none", {tr(en, "Nenhum projeto encontrado", "No projects found")} }
+                }
                 div { class: "wk-grid",
                     for p in shown {
                         {
                             let n = p.n.clone();
-                            let repo_name = p.repo.split('/').nth(1).unwrap_or("").to_string();
+                            let repo_name = repo_name(&p.repo);
                             let repo_tone: &'static str = if p.ci { "ok" } else { "" };
                             let rot_label = format!("{} {}", p.rot, match (en, p.rot > 1) { (true, true) => "routines", (true, false) => "routine", (false, true) => "rotinas", (false, false) => "rotina" });
                             let vault_label = tr(en, "Nota no vault", "Vault note").to_string();
@@ -499,7 +583,7 @@ pub fn Projects(link: Link, en: bool, on_open: EventHandler<String>) -> Element 
                                         if !p.pastas.is_empty() { Chip { icon: "folder", label: p.pastas.clone(), tone: "" } }
                                     }
                                     span { class: "wk-grow" }
-                                    div { class: "wk-pf", span { "{p.pend}" } span { {format!("{} {}", tr(en, "Atualizado", "Updated"), p.up)} } }
+                                    div { class: "wk-pf", span { "{p.pend}" } if !p.up.is_empty() { span { {format!("{} {}", tr(en, "Atualizado", "Updated"), p.up)} } } }
                                 }
                             }
                         }
@@ -515,6 +599,7 @@ pub fn Projects(link: Link, en: bool, on_open: EventHandler<String>) -> Element 
 #[component]
 pub fn Routines(link: Link, en: bool) -> Element {
     let launch = use_context::<Launch>();
+    let mut load_err = use_signal(|| None::<String>);
     let mut items = use_signal(|| routines_from(&pick(&launch.init, "routines", sample_routines)));
     use_future({
         let link = link.clone();
@@ -524,41 +609,22 @@ pub fn Routines(link: Link, en: bool) -> Element {
                 if link.is_preview() {
                     return;
                 }
-                if let Ok(v) = link.call("rotinas", Value::Null).await {
-                    if v.is_array() {
-                        items.set(routines_from(&v));
-                    }
+                match link.call("rotinas", Value::Null).await {
+                    Ok(v) => items.set(routines_from(&v)),
+                    Err(e) => load_err.set(Some(e)),
                 }
             }
         }
     });
-    let mut form = use_signal(|| false);
-    let (mut name, mut when, mut prompt, mut out) = (use_signal(String::new), use_signal(String::new), use_signal(String::new), use_signal(String::new));
-    let mut busy = use_signal(|| false);
-    let mut err = use_signal(String::new);
     let list = items.read().clone();
-    let create = {
+    let exemplo = "descricao: Briefing da manhã\ngatilhos:\n  - {tipo: horario, valor: \"08:45\"}\npassos:\n  - briefing: true\n";
+    let open_folder = {
         let link = link.clone();
         move |_| {
-            if name.read().trim().is_empty() || when.read().trim().is_empty() || prompt.read().trim().is_empty() {
-                err.set(tr(en, "Preencha nome, horário e o que fazer.", "Fill in name, schedule and what to do.").into());
-                return;
-            }
-            busy.set(true);
-            err.set(String::new());
-            let link = link.clone();
-            let arg = json!({"name":name.read().trim(),"when":when.read().trim(),"prompt":prompt.read().trim(),"out":out.read().trim()});
-            spawn(async move {
-                match link.call("rotina_criar", arg).await {
-                    Ok(_) => {
-                        let n = items.read().len();
-                        items.write().push(Routine { id: format!("n{n}"), t: name.read().trim().into(), crit: false, news: false, d: when.read().trim().into(), on: true, next: String::new(), last: String::new(), st: tr(en, "nova", "new").into(), out: out.read().trim().into(), runs: "sssssss".into() });
-                        for sg in [&mut name, &mut when, &mut prompt, &mut out] { sg.set(String::new()); }
-                        form.set(false);
-                    }
-                    Err(e) => err.set(e),
+            link.act("rotinas_pasta", Value::Null, |r| {
+                if let Err(e) = r {
+                    toast(e);
                 }
-                busy.set(false);
             });
         }
     };
@@ -567,21 +633,16 @@ pub fn Routines(link: Link, en: bool) -> Element {
             div { class: "wk-col",
                 div { class: "wk-head",
                     div { h1 { class: "wk-h1", {tr(en, "Rotinas", "Routines")} }
-                        p { class: "wk-sub", {tr(en, "Crie pelo chat (“todo dia às 8h me manda o briefing”), por /rotina ou aqui. As críticas rodam na nuvem do Claude se o PC estiver desligado.", "Create them in the chat (“every day at 8 send me the briefing”), with /routine or here. Critical ones run in Claude's cloud when the PC is off.")} } }
-                    button { class: "wk-btn wk-primary", disabled: *form.read(), onclick: move |_| form.set(true), {tr(en, "Nova rotina", "New routine")} }
+                        p { class: "wk-sub", {tr(en, "Cada rotina é um arquivo seu na pasta de rotinas; ela só roda depois que você liga aqui.", "Each routine is a file of yours in the routines folder; it only runs after you turn it on here.")} } }
+                    button { class: "wk-btn wk-primary", onclick: open_folder, {wk_icon("folder")} {tr(en, "Abrir pasta das rotinas", "Open routines folder")} }
                 }
-                if *form.read() {
-                    div { class: "wk-form",
-                        h3 { {tr(en, "Nova rotina", "New routine")} }
-                        input { class: "wk-inp", placeholder: tr(en, "Nome", "Name"), value: "{name}", disabled: *busy.read(), oninput: move |e| name.set(e.value()) }
-                        input { class: "wk-inp", placeholder: tr(en, "Quando (ex.: todo dia, 08:45)", "When (e.g. every day, 08:45)"), value: "{when}", disabled: *busy.read(), oninput: move |e| when.set(e.value()) }
-                        input { class: "wk-inp", placeholder: tr(en, "O que o Orion deve fazer", "What Orion should do"), value: "{prompt}", disabled: *busy.read(), oninput: move |e| prompt.set(e.value()) }
-                        input { class: "wk-inp", placeholder: if orion_ui::TELEGRAM_LIGADO { tr(en, "Saída (Conversa, Telegram, nota no vault)", "Output (Chat, Telegram, vault note)") } else { tr(en, "Saída (Conversa ou nota no vault)", "Output (Chat or vault note)") }, value: "{out}", disabled: *busy.read(), oninput: move |e| out.set(e.value()) }
-                        if !err.read().is_empty() { p { class: "wk-bad", "{err}" } }
-                        div { class: "wk-acts",
-                            button { class: "wk-btn wk-primary", disabled: *busy.read(), onclick: create, {if *busy.read() { tr(en, "Criando…", "Creating…") } else { tr(en, "Criar rotina", "Create routine") }} }
-                            button { class: "wk-btn wk-plain", disabled: *busy.read(), onclick: move |_| { form.set(false); err.set(String::new()); }, {tr(en, "Cancelar", "Cancel")} }
-                        }
+                if let Some(e) = load_err.read().as_ref() {
+                    {failed(en, e)}
+                } else if list.is_empty() {
+                    div { class: "wk-none wk-ex",
+                        p { {tr(en, "Nenhuma rotina ainda. Salve um arquivo como briefing.yaml na pasta e volte aqui para ligar.", "No routines yet. Save a file such as briefing.yaml in the folder, then come back to turn it on.")} }
+                        pre { "{exemplo}" }
+                        button { class: "wk-btn", onclick: move |_| { copy_text(exemplo); toast(tr(en, "Exemplo copiado", "Example copied")); }, {tr(en, "Copiar exemplo", "Copy example")} }
                     }
                 }
                 div { class: "wk-list top",
@@ -589,7 +650,9 @@ pub fn Routines(link: Link, en: bool) -> Element {
                         {
                             let (id_run, id_sw) = (r.id.clone(), r.id.clone());
                             let (l_run, l_sw) = (link.clone(), link.clone());
-                            let tone = match r.st.as_str() { "ok" | "concedida" => "ok", "falhou" => "err", _ => "" };
+                            let tone = match r.st.as_str() { "ok" | "concedida" => "ok", "falhou" | "invalida" | "recusada" => "err", "aguardando" => "warn", _ => "" };
+                            let st = routine_state(en, &r.st);
+                            let invalid = r.st == "invalida";
                             let line = routine_line(&r, en);
                             let on = r.on;
                             rsx! {
@@ -598,22 +661,27 @@ pub fn Routines(link: Link, en: bool) -> Element {
                                         p { class: "wk-lt", "{r.t}"
                                             if r.news { span { class: "wk-chip ok", {tr(en, "resultado novo", "new result")} } }
                                             if r.crit { Chip { icon: "cloud", label: tr(en, "nuvem se desligado", "cloud if off").to_string(), tone: "info" } } }
-                                        p { class: "wk-ld", "{line} " span { class: "wk-chip {tone}", "{r.st}" } }
+                                        p { class: "wk-ld", "{line} " if !st.is_empty() { span { class: "wk-chip {tone}", "{st}" } } }
                                         if !r.out.is_empty() { p { class: "wk-ld", {format!("{}: {}", tr(en, "Saída", "Output"), r.out)} } }
                                     }
                                     div { class: "wk-lr",
                                         div { class: "wk-runs", for (i, c) in r.runs.chars().enumerate() { i { key: "{i}", class: match c { 'f' => "f", 's' => "s", _ => "" } } } }
-                                        button { class: "wk-btn", onclick: move |_| {
-                                            let (link, id) = (l_run.clone(), id_run.clone());
-                                            for x in items.write().iter_mut() { if x.id == id { x.st = tr(en, "rodando", "running").into(); } }
-                                            spawn(async move {
-                                                let ok = link.call("rotina_rodar", json!({"id":id})).await.is_ok();
-                                                for x in items.write().iter_mut() { if x.id == id { x.st = if ok { "ok" } else { "falhou" }.into(); x.last = tr(en, "agora", "now").into(); } }
+                                        button { class: "wk-btn", disabled: invalid || r.st == "rodando", onclick: move |_| {
+                                            let id = id_run.clone();
+                                            for x in items.write().iter_mut() { if x.id == id { x.st = "rodando".into(); } }
+                                            l_run.act("rotina_rodar", json!({"id":id.clone()}), move |res| {
+                                                let (st, why) = run_result(&res);
+                                                if !why.is_empty() { toast(why); }
+                                                if let Ok(mut l) = items.try_write() {
+                                                    for x in l.iter_mut().filter(|x| x.id == id) { x.st = st.into(); x.last = tr(en, "agora", "now").into(); }
+                                                }
                                             });
                                         }, {wk_icon("play")} {tr(en, "Rodar agora", "Run now")} }
-                                        button { class: if on { "wk-sw on" } else { "wk-sw" }, role: "switch", aria_checked: "{on}", onclick: move |_| {
-                                            l_sw.notify("rotina_ativar", json!({"id":id_sw,"on":!on}));
-                                            for x in items.write().iter_mut() { if x.id == id_sw { x.on = !on; } }
+                                        button { class: if on { "wk-sw on" } else { "wk-sw" }, role: "switch", aria_checked: "{on}", aria_label: "{r.t}", disabled: invalid && !on, onclick: move |_| {
+                                            let id = id_sw.clone();
+                                            let mut set = move |v: bool| if let Ok(mut l) = items.try_write() { for x in l.iter_mut().filter(|x| x.id == id) { x.on = v; } };
+                                            set(!on);
+                                            act(&l_sw, "rotina_ativar", json!({"id":id_sw,"on":!on}), move || set(on));
                                         } }
                                     }
                                 }
@@ -650,6 +718,21 @@ mod tests {
     fn crases_viram_codigo() {
         let v = code_spans("rodar `cargo test`.");
         assert_eq!(v, vec![(false, "rodar ".into()), (true, "cargo test".into()), (false, ".".into())]);
+    }
+
+    #[test]
+    fn repositorio_pelo_fim_da_url() {
+        assert_eq!(repo_name("https://github.com/acme/app.git"), "app");
+        assert_eq!(repo_name("acme/app"), "app");
+        assert_eq!(repo_name(""), "");
+    }
+
+    #[test]
+    fn rodar_agora_conta_o_que_houve() {
+        assert_eq!(run_result(&Ok(json!({"status":"concluida","motivo":""}))), ("ok", String::new()));
+        assert_eq!(run_result(&Ok(json!({"status":"falhou","motivo":"x"}))), ("falhou", "x".into()));
+        assert_eq!(run_result(&Ok(json!({"status":"nao_concedida","motivo":"m"}))).0, "desligada");
+        assert_eq!(run_result(&Err("fora".into())), ("falhou", "fora".into()));
     }
 
     #[test]

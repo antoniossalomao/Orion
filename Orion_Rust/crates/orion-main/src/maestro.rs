@@ -202,10 +202,20 @@ fn state_label(en: bool, st: &str) -> &'static str {
     }
 }
 
+/// Esforço da tarefa; o núcleo guarda `baixo`, `medio` e `alto`.
+fn effort_label(en: bool, effort: &str) -> &str {
+    match effort {
+        "baixo" => tr(en, "baixo", "low"),
+        "medio" => tr(en, "médio", "medium"),
+        "alto" => tr(en, "alto", "high"),
+        other => other,
+    }
+}
+
 fn label_of(en: bool, n: &Node) -> String {
     match n.kind.as_str() {
         "chat" => format!("{} · {}", tr(en, "Chat", "Chat"), agent_label(n)),
-        "tarefa" => format!("{} · {}", n.agent, n.effort),
+        "tarefa" => format!("{} · {}", n.agent, effort_label(en, &n.effort)),
         "nota" => tr(en, "Nota", "Note").into(),
         "pagina" => tr(en, "Página", "Page").into(),
         _ => tr(en, "Moldura", "Frame").into(),
@@ -336,10 +346,10 @@ struct Cv {
 }
 
 impl Cv {
-    fn notify(&self, op: &str, arg: Value) {
+    fn notify(&self, op: &'static str, arg: Value) {
         let mut touched = self.touched;
         touched.set(Some(std::time::Instant::now()));
-        self.link.peek().notify(op, arg);
+        crate::lista::tell(&self.link.peek(), op, arg);
     }
 
     /// Sem mudança local nos últimos 3 s: a leitura do núcleo pode substituir o canvas.
@@ -625,7 +635,10 @@ pub fn Maestro(link: Signal<Link>, en: bool) -> Element {
         spawn(async move {
             let l = cv.link.peek().clone();
             let preview = l.is_preview();
-            let v = load(l.clone(), "canvas_carregar", sample).await;
+            let v = load(l.clone(), "canvas_carregar", sample).await.unwrap_or_else(|e| {
+                crate::lista::toast(e);
+                Value::Null
+            });
             cv.apply(&v);
             if !preview {
                 cv.measure();
@@ -1069,7 +1082,7 @@ fn ChatBody(cv: Cv, n: Node, busy: bool) -> Element {
                     onmousedown: move |e| e.stop_propagation(),
                     oninput: move |e| { cv.drafts.write().insert(a1.clone(), e.value()); },
                     onkeydown: move |e| { e.stop_propagation(); if e.key() == Key::Enter { cv.send(a2.clone()); } } }
-                button { class: if draft.trim().is_empty() { "mz-send" } else { "mz-send on" }, disabled: draft.trim().is_empty() || busy, onmousedown: move |e| e.stop_propagation(), onclick: move |_| cv.send(a3.clone()), {ic("up")} }
+                button { class: if draft.trim().is_empty() { "mz-send" } else { "mz-send on" }, title: tr(cv.en, "Enviar", "Send"), aria_label: tr(cv.en, "Enviar", "Send"), disabled: draft.trim().is_empty() || busy, onmousedown: move |e| e.stop_propagation(), onclick: move |_| cv.send(a3.clone()), {ic("up")} }
             }
             div { class: "mz-seg-row",
                 div { class: "mz-seg",
@@ -1147,7 +1160,7 @@ fn TaskBody(en: bool, n: Node) -> Element {
             div { class: "mz-mt", "{n.title}" }
             div { class: "mz-tmeta",
                 span { class: "mz-chip", "{n.agent}" }
-                span { "{tr(en, \"esforço\", \"effort\")} {n.effort}" }
+                span { "{tr(en, \"esforço\", \"effort\")} {effort_label(en, &n.effort)}" }
                 div { class: "mz-grow" }
                 b { class: "{cor}", "{state_label(en, &n.state)}" }
             }

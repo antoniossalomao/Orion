@@ -38,7 +38,7 @@
 .ov-mini .ov-ans { flex: 1; min-height: 0; overflow-y: auto; font-size: 12.5px; line-height: 1.55; color: var(--ink2); user-select: text; white-space: pre-wrap; }
 .ov-mini .ov-ans .dim { color: var(--mute); }
 .ov-mini .ov-ctl { display: flex; align-items: center; gap: 6px; } .ov-mini .ov-ctl .ov-hint { margin-left: 6px; font-size: 11px; color: var(--mute); }
-.ov-mini .icon-btn.on { color: var(--ok); background: rgba(116,207,174,.1); }
+.ov-mini .icon-btn.on { color: var(--ok); background: rgba(116,207,174,.1); box-shadow: 0 0 0 calc(var(--mic, 0) * 5px) rgba(116,207,174,.2); transition: box-shadow .12s linear; }
 .ov-mini .ov-mf { display: flex; justify-content: space-between; font: 400 10px var(--font); color: var(--mute); }
 
 /* aviso: superfície grafite com fio fino, igual ao das Configurações; a cor fica para o conteúdo */
