@@ -172,6 +172,9 @@ pub async fn valores(api: &Api, dados: &Path, saved: &Value, v: &mut Map<String,
     if let Ok(p) = api.get("/plugins").await {
         v.insert("plug.lista".into(), crate::janela_plugins::rows(&p));
     }
+    if let Ok(t) = api.get("/mcp-export/tools").await {
+        v.insert("ctx.lista".into(), crate::context_tools::rows(&t));
+    }
     if let Ok(sk) = api.get("/skills").await {
         v.insert("skills.lista".into(), lista_skills(&sk));
     }
@@ -351,6 +354,9 @@ pub async fn acao(api: &Api, dados: &Path, name: &str, arg: &Value) -> Option<Re
     }
     if name.starts_with("plug.") {
         return crate::janela_plugins::action(api, name, arg).await;
+    }
+    if name.starts_with("ctx.") {
+        return crate::context_tools::action(api, name, arg).await;
     }
     Some(match name {
         // F02.17: o modo autônomo liga pelas Configurações só com a senha confirmada no diálogo

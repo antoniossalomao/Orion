@@ -15,7 +15,7 @@ Outros comandos: `orion backup` / `restore <arquivo>`, `orion db-cifrar` (SQLCip
 
 ## O Orion no Claude Code, Cursor e Zed
 
-O Orion vira um servidor de contexto MCP só de leitura: a ferramenta busca na sua memória e lê os fatos, nunca grava, executa ou abre arquivo (F19.06).
+O Orion vira um servidor de contexto MCP só de leitura: a ferramenta busca na sua memória e lê os fatos, nunca grava, executa ou abre arquivo (F19.06). Dá para conectar também pela tela: Configurações › Conectores e extensões › Claude Code, Cursor e Zed.
 
 ```
 orion mcp-servidor conectar claude-code          # ou cursor, zed

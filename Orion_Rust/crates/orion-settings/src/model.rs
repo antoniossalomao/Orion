@@ -429,6 +429,10 @@ const CONECTORES: Page = Page {
             Toggles("plug.lista", "plug.set", "Nenhum plugin instalado."),
             row("Instalar plugin", "Arquivo ZIP com manifest.json. Instalar só confere e copia; nada roda até você ligar.", Btns(&[("plug.add", "Escolher ZIP", Normal), ("plug.del", "Remover", Normal)])),
         ]),
+        sec("Claude Code, Cursor e Zed", &[
+            Lede("Essas ferramentas podem consultar a memória do Orion, só para ler. Ao ligar, você marca o que cada uma vê; ao desligar, o acesso acaba na hora."),
+            Toggles("ctx.lista", "ctx.set", "Abra o Orion para ver as ferramentas."),
+        ]),
         sec("Skills", &[
             Lede("Pastas com SKILL.md, no formato das skills do Claude."),
             Toggles("skills.lista", "skill.set", "Nenhuma skill instalada."),
