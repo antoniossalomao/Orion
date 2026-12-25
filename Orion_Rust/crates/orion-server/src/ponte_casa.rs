@@ -49,6 +49,10 @@ const INTERVALO_SYNC: Duration = Duration::from_secs(30 * 60);
 const PRAZO_ALEXA: Duration = Duration::from_millis(6500);
 /// Tempo de uma pergunta pelo atalho do celular.
 const PRAZO_ATALHO: Duration = Duration::from_secs(60);
+/// Quanto vale a resposta do `tailscale whois` sobre o dono de um IP. Sem dono (o Tailscale ainda subindo,
+/// por exemplo) vale pouco, para não trancar o seu próprio aparelho por 10 minutos.
+const DONO_CONHECIDO: Duration = Duration::from_secs(600);
+const DONO_DESCONHECIDO: Duration = Duration::from_secs(15);
 const MAX_PCS: usize = 8;
 const ARQUIVO_PCS: &str = "casa-pcs.json";
 const ARQUIVO_ALEXA: &str = "alexa-conta.txt";
@@ -144,10 +148,10 @@ pub fn host_da_ponte(host: Option<&str>, nomes: &[String], porta: u16) -> bool {
 }
 
 impl Ponte {
-    /// Dono do aparelho do IP, com cache de 10 minutos.
+    /// Dono do aparelho do IP, com cache curto quando o Tailscale não soube dizer.
     async fn dono(&self, ip: IpAddr) -> Option<String> {
         if let Some((quando, dono)) = self.donos.lock().get(&ip) {
-            if quando.elapsed() < Duration::from_secs(600) {
+            if quando.elapsed() < if dono.is_some() { DONO_CONHECIDO } else { DONO_DESCONHECIDO } {
                 return dono.clone();
             }
         }
@@ -518,9 +522,6 @@ fn negar_alexa(motivo: &str) -> Response {
 }
 
 async fn pedido_alexa(State(g): State<G>, h: HeaderMap, corpo: Bytes) -> Response {
-    if !dentro_do_teto(&mut g.janela.lock(), Instant::now()) {
-        return negar_alexa("muitos pedidos em um minuto");
-    }
     let skill = g.st.settings.alexa_skill_id.clone();
     if skill.is_empty() {
         return negar_alexa("id da skill não configurado");
@@ -533,6 +534,11 @@ async fn pedido_alexa(State(g): State<G>, h: HeaderMap, corpo: Bytes) -> Respons
     let t = agora();
     if !alexa::hora_valida(&req.carimbo, t) {
         return negar_alexa("pedido fora da hora");
+    }
+    // o Funnel é público: só conta no teto quem já trouxe o id da sua skill e a hora certa, senão qualquer
+    // um na internet gastaria os pedidos da sua Alexa
+    if !dentro_do_teto(&mut g.janela.lock(), Instant::now()) {
+        return negar_alexa("muitos pedidos em um minuto");
     }
     let (Some(url), Some(assinatura)) = (cabecalho(&h, "signaturecertchainurl"), cabecalho(&h, "signature-256")) else {
         return negar_alexa("pedido sem assinatura");
