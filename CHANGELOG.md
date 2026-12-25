@@ -6,6 +6,7 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 
 ### Adicionado
 
+- **Claude Code, Codex e Gemini (Antigravity) como agentes de código no chat (F11.08):** no seletor de modelo, o grupo Agentes de código conversa com eles pelo protocolo ACP, na pasta do projeto e com o login da sua assinatura. Os passos aparecem enquanto ele trabalha, e cada mudança de arquivo ou comando que o agente pede vira um cartão com o texto inteiro; ele fica parado até você Aprovar ou Negar. Pede as Ferramentas do computador ligadas, uma conversa num projeto com pasta e o adaptador instalado (o Orion diz qual comando rodar)
 - **Parar a resposta e microfone com volume real:** enquanto a resposta vem, o botão de enviar vira Parar (no chat, no Início e na mini janela) e o que já chegou fica na conversa. O botão do microfone no campo de mensagem mostra um anel que segue o volume da sua voz, o estado "transcrevendo" e solta sozinho quando o ditado termina
 - **`/tarefa` no chat:** `/tarefa <objetivo>` abre uma tarefa em segundo plano, que só lê e propõe. A página Segundo plano passa a listar essas tarefas com relatório, propostas (Usar no chat ou Descartar) e Cancelar, e se atualiza sozinha enquanto algo roda
 - **Prints nos PRs de automelhoria (F26.02):** mudança visual proposta pelo Orion agora vem com fotos de antes e depois das telas em que ela aparece. Ele abre as próprias janelas com dados de exemplo e fotografa só elas, nunca a sua tela. Mudança que não aparece em tela nenhuma é descartada.

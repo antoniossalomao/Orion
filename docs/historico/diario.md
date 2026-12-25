@@ -2,6 +2,15 @@
 
 > Registro histórico, por data, do que entrou no Orion. Era o começo do antigo `ORION.md`. O estado atual fica em [ORION.md](../ORION.md); as notas por versão, no [CHANGELOG](../../CHANGELOG.md).
 
+## F11.08: agentes de código no chat pelo ACP — 25/12/2026
+
+Pedido do Antônio: "conversa com Claude Code, Codex e Gemini pelo protocolo ACP", "faz agora". Um PR, em cima do #355:
+
+- **Cliente:** `orion-core/src/acp.rs` fala JSON-RPC com o agente, confirma o modo que pergunta antes de agir e classifica cada pedido pelo conteúdo, nunca pelo título.
+- **Aprovações:** `rotas/agente_codigo.rs` deixa o processo parado enquanto o cartão espera e continua do mesmo ponto; negar, vencer, pânico e desligar as ferramentas fecham o agente.
+- **Janela:** grupo Agentes de código no seletor, passos ao vivo e cartão com o comando ou a mudança inteira.
+- **Falta:** conversa com os três agentes logados no Windows.
+
 ## F27.01: revisão dos achados e busca por variantes — 25/12/2026
 
 Pedido do Antônio: "melhora tudo q der, e vai fazendo tudo q tem pendente". Um PR, sem merge:

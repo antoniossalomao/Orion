@@ -415,6 +415,10 @@ pub struct Mensagem {
     /// sem cair na API. Modelo e esforço são chaves; os argumentos reais vêm do código.
     #[serde(default)]
     assinatura: Option<Assinatura>,
+    /// Agente de código escolhido no seletor (`claude`, `codex` ou `gemini`), pelo ACP: trabalha na pasta do
+    /// projeto e pede permissão pelas Aprovações (`rotas::agente_codigo`).
+    #[serde(default)]
+    agente_codigo: Option<String>,
     /// Conversa do turno. Com ela, o pedido ativa e usa essa sessão na mesma chamada, sem depender de
     /// uma ativação anterior que outra janela pode ter trocado no meio.
     #[serde(default)]
@@ -630,7 +634,7 @@ pub async fn chat(_: Admin, State(st): State<Estado>, Json(mut c): Json<Mensagem
         external.push(orion_core::extensions::context::ExternalData { connection: "user-upload".into(), kind: "document".into(), key: id.clone(), digest: format!("{:x}", Sha256::digest(full.as_bytes())), truncated: text.len() < full.len() || chunks.len() == 80, text });
     }
     // F24.02: com o modo tutor ligado nesta conversa, a nota vai junto, como dado (a CLI da assinatura fica sem)
-    if c.assinatura.is_none() {
+    if c.assinatura.is_none() && c.agente_codigo.is_none() {
         let (st2, sid) = (st.clone(), s.id.clone());
         if let Some(nota) = tokio::task::spawn_blocking(move || super::study::tutor_external(&st2, &sid)).await.map_err(anyhow::Error::from)? {
             external.push(nota);
@@ -647,6 +651,12 @@ pub async fn chat(_: Admin, State(st): State<Estado>, Json(mut c): Json<Mensagem
             truncated: texto.chars().count() < t.chars().count(),
             text: texto,
         });
+    }
+    if let Some(agente) = &c.agente_codigo {
+        if !images_vazias(&c.imagens) || !c.anexos.is_empty() || !external.is_empty() || !c.skills.is_empty() || c.skill.is_some() {
+            return erro(422, "O agente de código aceita só texto. Troque para Auto ou Orion para anexos, imagens, contexto e skills.");
+        }
+        return super::agente_codigo::start(st.clone(), s, c.texto, agente);
     }
     if let Some(a) = c.assinatura.clone() {
         if !["claude", "codex"].contains(&a.agente.as_str()) {
@@ -681,6 +691,9 @@ pub struct Retomada {
 
 /// Depois de aprovada, executa a ação e deixa o modelo relatar o resultado.
 pub async fn retomar(_: Admin, State(st): State<Estado>, Path(id): Path<String>, corpo: Option<Json<Retomada>>) -> ApiResult<Response> {
+    if st.policy.approvals.get(&id).is_some_and(|a| super::agente_codigo::owns(&a.tool)) {
+        return super::agente_codigo::resume(&st, &id);
+    }
     let a = agente(&st)?;
     let canal = corpo.map(|Json(c)| c.canal).unwrap_or_else(canal_padrao);
     Ok(stream_sse(a.resume(&canal, &id)))
@@ -732,7 +745,12 @@ pub async fn decidir(_: Admin, State(st): State<Estado>, Path(id): Path<String>,
         }
     }
     match st.policy.approvals.decide(&id, c.approved, &c.channel, &c.actor) {
-        Ok(a) => Ok(Json(json!({"id": a.id, "status": a.status.as_str()}))),
+        Ok(a) => {
+            if !c.approved {
+                super::agente_codigo::deny(&id).await;
+            }
+            Ok(Json(json!({"id": a.id, "status": a.status.as_str()})))
+        }
         Err(orion_policy::approvals::DecideError::NotFound(_)) => erro(404, "aprovação inexistente"),
         Err(e) => erro(409, e.to_string()),
     }

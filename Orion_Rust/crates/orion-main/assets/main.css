@@ -255,6 +255,12 @@ img.av { object-fit: cover; padding: 0; }
 .rev-p { font: 400 10.5px var(--mono); color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
 .rev-x { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rev-more { font-size: 10.5px; color: var(--mute); padding-left: 15px; }
+/* Pedido de um agente de código: o comando ou a mudança inteira, com rolagem própria. */
+.appr:has(.code-ask) { flex-wrap: wrap; }
+.appr:has(.code-ask) .at { flex: 1; } .appr:has(.code-ask) .at small { white-space: nowrap; }
+.code-ask { flex-basis: 100%; min-width: 0; max-height: 320px; overflow: auto; padding: 8px 0; border-radius: 8px; border: 1px solid rgba(255,255,255,.06); background: rgba(0,0,0,.28); font: 400 11.5px/1.55 var(--mono); color: var(--ink2); user-select: text; }
+.code-ask .l { min-height: 1.55em; padding: 0 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.code-ask .l.add { color: #a8d5b5; background: rgba(90,170,120,.10); } .code-ask .l.del { color: #e3a5ab; background: rgba(240,124,136,.09); }
 
 /* ---- markdown das respostas (chatmd.rs): blocos com respiro, código com Copiar ---- */
 .mrow.bot .txt.md { white-space: normal; display: flex; flex-direction: column; gap: 10px; }

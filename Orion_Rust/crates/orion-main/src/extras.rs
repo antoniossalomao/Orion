@@ -28,7 +28,7 @@ fn tr<'a>(en: bool, pt: &'a str, english: &'a str) -> &'a str {
 
 /// Cenas de prévia (`--screen=`) que abrem o chat com algo deste módulo.
 pub fn is_chat_scene(s: &str) -> bool {
-    matches!(s, "chat" | "menu-modelo" | "menu-conversa" | "menu-conta" | "editor" | "conflito") || Tab::from_scene(s).is_some()
+    matches!(s, "chat" | "chat-agente" | "menu-modelo" | "menu-conversa" | "menu-conta" | "editor" | "conflito") || Tab::from_scene(s).is_some()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -292,6 +292,10 @@ pub fn ModelChip(ex: Extras, en: bool) -> Element {
                                 rsx! { Mi { key: "{full}", icon: "", label: full, desc: String::new(), danger: false, checked: on, onclick: move |_| select_model(ex, &f2) } }
                             }
                         }
+                    }
+                    Group { label: tr(en, "Agentes de código · mexem na pasta do projeto", "Coding agents · work in the project folder") }
+                    for (label, _) in crate::model::CODE_AGENTS {
+                        Mi { key: "{label}", icon: "", label: label, desc: tr(en, "Edita e roda comandos com a sua aprovação", "Edits and runs commands with your approval"), danger: false, checked: cur == label, onclick: move |_| select_model(ex, label) }
                     }
                     Group { label: "Orion" }
                     Mi { icon: "", label: "Orion", desc: tr(en, "APIs gratuitas; ordem e cotas nas configurações", "Free APIs; order and quotas in settings"), danger: false, checked: cur == "Orion", onclick: move |_| select_model(ex, "Orion") }
