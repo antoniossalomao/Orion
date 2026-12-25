@@ -274,6 +274,15 @@ const PAIRS: &[(&str, &str)] = &[
     // Conectores e extensões
     ("Conectores e extensões", "Connectors and extensions"),
     ("Catálogo de conectores", "Connector catalog"),
+    // Plugins; Claude Code, Cursor e Zed
+    ("Pacotes com skills, servidores e módulos WebAssembly. Módulo WebAssembly roda isolado: sem internet e sem disco, a não ser as pastas que você conceder. Ao ligar, você vê e marca cada permissão.", "Packages with skills, servers and WebAssembly modules. A WebAssembly module runs isolated: no internet and no disk, except the folders you grant. When you turn one on, you see and check each permission."),
+    ("Nenhum plugin instalado.", "No plugins installed."),
+    ("Instalar plugin", "Install plugin"),
+    ("Arquivo ZIP com manifest.json. Instalar só confere e copia; nada roda até você ligar.", "ZIP file with manifest.json. Installing only checks and copies it; nothing runs until you turn it on."),
+    ("Escolher ZIP", "Choose ZIP"),
+    ("Claude Code, Cursor e Zed", "Claude Code, Cursor and Zed"),
+    ("Essas ferramentas podem consultar a memória do Orion, só para ler. Ao ligar, você marca o que cada uma vê; ao desligar, o acesso acaba na hora.", "These tools can look up Orion's memory, read-only. When you turn one on, you check what it can see; when you turn it off, access ends right away."),
+    ("Abra o Orion para ver as ferramentas.", "Open Orion to see the tools."),
     ("Servidores MCP oficiais, prontos para adicionar. A chave fica no cofre do sistema; leitura roda direto e o resto pede sua confirmação no chat.", "Official MCP servers, ready to add. The key stays in the system vault; reading runs directly and the rest asks for your confirmation in the chat."),
     ("Abra de novo para ver o catálogo.", "Open again to see the catalog."),
     ("Adicionar do catálogo", "Add from the catalog"),
@@ -412,7 +421,7 @@ const PAIRS: &[(&str, &str)] = &[
 /// Textos iguais nos dois idiomas (nomes de produto, exemplos de formato, medidas).
 #[cfg(test)]
 const SAME: &[&str] = &[
-    "Português", "English", "Geist", "Normal", "Telegram", "Auto", "Claude", "Codex", "Orion", "Gemini", "Groq", "Cohere", "Web", "GitHub", "Linear", "PostgreSQL", "Skills", "Skill ID", "Tailscale",
+    "Plugins", "Português", "English", "Geist", "Normal", "Telegram", "Auto", "Claude", "Codex", "Orion", "Gemini", "Groq", "Cohere", "Web", "GitHub", "Linear", "PostgreSQL", "Skills", "Skill ID", "Tailscale",
     "Home Assistant", "Alexa", "Phone Link", "Maestro",
 ];
 

@@ -262,7 +262,7 @@ pub fn SettingsPane(init: Value, link: Link, page: Option<String>, #[props(defau
                             }
                         }
                         div { class: "acts",
-                            button { class: "btn ghost", onclick: move |_| { reviewing.set(None); review_form.write().clear(); }, "Cancelar" }
+                            button { class: "btn ghost", onclick: move |_| { reviewing.set(None); review_form.write().clear(); }, {t(en, "Cancelar")} }
                             button { class: "btn primary", disabled: !rv.ready(&review_form.read()),
                                 onclick: { let rv = rv.clone(); move |_| {
                                     let arg = rv.arg(&review_form.peek());
