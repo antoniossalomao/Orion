@@ -101,3 +101,26 @@ fn fila_de_pendentes_ordenada() {
     let s2: Vec<_> = s.pending(Some("s2"), false).into_iter().map(|p| p.session_id).collect();
     assert_eq!(s2, ["s2"]);
 }
+
+/// F27.01 (I3): configurar um prazo maior não passa dos 10 minutos da regra.
+#[test]
+fn prazo_tem_teto_de_dez_minutos() {
+    let (r, clock) = Relogio::novo();
+    let s = ApprovalStore::new(86_400, clock);
+    let a = s.request("s1", "executar_comando", &args(CMD), "x", "");
+    s.decide(&a.id, true, "web", "antonio").unwrap();
+    r.avancar(601);
+    assert!(!s.consume("s1", "executar_comando", &args(CMD), ""));
+}
+
+/// F27.01 (I3): atrasar o relógio do sistema não estica a aprovação; o acerto de segundos não derruba.
+#[test]
+fn relogio_que_volta_vence_a_aprovacao() {
+    let (s, r) = store();
+    let a = s.request("s1", "executar_comando", &args(CMD), "x", "");
+    s.decide(&a.id, true, "web", "antonio").unwrap();
+    r.0.store(995, Ordering::SeqCst);
+    assert_eq!(s.get(&a.id).unwrap().status, Status::Approved);
+    r.0.store(500, Ordering::SeqCst);
+    assert!(!s.consume("s1", "executar_comando", &args(CMD), ""));
+}

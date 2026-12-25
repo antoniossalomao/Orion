@@ -88,6 +88,11 @@ pub fn token_urlsafe(n: usize) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b)
 }
 
+/// Validade máxima de uma aprovação (REGRAS.md: confirmação fora de banda, por 10 minutos).
+pub const TTL_MAXIMO_S: u64 = 600;
+/// Folga para o acerto normal do relógio do sistema.
+const FOLGA_DO_RELOGIO_S: f64 = 60.0;
+
 pub struct ApprovalStore {
     ttl: f64,
     clock: Clock,
@@ -102,11 +107,15 @@ impl Default for ApprovalStore {
 
 impl ApprovalStore {
     pub fn new(ttl_s: u64, clock: Clock) -> Self {
-        ApprovalStore { ttl: ttl_s as f64, clock, items: Mutex::new(HashMap::new()) }
+        ApprovalStore { ttl: ttl_s.min(TTL_MAXIMO_S) as f64, clock, items: Mutex::new(HashMap::new()) }
     }
 
+    /// Vence pelo prazo e também se o relógio do sistema voltou para antes do pedido: sem isso, atrasar
+    /// o relógio esticaria a aprovação.
     fn expire(&self, a: &mut Approval) {
-        if matches!(a.status, Status::Pending | Status::Approved) && (self.clock)() >= a.expires_at {
+        let agora = (self.clock)();
+        let vencida = agora >= a.expires_at || agora + FOLGA_DO_RELOGIO_S < a.created_at;
+        if matches!(a.status, Status::Pending | Status::Approved) && vencida {
             a.status = Status::Expired;
         }
     }
