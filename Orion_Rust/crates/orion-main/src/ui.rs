@@ -1649,7 +1649,8 @@ mod tests {
     fn chave_das_configuracoes_acha_a_pagina() {
         let p = super::settings_page_of("voice.wake").expect("a palavra de ativação está numa página");
         assert!(orion_settings::model::page(p).is_some());
-        assert!(super::settings_page_of("tg.2").is_some(), "chave da matriz de avisos");
+        assert!(super::settings_page_of("notif.1").is_some(), "chave da matriz de avisos");
+        assert_eq!(super::settings_page_of("tg.2").is_some(), orion_ui::TELEGRAM_LIGADO, "a coluna do Telegram só existe com ele ligado");
         assert_eq!(super::settings_page_of("nao-existe"), None);
     }
 
