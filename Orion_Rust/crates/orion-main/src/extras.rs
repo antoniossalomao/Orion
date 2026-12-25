@@ -3,12 +3,13 @@
 //!
 //! Estado em [`Extras`] (um só valor `Copy` na janela); regras sem interface em [`crate::notes`].
 //! Pedidos ao núcleo (ver `link.rs`): `nota {path}`, `salvar_nota {path,text}`, `contexto {conv}`,
-//! `conflito`, `conflito_salvar {path,text}`, `conflito_descartar {path}` e os avisos `fixar`, `renomear`,
-//! `arquivar`, `apagar` e `sair`; `diff_decidir {id,allow,blocks?,base?}` (F11.03: aceite por bloco) e `terminal {cmd}` → `{lines}` esperam a resposta.
+//! `conflito`, `conflito_salvar {path,text}`, `conflito_descartar {path}` `fixar`, `renomear`,
+//! `arquivar`, `apagar` (se o núcleo recusar, a tela volta e mostra o motivo) e o aviso `sair`; `diff_decidir {id,allow,blocks?,base?}` (F11.03: aceite por bloco) e `terminal {cmd}` → `{lines}` esperam a resposta.
 //! A aba Arquivos pede `arvore {conv,open,q,ignored}` → `{nodes,truncated,gitignore}` (F11.04): o núcleo
 //! filtra pelo `.gitignore` do projeto a cada pedido e só desce nas pastas abertas.
 //! O PowerShell ao vivo da aba Terminal fica em [`crate::terminal`].
 use crate::link::Link;
+use crate::lista::{act, put_back, take, toast};
 use crate::model::Conv;
 use crate::notes::{parse_md, step_block, toggle_dir, visible_nodes, Block, Conflict, CtxData, DiffKind, FileTree, Inline, Note, Tab, EFFORTS, MODEL_GROUPS, TABS};
 use dioxus::prelude::*;
@@ -65,8 +66,8 @@ pub struct Extras {
     /// PowerShell ao vivo da aba Terminal (fica aberto ao trocar de aba).
     pub vivo: Signal<crate::terminal::Vivo>,
     pub data: Signal<CtxData>,
-    /// Nota que não abriu (o motivo do núcleo), mostrado por alguns segundos.
-    pub note_err: Signal<Option<String>>,
+    /// Fechar o editor com texto novo pede um segundo clique.
+    pub discard: Signal<bool>,
 }
 
 impl Extras {
@@ -105,26 +106,52 @@ impl Extras {
             term: use_signal(Vec::new),
             vivo: use_signal(move || if vivo_previa { crate::terminal::Vivo::previa() } else { crate::terminal::Vivo::default() }),
             data: use_signal(move || if preview { CtxData::sample() } else { CtxData::default() }),
-            note_err: use_signal(|| None),
+            discard: use_signal(|| false),
         }
     }
 
     /// Esc: fecha o que estiver aberto, do mais acima para o mais abaixo. `true` se fechou algo.
     pub fn escape(&self) -> bool {
-        let (mut menu, mut editor, mut conflict, mut armed, mut renaming) = (self.menu, self.editor, self.conflict, self.armed, self.renaming);
+        let (mut menu, mut conflict, mut armed, mut renaming) = (self.menu, self.conflict, self.armed, self.renaming);
         armed.set(false);
         if renaming.peek().is_some() {
             renaming.set(None);
         } else if *menu.peek() != Menu::None {
             menu.set(Menu::None);
-        } else if editor.peek().is_some() {
-            editor.set(None);
+        } else if self.editor.peek().is_some() {
+            self.close_editor();
         } else if conflict.peek().is_some() {
             conflict.set(None);
         } else {
             return false;
         }
         true
+    }
+
+    /// Saiu da conta: nada da sessão (nota aberta, contexto, árvore, linhas do terminal) fica para quem entrar depois.
+    pub fn reset(&self) {
+        let (mut menu, mut editor, mut conflict, mut renaming, mut data, mut files) = (self.menu, self.editor, self.conflict, self.renaming, self.data, self.files);
+        let (mut term, mut tree_q) = (self.term, self.tree_q);
+        menu.set(Menu::None);
+        editor.set(None);
+        conflict.set(None);
+        renaming.set(None);
+        data.set(CtxData::default());
+        files.set(None);
+        term.set(Vec::new());
+        tree_q.set(String::new());
+    }
+
+    /// Fecha o editor; com texto não salvo, o primeiro pedido só avisa.
+    pub fn close_editor(&self) {
+        let (mut editor, mut discard) = (self.editor, self.discard);
+        let dirty = editor.peek().as_ref().is_some_and(Note::dirty);
+        if dirty && !*discard.peek() {
+            discard.set(true);
+            return;
+        }
+        discard.set(false);
+        editor.set(None);
     }
 
     pub fn toggle_menu(&self, m: Menu) {
@@ -142,11 +169,9 @@ impl Extras {
 /// levaria junto uma tarefa presa a ela. Os sinais são do `App`; `try_write` não entra em pânico se a janela
 /// já fechou quando a resposta chega.
 pub fn open_note(ex: Extras, link: Link, path: String) {
-    let (mut editor, mut menu, mut err) = (ex.editor, ex.menu, ex.note_err);
+    let (mut editor, mut menu, mut discard) = (ex.editor, ex.menu, ex.discard);
     menu.set(Menu::None);
-    err.set(None);
     if path.trim().is_empty() {
-        err.set(Some("Esta conversa ainda não tem nota no vault.".into()));
         return;
     }
     dioxus::core::spawn_forever(async move {
@@ -155,30 +180,30 @@ pub fn open_note(ex: Extras, link: Link, path: String) {
                 if let Ok(mut e) = editor.try_write() {
                     *e = Some(Note::from_json(&v, &path));
                 }
-            }
-            Err(e) => {
-                if let Ok(mut w) = err.try_write() {
-                    *w = Some(e);
+                if let Ok(mut d) = discard.try_write() {
+                    *d = false;
                 }
             }
+            Err(e) => toast(e),
         }
     });
 }
 
 /// "Abrir nota no vault" da conversa: o núcleo grava (ou atualiza) a nota desta conversa no vault e a
 /// janela abre no editor. Antes o caminho vinha sempre vazio e o clique não fazia nada.
-fn open_conv_note(ex: Extras, link: Link, active: Signal<Option<String>>, on_aviso: EventHandler<String>) {
-    let (mut editor, mut menu) = (ex.editor, ex.menu);
+fn open_conv_note(ex: Extras, link: Link, en: bool, active: Signal<Option<String>>) {
+    let (mut editor, mut menu, mut discard) = (ex.editor, ex.menu, ex.discard);
     menu.set(Menu::None);
     let conv = active.peek().clone().unwrap_or_default();
     dioxus::core::spawn_forever(async move {
         match link.call("nota_conversa", json!({"conv":conv})).await {
             Ok(v) if v["text"].is_string() => {
                 let path = v["path"].as_str().unwrap_or("").to_string();
+                discard.set(false);
                 editor.set(Some(Note::from_json(&v, &path)));
             }
-            Ok(_) => on_aviso.call("A conversa ainda não tem nota no vault.".into()),
-            Err(e) => on_aviso.call(e),
+            Ok(_) => toast(tr(en, "A conversa ainda não tem nota no vault.", "This chat has no note in the vault yet.")),
+            Err(e) => toast(e),
         }
     });
 }
@@ -289,15 +314,22 @@ fn toggle_pin(link: &Link, convs: Signal<Vec<Conv>>, active: Signal<Option<Strin
         c.pinned = !c.pinned;
         pinned = c.pinned;
     }
-    link.notify("fixar", json!({"id":id,"pinned":pinned}));
+    act(link, "fixar", json!({"id":id.clone(),"pinned":pinned}), move || {
+        for c in convs.write().iter_mut().filter(|c| c.id == id) {
+            c.pinned = !pinned;
+        }
+    });
 }
 
 /// Tira a conversa ativa da lista (arquivada ou apagada) e volta ao início.
-fn drop_active(link: &Link, op: &str, convs: Signal<Vec<Conv>>, active: Signal<Option<String>>, on_home: EventHandler<()>) {
+fn drop_active(link: &Link, op: &'static str, convs: Signal<Vec<Conv>>, active: Signal<Option<String>>, on_home: EventHandler<()>) {
     let Some(id) = active.peek().clone() else { return };
-    let mut convs = convs;
-    convs.write().retain(|c| c.id != id);
-    link.notify(op, json!({"id":id}));
+    let gone = take(convs, |c| c.id == id);
+    act(link, op, json!({"id":id}), move || {
+        if let Some((i, c)) = gone {
+            put_back(convs, i, c);
+        }
+    });
     on_home.call(());
 }
 
@@ -310,16 +342,24 @@ fn commit_rename(ex: Extras, link: &Link, convs: Signal<Vec<Conv>>, active: Sign
     if new.is_empty() || *title.peek() == new {
         return;
     }
+    let old = title.peek().clone();
     title.set(new.clone());
     for c in convs.write().iter_mut().filter(|c| c.id == id) {
         c.title = new.clone();
     }
-    link.notify("renomear", json!({"id":id,"title":new}));
+    act(link, "renomear", json!({"id":id.clone(),"title":new.clone()}), move || {
+        if *title.peek() == new {
+            title.set(old.clone());
+        }
+        for c in convs.write().iter_mut().filter(|c| c.id == id) {
+            c.title = old.clone();
+        }
+    });
 }
 
 /// Barra do chat: título com o menu da conversa, e o botão do painel de contexto.
 #[component]
-pub fn ChatHead(ex: Extras, link: Link, en: bool, convs: Signal<Vec<Conv>>, active: Signal<Option<String>>, title: Signal<String>, on_home: EventHandler<()>, on_aviso: EventHandler<String>) -> Element {
+pub fn ChatHead(ex: Extras, link: Link, en: bool, convs: Signal<Vec<Conv>>, active: Signal<Option<String>>, title: Signal<String>, on_home: EventHandler<()>) -> Element {
     let open = *ex.menu.read() == Menu::Conv;
     let panel = ex.tab.read().is_some();
     let renaming = ex.renaming.read().clone();
@@ -350,7 +390,7 @@ pub fn ChatHead(ex: Extras, link: Link, en: bool, convs: Signal<Vec<Conv>>, acti
                         Mi { icon: "edit", label: tr(en, "Renomear", "Rename"), desc: tr(en, "Título gerado sozinho, editável", "Auto-generated title, editable"), danger: false, checked: false,
                             onclick: move |_| { renaming_sig.set(Some(title.peek().clone())); menu.set(Menu::None); let _ = &l_rn; } }
                         Mi { icon: "file", label: tr(en, "Abrir nota no vault", "Open note in vault"), desc: String::new(), danger: false, checked: false,
-                            onclick: move |_| open_conv_note(ex, l_note.clone(), active, on_aviso) }
+                            onclick: move |_| open_conv_note(ex, l_note.clone(), en, active) }
                         Mi { icon: "archive", label: tr(en, "Arquivar", "Archive"), desc: String::new(), danger: false, checked: false,
                             onclick: move |_| { menu.set(Menu::None); drop_active(&l_arch, "arquivar", convs, active, on_home); } }
                         div { class: "xsep" }
@@ -372,7 +412,7 @@ pub fn ChatHead(ex: Extras, link: Link, en: bool, convs: Signal<Vec<Conv>>, acti
 
 /// Menu da conta (rodapé da barra lateral).
 #[component]
-pub fn AccountMenu(ex: Extras, en: bool, name: String, on_settings: EventHandler<()>, on_logout: EventHandler<()>) -> Element {
+pub fn AccountMenu(ex: Extras, en: bool, name: String, on_settings: EventHandler<Option<&'static str>>, on_logout: EventHandler<()>) -> Element {
     if *ex.menu.read() != Menu::Account {
         return rsx! {};
     }
@@ -382,9 +422,9 @@ pub fn AccountMenu(ex: Extras, en: bool, name: String, on_settings: EventHandler
         div { class: "pop acct", role: "menu",
             div { class: "mhead", b { "{name}" } small { {tr(en, "PC principal", "Main PC")} } }
             div { class: "xsep" }
-            Mi { icon: "gear", label: tr(en, "Configurações", "Settings"), desc: String::new(), danger: false, checked: false, onclick: move |_| { menu.set(Menu::None); on_settings.call(()); } }
-            Mi { icon: "shield", label: tr(en, "Privacidade e autonomia", "Privacy and autonomy"), desc: String::new(), danger: false, checked: false, onclick: move |_| { menu.set(Menu::None); on_settings.call(()); } }
-            Mi { icon: "keys", label: tr(en, "Atalhos", "Shortcuts"), desc: String::new(), danger: false, checked: false, onclick: move |_| { menu.set(Menu::None); on_settings.call(()); } }
+            Mi { icon: "gear", label: tr(en, "Configurações", "Settings"), desc: String::new(), danger: false, checked: false, onclick: move |_| { menu.set(Menu::None); on_settings.call(None); } }
+            Mi { icon: "shield", label: tr(en, "Privacidade e autonomia", "Privacy and autonomy"), desc: String::new(), danger: false, checked: false, onclick: move |_| { menu.set(Menu::None); on_settings.call(Some("privacidade")); } }
+            Mi { icon: "keys", label: tr(en, "Atalhos", "Shortcuts"), desc: String::new(), danger: false, checked: false, onclick: move |_| { menu.set(Menu::None); on_settings.call(Some("sistema")); } }
             div { class: "xsep" }
             Mi { icon: "logout", label: tr(en, "Sair", "Sign out"), desc: String::new(), danger: false, checked: false, onclick: move |_| { menu.set(Menu::None); on_logout.call(()); } }
         }
@@ -406,6 +446,18 @@ fn Card(title: String, aside: String, tone: String, children: Element) -> Elemen
 #[component]
 fn Row(icon: &'static str, text: String, mono: bool) -> Element {
     rsx! { div { class: if mono { "xr mono" } else { "xr" }, {xi(icon)} span { "{text}" } } }
+}
+
+/// Decide a escrita pendente inteira; se o núcleo recusar, os botões voltam com o motivo.
+fn decide_diff(link: &Link, id: &str, allow: bool, mut decided: Signal<Option<bool>>, mut err: Signal<Option<String>>) {
+    link.act("diff_decidir", json!({"allow":allow,"id":id}), move |r| {
+        if let Err(e) = r {
+            if let (Ok(mut d), Ok(mut w)) = (decided.try_write(), err.try_write()) {
+                *d = None;
+                *w = Some(e);
+            }
+        }
+    });
 }
 
 /// Painel à direita do chat: Contexto, Arquivos, Diff, Terminal e Artefatos.
@@ -516,10 +568,14 @@ pub fn Panel(ex: Extras, link: Link, en: bool, active: Signal<Option<String>>) -
                             for n in shown_nodes.iter() {
                                 {
                                     let (path, dir, shut) = (n.path.clone(), n.dir, !searching && !open_now.contains(&n.path));
+                                    let path_k = path.clone();
                                     let row = match (dir, n.ignored) { (true, true) => "xt dir ign", (true, false) => "xt dir", (false, true) => "xt ign", (false, false) => "xt" };
                                     let name = match (n.modified, n.hit) { (true, _) => "xnm mod", (false, true) => "nm hit", _ => "nm" };
                                     rsx! {
                                         div { key: "{n.path}", class: row, role: "treeitem", title: "{n.path}", style: "padding-left:{n.depth * 14}px",
+                                            tabindex: if dir && !searching { "0" } else { "-1" },
+                                            aria_expanded: if dir && !searching { Some(!shut) } else { None },
+                                            onkeydown: move |e| if dir && !searching && matches!(e.key(), Key::Enter) { e.prevent_default(); toggle_dir(&mut open.write(), &path_k); },
                                             onclick: move |_| if dir && !searching { toggle_dir(&mut open.write(), &path); },
                                             span { class: "ar", if dir && !searching { if shut { "▸" } else { "▾" } } }
                                             span { class: name, "{n.name()}" }
@@ -534,13 +590,6 @@ pub fn Panel(ex: Extras, link: Link, en: bool, active: Signal<Option<String>>) -
                                 if ft.truncated { span { class: "cut", {tr(en, "Lista cortada no limite do painel. Use o filtro.", "List cut at the panel limit. Use the filter.")} } }
                                 if ft.gitignore { span { {tr(en, "Seguindo o .gitignore do projeto", "Following the project's .gitignore")} } }
                                 else if ex.files.read().is_some() { span { {tr(en, "Sem .gitignore: só pastas geradas ficam escondidas", "No .gitignore: only generated folders are hidden")} } }
-                            }
-                        }
-                        if let Some(g) = d.github.clone() {
-                            Card { title: "GitHub", aside: g.repo.clone(), tone: "dim".to_string(),
-                                div { class: "gh", if g.ci_ok { span { class: "xpill ok", "CI ok" } } else { span { class: "xpill bad", "CI" } } span { class: "mono", "{g.branch}" } }
-                                div { class: "gh", span { class: "xpill", {tr(en, "PR aberto", "Open PR")} } span { class: "xs", "{g.pr}" } }
-                                div { class: "gh", button { class: "xbtn", {tr(en, "Abrir PR", "Open PR")} } button { class: "xbtn", "Merge" } }
                             }
                         }
                     },
@@ -645,7 +694,7 @@ pub fn Panel(ex: Extras, link: Link, en: bool, active: Signal<Option<String>>) -
                                     None if d.diff.is_empty() => rsx! { span { class: "xs", {tr(en, "Nada aguardando aprovação nesta conversa.", "Nothing waiting for approval in this chat.")} } },
                                     None => rsx! {
                                         if !por_bloco || k == n {
-                                            button { class: "xbtn primary", onclick: { let id = d.diff_id.clone(); move |_| { decided.set(Some(true)); l_diff.notify("diff_decidir", json!({"allow":true,"id":id})); } },
+                                            button { class: "xbtn primary", onclick: { let id = d.diff_id.clone(); move |_| { decided.set(Some(true)); diff_err.set(None); decide_diff(&l_diff, &id, true, decided, diff_err); } },
                                                 if por_bloco { {tr(en, "Aprovar tudo", "Approve all")} } else { {tr(en, "Aprovar", "Approve")} } }
                                         } else if k > 0 {
                                             button { class: "xbtn primary", onclick: {
@@ -666,7 +715,7 @@ pub fn Panel(ex: Extras, link: Link, en: bool, active: Signal<Option<String>>) -
                                                 },
                                                 {format!("{} {k} {} {n} {}", tr(en, "Aplicar", "Apply"), tr(en, "de", "of"), tr(en, "blocos", "blocks"))} }
                                         }
-                                        button { class: "xbtn", onclick: { let id = d.diff_id.clone(); move |_| { decided.set(Some(false)); link.notify("diff_decidir", json!({"allow":false,"id":id})); } }, {tr(en, "Negar", "Deny")} }
+                                        button { class: "xbtn", onclick: { let id = d.diff_id.clone(); move |_| { decided.set(Some(false)); diff_err.set(None); decide_diff(&link, &id, false, decided, diff_err); } }, {tr(en, "Negar", "Deny")} }
                                         if let Some(e) = diff_err.read().clone() { span { class: "res no", "{e}" } }
                                     },
                                     Some(true) => match *partial_done.read() {
@@ -778,24 +827,8 @@ pub fn Editor(ex: Extras, link: Link, en: bool) -> Element {
     let mut err = use_signal(String::new);
     let mut busy = use_signal(|| false);
     let mut editor = ex.editor;
-    let mut note_err = ex.note_err;
-    // aviso de nota que não abriu: some sozinho, a não ser que outro aviso tenha chegado
-    use_effect(move || {
-        if let Some(m) = note_err.read().clone() {
-            spawn(async move {
-                tokio::time::sleep(std::time::Duration::from_millis(2600)).await;
-                if note_err.peek().as_deref() == Some(m.as_str()) {
-                    note_err.set(None);
-                }
-            });
-        }
-    });
-    let Some(note) = ex.editor.read().clone() else {
-        return match note_err.read().clone() {
-            Some(m) => rsx! { div { class: "ov-toast", role: "status", "{m}" } },
-            None => rsx! {},
-        };
-    };
+    let Some(note) = ex.editor.read().clone() else { return rsx! {} };
+    let discarding = *ex.discard.read() && note.dirty();
     let title = note.title();
     let save = move |_| {
         if *busy.peek() {
@@ -824,11 +857,16 @@ pub fn Editor(ex: Extras, link: Link, en: bool) -> Element {
                     span { class: "sp" }
                     if !e.is_empty() { span { class: "xerr", "{e}" } }
                     button { class: "btn primary sm", disabled: *busy.read(), onclick: save, {tr(en, "Salvar e commit", "Save and commit")} }
-                    button { class: "icon-btn", aria_label: tr(en, "Fechar", "Close"), onclick: move |_| editor.set(None), {xi("x")} }
+                    if discarding {
+                        span { class: "xerr", role: "alert", {tr(en, "Há texto não salvo.", "There is unsaved text.")} }
+                        button { class: "btn ghost sm", onclick: move |_| ex.close_editor(), {tr(en, "Descartar", "Discard")} }
+                    } else {
+                        button { class: "icon-btn", aria_label: tr(en, "Fechar", "Close"), title: tr(en, "Fechar (Esc)", "Close (Esc)"), onclick: move |_| ex.close_editor(), {xi("x")} }
+                    }
                 }
                 div { class: "xsplit",
                     textarea { class: "src", spellcheck: "false", value: "{note.text}", autofocus: true,
-                        oninput: move |ev| { if let Some(n) = editor.write().as_mut() { n.text = ev.value(); } } }
+                        oninput: move |ev| { let mut d = ex.discard; d.set(false); if let Some(n) = editor.write().as_mut() { n.text = ev.value(); } } }
                     Preview { text: note.text.clone() }
                 }
             }
@@ -865,8 +903,8 @@ pub fn VaultConflict(ex: Extras, link: Link, en: bool) -> Element {
     };
     let drop_it = move |_| {
         let path = conflict.peek().as_ref().map(|c| c.path.clone()).unwrap_or_default();
-        l_drop.notify("conflito_descartar", json!({"path":path}));
-        conflict.set(None);
+        let was = conflict.write().take();
+        act(&l_drop, "conflito_descartar", json!({"path":path}), move || conflict.set(was));
     };
     let (b, e) = (*busy.read(), err.read().clone());
     rsx! {

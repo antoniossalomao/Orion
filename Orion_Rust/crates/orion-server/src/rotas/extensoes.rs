@@ -10,7 +10,8 @@ use orion_core::extensions::archives::{archive_files, archive_snapshot, MAX_ARCH
 use orion_core::extensions::catalogo::{versao_maior, LOCAL};
 use orion_core::extensions::host::parse_config;
 use orion_core::extensions::importar::converter;
-use orion_core::extensions::manager::{public_plugin, Classificacoes, PluginManager};
+use orion_core::extensions::manager::{public_plugin, Classificacoes, PluginManager, RuntimeReview};
+use orion_core::extensions::wasm::{parse_grants, WasmGrants};
 use orion_core::extensions::plugins::perr;
 use orion_core::extensions::profiles::{profile, profiles};
 use orion_policy::Risk;
@@ -107,6 +108,32 @@ pub async fn importar_zip(_: Admin, State(st): State<Estado>, Query(q): Query<Up
     Ok(Json(public_plugin(&row)))
 }
 
+#[derive(Deserialize)]
+pub struct ArquivoZip {
+    file: String,
+}
+
+/// O mesmo `/plugins/import`, com o caminho do ZIP que você escolheu no seletor (a janela fala com o núcleo só
+/// em JSON). Instala inativo e sem concessão.
+pub async fn importar_arquivo(_: Admin, State(st): State<Estado>, Json(b): Json<ArquivoZip>) -> ApiResult<Corpo> {
+    let path = PathBuf::from(&b.file);
+    if b.file.len() > 4096 || !path.is_absolute() {
+        return Err(perr("bundle_source_invalid").into());
+    }
+    let pacote = em_thread(move || {
+        use std::io::Read;
+        let mut data = vec![];
+        std::fs::File::open(&path).and_then(|f| f.take(MAX_ARCHIVE as u64 + 1).read_to_end(&mut data)).map_err(|_| perr("bundle_source_invalid"))?;
+        archive_snapshot(&data, &path.to_string_lossy())
+    })
+    .await??;
+    let m = gerente(&st)?;
+    let _g = m.lock.lock().await;
+    let m2 = m.clone();
+    let row = em_thread(move || m2.installer.install_snapshot(&pacote, "zip", false)).await??;
+    Ok(Json(public_plugin(&row)))
+}
+
 /// Lê um ZIP no formato do Claude Code, do Codex ou do Orion e diz o que viraria um plugin e o que
 /// ficaria de fora. Não instala nada.
 pub async fn importar_previa(_: Admin, headers: HeaderMap, corpo: Bytes) -> ApiResult<Corpo> {
@@ -191,11 +218,12 @@ struct Revisao {
     authorized_remote: bool,
     classifications: Classificacoes,
     scope: String,
+    wasm: WasmGrants,
 }
 
 fn revisao(b: &Value) -> ApiResult<Revisao> {
     let o = b.as_object().ok_or_else(|| ApiError::new(422, "corpo inválido"))?;
-    if let Some(k) = o.keys().find(|k| !["digest", "capabilities", "trusted_local", "authorized_remote", "classifications", "scope"].contains(&k.as_str())) {
+    if let Some(k) = o.keys().find(|k| !["digest", "capabilities", "trusted_local", "authorized_remote", "classifications", "scope", "wasm"].contains(&k.as_str())) {
         return erro(422, format!("campo desconhecido: {k}"));
     }
     let digest = b["digest"].as_str().unwrap_or("").to_string();
@@ -222,7 +250,7 @@ fn revisao(b: &Value) -> ApiResult<Revisao> {
         }
         _ => return erro(422, "classifications: valor inválido"),
     }
-    Ok(Revisao { digest, capabilities: caps.into_iter().collect(), trusted_local: b.get("trusted_local").and_then(Value::as_bool).unwrap_or(false), authorized_remote: b.get("authorized_remote").and_then(Value::as_bool).unwrap_or(false), classifications, scope })
+    Ok(Revisao { digest, capabilities: caps.into_iter().collect(), trusted_local: b.get("trusted_local").and_then(Value::as_bool).unwrap_or(false), authorized_remote: b.get("authorized_remote").and_then(Value::as_bool).unwrap_or(false), classifications, scope, wasm: parse_grants(b.get("wasm"))? })
 }
 
 pub async fn ativar(_: Admin, State(st): State<Estado>, Path(id): Path<String>, Json(b): Corpo) -> ApiResult<Corpo> {
@@ -231,7 +259,7 @@ pub async fn ativar(_: Admin, State(st): State<Estado>, Path(id): Path<String>, 
     let m = gerente(&st)?;
     validar_escopo(&st, &r.scope)?;
     let _g = m.lock.lock().await;
-    Ok(Json(m.activate(&id, &r.digest, &r.capabilities, r.trusted_local, r.authorized_remote, &r.classifications, &r.scope).await?))
+    Ok(Json(m.activate(&RuntimeReview { id, digest: r.digest, capabilities: r.capabilities, trusted_local: r.trusted_local, authorized_remote: r.authorized_remote, classifications: r.classifications, scope: r.scope, wasm: r.wasm }).await?))
 }
 
 pub async fn desativar(_: Admin, State(st): State<Estado>, Path(id): Path<String>) -> ApiResult<Corpo> {

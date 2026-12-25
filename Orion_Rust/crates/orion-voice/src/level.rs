@@ -34,6 +34,8 @@ pub(crate) fn has_sink() -> bool {
 // (REGRAS.md: voz por clique é canal do agente; aprovar nunca é por voz).
 
 static MIC_WANTED: AtomicBool = AtomicBool::new(false);
+/// Até quando (ms) a janela principal também quer o nível; ela renova enquanto mostra o microfone aberto.
+static MIC_WANTED_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
 static MIC_BANDS: [AtomicU32; BANDS] = [const { AtomicU32::new(0) }; BANDS];
 static MIC_AT_MS: AtomicU64 = AtomicU64::new(0);
 static OUT_BANDS: [AtomicU32; BANDS] = [const { AtomicU32::new(0) }; BANDS];
@@ -67,13 +69,26 @@ fn load(target: &[AtomicU32; BANDS], at: &AtomicU64) -> Option<[f32; BANDS]> {
 /// Liga ou desliga a medição do microfone. Desligada (padrão), quem lê o microfone não gasta nada a mais.
 pub fn want_mic_level(on: bool) {
     MIC_WANTED.store(on, Ordering::Relaxed);
-    if !on {
+    if !mic_level_wanted() {
         MIC_AT_MS.store(0, Ordering::Relaxed);
     }
 }
 
+/// Pede a medição por `ms` milissegundos, sem depender de quem usa [`want_mic_level`]: a barra flutuante
+/// pode estar desligada (ou desligar a dela) com a janela principal mostrando o nível.
+pub fn want_mic_level_for(ms: u64) {
+    MIC_WANTED_UNTIL_MS.store(now_ms() + ms, Ordering::Relaxed);
+}
+
 pub fn mic_level_wanted() -> bool {
-    MIC_WANTED.load(Ordering::Relaxed)
+    MIC_WANTED.load(Ordering::Relaxed) || now_ms() < MIC_WANTED_UNTIL_MS.load(Ordering::Relaxed)
+}
+
+/// Volume de 0 a 1 a partir das faixas, com a mesma compressão da onda da barra flutuante: a fala comum
+/// fica entre 0,05 e 1 na faixa mais forte, e voz baixa ainda aparece.
+pub fn loudness(bands: &[f32; BANDS]) -> f32 {
+    let peak = bands.iter().copied().fold(0.0f32, f32::max);
+    (peak * 2.2).sqrt().min(1.0)
 }
 
 /// Mede um quadro PCM int16 mono 16 kHz que acabou de sair do microfone (só com a medição ligada).
@@ -181,6 +196,23 @@ mod tests {
         assert!(v[2] > v[7], "450 Hz acende a terceira faixa: {v:?}");
         want_mic_level(false);
         assert_eq!(mic_level(), None);
+        // a janela principal pede por um tempo: a barra desligar a dela não apaga o nível
+        want_mic_level_for(60_000);
+        publish_mic_frame(&quadro);
+        want_mic_level(false);
+        assert!(mic_level().is_some(), "ainda pedido pela janela");
+        want_mic_level_for(0);
+        want_mic_level(false);
+        assert_eq!(mic_level(), None);
+    }
+
+    #[test]
+    fn volume_cresce_com_a_voz_e_fica_entre_zero_e_um() {
+        assert_eq!(loudness(&[0.0; BANDS]), 0.0);
+        let baixa = loudness(&[0.02; BANDS]);
+        let normal = loudness(&[0.2; BANDS]);
+        assert!(baixa > 0.0 && baixa < normal && normal < 1.0, "{baixa} {normal}");
+        assert_eq!(loudness(&[4.0; BANDS]), 1.0);
     }
 
     #[test]

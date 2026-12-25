@@ -17,7 +17,7 @@
 
 use crate::tools::registry::{Args, Tool};
 use orion_ai::secrets::get_secret;
-use orion_mcp::{McpClient, McpError, Transport, TESTED_PROTOCOLS};
+use orion_mcp::{McpClient, McpError, Transport};
 use orion_policy::{Risk, ToolSpec};
 use parking_lot::{Mutex, RwLock};
 use regex::Regex;
@@ -852,10 +852,6 @@ pub fn conteudos_para_app(contents: Vec<Value>) -> Result<Value, String> {
         return Err("recurso grande demais".into());
     }
     Ok(r)
-}
-
-pub fn protocolos_testados() -> &'static [&'static str] {
-    &TESTED_PROTOCOLS
 }
 
 /// Linhas legíveis: servidor, status e cada ferramenta com sua classe de risco.

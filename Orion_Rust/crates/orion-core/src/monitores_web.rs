@@ -132,14 +132,23 @@ fn hash(t: &str) -> String {
     hex::encode(Sha256::digest(t.as_bytes()))
 }
 
-/// Resumo da diferença: até 4 linhas que entraram e 4 que saíram.
+/// Resumo da diferença: até 4 linhas que entraram e 4 que saíram. Se `antes` foi cortado em
+/// `MAX_TEXTO_GUARDADO`, o que vem depois do corte não conta como novidade.
 pub fn resumir_diferenca(antes: &str, depois: &str) -> String {
+    let cortado = antes.chars().count() >= MAX_TEXTO_GUARDADO;
+    // a última linha do texto cortado está pela metade
+    let antes = if cortado { antes.rsplit_once('\n').map_or(antes, |(a, _)| a) } else { antes };
     // a última linha sem quebra contaria como linha diferente
     let (antes, depois) = (format!("{}\n", antes.trim_end()), format!("{}\n", depois.trim_end()));
     let diff = similar::TextDiff::from_lines(&antes, &depois);
     let (mut entrou, mut saiu) = (vec![], vec![]);
     let (mut n_entrou, mut n_saiu) = (0, 0);
-    for c in diff.iter_all_changes() {
+    let mut mudancas: Vec<_> = diff.iter_all_changes().collect();
+    if cortado {
+        let comum = mudancas.iter().rposition(|c| c.tag() == similar::ChangeTag::Equal).map_or(0, |i| i + 1);
+        mudancas.truncate(comum);
+    }
+    for c in mudancas {
         let t = linha(c.value(), MAX_LINHA_AVISO);
         if t.is_empty() {
             continue;
@@ -169,7 +178,9 @@ pub fn resumir_diferenca(antes: &str, depois: &str) -> String {
         let mais = if n_saiu > saiu.len() { format!(" (e mais {})", n_saiu - saiu.len()) } else { String::new() };
         partes.push(format!("Saiu: {}{mais}.", saiu.iter().map(|l| format!("«{l}»")).collect::<Vec<_>>().join("; ")));
     }
-    if partes.is_empty() {
+    if partes.is_empty() && cortado {
+        "A mudança está mais para o fim da página, além do texto que o Orion guarda.".into()
+    } else if partes.is_empty() {
         "Só mudou a ordem ou o espaçamento.".into()
     } else {
         partes.join(" ")
@@ -502,5 +513,16 @@ mod tests {
             Some(e @ Evento::Mudou { .. }) => assert!(e.texto().contains("não aparece mais")),
             outro => panic!("{outro:?}"),
         }
+    }
+
+    /// Página maior que o texto guardado: o que passa do corte não é novidade, e a mudança lá no fim avisa
+    /// sem inventar linhas.
+    #[test]
+    fn pagina_longa_nao_inventa_linhas() {
+        let pagina = |topo: &str, fim: &str| format!("{topo}\n{}\n{fim}", (0..5000).map(|n| format!("linha número {n}")).collect::<Vec<_>>().join("\n"));
+        let guardado: String = pagina("Preço: 10", "rodapé").chars().take(MAX_TEXTO_GUARDADO).collect();
+        assert_eq!(resumir_diferenca(&guardado, &pagina("Preço: 12", "rodapé")), "Entrou: «Preço: 12». Saiu: «Preço: 10».");
+        let r = resumir_diferenca(&guardado, &pagina("Preço: 10", "rodapé novo"));
+        assert!(!r.contains("Entrou"), "{r}");
     }
 }

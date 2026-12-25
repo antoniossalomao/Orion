@@ -64,8 +64,6 @@ pub const RESERVED: [(&str, &str, &str); 11] = [
 const EDITING_COMBOS: [&str; 7] = ["Ctrl+A", "Ctrl+C", "Ctrl+V", "Ctrl+X", "Ctrl+Z", "Ctrl+Y", "Ctrl+Shift+Z"];
 const EDITING_KEYS: [&str; 8] = ["ArrowLeft", "ArrowRight", "Home", "End", "Backspace", "Delete", "PageUp", "PageDown"];
 pub const EDITING_LABEL: &str = "Edição de texto";
-/// Texto da linha de edição na tela de Atalhos.
-pub const EDITING_SHOWN: &str = "Ctrl A · C · V · X · Z · Y";
 
 static OVERRIDES: RwLock<Option<HashMap<String, String>>> = RwLock::new(None);
 /// Só o app real lê e grava `atalhos.txt`; testes e capturas ficam só na memória.

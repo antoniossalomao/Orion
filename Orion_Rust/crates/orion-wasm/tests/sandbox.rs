@@ -269,6 +269,15 @@ fn memoria_acima_de_64_mb_e_recusada() {
 }
 
 #[test]
+fn o_teto_de_memoria_vale_para_a_soma_das_memorias() {
+    // cada memória cabe sozinha no teto (62,5 MB); as três juntas, não
+    let extras = "(core module $x (memory 1000)) (core instance (instantiate $x)) (core instance (instantiate $x)) (core instance (instantiate $x))\n  (core module $main";
+    let wat = sem_importacoes(ECO).replace("(core module $main", extras);
+    let p = sandbox().load("soma", &wat::parse_str(wat).unwrap(), PluginGrants::default()).unwrap();
+    assert_eq!(p.run("x").unwrap_err(), SandboxError::MemoryLimit(64 * 1024 * 1024));
+}
+
+#[test]
 fn memoria_inicial_grande_demais_nao_instancia() {
     let sb = sandbox();
     let wat = sem_importacoes(ECO).replace(r#"(memory (export "memory") 1)"#, r#"(memory (export "memory") 2000)"#).replace(r#"(import "libc" "memory" (memory 1))"#, r#"(import "libc" "memory" (memory 2000))"#);

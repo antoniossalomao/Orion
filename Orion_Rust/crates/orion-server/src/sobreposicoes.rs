@@ -139,7 +139,7 @@ pub fn abrir(rt: tokio::runtime::Handle, janela: Arc<Janela>, english: bool) -> 
         while !fim.load(Ordering::SeqCst) {
             if lido_cfg.is_none_or(|t| t.elapsed() >= Duration::from_secs(2)) {
                 lido_cfg = Some(Instant::now());
-                if let Ok(r) = janela.api.get("/config/runtime").await {
+                if let Ok(r) = janela.api.get("/config/runtime?only_saved=true").await {
                     cfg = prefs(&r["saved"]);
                 }
             }

@@ -12,7 +12,6 @@ use unicode_normalization::UnicodeNormalization;
 pub const RAPIDO: &str = "rapido";
 pub const PESADO: &str = "pesado";
 pub const VISAO: &str = "visao";
-pub const CAMADAS: [&str; 3] = [RAPIDO, PESADO, VISAO];
 pub const LIMIAR_PESADO: i32 = 3;
 
 pub fn sem_acento(s: &str) -> String {

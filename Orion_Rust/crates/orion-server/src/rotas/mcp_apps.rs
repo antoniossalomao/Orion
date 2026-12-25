@@ -8,42 +8,44 @@ use crate::estado::Estado;
 use crate::http::*;
 use axum::extract::{Path, State};
 use axum::Json;
-use orion_core::mcp_apps::{Instancia, Origem, APPS};
-use orion_mcp::apps::{interpretar, resposta_inicializar, ErroRpc, Pedido, RECUSADO};
+use orion_core::mcp_apps::{Instancia, Origem};
+use orion_mcp::apps::{interpretar, resposta_inicializar, ErroRpc, Pedido, MODO_NO_CHAT, MODO_TELA_CHEIA, RECUSADO};
 use orion_policy::{Action, Context, Risk, ToolCall};
 use serde_json::{json, Map, Value};
 use std::sync::Arc;
 
 type Corpo = Json<Value>;
 
-fn instancia(id: &str) -> ApiResult<Arc<Instancia>> {
+fn instancia(st: &Estado, id: &str) -> ApiResult<Arc<Instancia>> {
     conferir(id, r"^[a-f0-9]{32}$", "id")?;
-    APPS.obter(id).ok_or_else(|| ApiError::new(404, "A interface não está mais disponível. Peça a ferramenta de novo."))
+    orion_core::mcp_apps::obter(&st.memory, id).ok_or_else(|| ApiError::new(404, "A interface não está mais disponível. Peça a ferramenta de novo."))
 }
 
 /// `GET /mcp/apps/:id`: documento isolado, argumentos e resultado.
-pub async fn app_obter(_: Admin, Path(id): Path<String>) -> ApiResult<Corpo> {
-    Ok(Json(instancia(&id)?.publico()))
+pub async fn app_obter(_: Admin, State(st): State<Estado>, Path(id): Path<String>) -> ApiResult<Corpo> {
+    Ok(Json(instancia(&st, &id)?.publico()))
 }
 
 fn recusa(m: impl Into<String>) -> Value {
     json!({"error": {"code": RECUSADO, "message": m.into()}})
 }
 
-/// `POST /mcp/apps/:id/rpc {method, params, en?}` → `{result}`, `{error}` ou `{result, acao}` (a janela
-/// põe o rascunho no campo de mensagem ou mostra o link para você abrir).
+/// `POST /mcp/apps/:id/rpc {method, params, en?, cheia?}` → `{result}`, `{error}` ou `{result, acao}` (a
+/// janela põe o rascunho no campo de mensagem ou mostra o link ou o pedido de tela cheia para você decidir).
 pub async fn app_rpc(_: Admin, State(st): State<Estado>, Path(id): Path<String>, Json(b): Corpo) -> ApiResult<Corpo> {
-    let inst = instancia(&id)?;
+    let inst = instancia(&st, &id)?;
     let method = b["method"].as_str().unwrap_or("");
+    let cheia = b["cheia"].as_bool().unwrap_or(false);
     let pedido = match interpretar(method, &b["params"]) {
         Ok(p) => p,
         Err(e) => return Ok(Json(json!({"error": e.json()}))),
     };
     tracing::info!(target: "orion.audit", "mcp_app_pedido servidor={} ferramenta={} metodo={method}", inst.origem.rotulo(), inst.ferramenta);
     Ok(Json(match pedido {
-        Pedido::Inicializar => json!({"result": resposta_inicializar(&inst.ferramenta, b["en"].as_bool().unwrap_or(false))}),
+        Pedido::Inicializar => json!({"result": resposta_inicializar(&inst.ferramenta, b["en"].as_bool().unwrap_or(false), cheia)}),
         Pedido::Ping => json!({"result": {}}),
-        Pedido::ModoExibicao => json!({"result": {"mode": "inline"}}),
+        // a resposta diz o modo de agora; a troca para tela cheia espera o clique e chega por notificação
+        Pedido::ModoExibicao { tela_cheia } => json!({"result": {"mode": if cheia { MODO_TELA_CHEIA } else { MODO_NO_CHAT }}, "acao": if tela_cheia != cheia { json!({"tipo": "modo", "cheia": tela_cheia}) } else { Value::Null }}),
         Pedido::Rascunho { texto } => json!({"result": {}, "acao": {"tipo": "rascunho", "texto": texto}}),
         Pedido::AbrirLink { url } => json!({"result": {}, "acao": {"tipo": "link", "url": url}}),
         Pedido::LerRecurso { uri } => match ler(&st, &inst, &uri).await {

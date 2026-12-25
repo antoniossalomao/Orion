@@ -32,16 +32,38 @@ pub const TIPOS: [(&str, &str, &str); 7] = [
     ("relatorio", "Relatórios", "#6a6e78"),
 ];
 
+/// Tipos em inglês, na ordem de [`TIPOS`].
+const TIPOS_EN: [&str; 7] = ["Projects", "Areas", "Concepts", "Research", "Resources", "Chats", "Reports"];
+/// Um item de cada tipo (legenda e detalhes), em português e inglês.
+const TIPO_UM: [(&str, &str); 7] = [("Projeto", "Project"), ("Área", "Area"), ("Conceito", "Concept"), ("Pesquisa", "Research"), ("Recurso", "Resource"), ("Conversa com IA", "AI chat"), ("Relatório", "Report")];
+
+fn tr<'a>(en: bool, pt: &'a str, english: &'a str) -> &'a str {
+    if en {
+        english
+    } else {
+        pt
+    }
+}
+
+fn tipo_plural(en: bool, i: usize) -> &'static str {
+    tr(en, TIPOS[i.min(6)].1, TIPOS_EN[i.min(6)])
+}
+
+fn tipo_um(en: bool, i: usize) -> &'static str {
+    let (pt, english) = TIPO_UM[i.min(6)];
+    tr(en, pt, english)
+}
+
 /// `<head>` das janelas desta crate: base do `orion-ui` + CSS das telas + scripts dos canvas.
 pub fn head_html() -> String {
     format!("{}<style>{CSS}</style><script>{EFEITOS_JS}{CEU_JS}{MEMORIA_JS}{MEMORIA_GPU_JS}</script>", orion_ui::head_html(""))
 }
 
-pub fn greet(hour: u32) -> &'static str {
+pub fn greet(hour: u32, en: bool) -> &'static str {
     match hour {
-        5..=11 => "Bom dia",
-        12..=17 => "Boa tarde",
-        _ => "Boa noite",
+        5..=11 => tr(en, "Bom dia", "Good morning"),
+        12..=17 => tr(en, "Boa tarde", "Good afternoon"),
+        _ => tr(en, "Boa noite", "Good evening"),
     }
 }
 
@@ -60,11 +82,15 @@ pub fn Fundo(children: Element) -> Element {
 pub struct InicioProps {
     /// Como o Orion chama a pessoa.
     pub nome: String,
+    /// Textos em inglês.
+    #[props(default)]
+    pub en: bool,
     /// Hora local (0–23), para a saudação.
     pub hora: u32,
     /// Projetos recentes (até três aparecem).
     pub projetos: Vec<String>,
-    #[props(default = "Orion".to_string())]
+    /// Projeto escolhido; vazio mostra "Sem projeto".
+    #[props(default)]
     pub projeto_atual: String,
     #[props(default = "Auto".to_string())]
     pub modelo: String,
@@ -123,6 +149,9 @@ pub struct CartaoBriefing {
 
 #[component]
 pub fn Inicio(props: InicioProps) -> Element {
+    let en = props.en;
+    let saudacao = greet(props.hora, en);
+    let palavras = saudacao.split(' ').count();
     let interno = use_signal(String::new);
     let mut texto = props.texto.unwrap_or(interno);
     let mut menu_proj = use_signal(|| false);
@@ -134,8 +163,9 @@ pub fn Inicio(props: InicioProps) -> Element {
         move || {
             let t = texto.read().trim().to_string();
             if !t.is_empty() {
-                h.call(t);
+                // limpa antes: quem recebe devolve o texto ao campo quando não pode enviar agora
                 texto.set(String::new());
+                h.call(t);
             }
         }
     };
@@ -143,21 +173,21 @@ pub fn Inicio(props: InicioProps) -> Element {
     let pronto = !texto.read().trim().is_empty();
     rsx! {
         div { class: "home",
-            div { class: "eyebrow", span { dangerous_inner_html: orion_ui::BELT_SVG } "Seu espaço com Orion" }
+            div { class: "eyebrow", span { dangerous_inner_html: orion_ui::BELT_SVG } {tr(en, "Seu espaço com Orion", "Your space with Orion")} }
             // cada palavra sobe da própria máscara (stackyard.css: palavras-por-mascara); o leitor de tela lê a frase inteira
-            h1 { aria_label: "{greet(props.hora)}, {props.nome}.",
-                for (k, w) in greet(props.hora).split(' ').enumerate() {
-                    span { key: "{k}", class: "w sp", aria_hidden: "true", style: "--i:{k}", if k + 1 == greet(props.hora).split(' ').count() { "{w}," } else { "{w}" } }
+            h1 { aria_label: "{saudacao}, {props.nome}.",
+                for (k, w) in saudacao.split(' ').enumerate() {
+                    span { key: "{k}", class: "w sp", aria_hidden: "true", style: "--i:{k}", if k + 1 == palavras { "{w}," } else { "{w}" } }
                 }
-                i { class: "w", aria_hidden: "true", style: "--i:{greet(props.hora).split(' ').count()}", "{props.nome}" }
-                span { class: "w", aria_hidden: "true", style: "--i:{greet(props.hora).split(' ').count() + 1}", "." }
+                i { class: "w", aria_hidden: "true", style: "--i:{palavras}", "{props.nome}" }
+                span { class: "w", aria_hidden: "true", style: "--i:{palavras + 1}", "." }
             }
             div { class: "sphere", canvas { id: "esfera" } }
             div { class: "composer",
                 div { class: "box",
                     textarea {
                         rows: "2",
-                        placeholder: "Pergunte ou peça algo ao Orion. / para comandos, @ para citar uma nota",
+                        placeholder: tr(en, "Pergunte ou peça algo ao Orion. / para comandos", "Ask Orion anything. / for commands"),
                         value: "{texto}",
                         oninput: move |e| texto.set(e.value()),
                         onkeydown: move |e| {
@@ -173,20 +203,20 @@ pub fn Inicio(props: InicioProps) -> Element {
                         }
                     }
                     div { class: "tools",
-                        button { class: "ic", aria_label: "Anexar", title: "Anexar arquivo", onclick: { let h = props.on_anexar; move |_| h.call(()) }, span { dangerous_inner_html: I_PLUS } }
+                        button { class: "ic", aria_label: tr(en, "Anexar arquivo", "Attach a file"), title: tr(en, "Anexar arquivo", "Attach a file"), onclick: { let h = props.on_anexar; move |_| h.call(()) }, span { dangerous_inner_html: I_PLUS } }
                         span { class: "gap" }
-                        button { class: if props.ditando { "ic on" } else { "ic" }, aria_label: "Ditar", title: if props.ditando { "Parar e transcrever" } else { "Ditar" }, onclick: { let h = props.on_ditar; move |_| h.call(()) }, span { dangerous_inner_html: I_MIC } }
-                        button { class: "ic", aria_label: "Conversa por voz", title: "Conversa por voz", onclick: { let h = props.on_voz; move |_| h.call(()) }, span { dangerous_inner_html: I_WAVE } }
-                        button { class: if pronto { "ic send on" } else { "ic send" }, aria_label: "Enviar", onclick: move |_| enviar_b(), span { dangerous_inner_html: I_UP } }
+                        button { class: if props.ditando { "ic on" } else { "ic" }, aria_label: tr(en, "Ditar", "Dictate"), aria_pressed: "{props.ditando}", title: if props.ditando { tr(en, "Parar e transcrever", "Stop and transcribe") } else { tr(en, "Ditar", "Dictate") }, onclick: { let h = props.on_ditar; move |_| h.call(()) }, span { dangerous_inner_html: I_MIC } }
+                        button { class: "ic", aria_label: tr(en, "Conversa por voz", "Voice chat"), title: tr(en, "Conversa por voz", "Voice chat"), onclick: { let h = props.on_voz; move |_| h.call(()) }, span { dangerous_inner_html: I_WAVE } }
+                        button { class: if pronto { "ic send on" } else { "ic send" }, aria_label: tr(en, "Enviar", "Send"), onclick: move |_| enviar_b(), span { dangerous_inner_html: I_UP } }
                     }
                 }
                 div { class: "pills",
                     div { class: "pmenu",
-                        button { onclick: move |_| { let a = *menu_proj.peek(); menu_proj.set(!a); }, span { dangerous_inner_html: I_FOLDER } "{props.projeto_atual}" span { dangerous_inner_html: I_CHEV } }
+                        button { aria_haspopup: "menu", aria_expanded: "{menu_proj}", onclick: move |_| { let a = *menu_proj.peek(); menu_proj.set(!a); }, span { dangerous_inner_html: I_FOLDER } if props.projeto_atual.is_empty() { {tr(en, "Sem projeto", "No project")} } else { "{props.projeto_atual}" } span { dangerous_inner_html: I_CHEV } }
                         if *menu_proj.read() {
                             div { class: "pscrim", onclick: move |_| menu_proj.set(false) }
                             div { class: "plist", role: "menu",
-                                button { onclick: { let h = props.on_projeto; move |_| { menu_proj.set(false); h.call(String::new()); } }, "Sem projeto" }
+                                button { onclick: { let h = props.on_projeto; move |_| { menu_proj.set(false); h.call(String::new()); } }, {tr(en, "Sem projeto", "No project")} }
                                 for p in props.projetos.iter().cloned() {
                                     button { key: "{p}", class: if p == props.projeto_atual { "on" } else { "" },
                                         onclick: { let h = props.on_projeto; let p = p.clone(); move |_| { menu_proj.set(false); h.call(p.clone()); } },
@@ -202,7 +232,7 @@ pub fn Inicio(props: InicioProps) -> Element {
                 }
             }
             if let Some(c) = props.briefing_audio.clone() {
-                div { class: if c.acao == "parar" { "brief on" } else { "brief" }, role: "group", aria_label: "Briefing em áudio",
+                div { class: if c.acao == "parar" { "brief on" } else { "brief" }, role: "group", aria_label: tr(en, "Briefing em áudio", "Audio briefing"),
                     span { class: "bars", aria_hidden: "true", i {} i {} i {} i {} }
                     div { class: "txt",
                         b { "{c.titulo}" }
@@ -219,7 +249,7 @@ pub fn Inicio(props: InicioProps) -> Element {
             }
             if !props.projetos.is_empty() {
                 div { class: "recent",
-                    span { "Projetos recentes" }
+                    span { {tr(en, "Projetos recentes", "Recent projects")} }
                     for p in props.projetos.iter().take(3).cloned() {
                         button { key: "{p}", class: "chip", onclick: { let h = props.on_abrir_projeto; let p = p.clone(); move |_| h.call(p.clone()) },
                             span { dangerous_inner_html: I_FOLDER } "{p}"
@@ -228,9 +258,9 @@ pub fn Inicio(props: InicioProps) -> Element {
                 }
             }
             div { class: "quick",
-                button { onclick: { let h = props.on_atalho; move |_| h.call("Ler o briefing da manhã".into()) }, "Ler o briefing da manhã" }
-                button { onclick: { let h = props.on_atalho; move |_| h.call("Resuma o que mudou no vault esta semana".into()) }, "Resumir o vault da semana" }
-                button { onclick: { let h = props.on_memoria; move |_| h.call(()) }, "Explorar a memória" }
+                button { onclick: { let h = props.on_atalho; move |_| h.call(tr(en, "Ler o briefing da manhã", "Read the morning briefing").into()) }, {tr(en, "Ler o briefing da manhã", "Read the morning briefing")} }
+                button { onclick: { let h = props.on_atalho; move |_| h.call(tr(en, "Resuma o que mudou no vault esta semana", "Summarize what changed in the vault this week").into()) }, {tr(en, "Resumir o vault da semana", "Summarize the vault this week")} }
+                button { onclick: { let h = props.on_memoria; move |_| h.call(()) }, {tr(en, "Explorar a memória", "Explore the memory")} }
             }
         }
     }
@@ -262,18 +292,19 @@ struct Perf {
 }
 
 impl Perf {
-    fn linha(&self) -> String {
+    fn linha(&self, en: bool) -> String {
         let onde = if self.gpu {
-            "Desenho na placa de vídeo"
+            tr(en, "Desenho na placa de vídeo", "Drawing on the graphics card")
         } else if self.quer {
-            "Placa de vídeo indisponível, desenho no processador"
+            tr(en, "Placa de vídeo indisponível, desenho no processador", "Graphics card unavailable, drawing on the processor")
         } else {
-            "Desenho no processador"
+            tr(en, "Desenho no processador", "Drawing on the processor")
         };
         if self.fps == 0 {
-            format!("{onde} · parado")
+            format!("{onde} · {}", tr(en, "parado", "idle"))
         } else {
-            format!("{onde} · {} quadros/s · {:.1} ms", self.fps, self.ms).replace('.', ",")
+            let ms = format!("{:.1}", self.ms);
+            format!("{onde} · {} {} · {} ms", self.fps, tr(en, "quadros/s", "fps"), if en { ms } else { ms.replace('.', ",") })
         }
     }
 }
@@ -327,8 +358,20 @@ fn br_date(d: &str) -> String {
     }
 }
 
+/// Data como a pessoa lê: `15/10/2026`; em inglês fica `2026-10-15`, que não confunde dia e mês.
+fn data(en: bool, d: &str) -> String {
+    if en {
+        d.to_string()
+    } else {
+        br_date(d)
+    }
+}
+
 #[derive(Props, Clone, PartialEq)]
 pub struct MemoriaProps {
+    /// Textos em inglês.
+    #[props(default)]
+    pub en: bool,
     /// Grafo no formato do snapshot (`t`, `f`, `n`, `e`). Sem valor, usa o snapshot embutido.
     #[props(default)]
     pub vault: Option<String>,
@@ -347,6 +390,9 @@ pub struct MemoriaProps {
 
 #[component]
 pub fn Memoria(props: MemoriaProps) -> Element {
+    let en = props.en;
+    // sem notas lidas nesta conversa o botão "Lidas agora" não teria o que mostrar
+    let tem_lidas = !props.lidas.is_empty();
     let mut filt = use_signal(|| [true, true, true, true, true, true, false]);
     let mut q = use_signal(String::new);
     let mut lidas_on = use_signal(|| false);
@@ -461,16 +507,17 @@ pub fn Memoria(props: MemoriaProps) -> Element {
                 label { class: "search",
                     span { dangerous_inner_html: I_SEARCH }
                     input {
-                        placeholder: "Buscar notas, tags ou pastas",
+                        placeholder: tr(en, "Buscar notas, tags ou pastas", "Search notes, tags or folders"),
                         value: "{q}",
                         oninput: move |e| { q.set(e.value()); send(json!({"k":"q","v":e.value()})); },
                     }
                 }
-                for (i, (_, nome, cor)) in TIPOS.iter().enumerate().filter(|(i, _)| tem(*i)) {
+                for (i, (_, _, cor)) in TIPOS.iter().enumerate().filter(|(i, _)| tem(*i)) {
                     button {
                         key: "{i}",
                         class: if filt.read()[i] { "flt" } else { "flt off" },
                         style: "--c:{cor}",
+                        aria_pressed: "{filt.read()[i]}",
                         onclick: move |_| {
                             let mut f = *filt.read();
                             f[i] = !f[i];
@@ -478,31 +525,34 @@ pub fn Memoria(props: MemoriaProps) -> Element {
                             solo.set(None);
                             send(json!({"k":"filt","v":f}));
                         },
-                        i { class: "d" } "{nome}"
+                        i { class: "d" } {tipo_plural(en, i)}
                         span { class: "n", "{st.types[i]}" }
                     }
                 }
                 if let Some((t, antes)) = solo_now {
                     button {
                         class: "flt solo",
-                        title: "Voltar aos filtros de antes",
+                        title: tr(en, "Voltar aos filtros de antes", "Back to the previous filters"),
                         onclick: move |_| {
                             solo.set(None);
                             filt.set(antes);
                             send(json!({"k":"filt","v":antes}));
                             send(json!({"k":"fit"}));
                         },
-                        {format!("Só {}", TIPOS[t].1)}
+                        {format!("{} {}", tr(en, "Só", "Only"), tipo_plural(en, t))}
                         span { dangerous_inner_html: I_X }
                     }
                 }
-                button {
-                    class: if *lidas_on.read() { "flt on-read" } else { "flt" },
-                    onclick: move |_| { let v = !*lidas_on.read(); lidas_on.set(v); send(json!({"k":"read","v":v})); },
-                    span { dangerous_inner_html: I_EYE } "Lidas agora"
+                if tem_lidas {
+                    button {
+                        class: if *lidas_on.read() { "flt on-read" } else { "flt" },
+                        aria_pressed: "{lidas_on}",
+                        onclick: move |_| { let v = !*lidas_on.read(); lidas_on.set(v); send(json!({"k":"read","v":v})); },
+                        span { dangerous_inner_html: I_EYE } {tr(en, "Lidas agora", "Read now")}
+                    }
                 }
                 span { class: "count",
-                    "{st.shown} de {st.total} notas · {st.links} links"
+                    "{st.shown} " {tr(en, "de", "of")} " {st.total} " {tr(en, "notas", "notes")} " · {st.links} links"
                     if !props.nota_sync.is_empty() { " · {props.nota_sync}" }
                 }
             }
@@ -511,68 +561,68 @@ pub fn Memoria(props: MemoriaProps) -> Element {
                 // F17.02: brilho dos nós somado por cima do grafo; some sozinho sem WebGPU ou com o brilho desligado
                 canvas { class: "brilho", aria_hidden: "true" }
                 div { class: "legend",
-                    for (i, (_, nome, cor)) in TIPOS.iter().enumerate().filter(|(i, _)| tem(*i)) {
+                    for (i, (_, _, cor)) in TIPOS.iter().enumerate().filter(|(i, _)| tem(*i)) {
                         button {
                             key: "{i}",
                             class: match solo_now { Some((t, _)) if t == i => "lg on", _ if !filt.read()[i] => "lg off", _ => "lg" },
                             style: "--c:{cor}",
-                            title: if matches!(solo_now, Some((t, _)) if t == i) { "Voltar aos filtros de antes".to_string() } else { format!("Mostrar só {nome}") },
+                            title: if matches!(solo_now, Some((t, _)) if t == i) { tr(en, "Voltar aos filtros de antes", "Back to the previous filters").to_string() } else { format!("{} {}", tr(en, "Mostrar só", "Show only"), tipo_plural(en, i)) },
                             onclick: move |_| isolar(i),
-                            i {} {["Projeto", "Área", "Conceito", "Pesquisa", "Recurso", "Conversa com IA", "Relatório"][i]}
+                            i {} {tipo_um(en, i)}
                         }
                     }
                 }
                 if ajustes() {
                     div { class: "forcas",
-                        div { class: "fh", b { "Forças" } button { onclick: move |_| { forcas.set([0.5; 4]); send(json!({"k":"forceReset"})); }, "Restaurar" } }
-                        for (i, nome, dica) in [(0usize, "Força central", "Puxa as notas para o centro"), (1, "Força de repulsão", "Afasta as notas umas das outras"), (2, "Força dos links", "Puxa as notas ligadas"), (3, "Distância dos links", "Tamanho ideal de cada link")] {
+                        div { class: "fh", b { {tr(en, "Forças", "Forces")} } button { onclick: move |_| { forcas.set([0.5; 4]); send(json!({"k":"forceReset"})); }, {tr(en, "Restaurar", "Reset")} } }
+                        for (i, nome, dica) in [(0usize, tr(en, "Força central", "Center force"), tr(en, "Puxa as notas para o centro", "Pulls notes to the center")), (1, tr(en, "Força de repulsão", "Repel force"), tr(en, "Afasta as notas umas das outras", "Pushes notes apart")), (2, tr(en, "Força dos links", "Link force"), tr(en, "Puxa as notas ligadas", "Pulls linked notes")), (3, tr(en, "Distância dos links", "Link distance"), tr(en, "Tamanho ideal de cada link", "Ideal length of each link"))] {
                             label { key: "{i}",
                                 span { "{nome}" } small { "{dica}" }
                                 input { r#type: "range", min: "0", max: "1", step: "0.01", value: "{forcas.read()[i]}",
                                     oninput: move |e| { let v = e.value().parse::<f32>().unwrap_or(0.5); forcas.write()[i] = v; let eixo = ["c", "r", "l", "d"][i]; send(json!({"k":"force","i":eixo,"v":v})); } }
                             }
                         }
-                        p { "Arraste uma nota: as vizinhas vão junto." }
+                        p { {tr(en, "Arraste uma nota: as vizinhas vão junto.", "Drag a note: its neighbors follow.")} }
                         div { class: "gpu",
                             button {
                                 class: if perf.read().quer { "flt" } else { "flt off" },
                                 onclick: move |_| { let v = !perf.read().quer; perf.write().quer = v; send(json!({"k":"gpu","v":v})); },
-                                "Usar a placa de vídeo"
+                                {tr(en, "Usar a placa de vídeo", "Use the graphics card")}
                             }
-                            small { {perf.read().linha()} }
+                            small { {perf.read().linha(en)} }
                         }
                     }
                 }
                 div { class: "zoom",
-                    button { class: if ajustes() { "ic on" } else { "ic" }, aria_label: "Ajustes do grafo", onclick: move |_| { let v = !ajustes(); ajustes.set(v); send(json!({"k":"perf","v":v})); }, span { dangerous_inner_html: I_GEAR } }
-                    button { class: "ic", aria_label: "Aproximar", onclick: move |_| send(json!({"k":"zoom","v":1.25})), span { dangerous_inner_html: I_PLUS } }
-                    button { class: "ic", aria_label: "Afastar", onclick: move |_| send(json!({"k":"zoom","v":0.8})), span { dangerous_inner_html: I_MINUS } }
-                    button { class: "ic", aria_label: "Enquadrar", onclick: move |_| send(json!({"k":"fit"})), span { dangerous_inner_html: I_FIT } }
+                    button { class: if ajustes() { "ic on" } else { "ic" }, aria_label: tr(en, "Ajustes do grafo", "Graph settings"), onclick: move |_| { let v = !ajustes(); ajustes.set(v); send(json!({"k":"perf","v":v})); }, span { dangerous_inner_html: I_GEAR } }
+                    button { class: "ic", aria_label: tr(en, "Aproximar", "Zoom in"), onclick: move |_| send(json!({"k":"zoom","v":1.25})), span { dangerous_inner_html: I_PLUS } }
+                    button { class: "ic", aria_label: tr(en, "Afastar", "Zoom out"), onclick: move |_| send(json!({"k":"zoom","v":0.8})), span { dangerous_inner_html: I_MINUS } }
+                    button { class: "ic", aria_label: tr(en, "Enquadrar", "Fit"), onclick: move |_| send(json!({"k":"fit"})), span { dangerous_inner_html: I_FIT } }
                 }
                 if let Some(n) = cur {
                     div { class: "det",
                         div { class: "tp", style: "--c:{TIPOS[n.tipo.min(6)].2}",
-                            i {} "{n.tipo_nome()}"
-                            button { aria_label: "Fechar", onclick: move |_| send(json!({"k":"select","v":-1})), span { dangerous_inner_html: I_X } }
+                            i {} {tipo_um(en, n.tipo)}
+                            button { aria_label: tr(en, "Fechar", "Close"), onclick: move |_| send(json!({"k":"select","v":-1})), span { dangerous_inner_html: I_X } }
                         }
                         h2 { "{n.label}" }
                         dl {
-                            dt { "Pasta" } dd { "{n.folder}" }
-                            if !n.date.is_empty() { dt { "Data" } dd { "{br_date(&n.date)}" } }
+                            dt { {tr(en, "Pasta", "Folder")} } dd { "{n.folder}" }
+                            if !n.date.is_empty() { dt { {tr(en, "Data", "Date")} } dd { "{data(en, &n.date)}" } }
                             if !n.status.is_empty() { dt { "Status" } dd { "{n.status}" } }
                             if !n.tags.is_empty() { dt { "Tags" } dd { "{n.tags}" } }
-                            dt { "Conexões" } dd { "{n.deg}" }
+                            dt { {tr(en, "Conexões", "Connections")} } dd { "{n.deg}" }
                         }
                         div { class: "acts",
                             if let Some(p) = note_path(&n) {
-                                button { class: "btn ghost", onclick: { let h = props.on_abrir_nota; move |_| h.call(p.clone()) }, "Abrir nota" }
+                                button { class: "btn ghost", onclick: { let h = props.on_abrir_nota; move |_| h.call(p.clone()) }, {tr(en, "Abrir nota", "Open note")} }
                             }
                             button { class: "btn ghost", onclick: move |_| send(json!({"k":"local"})),
-                                {match n.local { 0 => "Grafo local", 1 => "Local · 1 nível", _ => "Local · 2 níveis" }}
+                                {match n.local { 0 => tr(en, "Grafo local", "Local graph"), 1 => tr(en, "Local · 1 nível", "Local · 1 level"), _ => tr(en, "Local · 2 níveis", "Local · 2 levels") }}
                             }
                         }
                         if !n.nb.is_empty() {
-                            h3 { "Ligadas" }
+                            h3 { {tr(en, "Ligadas", "Linked")} }
                             div { class: "nbs",
                                 for (j, nome, tipo) in n.nb.clone() {
                                     button { key: "{j}", style: "--c:{TIPOS[tipo.min(6)].2}", onclick: move |_| send(json!({"k":"select","v":j})), i {} span { "{nome}" } }
@@ -589,13 +639,13 @@ pub fn Memoria(props: MemoriaProps) -> Element {
                     if st.dates > 1 {
                         button {
                             class: if playing() { "ic play on" } else { "ic play" },
-                            aria_label: if playing() { "Pausar" } else { "Ver o vault crescer" },
-                            title: if playing() { "Pausar" } else { "Ver o vault crescer" },
+                            aria_label: if playing() { tr(en, "Pausar", "Pause") } else { tr(en, "Ver o vault crescer", "Watch the vault grow") },
+                            title: if playing() { tr(en, "Pausar", "Pause") } else { tr(en, "Ver o vault crescer", "Watch the vault grow") },
                             onclick: move |_| { let v = !playing(); playing.set(v); send(json!({"k":"play","v":v})); },
                             span { dangerous_inner_html: if playing() { I_PAUSE } else { I_PLAY } }
                         }
                     }
-                    span { "{br_date(&st.first)}" }
+                    span { "{data(en, &st.first)}" }
                     div { class: "track",
                         if !barras.is_empty() {
                             div { class: "hist", aria_hidden: "true",
@@ -613,7 +663,7 @@ pub fn Memoria(props: MemoriaProps) -> Element {
                             min: "0",
                             max: "{st.dates.saturating_sub(1)}",
                             value: "{cut}",
-                            aria_label: "Data do grafo",
+                            aria_label: tr(en, "Data do grafo", "Graph date"),
                             oninput: move |e| {
                                 let v: u64 = e.value().parse().unwrap_or(0);
                                 cut.set(v);
@@ -623,8 +673,8 @@ pub fn Memoria(props: MemoriaProps) -> Element {
                         }
                     }
                     span { class: "ate",
-                        "até {br_date(&st.date)}"
-                        if st.fresh > 0 { b { " · +{st.fresh} neste dia" } }
+                        {tr(en, "até", "until")} " {data(en, &st.date)}"
+                        if st.fresh > 0 { b { " · +{st.fresh} " {tr(en, "neste dia", "that day")} } }
                     }
                 }
             }
@@ -644,22 +694,17 @@ fn note_path(n: &Viz) -> Option<String> {
     Some(if n.folder.is_empty() { format!("{}.md", n.label) } else { format!("{}/{}.md", n.folder, n.label) })
 }
 
-impl Viz {
-    fn tipo_nome(&self) -> &'static str {
-        ["Projeto", "Área", "Conceito", "Pesquisa", "Recurso", "Conversa com IA", "Relatório"][self.tipo.min(6)]
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn saudacao_por_hora() {
-        assert_eq!(greet(3), "Boa noite");
-        assert_eq!(greet(9), "Bom dia");
-        assert_eq!(greet(15), "Boa tarde");
-        assert_eq!(greet(21), "Boa noite");
+        assert_eq!(greet(3, false), "Boa noite");
+        assert_eq!(greet(9, false), "Bom dia");
+        assert_eq!(greet(15, false), "Boa tarde");
+        assert_eq!(greet(21, false), "Boa noite");
+        assert_eq!(greet(9, true), "Good morning");
     }
 
     #[test]

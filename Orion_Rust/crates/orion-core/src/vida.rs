@@ -17,7 +17,6 @@ use regex::Regex;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::{Arc, LazyLock};
 use unicode_normalization::UnicodeNormalization;
 
@@ -129,12 +128,7 @@ pub fn extrair_preco(texto: &str) -> Option<i64> {
 }
 
 /// "alvo" quando cruza o preço-alvo para baixo; "minima" quando fica abaixo de tudo o que já foi visto (com
-/// pelo menos 3 leituras antes, para não avisar à toa no começo); "queda" quando cai 5% ou mais desde a última.
-pub fn avaliar_preco(last: Option<i64>, novo: i64, alvo: Option<i64>) -> Option<&'static str> {
-    avaliar_preco_historico(last, None, 0, novo, alvo)
-}
-
-/// Como `avaliar_preco`, sabendo o menor preço já visto e quantas leituras houve (F23.04).
+/// pelo menos 3 leituras antes, para não avisar à toa no começo); "queda" quando cai 5% ou mais desde a última (F23.04).
 pub fn avaliar_preco_historico(last: Option<i64>, minimo: Option<i64>, leituras: usize, novo: i64, alvo: Option<i64>) -> Option<&'static str> {
     if let Some(a) = alvo {
         if novo <= a && last.is_none_or(|l| l > a) {
@@ -214,13 +208,16 @@ impl Financas {
         Ok(json!({"id": rid, "cents": cents, "category": category, "description": description}))
     }
 
-    /// Total de gastos por mês nos últimos `meses` meses com gasto (base da simulação).
+    /// Total de gastos por mês nos últimos `meses` meses com gasto (base da simulação). O mês corrente,
+    /// ainda incompleto, só entra se for o único.
     pub fn historico_mensal(&self, meses: i64) -> R<Vec<i64>> {
         let rows = self.memory.query(
             "SELECT strftime('%Y-%m', ts, 'unixepoch', 'localtime') AS mes, SUM(cents) AS total FROM transactions GROUP BY mes ORDER BY mes DESC LIMIT ?",
-            &[&meses.max(1)],
+            &[&meses.max(1).saturating_add(1)],
         )?;
-        Ok(rows.iter().map(|r| i(r, "total")).collect())
+        let corrente = crate::util::local(self.memory.now()).format("%Y-%m").to_string();
+        let inteiros: Vec<i64> = rows.iter().filter(|r| s(r, "mes") != corrente).take(meses.max(1) as usize).map(|r| i(r, "total")).collect();
+        Ok(if inteiros.is_empty() { rows.iter().take(1).map(|r| i(r, "total")).collect() } else { inteiros })
     }
 
     /// Desfazer de captura (até 10 minutos, como os outros itens da captura).
@@ -265,6 +262,7 @@ impl Financas {
         Ok(json!({"id": rid, "description": descricao, "cents": cents, "due": due.to_string()}))
     }
 
+    /// Marca como paga e lança o gasto. Boleto sem valor (a linha digitável pode vir zerada) só é marcado.
     pub fn pagar_conta(&self, rid: i64) -> R<Value> {
         let rows = self.memory.query("SELECT * FROM bills WHERE id=?", &[&rid])?;
         let Some(conta) = rows.first() else { return erro("conta não encontrada") };
@@ -272,7 +270,9 @@ impl Financas {
             return erro("conta já paga");
         }
         self.memory.tx(|c| Ok(c.execute("UPDATE bills SET paid=1 WHERE id=?", [rid]).map(|_| ())?))?;
-        self.registrar_gasto(i(conta, "cents"), "contas", s(conta, "description"), "conta")?;
+        if i(conta, "cents") > 0 {
+            self.registrar_gasto(i(conta, "cents"), "contas", s(conta, "description"), "conta")?;
+        }
         Ok(json!({"id": rid, "paga": true}))
     }
 
@@ -527,18 +527,10 @@ pub fn montar_diario(dia: NaiveDate, commits: &[String], gastos_cents: i64, por_
 pub fn commits_do_dia(repos: &[PathBuf], dia: NaiveDate) -> Vec<String> {
     let mut saida = vec![];
     for repo in repos {
-        let mut cmd = Command::new("git");
-        cmd.arg("-C").arg(repo).args(["log", &format!("--since={dia} 00:00"), &format!("--until={dia} 23:59:59"), "--format=%s"]);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: sem janela de console piscando
-        }
-        let Ok(o) = cmd.output() else { continue };
-        if o.status.success() {
-            let nome = repo.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            saida.extend(String::from_utf8_lossy(&o.stdout).lines().filter(|l| !l.is_empty()).map(|l| format!("{nome}: {l}")));
-        }
+        let desde = [format!("--since={dia} 00:00"), format!("--until={dia} 23:59:59")];
+        let Ok(o) = crate::git_seguro::ler(repo, &["log", &desde[0], &desde[1], "--format=%s"]) else { continue };
+        let nome = repo.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        saida.extend(String::from_utf8_lossy(&o).lines().filter(|l| !l.is_empty()).map(|l| format!("{nome}: {l}")));
     }
     saida
 }
@@ -871,40 +863,6 @@ pub async fn sonho_do_dia(fatos: &[String], gateway: Option<&Arc<dyn Completer>>
     Some(r.chars().take(300).collect())
 }
 
-/// (duração em s, energia RMS 0..1) de um WAV PCM 16 bits. Outro formato: `None`.
-pub fn medir_wav(dados: &[u8]) -> Option<(f64, f64)> {
-    if dados.len() < 44 || &dados[0..4] != b"RIFF" || &dados[8..12] != b"WAVE" {
-        return None;
-    }
-    let (mut pos, mut taxa, mut bits, mut canais, mut audio) = (12usize, 0u32, 0u16, 1u16, None);
-    while pos + 8 <= dados.len() {
-        let id = &dados[pos..pos + 4];
-        let tam = u32::from_le_bytes(dados[pos + 4..pos + 8].try_into().ok()?) as usize;
-        let corpo = dados.get(pos + 8..(pos + 8 + tam).min(dados.len()))?;
-        if id == b"fmt " && corpo.len() >= 16 {
-            canais = u16::from_le_bytes(corpo[2..4].try_into().ok()?);
-            taxa = u32::from_le_bytes(corpo[4..8].try_into().ok()?);
-            bits = u16::from_le_bytes(corpo[14..16].try_into().ok()?);
-        } else if id == b"data" {
-            audio = Some(corpo);
-        }
-        pos += 8 + tam + (tam & 1);
-    }
-    if bits != 16 {
-        return None;
-    }
-    let audio = audio?;
-    let quadros = audio.len() / (2 * canais.max(1) as usize);
-    let duracao = quadros as f64 / taxa.max(1) as f64;
-    let amostras: Vec<i16> = audio.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
-    if amostras.is_empty() {
-        return Some((duracao, 0.0));
-    }
-    let soma: f64 = amostras.iter().map(|a| (*a as f64) * (*a as f64)).sum();
-    let rms = (soma / amostras.len() as f64).sqrt() / 32768.0;
-    Some((duracao, (rms * 10000.0).round() / 10000.0))
-}
-
 // ── E10.1: revisão guiada (uma conversa por passo; nada é agendado sem você) ──
 pub const PASSOS_REVISAO: [&str; 5] = [
     "1. Estas são as tarefas abertas. Quais continuam? (responda 'ok' ou diga o que tirar)",
@@ -1173,5 +1131,30 @@ mod tests {
         let b = parse_linha_digitavel(&linha).unwrap();
         assert_eq!(b["due"], json!("2025-02-22"));
         assert_eq!(b["cents"], json!(12345));
+    }
+
+    /// O mês que ainda corre não é um mês inteiro: no dia 2 ele diria que você quase não gasta.
+    #[test]
+    fn historico_da_simulacao_deixa_o_mes_corrente_de_fora() {
+        let st = Arc::new(Store::open(":memory:").unwrap());
+        let f = Financas::new(st.clone());
+        let lanca = |quando: f64, cents: i64| {
+            st.tx(|c| Ok(c.execute("INSERT INTO transactions(ts, cents, category, description, source) VALUES (?,?,'outros','x','chat')", orion_store::rusqlite::params![quando, cents])?)).unwrap();
+        };
+        let agora = st.now();
+        lanca(agora, 500);
+        assert_eq!(f.historico_mensal(12).unwrap(), vec![500], "só há o mês corrente: vale ele");
+        let mes = chrono::Datelike::with_day(&crate::util::local(agora).date_naive(), 1).unwrap();
+        lanca(ts_inicio_do_dia(mes - Dur::days(3)), 300_000);
+        assert_eq!(f.historico_mensal(12).unwrap(), vec![300_000]);
+    }
+
+    /// Boleto sem valor na linha digitável: pagar marca como paga, sem erro e sem lançar gasto.
+    #[test]
+    fn pagar_conta_sem_valor() {
+        let f = Financas::new(Arc::new(Store::open(":memory:").unwrap()));
+        let id = f.cadastrar_conta("luz", 0, NaiveDate::from_ymd_opt(2026, 12, 28).unwrap(), "", "").unwrap()["id"].as_i64().unwrap();
+        assert_eq!(f.pagar_conta(id).unwrap()["paga"], true);
+        assert!(f.contas_abertas().unwrap().is_empty() && f.historico_mensal(1).unwrap().is_empty());
     }
 }

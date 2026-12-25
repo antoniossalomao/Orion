@@ -60,6 +60,17 @@ impl Link {
         if let Some(b) = &self.bridge {
             return (b.action)(name, arg);
         }
+        if self.preview && name == "plug.set" {
+            return Ok(json!({"values":{"plug.lista":[{"id":"contador","title":"Contador de palavras 1.0.0","desc":"Desligado; ligue para revisar as permissões. Conta palavras das suas notas.","on":false}]},"review":{
+                "title":"Permissões de Contador de palavras","note":"Versão 1.0.0, licença MIT. Marque só o que quer conceder. Vale até você desligar ou fechar o Orion, e só para este pacote exato.",
+                "then":"plug.grant","id":"contador","digest":"exemplo","ok":"Conceder e ligar",
+                "permissions":[
+                    {"key":"wasm:conta","title":"Rodar o módulo conta","desc":"Conta as palavras de uma nota. Roda isolado, sem internet e sem disco. Classe leitura: roda direto no chat."},
+                    {"key":"wasm-read:conta","title":"conta: ler arquivos","desc":"Só leitura, só na pasta que você indicar. Segredos e pastas bloqueadas ficam de fora. O que ele devolve vai ao modelo."}
+                ],
+                "fields":[{"key":"wasm-read:conta","needs":"wasm-read:conta","label":"Pasta que conta pode ler","placeholder":"C:\\Users\\você\\Documentos\\Notas"}]
+            }}));
+        }
         if self.preview {
             return Ok(json!("Pronto (exemplo)"));
         }

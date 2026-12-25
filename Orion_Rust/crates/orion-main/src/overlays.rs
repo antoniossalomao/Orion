@@ -2,7 +2,7 @@
 //! inferior direito) e a luz da câmera (canto superior direito, F18.06). Os componentes da voz e do painel
 //! são do `orion-island`; aqui só se pergunta ao principal o que mostrar.
 //!
-//! Protocolo (fase 2 do núcleo): `overlay_estado` → `{"voice":null|{status,reply,transcript,level},
+//! Protocolo (fase 2 do núcleo): `overlay_estado` → `{"voice":null|{status,reply,transcript,level},"mic":null|{status,level},
 //! "camera":null|{frame:{…},gesture:null|"OPEN PALM",error:null|"…"},"camera_light":{on,allowed,video}}`;
 //! avisos sem resposta: `voz_parar`, `camera_fechar`, `camera_cortar` e `visao_instalar`. O formato do quadro
 //! está em `orion_island::model::Frame::from_json`.
@@ -72,6 +72,32 @@ fn light_text(l: &Light, en: bool) -> &'static str {
         (true, true) => "Camera on",
         (false, true) => "Camera on for a photo",
     }
+}
+
+/// Ditado em andamento no núcleo, para o botão de microfone.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Dictation {
+    /// `starting`, `recording`, `transcribing`, `done`, `stopped`, `error` ou vazio (nenhum ditado).
+    pub status: String,
+    /// Volume do microfone, de 0 a 1.
+    pub level: f64,
+}
+
+pub static DICTATION: GlobalSignal<Dictation> = Signal::global(Dictation::default);
+
+fn parse_dictation(v: &Value) -> Dictation {
+    let status = v["mic"]["status"].as_str().unwrap_or("").to_string();
+    let level = if status == "recording" { v["mic"]["level"].as_f64().unwrap_or(0.0).clamp(0.0, 1.0) } else { 0.0 };
+    // duas casas bastam para o anel e evitam redesenhar por ruído
+    Dictation { status, level: (level * 100.0).round() / 100.0 }
+}
+
+/// Volume do ditado em `--mic` (0 a 1), que os botões de microfone ligados usam no anel. Fica à parte para
+/// que cada leitura mude só esta linha, não o compositor.
+#[component]
+pub fn MicLevel() -> Element {
+    let level = DICTATION.read().level;
+    rsx! { style { ":root{{--mic:{level}}}" } }
 }
 
 /// Reunião (F20.06), de `overlay_estado.reuniao` (`GET /reunioes`): sugestão de gravar, gravação em
@@ -162,7 +188,12 @@ pub fn Overlays(link: Link, en: bool) -> Element {
                                 voice.set(nv);
                             }
                             let nl = parse_light(&v);
-                            let fast = nc.is_some() || nl.is_some();
+                            let nd = parse_dictation(&v);
+                            // o nível só parece vivo com leitura rápida
+                            let fast = nc.is_some() || nl.is_some() || voice.peek().is_some() || matches!(nd.status.as_str(), "starting" | "recording" | "transcribing");
+                            if *DICTATION.peek() != nd {
+                                *DICTATION.write() = nd;
+                            }
                             if *cam.peek() != nc {
                                 cam.set(nc);
                             }
@@ -199,6 +230,7 @@ pub fn Overlays(link: Link, en: bool) -> Element {
     };
     let tr = move |pt: &'static str, e: &'static str| if en { e } else { pt };
     rsx! {
+        MicLevel {}
         if let Some(r) = reuniao() {
             if let Some((seg, sistema)) = r.gravando {
                 div { class: "ovl-rec", role: "status", aria_live: "polite",
@@ -258,7 +290,7 @@ pub fn Overlays(link: Link, en: bool) -> Element {
                 i { aria_hidden: "true" }
                 span { "{light_text(&l, en)}" }
                 button { title: if en { "Turn the camera off everywhere in Orion" } else { "Desliga a câmera em todo o Orion" },
-                    onclick: move |_| { light.set(None); l4.notify("camera_cortar", Value::Null) },
+                    onclick: move |_| { light.set(None); crate::lista::tell(&l4, "camera_cortar", Value::Null) },
                     if en { "Cut" } else { "Cortar" } }
             }
         }
@@ -269,7 +301,7 @@ pub fn Overlays(link: Link, en: bool) -> Element {
             div { class: "ovl-cam",
                 CameraPanel { frame: c.frame, error: c.error, gesture: c.gesture, en,
                     on_close: move |_| l2.notify("camera_fechar", Value::Null),
-                    on_install: { let l = l3.clone(); move |_| l.notify("visao_instalar", Value::Null) } }
+                    on_install: { let l = l3.clone(); move |_| crate::lista::tell(&l, "visao_instalar", Value::Null) } }
             }
         }
     }
@@ -290,6 +322,13 @@ mod tests {
         assert_eq!(g.gravando, Some((75.4, true)));
         assert_eq!(tempo(75.4), "01:15");
         assert_eq!(tempo(3725.0), "1:02:05");
+    }
+
+    #[test]
+    fn ditado_traz_estado_e_volume() {
+        assert_eq!(parse_dictation(&json!({"mic":null})), Dictation::default());
+        assert_eq!(parse_dictation(&json!({"mic":{"status":"recording","level":0.4567}})), Dictation { status: "recording".into(), level: 0.46 });
+        assert_eq!(parse_dictation(&json!({"mic":{"status":"done","level":0.9}})).level, 0.0, "sem gravação, sem anel");
     }
 
     #[test]

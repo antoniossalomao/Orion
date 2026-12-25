@@ -310,7 +310,6 @@ pub fn mensagem_http(status: u16, corpo: &str, caminho: &str) -> String {
 }
 
 impl Api {
-    pub fn is_native(&self) -> bool { self.local.is_some() }
     pub async fn reconfigure(&self) -> Result<Value,String> {
         self.local.as_ref().ok_or("Reinicie o servidor para aplicar os recursos salvos.")?.reconfigure(self.bearer.clone()).await
     }

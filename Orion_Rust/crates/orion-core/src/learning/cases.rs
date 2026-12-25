@@ -147,9 +147,31 @@ pub struct Sinais {
     pub correcoes: usize,
 }
 
+impl Sinais {
+    /// Respostas desaprovadas, refeitas ou corrigidas.
+    pub fn ruins(&self) -> usize {
+        self.negativos + self.refeitas + self.correcoes
+    }
+}
+
 pub struct Colheita {
     pub casos: Vec<Case>,
     pub sinais: Sinais,
+}
+
+/// Quantos casos de cada família.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PorFamilia {
+    pub rota: usize,
+    pub memoria: usize,
+}
+
+impl Colheita {
+    pub fn por_familia(&self) -> PorFamilia {
+        let rota = self.casos.iter().filter(|c| c.familia == Familia::Rota).count();
+        PorFamilia { rota, memoria: self.casos.len() - rota }
+    }
 }
 
 static FORCADA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*#(pesado|rapido)\b").unwrap());

@@ -95,7 +95,7 @@ pub enum Category {
     Cleanup,
     Dependencies,
     Tools,
-    /// Reservada à automelhoria de inteligência (tarefa separada), que registra [`Evidence::Evaluation`].
+    /// Da automelhoria de inteligência (F26.05), que registra [`Evidence::Evaluation`].
     Intelligence,
 }
 
@@ -421,7 +421,7 @@ impl Evidence {
             },
             Evidence::Metric { name, p95_ms, limit_ms, count, .. } => format!("{name} lento{onde}: p95 de {:.0} ms com limite de {:.0} ms ({count} medições)", p95_ms, limit_ms),
             Evidence::MissingTool { name, .. } => format!("Ferramenta que faltou: {name} (pedida {occurrences}× em {} conversas)", agg.sessions.len().max(1)),
-            Evidence::Evaluation { name, value, reference, samples, .. } => format!("{name} piorou: {value:.3} contra {reference:.3} de referência ({samples} amostras)"),
+            Evidence::Evaluation { name, value, reference, samples, .. } => format!("{name}: {value:.3} contra {reference:.3} de referência ({samples} amostras)"),
         };
         crate::util::cortar(&t, 220).replace("\n…[truncado]", "…")
     }

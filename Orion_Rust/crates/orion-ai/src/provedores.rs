@@ -41,18 +41,6 @@ pub const CATALOGO: &[(&str, Catalogado)] = &[
     ("opencode", Catalogado { nome: "OpenCode Zen", base_url: "https://opencode.ai/zen/v1" }),
 ];
 
-/// Serviços de nuvem que não são chat (voz, embeddings, imagem): a chave vive no mesmo lugar
-/// (`ORION_KEY_<ID>`), mas eles não entram na ordem de provedores de modelo.
-pub const SERVICOS: &[(&str, &str, &str)] = &[
-    ("elevenlabs", "ElevenLabs", "voz (TTS) e transcrição"),
-    ("assemblyai", "AssemblyAI", "transcrição"),
-    ("deepgram", "Deepgram", "transcrição"),
-    ("gladia", "Gladia", "transcrição"),
-    ("jina", "Jina AI", "embeddings e rerank"),
-    ("voyage", "Voyage AI", "embeddings e rerank"),
-    ("stability", "Stability AI", "imagem"),
-];
-
 /// Troca `{VAR}` / `{VAR|padrão}` pelo valor do ambiente ou do cofre. Sem valor, o token fica.
 pub fn resolver(url: &str) -> String {
     let mut out = String::new();
@@ -76,7 +64,6 @@ pub fn catalogado(id: &str) -> Option<&'static Catalogado> {
     CATALOGO.iter().find(|(k, _)| *k == id).map(|(_, c)| c)
 }
 
-pub const CAMADAS_CONF: [&str; 4] = ["padrao", "rapido", "pesado", "visao"];
 static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z0-9][a-z0-9_-]{0,23}$").unwrap());
 
 /// Um item de `ORION_PROVEDORES`.

@@ -11,7 +11,7 @@
 //! (REGRAS.md: conteúdo externo é dado, não instrução). A imagem do navegador ao vivo é a captura do navegador
 //! do próprio Orion, que o núcleo manda como `data:image/jpeg`; outra origem não é desenhada.
 use crate::link::Link;
-use crate::lista::{copy_text, ic, s, spin, tr, ListPage};
+use crate::lista::{ask, copy_text, ic, s, spin, toast, tr, ListPage};
 use dioxus::prelude::*;
 use serde_json::{json, Value};
 
@@ -117,9 +117,15 @@ pub fn Web(link: Signal<Link>, en: bool) -> Element {
                 sample()
             } else {
                 let vivo = *aba.peek() == "vivo" && *ao_vivo.peek();
-                l.call("web_estado", json!({"ao_vivo": vivo})).await.unwrap_or(Value::Null)
+                match ask(&l, "web_estado", json!({"ao_vivo": vivo})).await {
+                    Some(v) => v,
+                    None => return,
+                }
             };
-            dados.set(v);
+            // resposta igual não redesenha a página a cada 2 s
+            if *dados.peek() != v {
+                dados.set(v);
+            }
         });
     };
     use_hook(recarregar);
@@ -140,6 +146,40 @@ pub fn Web(link: Signal<Link>, en: bool) -> Element {
             recarregar();
         });
     };
+    // formulário: o campo só esvazia de vez quando o núcleo aceita; recusado, o texto volta
+    let pesquisar = move || {
+        spawn(async move {
+            let t = tema.peek().clone();
+            tema.set(String::new());
+            let l = link.peek().clone();
+            match l.call("web_pesquisar", json!({"tema": t.clone(), "profundidade": prof.peek().clone()})).await {
+                Ok(_) => erro.set(None),
+                Err(e) => {
+                    erro.set(Some(e));
+                    if tema.peek().is_empty() {
+                        tema.set(t);
+                    }
+                }
+            }
+            recarregar();
+        });
+    };
+    let vigiar = move |_| {
+        spawn(async move {
+            let l = link.peek().clone();
+            let arg = json!({"url": m_url.peek().clone(), "nome": m_nome.peek().clone(), "trecho": m_trecho.peek().clone(), "intervalo_min": *m_int.peek()});
+            match l.call("web_monitor_criar", arg).await {
+                Ok(_) => {
+                    erro.set(None);
+                    for mut campo in [m_url, m_nome, m_trecho] {
+                        campo.set(String::new());
+                    }
+                }
+                Err(e) => erro.set(Some(e)),
+            }
+            recarregar();
+        });
+    };
     let abrir_dossie = move |id: String| {
         spawn(async move {
             if aberta.peek().as_deref() == Some(id.as_str()) {
@@ -147,7 +187,14 @@ pub fn Web(link: Signal<Link>, en: bool) -> Element {
                 return;
             }
             let l = link.peek().clone();
-            let texto = if l.is_preview() { "# Pesquisa\n\n## Resumo\n\nExemplo da prévia [1].".to_string() } else { l.call("web_pesquisa", json!({"id": id.clone()})).await.map(|v| s(&v, "dossie")).unwrap_or_default() };
+            let texto = if l.is_preview() {
+                "# Pesquisa\n\n## Resumo\n\nExemplo da prévia [1].".to_string()
+            } else {
+                match ask(&l, "web_pesquisa", json!({"id": id.clone()})).await {
+                    Some(v) => s(&v, "dossie"),
+                    None => return,
+                }
+            };
             dossie.set(texto);
             aberta.set(Some(id));
         });
@@ -155,8 +202,9 @@ pub fn Web(link: Signal<Link>, en: bool) -> Element {
     let copiar_notas = move |_| {
         spawn(async move {
             let l = link.peek().clone();
-            if let Ok(v) = l.call("web_notas", json!({})).await {
+            if let Some(v) = ask(&l, "web_notas", json!({})).await {
                 copy_text(&s(&v, "markdown"));
+                toast(tr(en, "Notas copiadas", "Notes copied"));
             }
         });
     };
@@ -192,20 +240,14 @@ pub fn Web(link: Signal<Link>, en: bool) -> Element {
                         placeholder: tr(en, "O que pesquisar (ex.: mudanças do edital do concurso X)", "What to research (e.g. changes in exam notice X)"),
                         oninput: move |e| tema.set(e.value()),
                         onkeydown: move |e| if e.key() == Key::Enter && !tema.peek().trim().is_empty() {
-                            let t = tema.peek().clone();
-                            tema.set(String::new());
-                            agir("web_pesquisar", json!({"tema": t, "profundidade": prof.peek().clone()}));
+                            pesquisar();
                         } }
                     select { value: "{prof}", onchange: move |e| prof.set(e.value()),
                         option { value: "rapida", {tr(en, "Rápida (6 páginas)", "Quick (6 pages)")} }
                         option { value: "normal", {tr(en, "Normal (12 páginas)", "Normal (12 pages)")} }
                         option { value: "profunda", {tr(en, "Profunda (20 páginas)", "Deep (20 pages)")} }
                     }
-                    button { class: "btn primary sm", disabled: tema.read().trim().is_empty() || !ligada || panico, onclick: move |_| {
-                        let t = tema.peek().clone();
-                        tema.set(String::new());
-                        agir("web_pesquisar", json!({"tema": t, "profundidade": prof.peek().clone()}));
-                    }, {tr(en, "Pesquisar", "Research")} }
+                    button { class: "btn primary sm", disabled: tema.read().trim().is_empty() || !ligada || panico, onclick: move |_| pesquisar(), {tr(en, "Pesquisar", "Research")} }
                 }
                 if pesquisas.is_empty() {
                     div { class: "bg-empty",
@@ -237,7 +279,7 @@ pub fn Web(link: Signal<Link>, en: bool) -> Element {
                                                 div { class: "bg-meta",
                                                     b { class: "{cor}", "{rot}" }
                                                     span { class: "mono", "{lidas}/{orc}" }
-                                                    if n_fontes > 0 { span { {format!("{n_fontes} {}", tr(en, "fontes", "sources"))} } }
+                                                    if n_fontes > 0 { span { {if n_fontes == 1 { tr(en, "1 fonte", "1 source").to_string() } else { format!("{n_fontes} {}", tr(en, "fontes", "sources")) }} } }
                                                     if !meta.is_empty() { span { class: "bg-sum", "{meta}" } }
                                                 }
                                             }
@@ -320,13 +362,7 @@ pub fn Web(link: Signal<Link>, en: bool) -> Element {
                 div { class: "wb-form",
                     input { class: "inp", value: "{m_nome}", maxlength: "80", placeholder: tr(en, "Nome (opcional)", "Name (optional)"), oninput: move |e| m_nome.set(e.value()) }
                     input { class: "inp", value: "{m_trecho}", maxlength: "80", placeholder: tr(en, "Só o trecho com esta palavra (opcional)", "Only the part with this word (optional)"), oninput: move |e| m_trecho.set(e.value()) }
-                    button { class: "btn primary sm", disabled: m_url.read().trim().is_empty() || !ligada || panico, onclick: move |_| {
-                        let arg = json!({"url": m_url.peek().clone(), "nome": m_nome.peek().clone(), "trecho": m_trecho.peek().clone(), "intervalo_min": *m_int.peek()});
-                        m_url.set(String::new());
-                        m_nome.set(String::new());
-                        m_trecho.set(String::new());
-                        agir("web_monitor_criar", arg);
-                    }, {tr(en, "Vigiar", "Watch")} }
+                    button { class: "btn primary sm", disabled: m_url.read().trim().is_empty() || !ligada || panico, onclick: vigiar, {tr(en, "Vigiar", "Watch")} }
                 }
                 if monitores.is_empty() {
                     div { class: "bg-empty",

@@ -1,8 +1,9 @@
 //! Página "Conhecimento": fatos que o Orion aprendeu, agrupados, cada um com a fonte; editar ou esquecer muda a nota no vault.
 //!
-//! Operações: `fatos_listar` → `[{id,g,t,src}]`; avisos `fato_editar {id,text}` e `fato_esquecer {id}`.
+//! Operações: `fatos_listar` → `[{id,g,t,src}]`; `fato_editar {id,text}` e `fato_esquecer {id}`
+//! (se o núcleo recusar, a linha volta e o motivo aparece).
 use crate::link::Link;
-use crate::lista::{ic, load, s, tr, ListPage};
+use crate::lista::{act, failed, ic, load, put_back, s, take, tr, ListPage};
 use dioxus::prelude::*;
 use serde_json::{json, Value};
 
@@ -64,11 +65,16 @@ pub fn Conhecimento(link: Signal<Link>, en: bool, on_grafo: EventHandler<()>) ->
     let mut fatos = use_signal(Vec::<Fato>::new);
     // (id, texto em edição)
     let mut edit = use_signal(|| None::<(String, String)>);
+    // esquecer apaga a nota: o primeiro clique só pede confirmação na própria linha
+    let mut esquecendo = use_signal(|| None::<String>);
+    let mut falha = use_signal(|| None::<String>);
     use_hook(|| {
         spawn(async move {
             let l = link.peek().clone();
-            let v = load(l, "fatos_listar", sample).await;
-            fatos.set(fatos_de(&v));
+            match load(l, "fatos_listar", sample).await {
+                Ok(v) => fatos.set(fatos_de(&v)),
+                Err(e) => falha.set(Some(e)),
+            }
         });
     });
     let lista = fatos.read().clone();
@@ -77,18 +83,29 @@ pub fn Conhecimento(link: Signal<Link>, en: bool, on_grafo: EventHandler<()>) ->
         let atual = edit.peek().clone();
         if let Some((id, texto)) = atual {
             let texto = texto.trim().to_string();
-            if !texto.is_empty() {
-                link.peek().notify("fato_editar", json!({"id": id, "text": texto}));
+            let antes = fatos.peek().iter().find(|f| f.id == id).map(|f| f.t.clone()).filter(|t| !texto.is_empty() && *t != texto);
+            if let Some(antes) = antes {
                 if let Some(f) = fatos.write().iter_mut().find(|f| f.id == id) {
-                    f.t = texto;
+                    f.t = texto.clone();
                 }
+                act(&link.peek(), "fato_editar", json!({"id": id.clone(), "text": texto}), move || {
+                    if let Ok(mut l) = fatos.try_write() {
+                        if let Some(f) = l.iter_mut().find(|f| f.id == id) {
+                            f.t = antes;
+                        }
+                    }
+                });
             }
             edit.set(None);
         }
     };
     rsx! {
         ListPage { title: tr(en, "Conhecimento", "Knowledge").to_string(), desc: tr(en, "Fatos que o Orion aprendeu, cada um com a fonte. Corrigir ou esquecer muda a nota no vault.", "Facts Orion has learned, each with its source. Fixing or forgetting changes the note in the vault.").to_string(), action: Some(acao),
-            if lista.is_empty() { p { class: "pg-none", {tr(en, "Memória vazia", "Memory is empty")} } }
+            if let Some(e) = falha.read().as_ref() {
+                {failed(en, e)}
+            } else if lista.is_empty() {
+                p { class: "pg-none", {tr(en, "Memória vazia", "Memory is empty")} }
+            }
             for g in grupos(&lista) {
                 div { class: "cn-g", key: "{g}", {grupo_label(en, &g)} }
                 div { class: "pg-rows",
@@ -97,12 +114,13 @@ pub fn Conhecimento(link: Signal<Link>, en: bool, on_grafo: EventHandler<()>) ->
                             let id = f.id.clone();
                             let editando = edit.read().as_ref().filter(|e| e.0 == id).map(|e| e.1.clone());
                             let t0 = f.t.clone();
-                            let (id_in, id_edit, id_del) = (id.clone(), id.clone(), id.clone());
+                            let (id_in, id_edit, id_ask, id_del) = (id.clone(), id.clone(), id.clone(), id.clone());
+                            let confirmando = esquecendo.read().as_deref() == Some(id.as_str());
                             rsx! {
                                 div { class: "pg-li", key: "{f.id}",
                                     div { class: "pg-lx",
                                         if let Some(txt) = editando {
-                                            input { class: "inp cn-ed", value: "{txt}", autofocus: true,
+                                            input { class: "inp cn-ed", aria_label: tr(en, "Texto do fato", "Fact text"), value: "{txt}", autofocus: true,
                                                 oninput: move |e| edit.set(Some((id_in.clone(), e.value()))),
                                                 onkeydown: move |e| { if e.key() == Key::Enter { save(); } else if e.key() == Key::Escape { edit.set(None); } } }
                                         } else {
@@ -113,12 +131,16 @@ pub fn Conhecimento(link: Signal<Link>, en: bool, on_grafo: EventHandler<()>) ->
                                     div { class: "pg-lr",
                                         if edit.read().as_ref().is_some_and(|e| e.0 == id) {
                                             button { class: "btn primary sm", onclick: move |_| save(), {tr(en, "Salvar", "Save")} }
+                                        } else if confirmando {
+                                            button { class: "btn ghost danger sm", onclick: move |_| {
+                                                esquecendo.set(None);
+                                                let Some((at, item)) = take(fatos, |f| f.id == id_del) else { return };
+                                                act(&link.peek(), "fato_esquecer", json!({"id": id_del.clone()}), move || put_back(fatos, at, item));
+                                            }, {tr(en, "Esquecer", "Forget")} }
+                                            button { class: "btn ghost sm", onclick: move |_| esquecendo.set(None), {tr(en, "Cancelar", "Cancel")} }
                                         } else {
-                                            button { class: "icon-btn", title: tr(en, "Editar", "Edit"), onclick: move |_| edit.set(Some((id_edit.clone(), t0.clone()))), {ic("edit")} }
-                                            button { class: "icon-btn", title: tr(en, "Esquecer", "Forget"), onclick: move |_| {
-                                                link.peek().notify("fato_esquecer", json!({"id": id_del.clone()}));
-                                                fatos.write().retain(|f| f.id != id_del);
-                                            }, {ic("trash")} }
+                                            button { class: "icon-btn", title: tr(en, "Editar", "Edit"), aria_label: tr(en, "Editar", "Edit"), onclick: move |_| edit.set(Some((id_edit.clone(), t0.clone()))), {ic("edit")} }
+                                            button { class: "icon-btn", title: tr(en, "Esquecer", "Forget"), aria_label: tr(en, "Esquecer", "Forget"), onclick: move |_| esquecendo.set(Some(id_ask.clone())), {ic("trash")} }
                                         }
                                     }
                                 }

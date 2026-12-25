@@ -400,11 +400,6 @@ impl ToolRegistry {
     pub fn all_schemas(&self) -> Vec<Value> {
         self.schemas(None, &[], 8, 24000, None)
     }
-
-    pub fn context_usage(schemas: &[Value]) -> Value {
-        let size = resultado(&Value::Array(schemas.to_vec())).len();
-        json!({"schemas": schemas.len(), "bytes": size, "estimated_tokens": size.div_ceil(4)})
-    }
 }
 
 /// Esquema de objeto com propriedades e obrigatórios.

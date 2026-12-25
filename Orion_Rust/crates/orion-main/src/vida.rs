@@ -10,7 +10,7 @@
 //! Descrições do banco, títulos de evento e nomes de produto vêm de fora: a janela só mostra, como texto
 //! (REGRAS.md: conteúdo externo é dado, não instrução).
 use crate::link::Link;
-use crate::lista::{ic, s, spin, tr, ListPage};
+use crate::lista::{ask, ic, s, spin, tr, ListPage};
 use chrono::{Local, TimeZone};
 use dioxus::prelude::*;
 use serde_json::{json, Value};
@@ -58,6 +58,7 @@ const CSS: &str = r#"
 const ABAS: [(&str, &str, &str); 4] = [("financas", "Finanças", "Money"), ("agenda", "Agenda", "Calendar"), ("precos", "Preços", "Prices"), ("diario", "Diário", "Journal")];
 const CATEGORIAS: [&str; 11] = ["mercado", "transporte", "alimentação", "moradia", "saúde", "lazer", "contas", "compras", "educação", "transferências", "outros"];
 const MESES: [&str; 12] = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 fn arr(v: &Value) -> Vec<Value> {
     v.as_array().cloned().unwrap_or_default()
@@ -107,9 +108,11 @@ fn data_hora(ts: f64) -> (String, String) {
 pub fn fonte_categoria(en: bool, f: &str) -> &'static str {
     match (f, en) {
         ("aprendida", false) => "você já corrigiu",
+        ("lançada", false) => "a que você lançou",
         ("regra", false) => "por palavra",
         ("modelo", false) => "modelo local",
         ("aprendida", true) => "you corrected",
+        ("lançada", true) => "as you logged it",
         ("regra", true) => "by keyword",
         ("modelo", true) => "local model",
         _ => "",
@@ -157,12 +160,22 @@ pub fn Vida(link: Signal<Link>, en: bool) -> Element {
             match aba.peek().as_str() {
                 "financas" => {
                     let (a, m) = *mes.peek();
-                    fin.set(l.call("vida_financas", json!({"ano": a, "mes": m})).await.unwrap_or(Value::Null));
+                    if let Some(v) = ask(&l, "vida_financas", json!({"ano": a, "mes": m})).await {
+                        fin.set(v);
+                    }
                 }
-                "precos" => precos.set(l.call("vida_precos", json!({})).await.unwrap_or(Value::Null)),
-                "agenda" => ag.set(l.call("vida_agenda", json!({})).await.unwrap_or(Value::Null)),
+                "precos" => {
+                    if let Some(v) = ask(&l, "vida_precos", json!({})).await {
+                        precos.set(v);
+                    }
+                }
+                "agenda" => {
+                    if let Some(v) = ask(&l, "vida_agenda", json!({})).await {
+                        ag.set(v);
+                    }
+                }
                 "diario" => {
-                    let v = l.call("vida_diario", json!({"dia": d_dia.peek().clone()})).await.unwrap_or(Value::Null);
+                    let Some(v) = ask(&l, "vida_diario", json!({"dia": d_dia.peek().clone()})).await else { return };
                     d_texto.set(v["entrada"]["texto"].as_str().unwrap_or("").to_string());
                     di.set(v);
                 }
@@ -255,7 +268,12 @@ pub fn Vida(link: Signal<Link>, en: bool) -> Element {
                     let caps_txt = if r["capsula"].is_null() { String::new() } else { format!(" {}", tr(en, "Cápsula guardada.", "Time capsule saved.")) };
                     aviso.set(Some(format!("{} {} ({}).{caps_txt}", tr(en, "Salvo. Humor:", "Saved. Mood:"), s(&r, "rotulo"), s(&r, "fonte"))));
                 }
-                Err(e) => erro.set(Some(e)),
+                // sem reler: a releitura trocaria o que você escreveu pelo que está salvo
+                Err(e) => {
+                    erro.set(Some(e));
+                    ocupado.set(false);
+                    return;
+                }
             }
             ocupado.set(false);
             recarregar();
@@ -288,7 +306,7 @@ pub fn Vida(link: Signal<Link>, en: bool) -> Element {
                     rsx! {
                         div { class: "vd-total",
                             b { {reais(total)} }
-                            span { {format!("{} {} {ano}", tr(en, "gastos em", "spent in"), MESES[(m as usize).saturating_sub(1) % 12])} }
+                            span { {format!("{} {} {ano}", tr(en, "gastos em", "spent in"), (if en { MONTHS } else { MESES })[(m as usize).saturating_sub(1) % 12])} }
                             div { class: "vd-mes",
                                 button { class: "icon-btn", title: tr(en, "Mês anterior", "Previous month"), onclick: move |_| { let (a, m) = *mes.peek(); mes.set(if m == 1 { (a - 1, 12) } else { (a, m - 1) }); recarregar(); }, "‹" }
                                 button { class: "icon-btn", title: tr(en, "Próximo mês", "Next month"), onclick: move |_| { let (a, m) = *mes.peek(); mes.set(if m == 12 { (a + 1, 1) } else { (a, m + 1) }); recarregar(); }, "›" }
@@ -573,7 +591,7 @@ pub fn Vida(link: Signal<Link>, en: bool) -> Element {
                     let tem = !entrada.is_null();
                     rsx! {
                         div { class: "vd-form",
-                            input { class: "inp vd-curto", r#type: "date", value: "{d_dia}", max: "{hoje}", oninput: move |ev| { d_dia.set(ev.value()); recarregar(); } }
+                            input { class: "inp vd-curto", r#type: "date", value: "{d_dia}", max: "{hoje}", oninput: move |ev| { d_dia.set(ev.value()); d_texto.set(String::new()); recarregar(); } }
                             span { class: "vd-sp" }
                             if let Some(m) = v["tendencia"]["media"].as_f64() {
                                 span { class: "vd-tag", {format!("{} {} ({:+.2})", tr(en, "30 dias:", "30 days:"), s(&v["tendencia"], "rotulo_media"), m)} }

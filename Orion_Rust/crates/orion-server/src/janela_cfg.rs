@@ -169,6 +169,12 @@ pub async fn valores(api: &Api, dados: &Path, saved: &Value, v: &mut Map<String,
     if let Ok(c) = api.get("/mcp/catalogo").await {
         v.insert("cat.lista".into(), linhas_catalogo(&c));
     }
+    if let Ok(p) = api.get("/plugins").await {
+        v.insert("plug.lista".into(), crate::janela_plugins::rows(&p));
+    }
+    if let Ok(t) = api.get("/mcp-export/tools").await {
+        v.insert("ctx.lista".into(), crate::context_tools::rows(&t));
+    }
     if let Ok(sk) = api.get("/skills").await {
         v.insert("skills.lista".into(), lista_skills(&sk));
     }
@@ -345,6 +351,12 @@ pub async fn acao(api: &Api, dados: &Path, name: &str, arg: &Value) -> Option<Re
     }
     if name == "deps.verificar" || name == "deps.base" {
         return Some(acao_deps(api, name).await);
+    }
+    if name.starts_with("plug.") {
+        return crate::janela_plugins::action(api, name, arg).await;
+    }
+    if name.starts_with("ctx.") {
+        return crate::context_tools::action(api, name, arg).await;
     }
     Some(match name {
         // F02.17: o modo autônomo liga pelas Configurações só com a senha confirmada no diálogo
@@ -796,7 +808,7 @@ async fn aplicar_lista(api: &Api, lista: Lista, nova: Vec<String>, feito: String
 async fn adicionar_pasta(api: &Api, dados: &Path, lista: Lista) -> Result<Value, String> {
     let escolhida = tokio::task::spawn_blocking(|| orion_client::onboarding::choose(orion_client::onboarding::Field::Vault)).await.map_err(|e| e.to_string())??;
     let Some(escolhida) = escolhida else { return Ok(Value::Null) };
-    let saved = api.get("/config/runtime").await?["saved"].clone();
+    let saved = api.get("/config/runtime?only_saved=true").await?["saved"].clone();
     let home = orion_core::downloads::dirs_home();
     let pasta = validar_pasta(&escolhida, lista, &saved, &home, dados)?;
     let mut nova = caminhos(&saved, lista.campo());
@@ -810,7 +822,7 @@ async fn adicionar_pasta(api: &Api, dados: &Path, lista: Lista) -> Result<Value,
 
 /// Sem `id`, devolve a escolha das pastas que dá para tirar; com `id`, tira essa pasta da lista.
 async fn remover_pasta(api: &Api, lista: Lista, id: &str) -> Result<Value, String> {
-    let saved = api.get("/config/runtime").await?["saved"].clone();
+    let saved = api.get("/config/runtime?only_saved=true").await?["saved"].clone();
     let atuais = caminhos(&saved, lista.campo());
     if id.is_empty() {
         if atuais.is_empty() {

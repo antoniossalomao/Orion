@@ -12,10 +12,12 @@
 //! O histórico guarda números e nomes de parâmetro, nunca o texto das conversas.
 
 pub mod cases;
+pub mod evidence;
 pub mod history;
 pub mod score;
 pub mod tuner;
 
+use crate::self_improve::scan::SelfImprove;
 use orion_ai::router::RouterParams;
 use orion_store::search::SearchTuning;
 use orion_store::Store;
@@ -84,18 +86,25 @@ pub struct Learner {
     pub live: Arc<Live>,
     /// Interrompe a rodada entre uma medição e outra (conversa em andamento, pânico). F26.03.
     parar: RwLock<Arc<dyn Fn() -> bool + Send + Sync>>,
+    /// Fila de automelhoria (F26.01) que recebe o que os parâmetros não resolveram.
+    fila: RwLock<Option<Arc<SelfImprove>>>,
     /// Só uma rodada por vez.
     rodando: AtomicBool,
 }
 
 impl Learner {
     pub fn new(memory: Arc<Store>) -> Self {
-        Learner { memory, live: Arc::new(Live::default()), parar: RwLock::new(Arc::new(|| false)), rodando: AtomicBool::new(false) }
+        Learner { memory, live: Arc::new(Live::default()), parar: RwLock::new(Arc::new(|| false)), fila: RwLock::new(None), rodando: AtomicBool::new(false) }
     }
 
     /// Condição de parada (o núcleo liga depois de criar o agente, que sabe se há conversa).
     pub fn set_parada(&self, parar: Arc<dyn Fn() -> bool + Send + Sync>) {
         *self.parar.write() = parar;
+    }
+
+    /// Liga as propostas à fila de automelhoria. Só entram com ela ligada (REGRAS.md: opt-in não liga sozinho).
+    pub fn set_fila(&self, fila: Arc<SelfImprove>) {
+        *self.fila.write() = Some(fila);
     }
 
     /// Aprendizado ligado? Ligado por padrão (pedido do Antônio: "automaticamente").
@@ -148,6 +157,7 @@ impl Learner {
             sinais: colheita.sinais.clone(),
             casos_fixos: fixos.len(),
             casos_aprendidos: colheita.casos.len(),
+            aprendidos: colheita.por_familia(),
             sem_solucao: r.sem_solucao.clone(),
         };
         if let Some(novo) = r.aceito {
@@ -159,6 +169,10 @@ impl Learner {
         hist.registrar_rodada(rodada.clone());
         if let Err(e) = history::gravar(&self.memory, &hist) {
             tracing::warn!("automelhoria: histórico não gravado: {e}");
+        }
+        let fila = self.fila.read().clone();
+        if let Some(f) = fila.filter(|_| !rodada.interrompida()) {
+            f.register_evaluations(evidence::evidencias(&rodada));
         }
         Some(rodada)
     }
@@ -190,10 +204,20 @@ impl Learner {
     }
 }
 
+/// O que a proposta mediu (define o local e a referência da evidência).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Motivo {
+    Rota,
+    Memoria,
+    Rejeicoes,
+}
+
 /// Item para a fila de automelhoria (F26.01, categoria "inteligência"): o que os parâmetros não
 /// resolveram. Só contagens, nunca o texto dos pedidos; a fila decide como mostrar e o que propor.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Proposta {
+    pub motivo: Motivo,
     pub categoria: &'static str,
     pub titulo: String,
     pub detalhe: String,
@@ -206,6 +230,7 @@ pub fn propostas(r: &Rodada) -> Vec<Proposta> {
     let mut out = vec![];
     if r.sem_solucao.rota >= 3 {
         out.push(Proposta {
+            motivo: Motivo::Rota,
             categoria: "inteligência",
             titulo: "Roteador erra pedidos que os ajustes não alcançam".into(),
             detalhe: format!("{} pedidos com camada marcada por você continuam na camada errada com qualquer ajuste permitido. Pode faltar um sinal novo no roteador (palavra ou formato de pedido).", r.sem_solucao.rota),
@@ -213,14 +238,16 @@ pub fn propostas(r: &Rodada) -> Vec<Proposta> {
     }
     if r.sem_solucao.memoria >= 3 {
         out.push(Proposta {
+            motivo: Motivo::Memoria,
             categoria: "inteligência",
             titulo: "Busca da memória não traz itens que as respostas aprovadas usaram".into(),
             detalhe: format!("{} perguntas não trazem entre os 5 primeiros o item que a resposta aprovada usou, nem com outros pesos. Pode faltar sinônimo, vetor ou um trecho menor no índice.", r.sem_solucao.memoria),
         });
     }
-    let ruins = r.sinais.negativos + r.sinais.refeitas + r.sinais.correcoes;
+    let ruins = r.sinais.ruins();
     if ruins >= 5 && ruins > r.sinais.positivos {
         out.push(Proposta {
+            motivo: Motivo::Rejeicoes,
             categoria: "inteligência",
             titulo: "Mais respostas rejeitadas do que aprovadas".into(),
             detalhe: format!("{} rejeitadas ({} desaprovadas, {} refeitas, {} corrigidas) contra {} aprovadas. Vale revisar o prompt ou o modelo padrão, que a automelhoria não muda sozinha.", ruins, r.sinais.negativos, r.sinais.refeitas, r.sinais.correcoes, r.sinais.positivos),

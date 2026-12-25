@@ -104,6 +104,18 @@ impl Store {
         Ok(fato.0)
     }
 
+    /// Fato igual que chegou de outro PC: a data só avança até `quando` (nunca volta nem passa de agora).
+    /// Repetir a mesma data não muda nada, então a sincronia entre PCs assenta.
+    pub fn renew_fact(&self, fact_id: i64, quando: f64) -> Result<bool> {
+        let quando = quando.min(self.now());
+        self.tx(|c| {
+            if !Self::fato_do_escopo(c, fact_id)? {
+                return Ok(false);
+            }
+            Ok(c.execute("UPDATE facts SET updated_at=?1 WHERE id=?2 AND updated_at<?1", params![quando, fact_id])? > 0)
+        })
+    }
+
     pub fn update_fact(&self, fact_id: i64, text: &str, source: Option<&str>) -> Result<Fact> {
         let texto = colapsar_espacos(text);
         if texto.is_empty() {

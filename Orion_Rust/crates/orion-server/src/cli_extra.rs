@@ -1,6 +1,7 @@
 //! Comandos de automação e MCP: `mcp-servidor`, `posso-desligar`, `downloads` e `rotina`.
 
 use orion_core::config::{project_root, Settings};
+use crate::context_tools;
 use orion_core::{desligar, downloads, mcp_contexto, mcp_ponte, mcp_servidor, rotinas};
 use orion_policy::PathGuard;
 use orion_store::Store;
@@ -81,13 +82,6 @@ fn ferramenta_ou_erro(nome: &str) -> Option<mcp_contexto::Ferramenta> {
     f
 }
 
-/// Pasta do usuário e pasta de configuração do sistema, para achar o arquivo da ferramenta.
-fn pastas_do_usuario() -> (std::path::PathBuf, std::path::PathBuf) {
-    let home = orion_core::util::home();
-    let config = std::env::var_os("APPDATA").map(std::path::PathBuf::from).unwrap_or_else(|| home.join(".config"));
-    (home, config)
-}
-
 /// Conecta uma ferramenta: credencial nova (a anterior dela deixa de valer), token no cofre do sistema e
 /// a configuração impressa ou gravada no arquivo da ferramenta (F19.06).
 pub fn mcp_conectar(s: &Settings, ferramenta: &str, projeto: Option<&str>, permissoes: Option<&str>, dias: i64, escrever: bool) -> anyhow::Result<i32> {
@@ -127,9 +121,7 @@ pub fn mcp_conectar(s: &Settings, ferramenta: &str, projeto: Option<&str>, permi
             return Ok(1);
         }
     };
-    // o token vai para o cofre; só conta se der para ler de volta (sem cofre de verdade, o keyring
-    // aceita e esquece)
-    let no_cofre = orion_ai::secrets::set_secret(&f.segredo(), &c.token).is_ok() && orion_ai::secrets::get_secret(&f.segredo()).as_deref() == Some(c.token.as_str());
+    let no_cofre = context_tools::store_token(&c);
     let env = mcp_contexto::ambiente(f, (!no_cofre).then_some(c.token.as_str()));
     let exe = std::env::current_exe()?;
     let validade = chrono::DateTime::from_timestamp(c.expira_em as i64, 0).map(|d| d.with_timezone(&chrono::Local).format("%d/%m/%Y %H:%M").to_string()).unwrap_or_default();
@@ -152,7 +144,7 @@ pub fn mcp_conectar(s: &Settings, ferramenta: &str, projeto: Option<&str>, permi
             println!("\nDepois confira com `claude mcp list` (o Orion aparece como \"orion\").");
         }
         _ => {
-            let (home, config) = pastas_do_usuario();
+            let (home, config) = context_tools::user_dirs();
             let (Some(arquivo), Some(raiz), Some(trecho)) = (f.arquivo_config(&home, &config), f.chave_raiz(), mcp_contexto::trecho(f, &exe, &env)) else { return Ok(1) };
             if escrever {
                 match mcp_contexto::mesclar_config(&arquivo, raiz, &mcp_contexto::entrada(&exe, &env)) {
@@ -184,14 +176,11 @@ pub fn mcp_desconectar(s: &Settings, ferramenta: &str) -> anyhow::Result<i32> {
     let n = mcp_contexto::desconectar(&creds, f).map_err(|e| anyhow::anyhow!(e))?;
     let _ = orion_ai::secrets::delete_secret(&f.segredo());
     println!("{}", if n > 0 { format!("{} desconectado: a credencial deixou de valer agora.", f.nome()) } else { format!("{} não estava conectado.", f.nome()) });
-    let (home, config) = pastas_do_usuario();
-    match (f.arquivo_config(&home, &config), f.chave_raiz()) {
-        (Some(arquivo), Some(raiz)) => match mcp_contexto::remover_config(&arquivo, raiz) {
-            Ok(true) => println!("Tirei a entrada \"orion\" de {} (cópia ao lado, .orion-bak).", arquivo.display()),
-            Ok(false) => {}
-            Err(e) => eprintln!("Não mexi na configuração: {e}. Tire a entrada \"orion\" à mão."),
-        },
-        _ => println!("No Claude Code, tire a entrada com: claude mcp remove --scope user orion"),
+    match context_tools::remove_config(f) {
+        Some(Ok(Some(arquivo))) => println!("Tirei a entrada \"orion\" de {} (cópia ao lado, .orion-bak).", arquivo.display()),
+        Some(Ok(None)) => {}
+        Some(Err(e)) => eprintln!("Não mexi na configuração: {e}. Tire a entrada \"orion\" à mão."),
+        None => println!("No Claude Code, tire a entrada com: claude mcp remove --scope user orion"),
     }
     Ok(0)
 }

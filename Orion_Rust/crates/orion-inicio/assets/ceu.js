@@ -2,8 +2,18 @@
 (function () {
   'use strict';
   var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  // na bateria (efeitos automáticos, F17.04) o céu e a esfera seguem vivos, mas a 5 quadros por segundo
-  function proximo(f) { if (window.OrionEfeitos && OrionEfeitos.economia()) setTimeout(function () { requestAnimationFrame(f); }, 200); else requestAnimationFrame(f); }
+  // Ritmo dos quadros: parado, o desenho não acompanha a tela (60 a 144 vezes por segundo, com o vidro fosco dos
+  // painéis refeito a cada uma); `fps` 60 ou mais só durante um movimento rápido. Sem o foco da janela, 20 bastam.
+  // Os quadros caem numa grade comum de tempo, para o céu e a esfera saírem juntos em vez de se intercalarem.
+  // Na bateria (efeitos automáticos, F17.04) os dois seguem vivos, mas a 5 quadros por segundo.
+  function proximo(f, fps) {
+    if (window.OrionEfeitos && OrionEfeitos.economia()) fps = 5;
+    else if (!document.hasFocus()) fps = Math.min(fps, 20);
+    if (fps >= 60) { requestAnimationFrame(f); return; }
+    var p = 1000 / fps, espera = p - (performance.now() + 10) % p;
+    if (espera < p / 3) espera += p; // o quadro saiu um pouco antes da marca: espera a seguinte
+    setTimeout(function () { requestAnimationFrame(f); }, espera);
+  }
   function prng(seed) { return function () { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }; }
 
   // ---- céu: pontos fixos e cintilação lenta ----
@@ -40,7 +50,7 @@
           }
         }
       }
-      if (!reduce) proximo(frame);
+      if (!reduce) proximo(frame, met ? 60 : 15); // a cintilação leva de 9 a 30 s: 15 quadros não se notam
     }
     size(); requestAnimationFrame(frame);
   };
@@ -111,7 +121,9 @@
         }
         ctx.fill();
       }
-      if (!reduce) proximo(frame);
+      // girando sozinha, 30 quadros; com voz, foco ou mouse mexendo, o ritmo da tela
+      var agita = energy > 0.03 || target > 0 || Math.abs(mx * 0.16 - tx) + Math.abs(my * 0.12 - ty) > 0.004;
+      if (!reduce) proximo(frame, agita ? 60 : 30);
     }
     requestAnimationFrame(frame);
   };

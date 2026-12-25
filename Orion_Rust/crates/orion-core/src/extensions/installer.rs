@@ -149,6 +149,11 @@ pub fn validate_package(root: &Path, manifest: &PluginManifest) -> R<()> {
             safe_file(root, package_path(e)?, MAX_FILE as u64).map_err(|_| perr("bundle_reference_invalid"))?;
         }
     }
+    // F19.03: módulo que pede rede, disco ou qualquer coisa fora do contrato nem é instalado
+    for w in &manifest.wasm {
+        let file = safe_file(root, package_path(&w.module)?, MAX_FILE as u64).map_err(|_| perr("bundle_reference_invalid"))?;
+        super::wasm::check_module(&w.id, &fs::read(file).map_err(|_| perr("bundle_reference_invalid"))?)?;
+    }
     Ok(())
 }
 

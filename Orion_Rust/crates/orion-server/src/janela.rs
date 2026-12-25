@@ -30,6 +30,8 @@ pub struct Janela {
     pub(crate) canvas_atual: parking_lot::Mutex<String>,
     /// Último gesto lido da câmera, mostrado no painel enquanto ela estiver aberta.
     pub(crate) gesto: parking_lot::Mutex<Option<String>>,
+    /// Respostas em andamento, pela conversa da interface: `parar` corta o fluxo delas.
+    turnos: parking_lot::Mutex<HashMap<String, futures::future::AbortHandle>>,
     /// Avisos para a janela aberta (texto da resposta em fluxo). Sem janela, nada é enviado.
     eventos: parking_lot::Mutex<Option<std::sync::mpsc::Sender<Value>>>,
     /// Ids das tarefas da nuvem em andamento na ordem da última lista (o Cancelar chega por posição).
@@ -42,7 +44,7 @@ pub struct Janela {
 
 impl Janela {
     pub fn new(api: Api, dados: PathBuf) -> Arc<Self> {
-        Arc::new(Self { api, dados, face: Default::default(), alias: Default::default(), conflitos: Default::default(), nuvem: Default::default(), gesto: Default::default(), canvas_ids: Default::default(), canvas_atual: Default::default(), logado: Default::default(), eventos: Default::default(), nuvem_itens: Default::default(), vault_raiz: Default::default() })
+        Arc::new(Self { api, dados, face: Default::default(), alias: Default::default(), conflitos: Default::default(), nuvem: Default::default(), gesto: Default::default(), canvas_ids: Default::default(), canvas_atual: Default::default(), logado: Default::default(), eventos: Default::default(), turnos: Default::default(), nuvem_itens: Default::default(), vault_raiz: Default::default() })
     }
 
     /// Liga (ou desliga, com `None`) o canal dos avisos para a janela que está aberta.
@@ -74,10 +76,10 @@ impl Janela {
         // as páginas de trabalho leem estas listas uma vez; sem elas cairiam nos dados de exemplo
         let (mut approvals, mut acts, mut projects_full, mut routines) = (json!([]), json!([]), json!([]), json!([]));
         if logged_in {
-            approvals = self.aprovacoes().await;
+            approvals = self.aprovacoes().await.unwrap_or(json!([]));
             acts = self.decisoes().await;
-            projects_full = self.projetos_cheio().await;
-            routines = self.rotinas().await;
+            projects_full = self.projetos_cheio().await.unwrap_or(json!([]));
+            routines = self.rotinas().await.unwrap_or(json!([]));
         }
         json!({"user":user,"name":name,"language":language,"face_id":self.api.face_id_enabled(),"avatar":crate::janela_cfg::avatar(&self.dados),"look":self.aparencia(),
             "logged_in":logged_in,"projects":projects,"convs":convs,
@@ -161,7 +163,8 @@ impl Janela {
             }
             "permitir_privado" => self.permitir_privado(s(&arg, "conv"), s(&arg, "text")).await,
             "anexar" => crate::janela_anexos::anexar(&self.api, self.projeto_da(s(&arg, "conv")).await).await,
-            "aprovar" => self.aprovar(s(&arg, "id"), arg["allow"].as_bool().unwrap_or(false)).await,
+            "aprovar" => self.aprovar(s(&arg, "id"), arg["allow"].as_bool().unwrap_or(false), s(&arg, "conv")).await,
+            "parar" => Ok(json!(self.parar(s(&arg, "conv")))),
             "cfg_values" => Ok(self.cfg_values().await),
             "cfg_set" => {
                 // configuração nova pode trocar a pasta do vault: o caminho guardado é lido de novo
@@ -181,25 +184,28 @@ impl Janela {
                 if let Value::Array(d) = self.decisoes().await {
                     acts.extend(d);
                 }
-                Ok(json!({"approvals": self.aprovacoes().await, "acts": acts}))
+                Ok(json!({"approvals": self.aprovacoes().await?, "acts": acts}))
             }
-            "projetos_cheio" => Ok(self.projetos_cheio().await),
-            "rotinas" => Ok(self.rotinas().await),
+            "projetos_cheio" => self.projetos_cheio().await,
+            "rotinas" => self.rotinas().await,
             "projeto_criar" => {
                 let vazio = |k: &str| Some(s(&arg, k).trim().to_string()).filter(|x| !x.is_empty());
                 let body = json!({"name":s(&arg,"name").trim(),"instructions":s(&arg,"instructions"),
                     "root":vazio("root"),"git_url":vazio("git_url"),"share_personal":false});
                 self.api.post("/projects", body).await.map(|_| Value::Null)
             }
-            "rotina_rodar" => self.api.post(&format!("/rotinas/{}/executar", s(&arg, "id")), json!({})).await.map(|_| Value::Null),
+            "rotina_rodar" => self.api.post(&format!("/rotinas/{}/executar", s(&arg, "id")), json!({})).await.map(|r| json!({"status": s(&r, "status"), "motivo": s(&r, "motivo")})),
             "rotina_ativar" => {
                 let acao = if arg["on"].as_bool().unwrap_or(false) { "conceder" } else { "revogar" };
                 self.api.post(&format!("/rotinas/{}/{acao}", s(&arg, "id")), json!({})).await.map(|_| Value::Null)
             }
-            // o arquivo de rotina só tem gatilho por frase, palmas, tecla ou Telegram e passos fixos: horário e
-            // pedido livre do formulário não cabem nele, e criar outra coisa enganaria (REGRAS.md: automação sua
-            // vale pelo arquivo concedido)
-            "rotina_criar" => Err("Rotina com pedido livre ainda não é criada por aqui. Escreva o arquivo em rotinas/ na pasta de dados (horário: gatilho {tipo: horario, valor: \"08:45\"}) e ative-o nesta lista.".into()),
+            // rotina nova é um arquivo seu (REGRAS.md: automação sua vale pelo arquivo concedido): a janela abre a
+            // pasta onde ele fica e a lista mostra o que já existe para você ligar
+            "rotinas_pasta" => {
+                let dir = self.dados.join("rotinas");
+                abrir_pasta(&dir)?;
+                Ok(json!({"pasta": dir.to_string_lossy()}))
+            }
             other => {
                 if let Some(r) = self.canvas_op(other, &arg).await {
                     return r;
@@ -241,9 +247,9 @@ impl Janela {
 
     // ---------- páginas de trabalho ----------
 
-    async fn aprovacoes(&self) -> Value {
-        let v = self.api.get("/approvals").await.unwrap_or(Value::Null);
-        Value::Array(v.as_array().map(|a| a.as_slice()).unwrap_or(&[]).iter().map(map_aprovacao).collect())
+    async fn aprovacoes(&self) -> Result<Value, String> {
+        let v = self.api.get("/approvals").await?;
+        Ok(Value::Array(v.as_array().map(|a| a.as_slice()).unwrap_or(&[]).iter().map(map_aprovacao).collect()))
     }
 
     /// Histórico de decisões do painel (`decisoes.recentes`), no formato da lista de atividade.
@@ -263,9 +269,9 @@ impl Janela {
         )
     }
 
-    async fn projetos_cheio(&self) -> Value {
-        let v = self.api.get("/projects").await.unwrap_or(Value::Null);
-        Value::Array(
+    async fn projetos_cheio(&self) -> Result<Value, String> {
+        let v = self.api.get("/projects").await?;
+        Ok(Value::Array(
             v.as_array()
                 .map(|a| a.as_slice())
                 .unwrap_or(&[])
@@ -275,22 +281,20 @@ impl Janela {
                     "model":"Auto","vault":p["vault_note"].as_bool().unwrap_or(false),"rot":0,
                     "pastas":s(p,"root"),"pend":"","up":""}))
                 .collect(),
-        )
+        ))
     }
 
-    async fn rotinas(&self) -> Value {
-        let v = self.api.get("/rotinas").await.unwrap_or(Value::Null);
-        Value::Array(
+    async fn rotinas(&self) -> Result<Value, String> {
+        let v = self.api.get("/rotinas").await?;
+        Ok(Value::Array(
             v["rotinas"]
                 .as_array()
                 .map(|a| a.as_slice())
                 .unwrap_or(&[])
                 .iter()
-                .map(|r| json!({"id":s(r,"nome"),"t":s(r,"nome"),"d":s(r,"descricao"),
-                    "on":s(r,"estado")=="concedida","st":if r["erro"].is_null() {"ok"} else {"falhou"},
-                    "out":"Conversa","runs":""}))
+                .map(map_rotina)
                 .collect(),
-        )
+        ))
     }
 
     // ---------- entrada ----------
@@ -320,7 +324,7 @@ impl Janela {
     }
 
     async fn conversa(&self, id: &str) -> Result<Value, String> {
-        let id = self.alias.lock().get(id).cloned().unwrap_or_else(|| id.to_string());
+        let id = self.id_real(id);
         let _ = self.api.post("/sessoes/ativar", json!({"sessao_id": id})).await;
         let v = self.api.get(&format!("/historico?sessao={id}&limite=100")).await?;
         Ok(json!({"messages": map_historico(&v)}))
@@ -412,8 +416,7 @@ impl Janela {
             }
             body["assinatura"] = a;
         }
-        let ui = conv.to_string();
-        let mut r = consumir(&self.api, "/chat", body, &|t| self.avisar(json!({"ev":"chat_delta","conv":ui,"text":t}))).await?;
+        let mut r = self.turno(conv, &id, "/chat", body).await?;
         // pela CLI da assinatura o fluxo não diz o modelo: vale o que foi pedido
         if let (true, Some(a)) = (r.model.is_empty(), &pedido.assinatura) {
             r.model = format!("assinatura:{}:{}", s(a, "agente"), s(a, "modelo"));
@@ -429,7 +432,7 @@ impl Janela {
         if text.trim().is_empty() {
             return Err("Escreva o pedido antes de reenviar.".into());
         }
-        let id = self.alias.lock().get(conv).cloned().unwrap_or_else(|| conv.to_string());
+        let id = self.id_real(conv);
         if id.is_empty() || id.starts_with("novo-") {
             return Err("Essa conversa ainda não foi salva; envie o pedido de novo.".into());
         }
@@ -440,8 +443,7 @@ impl Janela {
         if let Some(a) = assinatura.or_else(|| crate::janela_cfg::modelo_da_conversa(&self.dados, &id).map(|agente| json!({"agente": agente}))) {
             body["assinatura"] = a;
         }
-        let ui = conv.to_string();
-        let r = consumir(&self.api, &format!("/historico/{mid}/editar"), body, &|t| self.avisar(json!({"ev":"chat_delta","conv":ui,"text":t}))).await?;
+        let r = self.turno(conv, &id, &format!("/historico/{mid}/editar"), body).await?;
         Ok(r.json(&id))
     }
 
@@ -453,12 +455,14 @@ impl Janela {
         }
         let id = self.conversa_real(conv).await?;
         self.api.post(&format!("/sessoes/{id}/permitir-envio-privado"), json!({})).await?;
-        self.enviar(&id, text, &[], &[]).await
+        let mut r = self.enviar(conv, text, &[], &[]).await?;
+        r["conv"] = json!(id);
+        Ok(r)
     }
 
     /// Projeto da conversa (os documentos anexados ficam no projeto dela). Conversa nova não tem projeto.
     pub(crate) async fn projeto_da(&self, conv: &str) -> Option<String> {
-        let id = self.alias.lock().get(conv).cloned().unwrap_or_else(|| conv.to_string());
+        let id = self.id_real(conv);
         if id.is_empty() || id.starts_with("novo-") {
             return None;
         }
@@ -466,12 +470,32 @@ impl Janela {
         arr(&v, "sessoes").iter().find(|x| s(x, "sessao_id") == id).and_then(|x| x["project_id"].as_str()).map(str::to_string)
     }
 
-    pub(crate) async fn aprovar(&self, id: &str, allow: bool) -> Result<Value, String> {
+    /// Roda um turno e manda cada pedaço de texto à janela. `ui` é o id da conversa na interface, a chave de `parar`.
+    async fn turno(&self, ui: &str, real: &str, path: &str, body: Value) -> Result<Reunido, String> {
+        let (handle, registro) = futures::future::AbortHandle::new_pair();
+        if !ui.is_empty() {
+            self.turnos.lock().insert(ui.to_string(), handle);
+        }
+        let r = consumir(&self.api, path, body, registro, &|t| self.avisar(json!({"ev":"chat_delta","conv":ui,"real":real,"text":t}))).await;
+        self.turnos.lock().remove(ui);
+        r
+    }
+
+    /// Corta a resposta em andamento da conversa (botão Parar). Fechar o fluxo encerra o turno no núcleo, como
+    /// quando a janela fecha: o pedido fica no histórico e `/retomar` continua a tarefa. `false` = nada a parar.
+    fn parar(&self, conv: &str) -> bool {
+        self.turnos.lock().remove(conv).map(|h| h.abort()).is_some()
+    }
+
+    pub(crate) async fn aprovar(&self, id: &str, allow: bool, conv: &str) -> Result<Value, String> {
         self.api.post(&format!("/approvals/{id}/decide"), json!({"approved": allow})).await?;
         if !allow {
             return Ok(Value::Null);
         }
-        self.retomar_aprovada(id).await
+        // a decisão já valeu: falha daqui em diante é da continuação, não dela
+        Ok(self.retomar_aprovada(id, conv).await.unwrap_or_else(|e| {
+            Reunido { text: format!("A ação foi aprovada, mas não consegui continuar a conversa: {e}"), ..Default::default() }.json("")
+        }))
     }
 
     /// F11.03: aceita só os blocos escolhidos na aba Diff. O núcleo recompõe o arquivo e devolve a aprovação
@@ -482,11 +506,11 @@ impl Janela {
         if s(&v, "status") != "approved" || valida.is_empty() {
             return Ok(Value::Null);
         }
-        self.retomar_aprovada(&valida).await
+        self.retomar_aprovada(&valida, "").await
     }
 
-    async fn retomar_aprovada(&self, id: &str) -> Result<Value, String> {
-        let r = consumir(&self.api, &format!("/approvals/{id}/resume"), json!({"canal": "web"}), &|t| self.avisar(json!({"ev":"chat_delta","conv":"","text":t}))).await?;
+    async fn retomar_aprovada(&self, id: &str, conv: &str) -> Result<Value, String> {
+        let r = self.turno(conv, "", &format!("/approvals/{id}/resume"), json!({"canal": "web"})).await?;
         Ok(r.json(""))
     }
 
@@ -539,7 +563,7 @@ impl Janela {
             v.insert("auto".into(), json!(m["autonomo"].as_bool().unwrap_or(false)));
             v.insert("dnd".into(), json!(m["nao_perturbe"].as_bool().unwrap_or(false)));
         }
-        let saved = self.api.get("/config/runtime").await.map(|r| r["saved"].clone()).unwrap_or(Value::Null);
+        let saved = self.api.get("/config/runtime?only_saved=true").await.map(|r| r["saved"].clone()).unwrap_or(Value::Null);
         if saved.is_object() {
             v.insert("voice.wake".into(), json!(saved["wake_enabled"].as_bool().unwrap_or(false)));
             v.insert("voice.claps".into(), json!(saved["clap_enabled"].as_bool().unwrap_or(false)));
@@ -645,7 +669,7 @@ impl Janela {
                 return self.preferencias(patch).await;
             }
             Plano::Recurso => {
-                let saved = self.api.get("/config/runtime").await.map(|r| r["saved"].clone()).unwrap_or(Value::Null);
+                let saved = self.api.get("/config/runtime?only_saved=true").await.map(|r| r["saved"].clone()).unwrap_or(Value::Null);
                 match crate::janela_cfg::patch_recurso(key, on, &saved) {
                     Some(patch) => return self.preferencias(Value::Object(patch)).await,
                     None => Ok(()),
@@ -659,7 +683,7 @@ impl Janela {
             Plano::Inicio => orion_client::onboarding::set_autostart(on),
             Plano::Apelido => self.apelido(value.as_str().unwrap_or("")).await,
             Plano::Telegram => {
-                let saved = self.api.get("/config/runtime").await.map(|r| r["saved"].clone()).unwrap_or(Value::Null);
+                let saved = self.api.get("/config/runtime?only_saved=true").await.map(|r| r["saved"].clone()).unwrap_or(Value::Null);
                 match crate::janela_avisos::eventos_telegram(s(&saved, "telegram_events"), key, on) {
                     Some(eventos) => match self.api.put("/config/runtime", json!({"telegram_events": eventos})).await {
                         Ok(_) => self.api.reconfigure().await.map(|_| ()),
@@ -1087,11 +1111,18 @@ fn map_historico(v: &Value) -> Value {
         .map(|m| {
             let prov = &m["provenance"];
             let model = ["model", "modelo", "endpoint", "tier"].iter().find_map(|k| prov.get(*k).and_then(Value::as_str)).unwrap_or("");
-            (m["id"].as_i64().unwrap_or(0), json!({"role":s(m,"role"),"text":s(m,"content"),"model":model}))
+            // F19.04: as interfaces de MCP App daquela resposta voltam pelo id
+            let mut apps: Vec<&str> = arr(prov, "atividades").iter().map(|a| s(a, "app")).filter(|a| id_de_app(a)).collect();
+            apps.dedup();
+            (m["id"].as_i64().unwrap_or(0), json!({"role":s(m,"role"),"text":s(m,"content"),"model":model,"apps":apps}))
         })
         .collect();
     msgs.sort_by_key(|m| m.0);
     Value::Array(msgs.into_iter().map(|m| m.1).collect())
+}
+
+fn id_de_app(id: &str) -> bool {
+    id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// Resposta do chat reunida do fluxo (SSE) para a janela.
@@ -1106,11 +1137,13 @@ struct Reunido {
     model: String,
     /// Interfaces de MCP App que as ferramentas do turno criaram (F19.04).
     apps: Vec<String>,
+    /// A pessoa clicou em Parar: o texto é o que tinha chegado até ali.
+    stopped: bool,
 }
 
 impl Reunido {
     fn json(&self, conv: &str) -> Value {
-        json!({"conv":conv,"text":self.text,"tools":self.tools.iter().map(|t| t.1.clone()).collect::<Vec<_>>(),"approval":self.approval,"private_confirm":self.private_confirm,"model":self.model,"apps":self.apps})
+        json!({"conv":conv,"text":self.text,"tools":self.tools.iter().map(|t| t.1.clone()).collect::<Vec<_>>(),"approval":self.approval,"private_confirm":self.private_confirm,"model":self.model,"apps":self.apps,"stopped":self.stopped})
     }
 
     fn tool(&mut self, v: &Value) {
@@ -1118,7 +1151,7 @@ impl Reunido {
         let call = s(v, "call_id").to_string();
         let detail = s(v, "summary").to_string();
         let app = s(v, "app");
-        if app.len() == 32 && app.bytes().all(|b| b.is_ascii_hexdigit()) && !self.apps.iter().any(|a| a == app) {
+        if id_de_app(app) && !self.apps.iter().any(|a| a == app) {
             self.apps.push(app.to_string());
         }
         if let Some(t) = self.tools.iter_mut().find(|t| !call.is_empty() && t.0 == call) {
@@ -1154,10 +1187,10 @@ fn humanizar(nome: &str) -> String {
 
 /// Lê o fluxo até o fim e junta texto, ferramentas e aprovação pendente; cada pedaço de texto também vai a
 /// `delta` (a janela mostra a resposta em fluxo). Erro do núcleo sem resposta vira `Err`.
-async fn consumir(api: &Api, path: &str, body: Value, delta: &(dyn Fn(&str) + Send + Sync)) -> Result<Reunido, String> {
+async fn consumir(api: &Api, path: &str, body: Value, registro: futures::future::AbortRegistration, delta: &(dyn Fn(&str) + Send + Sync)) -> Result<Reunido, String> {
     let mut r = Reunido::default();
     let mut erro: Option<String> = None;
-    let mut stream = Box::pin(api.stream(path, body));
+    let mut stream = futures::stream::Abortable::new(Box::pin(api.stream(path, body)), registro);
     while let Some(ev) = stream.next().await {
         match ev {
             Chat::Text(t) => {
@@ -1180,6 +1213,7 @@ async fn consumir(api: &Api, path: &str, body: Value, delta: &(dyn Fn(&str) + Se
             Chat::Done { .. } => break,
         }
     }
+    r.stopped = stream.is_aborted();
     if let Some(e) = erro {
         if r.text.is_empty() && r.tools.is_empty() && r.approval.is_none() {
             return Err(e);
@@ -1187,6 +1221,15 @@ async fn consumir(api: &Api, path: &str, body: Value, delta: &(dyn Fn(&str) + Se
         r.text.push_str(&format!("\n\n**Erro:** {e}"));
     }
     Ok(r)
+}
+
+/// Rotina do núcleo → linha da página: o horário vem do gatilho e arquivo com erro mostra o motivo.
+fn map_rotina(r: &Value) -> Value {
+    let erro = s(r, "erro");
+    let horarios: Vec<&str> = r["gatilhos"].as_array().map(|a| a.as_slice()).unwrap_or(&[]).iter().filter(|g| s(g, "tipo") == "horario").map(|g| s(g, "valor")).filter(|h| !h.is_empty()).collect();
+    json!({"id":s(r,"nome"),"t":s(r,"nome"),"d":if erro.is_empty() {s(r,"descricao")} else {erro},
+        "on":s(r,"estado")=="concedida","next":horarios.join(", "),"st":if erro.is_empty() {""} else {"invalida"},
+        "out":"","runs":""})
 }
 
 fn abrir_pasta(dir: &std::path::Path) -> Result<(), String> {
@@ -1198,6 +1241,14 @@ fn abrir_pasta(dir: &std::path::Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rotina_mostra_o_horario_e_o_motivo_do_arquivo_invalido() {
+        let ok = map_rotina(&json!({"nome":"bom-dia","estado":"concedida","erro":null,"descricao":"Briefing","gatilhos":[{"tipo":"horario","valor":"08:45"},{"tipo":"frase","valor":"bom dia"}]}));
+        assert_eq!((ok["next"].as_str(), ok["d"].as_str(), ok["st"].as_str(), ok["on"].as_bool()), (Some("08:45"), Some("Briefing"), Some(""), Some(true)));
+        let ruim = map_rotina(&json!({"nome":"x","estado":"invalida","erro":"passos: vazio","descricao":"","gatilhos":[]}));
+        assert_eq!((ruim["d"].as_str(), ruim["st"].as_str(), ruim["on"].as_bool()), (Some("passos: vazio"), Some("invalida"), Some(false)));
+    }
 
     #[test]
     fn acha_o_pedido_a_editar_pela_ordem_ou_pelo_texto() {
@@ -1239,6 +1290,9 @@ mod tests {
         assert_eq!(h[1]["text"], "resposta");
         let v = json!({"mensagens":[{"id":1,"role":"assistant","content":"a","provenance":{"modelo":"assinatura:claude"}}]});
         assert_eq!(map_historico(&v)[0]["model"], "assinatura:claude");
+        let app = "0123456789abcdef0123456789abcdef";
+        let v = json!({"mensagens":[{"id":1,"role":"assistant","content":"a","provenance":{"atividades":[{"name":"x"},{"name":"painel","app":app},{"name":"painel","app":"<script>"}]}}]});
+        assert_eq!(map_historico(&v)[0]["apps"], json!([app]), "a interface volta com a conversa");
     }
 
     #[test]

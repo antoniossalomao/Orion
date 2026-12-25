@@ -105,7 +105,7 @@ impl Nuvem {
         Ok(exe.to_string_lossy().into_owned())
     }
 
-    /// Roda a CLI sem shell, sem `ORION_*`, na pasta do projeto, com tempo-limite.
+    /// Roda a CLI sem shell, sem `ORION_*` nem outros segredos, na pasta do projeto, com tempo-limite.
     async fn rodar(&self, argv: &[String], pasta: &std::path::Path) -> Result<Option<Saida>, NuvemError> {
         orion_ai::rede::exigir_online("a nuvem do Claude e do Codex").map_err(|e| erro(503, e.to_string()))?; // F27.02
         let mut cmd = Command::new(&argv[0]);
@@ -114,11 +114,8 @@ impl Nuvem {
         {
             cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: sem janela de console piscando
         }
-        for (k, _) in std::env::vars() {
-            if k.starts_with("ORION_") {
-                cmd.env_remove(k);
-            }
-        }
+        // só o login da própria CLI passa (REGRAS.md: segredos nunca em log, audit ou processo filho)
+        cmd.env_clear().envs(std::env::vars_os().filter(|(k, _)| orion_ai::delegate::repassa(&k.to_string_lossy())));
         let mut filho = cmd.spawn().map_err(|e| erro(500, format!("não executou: {e}")))?;
         let (Some(mut so), Some(mut se)) = (filho.stdout.take(), filho.stderr.take()) else { return Err(erro(500, "saída da CLI indisponível")) };
         let ler = async {
@@ -200,13 +197,21 @@ impl Nuvem {
                 if let Ok(Some(s)) = self.rodar(&argv, &self.pasta).await {
                     if s.code == Some(0) {
                         if let Ok(j) = serde_json::from_str::<Value>(s.texto.trim()) {
-                            atualizar_codex(&mut v, &j);
-                            self.gravar(&v);
+                            v = self.aplicar_estados(&j);
                         }
                     }
                 }
             }
         }
+        v
+    }
+
+    /// Grava os estados que a CLI devolveu e devolve a lista atual. Relê a lista: a CLI leva segundos,
+    /// e gravar a de antes traria de volta a tarefa descartada e apagaria a criada nesse meio-tempo.
+    fn aplicar_estados(&self, j: &Value) -> Vec<TarefaNuvem> {
+        let mut v = self.carregar();
+        atualizar_codex(&mut v, j);
+        self.gravar(&v);
         v
     }
 
@@ -308,6 +313,21 @@ mod tests {
     fn so_aceita_claude_e_codex() {
         assert_eq!(servico_valido(" Claude "), Some("claude"));
         assert_eq!(servico_valido("gemini"), None);
+    }
+
+    #[test]
+    fn tarefa_descartada_durante_a_consulta_nao_volta() {
+        let n = Nuvem::new(Arc::new(Store::open(":memory:").unwrap()), PathBuf::from("."), String::new(), 5.0);
+        let t = |id: &str| TarefaNuvem { id: id.into(), servico: "codex".into(), titulo: "x".into(), url: String::new(), estado: "enviada".into(), criada: 0.0, pasta: ".".into() };
+        n.gravar(&[t("task_e_1"), t("task_e_2")]);
+        // enquanto a CLI responde, você descarta uma tarefa e cria outra
+        n.descartar("task_e_1").unwrap();
+        let mut v = n.carregar();
+        v.insert(0, t("task_e_3"));
+        n.gravar(&v);
+        let depois = n.aplicar_estados(&json!({"tasks": [{"id": "task_e_2", "status": "READY"}]}));
+        assert_eq!(depois.iter().map(|t| (t.id.as_str(), t.estado.as_str())).collect::<Vec<_>>(), vec![("task_e_3", "enviada"), ("task_e_2", "ready")]);
+        assert_eq!(n.carregar(), depois);
     }
 
     #[test]

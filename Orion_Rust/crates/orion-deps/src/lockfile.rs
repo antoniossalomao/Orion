@@ -87,10 +87,6 @@ impl Lockfile {
     pub fn find(&self, name: &str, version: &Version) -> Option<usize> {
         self.packages.iter().position(|p| p.name == name && &p.version == version)
     }
-
-    pub fn local_members(&self) -> Vec<usize> {
-        (0..self.packages.len()).filter(|&i| self.packages[i].is_local()).collect()
-    }
 }
 
 #[cfg(test)]
@@ -130,7 +126,6 @@ dependencies = ["foo 1.0.0 (registry+https://github.com/rust-lang/crates.io-inde
     fn le_pacotes_e_arestas() {
         let l = Lockfile::parse(LOCK).unwrap();
         assert_eq!(l.packages.len(), 4);
-        assert_eq!(l.local_members(), vec![0]);
         assert_eq!(l.packages[0].dependencies, vec![1, 2, 3]);
         assert_eq!(l.packages[3].dependencies, vec![1]);
         assert_eq!(l.packages[3].version.pre.as_str(), "rc.1");

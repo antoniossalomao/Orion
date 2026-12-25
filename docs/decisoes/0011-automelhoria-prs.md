@@ -25,7 +25,7 @@ O risco é o óbvio: um PR errado, grande ou fora do assunto custa o seu tempo d
 | limpeza | Comportamento preservado: os mesmos testes, com os mesmos nomes, passam antes e depois; a mudança remove mais linhas do que acrescenta e não mexe em teste. |
 | performance | Medição em `--release`, 7 rodadas de cada lado: a mais lenta de depois é mais rápida que a mais rápida de antes, e a mediana cai pelo menos 10%. Testes dos crates tocados passam. |
 | frameworks | Só troca de versão de dependência que já existe (nenhuma dependência direta nova). `cargo check`, `cargo clippy` e `cargo test` do **workspace inteiro**. |
-| front end | Testes e clippy dos crates tocados e prints antes e depois, tirados com perfil vazio (nenhum dado seu). Sem quem tire os prints, o item é descartado. |
+| front end | Testes e clippy dos crates tocados e prints antes e depois, tirados com perfil vazio (nenhum dado seu), com a mudança visível em pelo menos uma tela. Sem quem tire os prints, o item é descartado. |
 
 Em todas: `cargo clippy -D warnings` limpo nos crates tocados, `cargo check --workspace --all-targets` (o mesmo do CI), nenhum segredo ou dado pessoal no diff nem no texto do PR, e os limites de tamanho e de lugar abaixo.
 
@@ -39,11 +39,18 @@ Em todas: `cargo clippy -D warnings` limpo nos crates tocados, `cargo check --wo
 ### Testes no seu PC
 Os testes rodam com prioridade baixa, metade dos núcleos, ambiente sem `ORION_*` nem segredos, pasta de dados e vault vazios e `HOME` temporário. A F26.03 (e a conversa com o Orion, F13.04) é consultada a cada segundo: se você precisa do PC, a árvore inteira de processos (cargo, rustc, testes, CLI) morre na hora e o item volta para a fila sem custo.
 
+### Os prints (25/12/2026)
+- **O que abre:** as janelas do próprio Orion em modo de prévia (`--preview`), com dados de exemplo, compiladas na área isolada antes e depois da mudança. As telas vêm de um catálogo por crate; o que é compartilhado (`orion-ui`, `orion-sky`, `orion-client`) aparece na janela principal, nas Configurações e no onboarding. O instalador (`orion-setup`) nunca é aberto: pede elevação.
+- **O que fotografa:** só a janela que o Orion acabou de abrir, nunca a tela. No Windows, `PrintWindow` na janela daquele processo; no Linux, um monitor virtual (Xvfb). Cada abertura tem pasta temporária própria e o mesmo ambiente sem segredos dos testes, e morre com a árvore de processos no fim ou quando você precisa do PC.
+- **O que conta como mudança:** cada tela é fotografada antes, depois e antes de novo. As partes que diferem entre as duas fotos de antes (relógio, animação) e a vizinhança delas não provam nada. E a mudança precisa ser maior que o dobro do que se mexeu sozinho, por causa do céu animado do onboarding e da entrada: mudança pequena nessas telas é descartada. Mudança que não aparece em tela nenhuma é descartada; tela que deixa de abrir com a mudança também.
+- **Onde ficam:** até 6 telas, as que mais mudaram, numa branch só de imagens (`orion/automelhoria-prints/<id>`), para o diff do PR ficar só com código.
+- **O que vem da fila:** item de front end em `.css`, `.js`, `.html` ou `.svg` exige prints; em Rust continua se provando por teste.
+
 ### O PR
 Título `Automelhoria (<categoria>): <item>`. Corpo com **Evidência** (testes e resultados antes e depois, medições), **Mudança** (arquivos e linhas) e **Risco** (o que o Orion não pôde verificar, como o check do Windows quando roda no Linux). Uma marca invisível com o id do item impede PR duplicado.
 
 ## Consequências
 - Cada item custa até duas chamadas de CLI de assinatura e alguns builds. A delegação respeita o limite diário e a cota de cada CLI; sem cota, o item volta para a fila sem custo.
 - Muitos itens serão descartados. É de propósito: o registro de descartes (`<dados>/automelhoria/prs/execucoes.jsonl`, sem conteúdo do item) mostra por quê.
-- Os prints de front end dependem de um fotógrafo que abre o `orion.exe` da área isolada com perfil vazio. Enquanto ele não existir, itens de front end são descartados com esse motivo.
+- Cada item de front end compila as janelas duas vezes e abre cada tela três vezes, o que leva minutos. Onde não há como fotografar (Linux sem Xvfb, macOS), o item é descartado antes de gastar a CLI.
 - A regra "auto-modificação do código exige aprovação explícita" continua: o Orion só propõe; o merge é seu.

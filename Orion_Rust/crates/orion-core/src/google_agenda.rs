@@ -478,19 +478,27 @@ fn evento_local(e: &Value) -> Option<(String, String, f64, f64, bool, String, St
     Some((id, titulo, a, b, dia_todo, texto(e["location"].as_str().unwrap_or(""), 300), link))
 }
 
-/// Linhas da agenda de hoje para o briefing (da cópia local; sem conexão, vazio).
+/// Linhas da agenda de hoje para o briefing, com o que começou antes e ainda não acabou (da cópia local; sem
+/// conexão, vazio).
 pub fn agenda_de_hoje(memory: &Store) -> Vec<String> {
     let hoje = chrono::Local::now().date_naive();
     let Some(meia) = hoje.and_hms_opt(0, 0, 0) else { return vec![] };
     let ini = ts_local(meia);
     memory
-        .query("SELECT title, start_ts, all_day FROM calendar_cache WHERE start_ts>=? AND start_ts<? ORDER BY start_ts LIMIT 20", &[&ini, &(ini + 86400.0)])
+        .query("SELECT title, start_ts, end_ts, all_day FROM calendar_cache WHERE (end_ts>?1 OR start_ts>=?1) AND start_ts<?2 ORDER BY start_ts LIMIT 20", &[&ini, &(ini + 86400.0)])
         .unwrap_or_default()
         .iter()
         .map(|r| {
             let t = r["title"].as_str().unwrap_or("");
             if r["all_day"].as_i64() == Some(1) {
                 format!("dia todo: {t}")
+            } else if r["start_ts"].as_f64().unwrap_or(0.0) < ini {
+                let fim = r["end_ts"].as_f64().unwrap_or(0.0);
+                if fim >= ini + 86400.0 {
+                    format!("dia todo: {t}")
+                } else {
+                    format!("até {}: {t}", crate::util::local(fim).format("%H:%M"))
+                }
             } else {
                 format!("{}: {t}", crate::util::local(r["start_ts"].as_f64().unwrap_or(0.0)).format("%H:%M"))
             }
@@ -541,5 +549,29 @@ mod tests {
         let corpo = b64url(br#"{"email":"a@b.com"}"#);
         assert_eq!(email_do_id_token(&format!("x.{corpo}.y")), "a@b.com");
         assert_eq!(email_do_id_token("lixo"), "");
+    }
+
+    /// A viagem que começou anteontem e o plantão que virou a noite continuam na agenda de hoje; o que já
+    /// acabou à meia-noite, não.
+    #[test]
+    fn agenda_de_hoje_mostra_o_que_ainda_esta_acontecendo() {
+        let m = Store::open(":memory:").unwrap();
+        let ini = ts_local(chrono::Local::now().date_naive().and_hms_opt(0, 0, 0).unwrap());
+        let por = |id: &str, a: f64, b: f64, dia: i64| {
+            m.tx(|c| {
+                c.execute(
+                    "INSERT INTO calendar_cache(id, title, start_ts, end_ts, all_day, location, link, synced_at) VALUES (?1,?1,?2,?3,?4,'','',0)",
+                    orion_store::rusqlite::params![id, a, b, dia],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        };
+        por("viagem", ini - 2.0 * 86400.0, ini + 86400.0, 1);
+        por("ontem", ini - 86400.0, ini, 1);
+        por("plantão", ini - 7200.0, ini + 6.0 * 3600.0, 0);
+        por("reunião", ini + 9.0 * 3600.0, ini + 10.0 * 3600.0, 0);
+        por("amanhã", ini + 86400.0, ini + 2.0 * 86400.0, 1);
+        assert_eq!(agenda_de_hoje(&m), ["dia todo: viagem", "até 06:00: plantão", "09:00: reunião"]);
     }
 }

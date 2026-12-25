@@ -1,5 +1,5 @@
 //! `orion-settings`: abre as Configurações sozinhas, com dados de exemplo, para ver e capturar as telas.
-//! Uso: `orion-settings [--page=geral|conta|privacidade|modelos|uso|memoria|conectores|voz|sistema]`.
+//! Uso: `orion-settings [--en] [--page=geral|conta|privacidade|modelos|uso|memoria|conectores|voz|sistema]`.
 //! Com a variável `ORION_CONFIGURACOES_UI` definida, é o filho do `orion.exe` e fala com ele por stdin/stdout.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -9,9 +9,10 @@ use serde_json::json;
 
 fn main() {
     let page = std::env::args().find_map(|a| a.strip_prefix("--page=").map(str::to_string));
+    let en = std::env::args().any(|a| a == "--en");
     if std::env::var_os(orion_settings::CHILD_ENV).is_some() {
         match Link::connect() {
-            Ok((link, init)) => run(Launch { init, link, page }),
+            Ok((link, init)) => run(Launch { init, link, page, en }),
             Err(e) => eprintln!("orion-settings: {e}"),
         }
         return;
@@ -39,6 +40,8 @@ fn main() {
             {"title":"Notion","desc":"Páginas e bancos de dados pelo servidor oficial da Notion. A Notion só aceita login OAuth no servidor oficial, e a janela ainda não faz login OAuth de servidor MCP.","badge":"precisa de OAuth","tone":"plain"},
             {"title":"Linear","desc":"Issues, projetos e times pelo servidor oficial do Linear.","badge":"disponível","tone":"plain"}
         ],
+        "plug.lista":[{"id":"contador","title":"Contador de palavras 1.0.0","desc":"Desligado; ligue para revisar as permissões. Conta palavras das suas notas.","on":false}],
+        "ctx.lista":[{"id":"claude-code","title":"Claude Code","desc":"Só leitura: busca, fatos. Vale até 24/01/2027","on":true},{"id":"cursor","title":"Cursor","desc":"Desconectado","on":false},{"id":"zed","title":"Zed","desc":"Desconectado","on":false}],
         "skills.lista":[{"id":"auditoria","title":"auditoria-seguranca","desc":"Revisão de segurança de mudanças","on":true}],
         "voz.estado":[{"title":"Voz do Orion","desc":"Charon, pelo Gemini. Usa a mesma chave do Gemini.","badge":"Charon","tone":"plain"},
             {"title":"Crédito de voz do mês","desc":"Ao chegar no teto, a voz fica indisponível até o dia 1º","badge":"US$ 0,40 de 10,00","tone":"plain"}],
@@ -50,5 +53,5 @@ fn main() {
         "sys.atualizacao":[{"title":"Atualizações","desc":"Baixa do GitHub Releases em segundo plano e instala ao fechar","badge":"versão 0.1.0","tone":"plain"}],
         "sys.backup":[{"title":"Backup automático","desc":"Banco e configurações, criptografados","badge":"11/12, 03:00","tone":"ok"}]
     }});
-    run(Launch { init, link: Link::preview(), page });
+    run(Launch { init, link: Link::preview(), page, en });
 }

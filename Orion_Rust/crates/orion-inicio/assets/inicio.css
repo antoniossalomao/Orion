@@ -139,7 +139,8 @@ html, body { background: #05060a; }
   border: 1px solid rgba(255,255,255,.09); background: #0d0f13; box-shadow: 0 24px 60px -20px #000; display: flex; flex-direction: column; gap: 1px; }
 .plist button { width: 100%; justify-content: flex-start; padding: 7px 10px; color: var(--ink2); }
 .plist button.on { color: var(--ink); background: rgba(255,255,255,.06); }
-.ic.on { color: var(--danger, #f07c88); background: rgba(240,124,136,.12); }
+/* anel do volume real do microfone (--mic, 0 a 1; orion-main/overlays.rs) */
+.ic.on:not(.send) { color: var(--danger, #f07c88); background: rgba(240,124,136,.12); box-shadow: 0 0 0 calc(var(--mic, 0) * 5px) rgba(240,124,136,.2); transition: box-shadow .12s linear; }
 .composer .anexos { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 .composer .anexos span { padding: 3px 9px; border-radius: 99px; font-size: 11.5px; color: var(--ink2); background: rgba(255,255,255,.06); }
 

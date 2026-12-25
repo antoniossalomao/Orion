@@ -9,7 +9,7 @@
 //! - limpeza: os mesmos testes passam antes e depois, com menos linhas;
 //! - performance: medição em `--release` sem sobreposição entre antes e depois, ganho de 10% na mediana;
 //! - frameworks: só versão de dependência que já existe, com o workspace inteiro checado e testado;
-//! - front end: testes e prints antes e depois (sem quem tire os prints, o item é descartado).
+//! - front end: testes e prints antes e depois de cada tela em que a mudança aparece ([`fotografo`]).
 //!
 //! Em todas: clippy limpo, o `cargo check` do CI, nenhuma falha nova na suíte dos crates tocados e nada
 //! de segredo no diff ou no texto do PR. Tudo roda num clone próprio, com a parada da F26.03 conferida a
@@ -22,6 +22,7 @@ pub mod agenda;
 pub mod cargo_saida;
 pub mod diff;
 pub mod fonte;
+pub mod fotografo;
 pub mod gerador;
 pub mod git;
 pub mod ponte;
@@ -31,6 +32,7 @@ pub mod publicador;
 pub mod regras;
 
 use cargo_saida::{Estado, Rodada};
+pub use fotografo::Fotografo;
 use gerador::{ErroGerador, Gerador};
 use git::Git;
 use parking_lot::Mutex;
@@ -120,11 +122,6 @@ pub trait Publicador: Send + Sync {
     }
 }
 
-/// Tira prints da janela do Orion construído de `raiz_cargo`, com perfil vazio, em `destino`.
-pub trait Fotografo: Send + Sync {
-    fn fotografar(&self, raiz_cargo: &Path, destino: &Path, parar: &dyn Interrupcao) -> Result<Vec<PathBuf>, String>;
-}
-
 #[derive(Debug, Clone)]
 pub struct Config {
     /// `<dados>/automelhoria`: clone, áreas isoladas, alvo do cargo, caixa de areia e registro.
@@ -141,6 +138,9 @@ pub struct Config {
     /// Núcleos para o cargo (padrão: metade).
     pub jobs: usize,
 }
+
+/// Telas no corpo do PR: as que mais mudaram.
+pub const MAX_PRINTS: usize = 6;
 
 pub const REPO_PADRAO: &str = "https://github.com/antoniossalomao/Orion";
 
@@ -199,7 +199,7 @@ pub trait Fila: Send + Sync {
 static UM_POR_VEZ: Mutex<()> = Mutex::new(());
 
 /// Monta o motor com as peças do Orion: CLI da configuração, GitHub com o token do cofre e a parada que
-/// a F26.03 entregar. Sem fotógrafo por enquanto: itens de front end são descartados.
+/// a F26.03 entregar. Sem fotógrafo neste sistema, os itens de front end são descartados.
 pub fn motor_do_orion(s: &crate::config::Settings, delegator: Arc<orion_ai::delegate::Delegator>, url_repo: &str, parar: Arc<dyn Interrupcao>, rt: tokio::runtime::Handle) -> Result<Motor, String> {
     let git = Git::achar().ok_or("git não encontrado no PATH")?;
     let publicador = publicador::PublicadorGithub::novo(url_repo, rt).ok_or("o repositório do Orion precisa estar no github.com")?;
@@ -207,7 +207,8 @@ pub fn motor_do_orion(s: &crate::config::Settings, delegator: Arc<orion_ai::dele
     cfg.url_repo = url_repo.to_string();
     cfg.max_prs_abertos = s.automelhoria_max_prs as usize;
     let g = gerador::GeradorCli { delegator, agente: s.automelhoria_agente.clone() };
-    Ok(Motor::new(cfg, git, Arc::new(g), Arc::new(publicador), None, parar))
+    let fotografo = fotografo::FotografoLocal::achar().map(|f| Arc::new(f) as Arc<dyn Fotografo>);
+    Ok(Motor::new(cfg, git, Arc::new(g), Arc::new(publicador), fotografo, parar))
 }
 
 pub struct Motor {
@@ -399,7 +400,7 @@ impl Motor {
         cx.clippy(if pol.prova == Prova::Workspace { &[] } else { &pacotes }, &base, &final_sha, &mut ev)?;
         cx.check_do_ci(&base, &final_sha)?;
         if pol.prova == Prova::Prints {
-            cx.prints(&base, &final_sha, &mut ev)?;
+            cx.prints(&crates, &base, &final_sha, &mut ev)?;
         }
 
         // nada sensível sai
@@ -752,37 +753,81 @@ impl Contexto<'_> {
         }
     }
 
-    /// Prints antes e depois, publicados numa branch só de imagens (o diff do PR fica só com código).
-    fn prints(&self, base: &str, depois: &str, ev: &mut pr::Evidencia) -> R<()> {
+    /// Compila `pacotes` na revisão atual e guarda os executáveis em `destino` (o alvo do cargo é um só).
+    fn janelas(&self, pacotes: &BTreeSet<String>, destino: &Path) -> R<Option<HashMap<String, PathBuf>>> {
+        let mut a = vec!["build", "--locked"];
+        for p in pacotes {
+            a.extend(["-p", p.as_str(), "--bin", p.as_str()]);
+        }
+        if !self.cargo_r(&a)?.ok() {
+            return Ok(None);
+        }
+        let pasta = |e: std::io::Error| Pare::Adia(format!("pasta dos prints: {}", e.kind()));
+        std::fs::create_dir_all(destino).map_err(pasta)?;
+        let mut v = HashMap::new();
+        for p in pacotes {
+            let nome = format!("{p}{}", std::env::consts::EXE_SUFFIX);
+            let exe = destino.join(&nome);
+            std::fs::copy(self.motor.cfg.pasta.join("alvo").join("debug").join(&nome), &exe).map_err(pasta)?;
+            v.insert(p.clone(), exe);
+        }
+        Ok(Some(v))
+    }
+
+    /// Prints antes e depois das telas em que a mudança aparece, publicados numa branch só de imagens (o diff
+    /// do PR fica só com código). Mudança que não aparece em tela nenhuma não está provada: descarta.
+    fn prints(&self, crates: &BTreeSet<String>, base: &str, depois: &str, ev: &mut pr::Evidencia) -> R<()> {
         let f = self.motor.fotografo.as_ref().ok_or_else(|| Pare::Descarta("prints", "sem quem tire os prints".into()))?;
+        let cenas = f.cenas(crates);
+        if cenas.is_empty() {
+            return descarta("prints", "nenhuma tela de prévia mostra os crates tocados");
+        }
         let pasta = self.motor.cfg.pasta.join("prints").join(&self.item.id);
         let _ = std::fs::remove_dir_all(&pasta);
-        let mut lados = vec![];
-        for (rev, nome) in [(base, "antes"), (depois, "depois")] {
-            self.ir(rev)?;
-            let destino = pasta.join(nome);
-            std::fs::create_dir_all(&destino).map_err(|e| Pare::Adia(format!("pasta dos prints: {}", e.kind())))?;
-            let fotos = f.fotografar(self.raiz, &destino, self.parar()).map_err(|e| match self.parar().motivo() {
-                Some(m) => Pare::Interrompe(m),
-                None => Pare::Descarta("prints", format!("não consegui tirar os prints: {e}")),
-            })?;
-            if fotos.is_empty() || fotos.iter().any(|p| !p.starts_with(&destino) || !p.extension().is_some_and(|e| e.eq_ignore_ascii_case("png"))) {
-                return descarta("prints", "os prints não vieram em PNG na pasta certa");
-            }
-            lados.push(fotos);
-        }
+        let pacotes: BTreeSet<String> = cenas.iter().map(|c| c.pacote.clone()).collect();
+        self.ir(base)?;
+        let exe_antes = self.janelas(&pacotes, &pasta.join("janelas-antes"))?.ok_or_else(|| Pare::Adia("as janelas não compilam na base".into()))?;
         self.ir(depois)?;
-        let (antes, depois_f) = (&lados[0], &lados[1]);
-        if antes.len() != depois_f.len() {
-            return descarta("prints", "antes e depois com quantidades diferentes de prints");
+        let exe_depois = self.janelas(&pacotes, &pasta.join("janelas-depois"))?.ok_or_else(|| Pare::Descarta("prints", "as janelas não compilam com a mudança".into()))?;
+
+        let env = self.env_cargo();
+        let foto = |exes: &HashMap<String, PathBuf>, c: &fotografo::Cena| f.fotografar(&exes[&c.pacote], c, &env, self.parar());
+        let mut mudaram = vec![];
+        for c in &cenas {
+            // antes, depois e antes de novo: a segunda foto de antes separa a mudança do que se mexe sozinho,
+            // e diz se a culpa de uma foto que falhou é da mudança ou do computador
+            let antes = foto(&exe_antes, c).map_err(|e| self.infra(format!("não consegui fotografar {}: {e}", c.nome)))?;
+            let nova = foto(&exe_depois, c);
+            let antes2 = foto(&exe_antes, c).map_err(|e| self.infra(format!("não consegui fotografar {}: {e}", c.nome)))?;
+            self.motor.parado()?;
+            let nova = nova.map_err(|e| Pare::Descarta("prints", format!("{} não abre com a mudança: {e}", c.nome)))?;
+            let n = fotografo::pixels_mudados(&antes, &nova, &antes2);
+            if n >= fotografo::MIN_PIXELS {
+                mudaram.push((n, c.nome.clone(), antes, nova));
+            }
         }
-        let sha = self.publicar_prints(antes, depois_f)?;
+        if mudaram.is_empty() {
+            return descarta("prints", format!("a mudança não aparece em nenhuma das {} telas fotografadas", cenas.len()));
+        }
+        ev.telas = (mudaram.len(), cenas.len());
+        mudaram.sort_by_key(|m| std::cmp::Reverse(m.0));
+        mudaram.truncate(MAX_PRINTS);
+        let (mut antes, mut depois_f) = (vec![], vec![]);
+        for (i, (_, _, a, d)) in mudaram.iter().enumerate() {
+            for (img, lado, lista) in [(a, "antes", &mut antes), (d, "depois", &mut depois_f)] {
+                let p = pasta.join(format!("{lado}-{i}.png"));
+                img.save(&p).map_err(|e| Pare::Adia(format!("não consegui gravar o print: {e}")))?;
+                lista.push(p);
+            }
+        }
+        let sha = self.publicar_prints(&antes, &depois_f)?;
+        let _ = std::fs::remove_dir_all(&pasta);
         let link = |nome: &str| match self.motor.publicador.slug() {
             Some(s) => format!("https://github.com/{s}/blob/{sha}/{nome}?raw=true"),
             None => nome.to_string(),
         };
-        for i in 0..antes.len() {
-            ev.prints.push((link(&format!("antes-{i}.png")), link(&format!("depois-{i}.png"))));
+        for (i, (_, nome, _, _)) in mudaram.iter().enumerate() {
+            ev.prints.push(pr::Print { tela: nome.clone(), antes: link(&format!("antes-{i}.png")), depois: link(&format!("depois-{i}.png")) });
         }
         Ok(())
     }

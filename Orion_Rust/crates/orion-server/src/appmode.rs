@@ -191,7 +191,7 @@ impl Local for Interno {
                         for review in pending{
                             let active=next.st.settings.plugins_enabled && (next.st.settings.mcp_enabled || !review.capabilities.iter().any(|c|c.starts_with("mcp:")||c.starts_with("resource:")||c.starts_with("prompt:")));
                             if !active{manager.retain_runtime_review(review);continue;}
-                            match manager.activate(&review.id,&review.digest,&review.capabilities,review.trusted_local,review.authorized_remote,&review.classifications,&review.scope).await{
+                            match manager.activate(&review).await{
                                 Ok(value) if value["state"].as_str()==Some("active")=>{},
                                 Err(e) if e.0=="plugin_dependency_unavailable"=>deferred.push(review),
                                 _=>{warnings.push(format!("Plugin {}: revise a conexão nas Configurações.",review.id));manager.retain_runtime_review(review);},
@@ -917,6 +917,8 @@ pub fn run(mut s: Settings, fundo: bool) -> anyhow::Result<i32> {
     }
     let api = orion_client::net::Api::local(local, token);
     let _ = std::fs::remove_file(&mostrar);
+    // folha do código de recuperação que ficou para trás se o Orion caiu antes de apagá-la
+    orion_client::recovery::limpar_restos();
     // banco cifrado e trancado: mesmo no início com o Windows a janela abre já na tela de senha
     let fundo = fundo && !trancado && !primeiro_uso;
     // Atualização que ficou guardada (o fechamento anterior não chegou a trocar): troca já; vale na próxima abertura.
@@ -950,6 +952,7 @@ pub fn run(mut s: Settings, fundo: bool) -> anyhow::Result<i32> {
         }
     }
     *crate::onboarding::BACKUP_KEY.lock() = None;
+    orion_client::recovery::apagar_paginas();
     encerrar_tentativa();
     // "Instala ao fechar": o núcleo já encerrou, então é seguro trocar os arquivos.
     instalar_atualizacao_guardada("ao fechar");
@@ -1486,6 +1489,30 @@ mod tests {
         let hist = h("conversa".into(), json!({"id":real})).await.unwrap();
         assert_eq!(hist["messages"].as_array().unwrap().len(), 4, "{hist}");
         assert_eq!(hist["messages"][0]["role"], "user");
+
+        // Parar no meio: volta o que já tinha chegado, a conversa aceita o próximo pedido e o id provisório vale para renomear
+        assert_eq!(h("parar".into(), json!({"conv":real})).await.unwrap(), false, "nada em andamento");
+        let turno = tokio::spawn(h("enviar".into(), json!({"conv":"novo-parar","text":"conte tudo"})));
+        let mut parou = false;
+        for _ in 0..400 {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            if h("parar".into(), json!({"conv":"novo-parar"})).await.unwrap() == true {
+                parou = true;
+                break;
+            }
+        }
+        assert!(parou, "o turno começou e foi interrompido");
+        let r = turno.await.unwrap().unwrap();
+        assert_eq!(r["stopped"], true, "{r}");
+        assert!(!r["text"].as_str().unwrap().contains("Fim da resposta"), "o resto não veio: {r}");
+        let r3 = h("enviar".into(), json!({"conv":"novo-parar","text":"de novo"})).await.unwrap();
+        assert_eq!((r3["stopped"].clone(), r3["conv"].clone()), (json!(false), r["conv"].clone()));
+        h("renomear".into(), json!({"id":"novo-parar","title":"Parada"})).await.unwrap();
+        let convs = h("convs".into(), serde_json::Value::Null).await.unwrap();
+        assert!(convs.as_array().unwrap().iter().any(|c| c["title"] == "Parada"), "{convs}");
+        h("apagar".into(), json!({"id":"novo-parar"})).await.unwrap();
+        let convs = h("convs".into(), serde_json::Value::Null).await.unwrap();
+        assert!(convs.as_array().unwrap().iter().all(|c| c["title"] != "Parada"), "apagar pelo menu tira a conversa de vez: {convs}");
 
         // pedido que exige aprovação: nada é escrito antes de aprovar
         let r = h("enviar".into(), json!({"conv":real,"text":"ESCREVER"})).await.unwrap();

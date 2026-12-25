@@ -348,11 +348,6 @@ fn escritorio(soffice: &Path, origem: &Path, entrada: &str, saida: &str, destino
 }
 
 /// Converte e, se der, guarda a cópia na biblioteca de resultados.
-pub fn converter_e_guardar(origem: &Path, formato: &str, destino_dir: &Path, biblioteca: Option<&crate::resultados::Library>) -> R<(PathBuf, Option<serde_json::Value>)> {
-    converter_guardar_detalhado(origem, formato, destino_dir, biblioteca).map(|(c, item)| (c.arquivo, item))
-}
-
-/// Como [`converter_e_guardar`], com o aviso junto.
 pub fn converter_guardar_detalhado(origem: &Path, formato: &str, destino_dir: &Path, biblioteca: Option<&crate::resultados::Library>) -> R<(Convertido, Option<serde_json::Value>)> {
     let c = converter_detalhado(origem, formato, destino_dir)?;
     let arquivo = c.arquivo.clone();

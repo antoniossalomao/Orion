@@ -144,7 +144,8 @@ img.av { object-fit: cover; padding: 0; }
 .go.stop { background: rgba(255,255,255,.1); color: var(--ink); }
 .att { flex: none; width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; color: var(--ink2, #b8c2c4); background: transparent; border: 0; cursor: pointer; }
 .att:hover:not(:disabled) { background: rgba(255,255,255,.06); } .att:disabled { opacity: .3; cursor: default; }
-.att.on { color: var(--danger); background: rgba(240,124,136,.12); }
+/* anel do volume real do microfone (--mic, 0 a 1; overlays.rs) */
+.att.on { color: var(--danger); background: rgba(240,124,136,.12); box-shadow: 0 0 0 calc(var(--mic, 0) * 5px) rgba(240,124,136,.2); transition: box-shadow .12s linear; }
 .chips { width: min(640px, 100%); display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 .chip { display: inline-flex; align-items: center; gap: 4px; max-width: 220px; padding: 3px 4px 3px 10px; border-radius: 999px; font-size: 12px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.08); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chip-x { flex: none; width: 18px; height: 18px; display: grid; place-items: center; border: 0; border-radius: 999px; background: transparent; color: inherit; cursor: pointer; }
@@ -208,6 +209,7 @@ img.av { object-fit: cover; padding: 0; }
 
 /* ---- F19.04: interface de MCP App. Moldura sóbria no fundo preto; o conteúdo é do servidor, isolado ---- */
 .mcpapp { margin-top: 12px; border: 1px solid rgba(255,255,255,.08); border-radius: 12px; background: #0c0d0f; overflow: hidden; animation: o-rise .3s var(--ease-out, var(--ease)) both; }
+.mcpapp:focus { outline: none; }
 .mcpapp.sem-borda { border-color: transparent; background: transparent; }
 .mcpapp-h { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 8px 12px; border-bottom: 1px solid rgba(255,255,255,.06); }
 .mcpapp.sem-borda .mcpapp-h { border-bottom-color: transparent; padding-left: 0; padding-right: 0; }
@@ -217,6 +219,14 @@ img.av { object-fit: cover; padding: 0; }
 .mcpapp.carregando, .mcpapp.falhou { padding: 10px 12px; }
 .mcpapp.falhou .mcpapp-s { color: var(--danger); white-space: normal; }
 .mcpapp-f { display: block; width: 100%; border: 0; background: transparent; color-scheme: dark; transition: height .2s var(--ease-out, var(--ease)); }
+.mcpapp-b { flex: none; display: flex; align-self: center; gap: 2px; margin: -4px -6px -4px 0; } .mcpapp-b .icon-btn { width: 28px; height: 28px; } .mcpapp-b .gi, .mcpapp-b .gi svg { width: 15px; height: 15px; }
+.mcpapp-h .mcpapp-t { flex: 1; }
+/* tela cheia: o painel vai para a camada de cima da página; o cabeçalho do Orion continua à vista */
+.mcpapp.cheia { position: fixed; inset: 0; z-index: 90; width: auto; height: auto; max-width: none; max-height: none; margin: 0; padding: 0; color: inherit; border: 0; border-radius: 0; background: #0a0b0d; display: flex; flex-direction: column; animation: none; outline: none; }
+.mcpapp.cheia .mcpapp-h, .mcpapp.separada .mcpapp-h { padding: 10px 16px; border-bottom-color: rgba(255,255,255,.06); }
+.mcpapp.cheia .mcpapp-f, .mcpapp.separada .mcpapp-f { flex: 1; min-height: 0; height: auto !important; transition: none; }
+.mcpapp-w { display: flex; flex-direction: column; height: 100vh; }
+.mcpapp.separada { flex: 1; min-height: 0; margin: 0; border: 0; border-radius: 0; background: transparent; display: flex; flex-direction: column; animation: none; outline: none; }
 .mcpapp-nota { padding: 8px 12px; font-size: 11px; color: var(--mute); border-top: 1px solid rgba(255,255,255,.06); }
 .mcpapp-link { margin: 0; border-radius: 0; border-width: 1px 0 0; }
 .mcpapp-url { white-space: normal; word-break: break-all; color: var(--ink2); }

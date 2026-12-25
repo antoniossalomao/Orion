@@ -49,6 +49,10 @@ const INTERVALO_SYNC: Duration = Duration::from_secs(30 * 60);
 const PRAZO_ALEXA: Duration = Duration::from_millis(6500);
 /// Tempo de uma pergunta pelo atalho do celular.
 const PRAZO_ATALHO: Duration = Duration::from_secs(60);
+/// Quanto vale a resposta do `tailscale whois` sobre o dono de um IP. Sem dono (o Tailscale ainda subindo,
+/// por exemplo) vale pouco, para não trancar o seu próprio aparelho por 10 minutos.
+const DONO_CONHECIDO: Duration = Duration::from_secs(600);
+const DONO_DESCONHECIDO: Duration = Duration::from_secs(15);
 const MAX_PCS: usize = 8;
 const ARQUIVO_PCS: &str = "casa-pcs.json";
 const ARQUIVO_ALEXA: &str = "alexa-conta.txt";
@@ -144,10 +148,10 @@ pub fn host_da_ponte(host: Option<&str>, nomes: &[String], porta: u16) -> bool {
 }
 
 impl Ponte {
-    /// Dono do aparelho do IP, com cache de 10 minutos.
+    /// Dono do aparelho do IP, com cache curto quando o Tailscale não soube dizer.
     async fn dono(&self, ip: IpAddr) -> Option<String> {
         if let Some((quando, dono)) = self.donos.lock().get(&ip) {
-            if quando.elapsed() < Duration::from_secs(600) {
+            if quando.elapsed() < if dono.is_some() { DONO_CONHECIDO } else { DONO_DESCONHECIDO } {
                 return dono.clone();
             }
         }
@@ -427,11 +431,17 @@ pub async fn sincronizar(st: &Estado) -> Vec<OutroPc> {
     if pcs.is_empty() {
         return pcs;
     }
+    // F27.02: no modo offline nada sai do computador, nem pelo botão "sincronizar agora"
+    if let Err(e) = orion_ai::rede::exigir_online("a sincronia entre PCs") {
+        pcs.iter_mut().for_each(|pc| pc.erro = Some(e.to_string()));
+        return pcs;
+    }
     let rede = tokio::task::spawn_blocking(tailscale::status).await.unwrap_or_else(|_| Err("falha interna".into()));
     let http = reqwest::Client::builder().timeout(Duration::from_secs(20)).redirect(reqwest::redirect::Policy::none()).no_proxy().build();
     for pc in pcs.iter_mut() {
         pc.ultima_vez = Some(agora());
         let resultado: Result<sincronia::Resumo, String> = async {
+            orion_ai::rede::exigir_online("a sincronia entre PCs").map_err(|e| e.to_string())?; // F27.02
             let rede = rede.as_ref().map_err(Clone::clone)?;
             let meu = rede.meu_usuario().ok_or("o Tailscale deste PC está sem conta")?;
             let alvo = rede.outros.iter().find(|a| a.nome.eq_ignore_ascii_case(&pc.nome)).ok_or("esse PC não aparece na sua rede do Tailscale")?;
@@ -458,7 +468,9 @@ pub async fn sincronizar(st: &Estado) -> Vec<OutroPc> {
             let fatos: Vec<sincronia::FatoSync> = serde_json::from_value(v["fatos"].clone()).map_err(|_| "resposta inválida do outro PC")?;
             let memoria = st.memory.clone();
             let nome = alvo.nome.clone();
-            tokio::task::spawn_blocking(move || sincronia::importar(&memoria, &nome, &fatos)).await.map_err(|_| "falha interna".to_string())
+            // sem cursor é a primeira busca: o que já foi daqui volta (reinstalação)
+            let eu = rede.eu.as_ref().map(|e| e.nome.clone()).filter(|n| pc.ate > 0.0 && !n.is_empty());
+            tokio::task::spawn_blocking(move || sincronia::importar(&memoria, &nome, eu.as_deref(), &fatos)).await.map_err(|_| "falha interna".to_string())
         }
         .await;
         match resultado {
@@ -511,9 +523,6 @@ fn negar_alexa(motivo: &str) -> Response {
 }
 
 async fn pedido_alexa(State(g): State<G>, h: HeaderMap, corpo: Bytes) -> Response {
-    if !dentro_do_teto(&mut g.janela.lock(), Instant::now()) {
-        return negar_alexa("muitos pedidos em um minuto");
-    }
     let skill = g.st.settings.alexa_skill_id.clone();
     if skill.is_empty() {
         return negar_alexa("id da skill não configurado");
@@ -526,6 +535,11 @@ async fn pedido_alexa(State(g): State<G>, h: HeaderMap, corpo: Bytes) -> Respons
     let t = agora();
     if !alexa::hora_valida(&req.carimbo, t) {
         return negar_alexa("pedido fora da hora");
+    }
+    // o Funnel é público: só conta no teto quem já trouxe o id da sua skill e a hora certa, senão qualquer
+    // um na internet gastaria os pedidos da sua Alexa
+    if !dentro_do_teto(&mut g.janela.lock(), Instant::now()) {
+        return negar_alexa("muitos pedidos em um minuto");
     }
     let (Some(url), Some(assinatura)) = (cabecalho(&h, "signaturecertchainurl"), cabecalho(&h, "signature-256")) else {
         return negar_alexa("pedido sem assinatura");
@@ -790,6 +804,9 @@ pub struct Conexao {
 /// `POST /casa/ha/conectar {url, token}`: testa e guarda o token no cofre; o endereço vai às preferências
 /// pela janela (`home_assistant_url`).
 pub async fn conectar_ha(_: Admin, State(st): State<Estado>, Json(c): Json<Conexao>) -> ApiResult<Json<Value>> {
+    if st.modos.panico() {
+        return Err(ApiError::new(503, "modo pânico"));
+    }
     let token = zeroize::Zeroizing::new(c.token);
     let cliente = home_assistant::Cliente::novo(&c.url, &token).map_err(|e| ApiError::new(422, e))?;
     cliente.testar().await.map_err(|e| ApiError::new(409, e))?;
@@ -808,6 +825,9 @@ pub async fn desconectar_ha(_: Admin, State(st): State<Estado>) -> ApiResult<Jso
 
 /// `POST /casa/ha/testar`: confere a conexão e conta os aparelhos.
 pub async fn testar_ha(_: Admin, State(st): State<Estado>) -> ApiResult<Json<Value>> {
+    if st.modos.panico() {
+        return Err(ApiError::new(503, "modo pânico"));
+    }
     let c = home_assistant::Cliente::do_cofre(&st.settings.home_assistant_url).ok_or_else(|| ApiError::new(409, "o Home Assistant não está conectado"))?;
     let l = c.aparelhos().await.map_err(|e| ApiError::new(409, e))?;
     Ok(Json(json!({"ok": true, "aparelhos": l.len(), "controlaveis": l.iter().filter(|a| a.controlavel()).count()})))

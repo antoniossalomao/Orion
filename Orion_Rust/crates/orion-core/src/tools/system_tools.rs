@@ -34,16 +34,16 @@ fn env_do_git() -> HashMap<String, String> {
 /// Git somente-leitura sem executar nada do repositório: `core.fsmonitor`, pager e diff externo
 /// ficam desligados.
 pub fn git_argv(repo: &str, comando: &str, limite: i64) -> Vec<String> {
-    let mut v: Vec<String> = [
-        "git", "--no-pager", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.pager=cat", "-c", "diff.external=", "-C", repo,
-    ]
-    .iter()
-    .map(|s| s.to_string())
-    .collect();
+    let mut v: Vec<String> = ["git", "--no-pager", "--no-optional-locks"]
+        .iter()
+        .chain(crate::git_seguro::LEITURA.iter())
+        .chain(["-c", "core.pager=cat", "-c", "diff.external=", "-C", repo].iter())
+        .map(|s| s.to_string())
+        .collect();
     let resto: Vec<String> = match comando {
-        "status" => vec!["status".into(), "--short".into(), "--branch".into()],
+        "status" => vec!["status".into(), "--short".into(), "--branch".into(), crate::git_seguro::SEM_ENTRAR_EM_SUBMODULO.into()],
         "log" => vec!["log".into(), format!("-{limite}"), "--oneline".into(), "--no-decorate".into(), "--no-show-signature".into()],
-        "diff" => vec!["diff".into(), "--stat".into(), "--no-ext-diff".into(), "--no-textconv".into()],
+        "diff" => vec!["diff".into(), "--stat".into(), "--no-ext-diff".into(), "--no-textconv".into(), crate::git_seguro::SEM_ENTRAR_EM_SUBMODULO.into()],
         _ => vec!["branch".into(), "--show-current".into()],
     };
     v.extend(resto);

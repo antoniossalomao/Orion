@@ -166,16 +166,6 @@ impl PolicyEngine {
         self
     }
 
-    pub fn with_tools(self, tools: HashMap<String, ToolSpec>) -> Self {
-        *self.tools.write() = tools;
-        self
-    }
-
-    pub fn with_rate_limits(mut self, limites: HashMap<String, (u32, u64)>) -> Self {
-        self.rate = RateLimiter::new(limites, crate::monotonic_clock());
-        self
-    }
-
     pub fn with_audit(mut self, audit: AuditSink) -> Self {
         self.audit = Some(audit);
         self
@@ -183,10 +173,6 @@ impl PolicyEngine {
 
     pub fn spec(&self, name: &str) -> Option<ToolSpec> {
         self.tools.read().get(name).cloned()
-    }
-
-    pub fn tool_names(&self) -> Vec<String> {
-        self.tools.read().keys().cloned().collect()
     }
 
     /// Só o primeiro uso e as Configurações autenticadas publicam esta concessão.
@@ -324,7 +310,8 @@ impl PolicyEngine {
         // F02.23: pasta do sistema só com aprovação caso a caso, para ler e para gravar; a autorização
         // persistente não dispensa (o cartão mostra o caminho resolvido)
         let sistema = self.motivo_sistema(&spec, call, shell_ativo);
-        if self.without_confirmation() && !protected_write && !ctx.read_only && !shell_com_bloqueio && sistema.is_none() {
+        // REGRAS.md: skill é texto, não código (script de skill pede aprovação a cada vez)
+        if self.without_confirmation() && !spec.always_confirm && !protected_write && !ctx.read_only && !shell_com_bloqueio && sistema.is_none() {
             return Decision::new(Action::Allow, r, "autorização persistente deste computador");
         }
         let Some(motivo) = self.motivo_confirmacao(&spec, risk, call, ctx).or(sistema) else {
@@ -416,6 +403,9 @@ impl PolicyEngine {
     fn motivo_confirmacao(&self, spec: &ToolSpec, risk: Risk, call: &ToolCall, ctx: &Context) -> Option<String> {
         if risk == Risk::Destructive {
             return Some("ação destrutiva".into());
+        }
+        if spec.always_confirm {
+            return Some("esta ferramenta pede aprovação a cada execução".into());
         }
         if spec.require_confirmation {
             return Some("ação externa exige confirmação para esta revisão".into());

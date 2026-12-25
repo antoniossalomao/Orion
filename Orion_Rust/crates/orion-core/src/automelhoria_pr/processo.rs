@@ -95,20 +95,10 @@ fn matar_arvore(filho: &mut std::process::Child) {
     let _ = filho.wait();
 }
 
-pub fn rodar(p: &Pedido, parar: &dyn Interrupcao) -> Result<Saida, Falha> {
-    if let Some(m) = parar.motivo() {
-        return Err(Falha::Interrompido(m));
-    }
-    let mut out = tempfile::tempfile().map_err(|e| Falha::Io(e.kind().to_string()))?;
-    let mut err = tempfile::tempfile().map_err(|e| Falha::Io(e.kind().to_string()))?;
+/// Comando com o ambiente exato do pedido, líder do próprio grupo (para a parada pegar os filhos dele).
+fn preparar(p: &Pedido, out: Stdio, err: Stdio) -> Command {
     let mut cmd = Command::new(p.exe);
-    cmd.args(&p.args)
-        .current_dir(p.cwd)
-        .env_clear()
-        .envs(&p.env)
-        .stdin(Stdio::null())
-        .stdout(out.try_clone().map_err(|e| Falha::Io(e.kind().to_string()))?)
-        .stderr(err.try_clone().map_err(|e| Falha::Io(e.kind().to_string()))?);
+    cmd.args(&p.args).current_dir(p.cwd).env_clear().envs(&p.env).stdin(Stdio::null()).stdout(out).stderr(err);
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -120,6 +110,46 @@ pub fn rodar(p: &Pedido, parar: &dyn Interrupcao) -> Result<Saida, Falha> {
         // sem janela de console; BELOW_NORMAL_PRIORITY_CLASS quando pedido
         cmd.creation_flags(0x0800_0000 | if p.baixa_prioridade { 0x0000_4000 } else { 0 });
     }
+    cmd
+}
+
+/// Processo que fica aberto (uma janela) até este valor sair de escopo; aí a árvore inteira morre.
+pub struct Aberto(std::process::Child);
+
+impl Aberto {
+    pub fn pid(&self) -> u32 {
+        self.0.id()
+    }
+    pub fn terminou(&mut self) -> bool {
+        !matches!(self.0.try_wait(), Ok(None))
+    }
+}
+
+impl Drop for Aberto {
+    fn drop(&mut self) {
+        matar_arvore(&mut self.0);
+    }
+}
+
+/// Abre sem esperar. Quem chama cuida do prazo e da parada.
+pub fn abrir(p: &Pedido) -> Result<Aberto, Falha> {
+    preparar(p, Stdio::null(), Stdio::null()).spawn().map(Aberto).map_err(|e| Falha::Io(e.kind().to_string()))
+}
+
+/// Como [`abrir`], com a saída padrão em `saida`.
+#[cfg(not(windows))]
+pub fn abrir_com_saida(p: &Pedido, saida: &Path) -> Result<Aberto, Falha> {
+    let f = std::fs::File::create(saida).map_err(|e| Falha::Io(e.kind().to_string()))?;
+    preparar(p, f.into(), Stdio::null()).spawn().map(Aberto).map_err(|e| Falha::Io(e.kind().to_string()))
+}
+
+pub fn rodar(p: &Pedido, parar: &dyn Interrupcao) -> Result<Saida, Falha> {
+    if let Some(m) = parar.motivo() {
+        return Err(Falha::Interrompido(m));
+    }
+    let mut out = tempfile::tempfile().map_err(|e| Falha::Io(e.kind().to_string()))?;
+    let mut err = tempfile::tempfile().map_err(|e| Falha::Io(e.kind().to_string()))?;
+    let mut cmd = preparar(p, out.try_clone().map_err(|e| Falha::Io(e.kind().to_string()))?.into(), err.try_clone().map_err(|e| Falha::Io(e.kind().to_string()))?.into());
     let inicio = Instant::now();
     let mut filho = cmd.spawn().map_err(|e| Falha::Io(e.kind().to_string()))?;
     let mut ultima_conferencia = Instant::now();

@@ -7,6 +7,7 @@ use super::host::{parse_config, ConnectionConfig, MCPError, MCPHost};
 use super::installer::Installer;
 use super::plugins::{perr, PluginError, PluginManifest, PluginState, PluginStore};
 use super::skill_runtime::SkillRuntime;
+use super::wasm::{self, WasmGrants};
 use super::skills::{metadata, SkillError};
 use orion_policy::{PolicyEngine, Risk};
 use parking_lot::{Mutex, RwLock};
@@ -34,9 +35,10 @@ pub fn public_plugin(row: &Map<String, Value>) -> Value {
     let m = &row["manifest"];
     let origem = row["origin"].as_str().unwrap_or("imported");
     let conexoes: Vec<Value> = m["mcp"].as_array().map(|a| a.iter().map(|c| json!({"id": c["id"], "transport": c["transport"], "tools": c["tools"]})).collect()).unwrap_or_default();
+    let wasm: Vec<Value> = m["wasm"].as_array().map(|a| a.iter().map(|w| json!({"id": w["id"], "description": w["description"], "risk": w["risk"]})).collect()).unwrap_or_default();
     json!({"id": row["id"], "state": row["state"], "selected_digest": row["selected_digest"], "previous_digest": row["previous_digest"],
            "version": row["version"], "error": row["error"], "name": m["name"], "description": m["description"], "license": m["license"],
-           "capabilities": m["capabilities"], "skills": m["skills"], "connections": conexoes, "origin": origem})
+           "capabilities": m["capabilities"], "skills": m["skills"], "connections": conexoes, "wasm": wasm, "origin": origem})
 }
 
 fn python() -> PathBuf {
@@ -46,8 +48,10 @@ fn python() -> PathBuf {
 }
 
 /// Revisão já concedida nesta sessão; só usada para substituir o núcleo em processo.
-#[derive(Clone)]
-pub struct RuntimeReview {pub id:String,pub digest:String,pub capabilities:HashSet<String>,pub trusted_local:bool,pub authorized_remote:bool,pub classifications:Classificacoes,pub scope:String}
+#[derive(Clone, Default)]
+pub struct RuntimeReview {pub id:String,pub digest:String,pub capabilities:HashSet<String>,pub trusted_local:bool,pub authorized_remote:bool,pub classifications:Classificacoes,pub scope:String,
+    /// F19.03: pastas, valores e classe dados aos módulos WASM; só na memória.
+    pub wasm:WasmGrants}
 pub struct PluginManager {
     runtime_reviews:Mutex<HashMap<String,RuntimeReview>>,
     pub store: Arc<PluginStore>,
@@ -58,6 +62,8 @@ pub struct PluginManager {
     pub catalog: Arc<Catalog>,
     pub policy: Arc<PolicyEngine>,
     pub connections: Mutex<HashMap<String, HashSet<String>>>,
+    /// Plugin → ferramentas WASM que ele registrou (F19.03).
+    wasm_tools: Mutex<HashMap<String, HashSet<String>>>,
     owned_skills: Mutex<HashMap<String, HashSet<String>>>,
     active_scopes: Mutex<HashMap<String, String>>,
     pub lock: tokio::sync::Mutex<()>,
@@ -94,7 +100,7 @@ impl PluginManager {
         if !preserve{for row in store.list()? {
             store.transition(row["id"].as_str().unwrap_or(""), PluginState::Disabled, None)?;
         }}
-        Ok(PluginManager { runtime_reviews:Default::default(), store, installer, grants, skills, host, catalog, policy, connections: Default::default(), owned_skills: Default::default(), active_scopes: Default::default(), lock: tokio::sync::Mutex::new(()), catalogos: RwLock::new(None) })
+        Ok(PluginManager { runtime_reviews:Default::default(), store, installer, grants, skills, host, catalog, policy, connections: Default::default(), wasm_tools: Default::default(), owned_skills: Default::default(), active_scopes: Default::default(), lock: tokio::sync::Mutex::new(()), catalogos: RwLock::new(None) })
     }
 
     pub fn save_connection(&self, config: &ConnectionConfig) -> R<()> {
@@ -147,6 +153,7 @@ impl PluginManager {
                 g.index.skills.remove(&sid);
             }
         }
+        self.drop_wasm(id);
         // scripts compartilham o runner: cancelamento conservador não deixa execução órfã
         self.skills.runner.close();
         self.skills.runner.reabrir();
@@ -164,25 +171,40 @@ impl PluginManager {
         Ok(public_plugin(&self.store.get(id)?))
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub async fn activate(&self, id: &str, digest: &str, capabilities: &HashSet<String>, trusted_local: bool, authorized_remote: bool, classifications: &Classificacoes, scope: &str) -> R<Value> {
-        match self.activate_inner(id, digest, capabilities, trusted_local, authorized_remote, classifications, scope).await {
+    /// Tira do agente as ferramentas WASM do plugin e desfaz as aprovações pendentes delas.
+    fn drop_wasm(&self, id: &str) {
+        let names = self.wasm_tools.lock().remove(id).unwrap_or_default();
+        self.policy.approvals.invalidate_tools(&names);
+        let mut reg = self.catalog.registry.write();
+        for n in &names {
+            reg.unregister(n);
+            self.policy.unregister_tool(n);
+        }
+    }
+
+    pub async fn activate(&self, review: &RuntimeReview) -> R<Value> {
+        let id = review.id.as_str();
+        match self.activate_inner(review).await {
             Ok(v) => {
-                if v["state"].as_str()==Some("active"){self.retain_runtime_review(RuntimeReview{id:id.into(),digest:digest.into(),capabilities:capabilities.clone(),trusted_local,authorized_remote,classifications:classifications.clone(),scope:scope.into()});}
+                if v["state"].as_str()==Some("active"){self.retain_runtime_review(review.clone());}
                 Ok(v)
             },
             Err(e) => {
                 if e.0 != "plugin_review_required" && e.0 != "plugin_dependency_unavailable" && e.0 != "plugin_not_found" && e.0 != "bundle_path_invalid" && e.0 != "plugin_version_not_found" {
                     let _ = self.deactivate(id, true).await;
-                    let _ = self.store.transition(id, PluginState::Error, Some("plugin_activation_failed"));
+                    // pasta recusada é escolha a refazer, não defeito do plugin
+                    if e.0 != "plugin_folder_invalid" {
+                        let _ = self.store.transition(id, PluginState::Error, Some("plugin_activation_failed"));
+                    }
                 }
                 Err(e)
             }
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    async fn activate_inner(&self, id: &str, digest: &str, capabilities: &HashSet<String>, trusted_local: bool, authorized_remote: bool, classifications: &Classificacoes, scope: &str) -> R<Value> {
+    async fn activate_inner(&self, review: &RuntimeReview) -> R<Value> {
+        let RuntimeReview { id, digest, capabilities, trusted_local, authorized_remote, classifications, scope, wasm: wasm_grants } = review;
+        let (id, digest, scope, trusted_local, authorized_remote) = (id.as_str(), digest.as_str(), scope.as_str(), *trusted_local, *authorized_remote);
         let row = self.store.get(id)?;
         if row["selected_digest"].as_str() != Some(digest) {
             return Err(perr("plugin_review_required"));
@@ -205,6 +227,26 @@ impl PluginManager {
         if nativa_ausente {
             self.store.transition(id, PluginState::Waiting, Some("capability_unavailable"))?;
             return Ok(public_plugin(&self.store.get(id)?));
+        }
+        // F19.03: compila os módulos antes de abrir conexões; falta de revisão deixa o plugin esperando
+        let mut wasm_ready = vec![];
+        for m in manifest.wasm.iter().filter(|m| effective.contains(&format!("wasm:{}", m.id))) {
+            let (store, pid, pdig) = (self.store.clone(), id.to_string(), digest.to_string());
+            let authorized = Arc::new(move || store.get(&pid).is_ok_and(|r| r["state"].as_str() == Some("active") && r["selected_digest"].as_str() == Some(&pdig)));
+            let (owned, m, grant, policy, root, effective) = ((id.to_string(), manifest.name.clone(), digest.to_string(), scope.to_string()), m.clone(), wasm_grants.get(&m.id).cloned(), self.policy.clone(), root.clone(), effective.clone());
+            let ready = tokio::task::spawn_blocking(move || {
+                let bytes = std::fs::read(root.join(&m.module)).map_err(|_| perr("bundle_path_invalid"))?;
+                let owner = wasm::Owner { plugin: &owned.0, name: &owned.1, digest: &owned.2, scope: &owned.3 };
+                wasm::prepare(&owner, &m, &bytes, &effective, grant.as_ref(), &policy, authorized)
+            })
+            .await
+            .map_err(|_| perr("plugin_activation_failed"))??;
+            let Some(ready) = ready else {
+                self.deactivate(id, true).await?;
+                self.store.transition(id, PluginState::Waiting, Some("wasm_review_incomplete"))?;
+                return Ok(public_plugin(&self.store.get(id)?));
+            };
+            wasm_ready.push(ready);
         }
         self.connections.lock().insert(id.into(), HashSet::new());
         for remote in &manifest.mcp {
@@ -261,6 +303,16 @@ impl PluginManager {
                 }
             }
         }
+        for p in wasm_ready {
+            let name = p.spec.name.clone();
+            if self.catalog.registry.write().register(p.tool).is_err() {
+                return Err(perr("plugin_tool_collision"));
+            }
+            self.wasm_tools.lock().entry(id.into()).or_default().insert(name.clone());
+            // sem classe na política a ferramenta seria negada; o limite é o mesmo das de MCP
+            self.policy.register_tool(p.spec, Some((20, 60))).map_err(|_| perr("plugin_tool_collision"))?;
+            allowed.insert(name);
+        }
         // scripts de pacotes aguardam runner próprio por revisão; instalação não basta
         if effective.contains("scripts") {
             return Err(perr("plugin_scripts_require_local_source"));
@@ -294,7 +346,7 @@ impl PluginManager {
     }
 
     pub async fn close(&self) {
-        let ids: HashSet<String> = self.connections.lock().keys().cloned().chain(self.owned_skills.lock().keys().cloned()).collect();
+        let ids: HashSet<String> = self.connections.lock().keys().cloned().chain(self.owned_skills.lock().keys().cloned()).chain(self.wasm_tools.lock().keys().cloned()).collect();
         for id in ids {
             let _ = self.deactivate(&id, true).await;
         }

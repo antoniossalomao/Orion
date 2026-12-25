@@ -65,6 +65,19 @@ pub fn resumo_simples(texto: &str, linhas: usize) -> String {
     frases.iter().map(|f| f.trim()).filter(|f| f.chars().count() > 40).take(linhas).map(|f| format!("- {}", f.chars().take(240).collect::<String>())).collect::<Vec<_>>().join("\n")
 }
 
+/// Título e texto da página lida. Página de erro (404, 500) não é o que você guardou.
+fn extrair(r: &netguard::Resposta) -> anyhow::Result<(String, String)> {
+    anyhow::ensure!(r.status < 400, "HTTP {}", r.status);
+    anyhow::ensure!(netguard::e_texto(&r.tipo), "conteúdo não textual");
+    let texto = String::from_utf8_lossy(&r.corpo).into_owned();
+    let (titulo, texto) = if r.tipo.contains("html") || texto.trim_start().chars().take(15).collect::<String>().to_lowercase().starts_with("<!doctype") || texto.trim_start().to_lowercase().starts_with("<html") {
+        netguard::html_para_texto(&texto)
+    } else {
+        (String::new(), texto)
+    };
+    Ok((titulo, texto.chars().take(MAX_PAGINA).collect()))
+}
+
 pub struct LerDepois {
     memory: Arc<Store>,
     vault: Option<PathBuf>,
@@ -84,11 +97,12 @@ impl LerDepois {
         LerDepois { memory, vault, web, gateway, modos }
     }
 
+    /// Guarda o link. O que falhou ou foi descartado volta para a fila; o que já foi lido fica como está.
     pub fn adicionar(&self, bruta: &str) -> R<Value> {
         let url = url_valida(bruta)?;
         let agora = self.memory.now();
         self.memory.tx(|c| {
-            c.execute("INSERT OR IGNORE INTO read_later(url, created_at) VALUES (?,?)", orion_store::rusqlite::params![url, agora])?;
+            c.execute("INSERT INTO read_later(url, created_at) VALUES (?,?) ON CONFLICT(url) DO UPDATE SET status='pendente' WHERE status IN ('erro','descartada')", orion_store::rusqlite::params![url, agora])?;
             Ok(())
         })?;
         let rows = self.memory.query("SELECT * FROM read_later WHERE url=?", &[&url])?;
@@ -157,6 +171,10 @@ impl LerDepois {
             return Ok(item);
         }
         let url = item["url"].as_str().unwrap_or("").to_string();
+        // modo offline não é falha do link: ele espera na fila
+        if orion_ai::rede::exigir_url(&url).is_err() {
+            return Ok(item);
+        }
         if e_video(&url) {
             // vídeo: `orion transcrever <link>` (REGRAS.md: transcrever mídia é comando seu)
             return Ok(item);
@@ -189,16 +207,7 @@ impl LerDepois {
         m.ok = true;
         m.bytes_in = r.corpo.len();
         drop(m);
-        if !netguard::e_texto(&r.tipo) {
-            anyhow::bail!("conteúdo não textual");
-        }
-        let texto = String::from_utf8_lossy(&r.corpo).into_owned();
-        let (titulo, texto) = if r.tipo.contains("html") || texto.trim_start().chars().take(15).collect::<String>().to_lowercase().starts_with("<!doctype") || texto.trim_start().to_lowercase().starts_with("<html") {
-            netguard::html_para_texto(&texto)
-        } else {
-            (String::new(), texto)
-        };
-        Ok((titulo, texto.chars().take(MAX_PAGINA).collect()))
+        extrair(&r)
     }
 
     async fn resumir(&self, titulo: &str, texto: &str) -> String {
@@ -248,5 +257,24 @@ mod tests {
         assert!(url_valida("file:///etc/passwd").is_err());
         assert!(e_video("https://www.youtube.com/watch?v=1"));
         assert!(!e_video("https://notyoutube.com/x"));
+    }
+
+    #[test]
+    fn pagina_de_erro_nao_vira_leitura() {
+        let r = |status| netguard::Resposta { status, url_final: "https://exemplo.com/a".into(), tipo: "text/html".into(), corpo: b"<html><title>T</title><body>texto</body></html>".to_vec(), truncado: false };
+        assert_eq!(extrair(&r(200)).unwrap().0, "T");
+        assert!(extrair(&r(404)).is_err() && extrair(&r(503)).is_err());
+    }
+
+    #[test]
+    fn guardar_de_novo_reabre_o_que_falhou_ou_foi_descartado() {
+        let ld = LerDepois::new(Arc::new(Store::open(":memory:").unwrap()), None, true, None, None);
+        let id = ld.adicionar("https://exemplo.com/a").unwrap()["id"].as_i64().unwrap();
+        ld.descartar(id).unwrap();
+        assert_eq!(ld.adicionar("https://exemplo.com/a").unwrap()["status"], "pendente");
+        ld.fechar(id, "erro", "", "").unwrap();
+        assert_eq!(ld.adicionar("https://exemplo.com/a").unwrap()["status"], "pendente");
+        ld.fechar(id, "lida", "T", "Ler depois/t.md").unwrap();
+        assert_eq!(ld.adicionar("https://exemplo.com/a").unwrap()["status"], "lida");
     }
 }

@@ -102,9 +102,6 @@ impl Microphone {
         }
         frame
     }
-    pub fn discard(&self) {
-        while self.frames.try_recv().is_ok() {}
-    }
 }
 
 pub struct OrionWake {

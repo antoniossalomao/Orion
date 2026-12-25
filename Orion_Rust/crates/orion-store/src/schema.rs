@@ -4,7 +4,6 @@
 //! compartilhado durante a transição.
 
 pub const SCHEMA_VERSION: u32 = 29;
-pub const TOKENIZER: &str = "unicode61 remove_diacritics 2";
 
 const V: [&str; 29] = [
     include_str!("../sql/v01.sql"),

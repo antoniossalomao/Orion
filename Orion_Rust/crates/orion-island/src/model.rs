@@ -9,8 +9,6 @@ pub const SHOULDER: f64 = 14.0;
 pub const MORPH_MS: u64 = 240;
 /// Sem foco após chamar por som, a ilha recolhe depois disto (o Windows pode negar foco).
 pub const SETTLE_MS: u64 = 6000;
-/// Quanto o aviso de um gesto reconhecido fica no painel da câmera.
-pub const GESTURE_SHOWN_MS: u64 = 1300;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {

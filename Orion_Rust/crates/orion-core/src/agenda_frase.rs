@@ -41,27 +41,42 @@ static PARTE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(\d{1,4})\s*(min
 /// Hora sem "às" e sem "h", só com o período: "amanhã 9 da noite".
 static HORA_PERIODO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(\d{1,2})\s+da\s+(manhã|manha|tarde|noite|madrugada)\b").unwrap());
 static HORA_SOLTA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(\d{1,2})(?::(\d{2})|h(\d{2})?)\b").unwrap());
+/// O que vem depois da hora: "8 **e meia**", "14 **e 30**", "9h30 **da noite**".
+static MINUTOS_DEPOIS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*(?:horas?\s+)?e\s+(meia|\d{1,2})(?:\s*min(?:utos?)?)?(?:$|[\s,.;])").unwrap());
+static PERIODO_DEPOIS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*da\s+(manhã|manha|tarde|noite|madrugada)\b").unwrap());
+/// "15 para as 8": a hora de antes; sem isso o "15" virava 15:00.
+static PARA_AS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(?:\d{1,2}|cinco|dez|quinze|vinte|vinte e cinco)\s+(?:min(?:utos?)?\s+)?(?:para|pra|pras)\s+(?:(?:as|às|a|à)\s+)?(?:\d|uma|meio|meia)").unwrap());
 static DATA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(\d{1,2})/(\d{1,2})(?:/(\d{4}))?\b").unwrap());
 
 /// Hora do dia citada na frase (`às 9`, `9h30`, `21:00`, `meio-dia`, `meia-noite`, `9 da noite`).
 /// `Ok(None)` sem hora na frase; hora citada mas inválida (`25h`, `15h99`) é erro, nunca 09:00.
 fn hora(f: &str) -> Result<Option<NaiveTime>, String> {
-    if f.contains("meio-dia") || f.contains("meio dia") {
-        return Ok(NaiveTime::from_hms_opt(12, 0, 0));
-    }
-    if f.contains("meia-noite") || f.contains("meia noite") {
-        return Ok(NaiveTime::from_hms_opt(0, 0, 0));
+    if PARA_AS.is_match(f) {
+        return Err("escreva a hora por inteiro: ex. '7h45' em vez de '15 para as 8'".into());
     }
     let num = |s: &str| s.parse::<u32>().map_err(|_| "hora inválida".to_string());
-    let (h, m, periodo) = if let Some(c) = HORA.captures(f) {
-        (num(&c[1])?, c.get(2).map_or(Ok(0), |m| num(m.as_str()))?, c.get(3).map(|p| p.as_str().to_string()))
+    // hora, minutos (se vieram), período (se veio) e onde o trecho lido termina
+    let (h, mut m, mut periodo, mut fim) = if let Some((p, nome)) = ["meio-dia", "meio dia", "meia-noite", "meia noite"].iter().find_map(|n| f.find(n).map(|p| (p, *n))) {
+        (if nome.starts_with("meio") { 12 } else { 0 }, None, None, p + nome.len())
+    } else if let Some(c) = HORA.captures(f) {
+        (num(&c[1])?, c.get(2).map(|m| num(m.as_str())).transpose()?, c.get(3).map(|p| p.as_str().to_string()), c.get(0).map_or(0, |x| x.end()))
     } else if let Some(c) = HORA_PERIODO.captures(f) {
-        (num(&c[1])?, 0, Some(c[2].to_string()))
+        (num(&c[1])?, None, Some(c[2].to_string()), c.get(0).map_or(0, |x| x.end()))
     } else if let Some(c) = HORA_SOLTA.captures(f) {
-        (num(&c[1])?, c.get(2).or(c.get(3)).map_or(Ok(0), |m| num(m.as_str()))?, None)
+        (num(&c[1])?, c.get(2).or(c.get(3)).map(|m| num(m.as_str())).transpose()?, None, c.get(0).map_or(0, |x| x.end()))
     } else {
         return Ok(None);
     };
+    if m.is_none() {
+        if let Some(c) = MINUTOS_DEPOIS.captures(&f[fim..]) {
+            m = Some(if &c[1] == "meia" { 30 } else { num(&c[1])? });
+            fim += c.get(1).map_or(0, |x| x.end());
+        }
+    }
+    if periodo.is_none() {
+        periodo = PERIODO_DEPOIS.captures(&f[fim..]).map(|c| c[1].to_string());
+    }
+    let m = m.unwrap_or(0);
     let h = match periodo.as_deref() {
         Some("tarde" | "noite") if h < 12 => h + 12,
         Some("manhã" | "manha" | "madrugada") if h == 12 => 0,
@@ -199,6 +214,14 @@ pub fn interpretar(frase: &str, agora: f64) -> Result<Quando, String> {
         return Ok(Quando::Diario(h.format("%H:%M").to_string()));
     }
     if let Some(c) = DAQUI.captures(f) {
+        // "daqui a 3 dias às 9h": o dia vem daí e a hora é a citada (sem isso o "9h" somava 9 horas)
+        if c[2].starts_with('d') && HORA.is_match(f) {
+            let n: i64 = c[1].parse().map_err(|_| "tempo inválido")?;
+            let hoje = chrono::DateTime::from_timestamp(agora as i64, 0).ok_or("relógio inválido")?.with_timezone(&Local).date_naive();
+            let h = hora(f)?.ok_or("hora inválida")?;
+            let t = instante(hoje + Duration::days(n.min(400)), h).ok_or("hora local inexistente")?;
+            return if n <= 366 && t > agora { Ok(Quando::Unico(t)) } else { Err("tempo de 1 minuto a 1 ano".into()) };
+        }
         // soma todas as partes a partir daqui: "daqui a 1 hora e 30 minutos" são 90 min
         let resto = &f[c.get(0).map_or(0, |m| m.start())..];
         let mut seg: i64 = 0;
@@ -270,4 +293,52 @@ pub fn interpretar(frase: &str, agora: f64) -> Result<Quando, String> {
         t = instante(dia + Duration::days(pulo), h).ok_or("hora local inexistente")?;
     }
     Ok(Quando::Unico(t))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn agora() -> f64 {
+        // 25/12/2026 06:00 no fuso local
+        instante(NaiveDate::from_ymd_opt(2026, 12, 25).unwrap(), NaiveTime::from_hms_opt(6, 0, 0).unwrap()).unwrap()
+    }
+
+    fn unico(frase: &str) -> String {
+        match interpretar(frase, agora()) {
+            Ok(Quando::Unico(t)) => Local.timestamp_opt(t as i64, 0).unwrap().format("%d/%m %H:%M").to_string(),
+            outro => format!("{outro:?}"),
+        }
+    }
+
+    #[test]
+    fn minutos_ditos_depois_da_hora_nao_se_perdem() {
+        assert_eq!(unico("amanhã às 8 e meia"), "26/12 08:30");
+        assert_eq!(unico("amanhã às 14 e 30"), "26/12 14:30");
+        assert_eq!(unico("amanhã às 8 e meia da noite"), "26/12 20:30");
+        assert_eq!(unico("amanhã ao meio-dia e meia"), "26/12 12:30");
+        assert_eq!(unico("amanhã 9h30 da noite"), "26/12 21:30");
+        assert_eq!(interpretar("todo dia às 7 e 15", agora()), Ok(Quando::Diario("07:15".into())));
+    }
+
+    #[test]
+    fn hora_contada_para_tras_pede_a_hora_por_inteiro() {
+        assert!(interpretar("amanhã às 15 para as 8", agora()).is_err());
+        assert!(interpretar("amanhã 15 para as 8h", agora()).is_err());
+    }
+
+    #[test]
+    fn daqui_a_dias_com_hora_marca_a_hora_citada() {
+        assert_eq!(unico("daqui a 3 dias às 9h"), "28/12 09:00");
+        assert_eq!(unico("daqui a 3 dias"), "28/12 06:00");
+        assert_eq!(unico("daqui a 1 hora e 30 minutos"), "25/12 07:30");
+    }
+
+    #[test]
+    fn frases_de_sempre_continuam_iguais() {
+        assert_eq!(unico("amanhã às 15h30"), "26/12 15:30");
+        assert_eq!(unico("hoje às 9 da noite"), "25/12 21:00");
+        assert_eq!(unico("amanhã à meia-noite"), "26/12 00:00");
+        assert_eq!(interpretar("segundas e quartas às 9h", agora()), Ok(Quando::Diario("09:00 seg,qua".into())));
+    }
 }

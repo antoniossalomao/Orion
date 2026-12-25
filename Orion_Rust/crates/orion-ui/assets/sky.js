@@ -206,12 +206,29 @@
   function frame(now) {
     raf = 0;
     if (!running) return;
+    // A tela com a constelação saiu (entrou no app): para de desenhar e só confere se ela voltou.
+    if (!canvas.isConnected) {
+      var el = document.getElementById('sky');
+      if (el) { canvas = el; ctx = canvas.getContext('2d'); backdrop = null; }
+      else { raf = 1; last = 0; setTimeout(function () { frame(performance.now()); }, 300); return; }
+    }
     var dt = last ? (now - last) / 1000 : 1 / 60;
     last = now;
     fit();
     step(reduce ? Math.min(dt, 0.016) * 0.35 : dt);
     draw();
-    raf = requestAnimationFrame(frame);
+    raf = 1; // marcado: `start` não abre um segundo laço enquanto o próximo quadro espera
+    // O balanço da câmera e a cintilação são lentos: 30 quadros por segundo bastam (20 sem o foco da janela).
+    // O ritmo da tela fica para estrela nascendo, linha crescendo, meteoro e mouse.
+    if (moving()) { requestAnimationFrame(frame); return; }
+    var p = document.hasFocus() ? 1000 / 30 : 50, wait = p - (performance.now() + 10) % p;
+    if (wait < p / 3) wait += p;
+    setTimeout(function () { requestAnimationFrame(frame); }, wait);
+  }
+  function moving() {
+    if (S.shoot || Math.abs(S.tx - S.px) + Math.abs(S.ty - S.py) > 0.004) return true;
+    if (stars.some(function (s) { return s.step < S.lit && s.a < 0.99; })) return true;
+    return lines.some(function (l) { return l.p > 0 && l.p < 1; });
   }
   function start() { if (!raf && running) { last = 0; raf = requestAnimationFrame(frame); } }
 

@@ -74,14 +74,19 @@ fn ignorable(target: &str) -> bool {
     b.len() >= 10 && b[4] == b'-' && b[7] == b'-' && t[..4].chars().all(|c| c.is_ascii_digit())
 }
 
-/// O mapa: cobertura por pasta, sugestões em ordem de peso e um resumo.
-pub fn analyze(notes: &[NoteInfo], sources: &[SourceStats]) -> Value {
+/// O mapa: cobertura por pasta, sugestões em ordem de peso e um resumo. `hidden` são os caminhos das notas
+/// que ficam de fora (privadas e arquivadas): só servem para não chamar de lacuna o que já existe.
+pub fn analyze(notes: &[NoteInfo], hidden: &[String], sources: &[SourceStats]) -> Value {
     // nomes que resolvem um link: nome do arquivo, título e caminho sem `.md`
     let mut names: HashSet<String> = HashSet::new();
     for n in notes {
         names.insert(key(&stem(&n.rel)));
         names.insert(key(&n.title));
         names.insert(key(n.rel.trim_end_matches(".md")));
+    }
+    for rel in hidden {
+        names.insert(key(&stem(rel)));
+        names.insert(key(rel.trim_end_matches(".md")));
     }
     let resolve = |t: &str| -> bool {
         let base = t.split(['|', '#']).next().unwrap_or(t).trim();
@@ -210,7 +215,7 @@ mod tests {
             n("02 Areas/Faculdade.md", &["Pasta/Redes"], &[], 100),
         ];
         let fontes = vec![SourceStats { source: "03 Recursos/Conceitos/TCP.md".into(), title: "TCP".into(), cards: 4, reviewed: 4, lapses: 3, reps: 8, retr_sum: 2.8 }];
-        let m = analyze(&notas, &fontes);
+        let m = analyze(&notas, &[], &fontes);
         let s = m["suggestions"].as_array().unwrap();
         let tipos: Vec<&str> = s.iter().map(|x| x["kind"].as_str().unwrap()).collect();
         // Roteamento: citada em 3 notas e nunca escrita, vem primeiro
@@ -231,9 +236,18 @@ mod tests {
         assert!((conceitos["retention"].as_f64().unwrap() - 0.7).abs() < 1e-9);
     }
 
+    /// Nota privada ou arquivada não aparece no mapa, mas existe: não é lacuna.
+    #[test]
+    fn nota_escondida_nao_e_lacuna() {
+        let notas = vec![n("03 Recursos/Redes.md", &["Senhas", "Roteamento"], &[], 900)];
+        let m = analyze(&notas, &["02 Areas/Senhas.md".to_string()], &[]);
+        assert_eq!(m["summary"]["missing_notes"], 1);
+        assert!(!m.to_string().contains("Senhas"));
+    }
+
     #[test]
     fn vault_vazio() {
-        let m = analyze(&[], &[]);
+        let m = analyze(&[], &[], &[]);
         assert!(m["suggestions"].as_array().unwrap().is_empty());
         assert_eq!(m["summary"]["notes"], 0);
     }

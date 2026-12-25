@@ -424,6 +424,15 @@ const CONECTORES: Page = Page {
             row("Adicionar servidor", "Comando local ou endereço HTTPS", Btns(&[("mcp.add", "Adicionar", Normal)])),
             row("Importar do Claude e do Codex", "Lê configs e skills já instaladas neste PC. Tudo entra desligado, para você revisar.", Btns(&[("import.scan", "Procurar", Normal)])),
         ]),
+        sec("Plugins", &[
+            Lede("Pacotes com skills, servidores e módulos WebAssembly. Módulo WebAssembly roda isolado: sem internet e sem disco, a não ser as pastas que você conceder. Ao ligar, você vê e marca cada permissão."),
+            Toggles("plug.lista", "plug.set", "Nenhum plugin instalado."),
+            row("Instalar plugin", "Arquivo ZIP com manifest.json. Instalar só confere e copia; nada roda até você ligar.", Btns(&[("plug.add", "Escolher ZIP", Normal), ("plug.del", "Remover", Normal)])),
+        ]),
+        sec("Claude Code, Cursor e Zed", &[
+            Lede("Essas ferramentas podem consultar a memória do Orion, só para ler. Ao ligar, você marca o que cada uma vê; ao desligar, o acesso acaba na hora."),
+            Toggles("ctx.lista", "ctx.set", "Abra o Orion para ver as ferramentas."),
+        ]),
         sec("Skills", &[
             Lede("Pastas com SKILL.md, no formato das skills do Claude."),
             Toggles("skills.lista", "skill.set", "Nenhuma skill instalada."),
@@ -645,12 +654,84 @@ pub struct Pick {
     pub items: Vec<PickItem>,
 }
 
-/// O que a tela faz com a resposta de uma ação: aviso, valores novos e, às vezes, uma escolha.
+/// Uma permissão pedida, com a caixa que concede (marcada pela pessoa).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Permission {
+    pub key: String,
+    pub title: String,
+    pub desc: String,
+    pub on: bool,
+}
+
+/// Um campo do diálogo de permissões. `needs`: só aparece com essa permissão marcada, e aí é obrigatório.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReviewField {
+    pub key: String,
+    pub label: String,
+    pub placeholder: String,
+    pub secret: bool,
+    pub needs: String,
+}
+
+/// Diálogo de permissões de um plugin (F19.03): o que ele pede, caixa por caixa. A ação `then` recebe
+/// `{"id","digest","permissions":[chaves marcadas],"fields":{…}}`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Review {
+    pub title: String,
+    pub note: String,
+    pub then: String,
+    pub id: String,
+    pub digest: String,
+    pub ok: String,
+    pub permissions: Vec<Permission>,
+    pub fields: Vec<ReviewField>,
+}
+
+impl Review {
+    fn parse(v: &Value) -> Option<Self> {
+        let list = |k: &str| v[k].as_array().map(|a| a.iter().take(MAX_REVIEW).filter(|x| !txt(x, "key").is_empty()).cloned().collect::<Vec<_>>()).unwrap_or_default();
+        let r = Self {
+            title: txt(v, "title"),
+            note: txt(v, "note"),
+            then: txt(v, "then"),
+            id: txt(v, "id"),
+            digest: txt(v, "digest"),
+            ok: Some(txt(v, "ok")).filter(|t| !t.is_empty()).unwrap_or_else(|| "Conceder".into()),
+            permissions: list("permissions").iter().map(|p| Permission { key: txt(p, "key"), title: txt(p, "title"), desc: txt(p, "desc"), on: p["on"].as_bool().unwrap_or(false) }).collect(),
+            fields: list("fields").iter().map(|f| ReviewField { key: txt(f, "key"), label: txt(f, "label"), placeholder: txt(f, "placeholder"), secret: f["secret"].as_bool().unwrap_or(false), needs: txt(f, "needs") }).collect(),
+        };
+        (!r.then.is_empty() && !r.id.is_empty()).then_some(r)
+    }
+
+    fn granted(&self, key: &str) -> bool {
+        self.permissions.iter().any(|p| p.key == key && p.on)
+    }
+
+    /// O campo aparece: sem `needs`, sempre; com ele, só se a permissão está marcada.
+    pub fn shows(&self, f: &ReviewField) -> bool {
+        f.needs.is_empty() || self.granted(&f.needs)
+    }
+
+    /// Pode conceder: algo marcado e os campos à vista preenchidos.
+    pub fn ready(&self, form: &HashMap<String, String>) -> bool {
+        self.permissions.iter().any(|p| p.on) && self.fields.iter().filter(|f| self.shows(f)).all(|f| form.get(&f.key).is_some_and(|v| !v.trim().is_empty()))
+    }
+
+    /// Corpo da ação: só o que está marcado e à vista.
+    pub fn arg(&self, form: &HashMap<String, String>) -> Value {
+        let permissions: Vec<&str> = self.permissions.iter().filter(|p| p.on).map(|p| p.key.as_str()).collect();
+        let fields: serde_json::Map<String, Value> = self.fields.iter().filter(|f| self.shows(f)).filter_map(|f| form.get(&f.key).map(|v| (f.key.clone(), json!(v.trim())))).collect();
+        json!({"id": self.id, "digest": self.digest, "permissions": permissions, "fields": fields})
+    }
+}
+
+/// O que a tela faz com a resposta de uma ação: aviso, valores novos e, às vezes, uma escolha ou uma revisão.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Reply {
     pub toast: Option<String>,
     pub values: Vec<(String, Value)>,
     pub pick: Option<Pick>,
+    pub review: Option<Review>,
 }
 
 impl Reply {
@@ -666,9 +747,13 @@ impl Reply {
             then: txt(p, "then"),
             items: p["items"].as_array().map(|a| a.iter().take(MAX_LIST).filter(|i| !txt(i, "id").is_empty()).map(|i| PickItem { id: txt(i, "id"), title: txt(i, "title"), desc: txt(i, "desc") }).collect()).unwrap_or_default(),
         }).filter(|p| !p.then.is_empty());
-        Self { toast, values, pick }
+        let review = v.get("review").and_then(Review::parse);
+        Self { toast, values, pick, review }
     }
 }
+
+/// Teto de permissões e de campos de uma revisão: passa do que um manifesto pode pedir, para nada ficar escondido.
+const MAX_REVIEW: usize = 256;
 
 /// Teto de itens lidos de uma lista do núcleo.
 const MAX_LIST: usize = 32;
@@ -927,6 +1012,20 @@ mod tests {
 
         let r = Reply::parse(&json!("Pronto"));
         assert_eq!(r.toast.as_deref(), Some("Pronto"));
+        let rev = Reply::parse(&json!({"review":{"title":"Eco","then":"plug.grant","id":"eco","digest":"ab","permissions":[{"key":"wasm:eco","title":"Rodar"},{"key":"wasm-read:eco","title":"Ler"},{"title":"sem chave"}],"fields":[{"key":"pasta:eco","label":"Pasta","needs":"wasm-read:eco"}]}})).review;
+        let mut rev = rev.expect("revisão");
+        let mut form = HashMap::new();
+        assert_eq!(rev.permissions.len(), 2);
+        assert!(!rev.ready(&form), "nada marcado não concede");
+        rev.permissions[0].on = true;
+        assert!(rev.ready(&form), "campo escondido não é exigido");
+        rev.permissions[1].on = true;
+        assert!(!rev.ready(&form), "pasta obrigatória quando a leitura está marcada");
+        form.insert("pasta:eco".to_string(), " C:\\Notas ".to_string());
+        assert_eq!(rev.arg(&form), json!({"id":"eco","digest":"ab","permissions":["wasm:eco","wasm-read:eco"],"fields":{"pasta:eco":"C:\\Notas"}}));
+        rev.permissions[1].on = false;
+        assert_eq!(rev.arg(&form)["fields"], json!({}), "campo de permissão desmarcada não vai");
+        assert!(Reply::parse(&json!({"review":{"title":"x"}})).review.is_none());
         let r = Reply::parse(&json!({"toast":"Guardada","values":{"mcp.lista":[]},"pick":{"title":"Modelos","then":"local.get","items":[{"id":"q","title":"Qwen"},{"title":"sem id"}]}}));
         assert_eq!(r.values.len(), 1);
         let p = r.pick.unwrap();

@@ -25,22 +25,28 @@ fn err(e: orion_core::study::StudyError) -> ApiError {
 
 /// Notas que o estudo pode ler: fora as privadas, as arquivadas, os modelos e as pastas bloqueadas.
 fn study_notes(st: &Estado) -> ApiResult<Vec<orion_vault::ParsedNote>> {
+    study_and_hidden_notes(st).map(|(notes, _)| notes)
+}
+
+/// As notas do estudo e só os caminhos das que ficam de fora (nada de pasta bloqueada).
+fn study_and_hidden_notes(st: &Estado) -> ApiResult<(Vec<orion_vault::ParsedNote>, Vec<String>)> {
     let mgr = orion_vault::VaultManager::new(st.settings.vault_dir.clone()).map_err(|e| ApiError::new(409, format!("Vault indisponível: {e}")))?.without_git();
     mgr.index_all().map_err(|e| ApiError::new(409, format!("Erro ao ler o vault: {e}")))?;
     let raiz = mgr.config().path.clone();
     let bloqueadas: Vec<std::path::PathBuf> = st.settings.blocked_roots.iter().map(|p| std::path::PathBuf::from(orion_policy::paths::norm(&p.to_string_lossy()))).collect();
     let raiz_norm = std::path::PathBuf::from(orion_policy::paths::norm(&raiz.to_string_lossy()));
     if bloqueadas.iter().any(|b| raiz_norm.starts_with(b)) {
-        return Ok(vec![]);
+        return Ok((vec![], vec![]));
     }
-    Ok(mgr
+    let (notes, hidden): (Vec<_>, Vec<_>) = mgr
         .notes()
         .into_iter()
-        .filter(|n| {
+        .filter(|n| !bloqueadas.iter().any(|b| raiz_norm.join(n.metadata.rel_path.replace('\\', "/")).starts_with(b)))
+        .partition(|n| {
             let rel = n.metadata.rel_path.replace('\\', "/");
-            !n.metadata.is_private && !n.metadata.is_archive && !rel.starts_with("Templates/") && !rel.starts_with('.') && !bloqueadas.iter().any(|b| raiz_norm.join(&rel).starts_with(b))
-        })
-        .collect())
+            !n.metadata.is_private && !n.metadata.is_archive && !rel.starts_with("Templates/") && !rel.starts_with('.')
+        });
+    Ok((notes, hidden.into_iter().map(|n| n.metadata.rel_path.replace('\\', "/")).collect()))
 }
 
 /// Uma nota pelo caminho relativo, sem reindexar o vault: só dentro dele, sem `..`, fora de pasta
@@ -307,12 +313,13 @@ pub async fn salvar(_: Admin, State(st): State<Estado>, Json(b): Json<Salvar>) -
 /// Mapa de lacunas (F24.04).
 pub async fn lacunas(_: Admin, State(st): State<Estado>) -> ApiResult<Json<Value>> {
     tokio::task::spawn_blocking(move || -> ApiResult<Json<Value>> {
-        let notas: Vec<NoteInfo> = study_notes(&st)?
+        let (visiveis, escondidas) = study_and_hidden_notes(&st)?;
+        let notas: Vec<NoteInfo> = visiveis
             .into_iter()
             .map(|n| NoteInfo { rel: n.metadata.rel_path.replace('\\', "/"), title: n.metadata.title, wikilinks: n.metadata.wikilinks, tags: n.metadata.tags, chars: n.metadata.char_count })
             .collect();
         let fontes = st.study.sources().map_err(err)?;
-        Ok(Json(gaps::analyze(&notas, &fontes)))
+        Ok(Json(gaps::analyze(&notas, &escondidas, &fontes)))
     })
     .await
     .map_err(anyhow::Error::from)?

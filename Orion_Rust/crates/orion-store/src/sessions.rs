@@ -298,6 +298,8 @@ impl Store {
             }
             c.execute("DELETE FROM active_sessions WHERE session_id=?", [session_id])?;
             c.execute("DELETE FROM meta WHERE key=?", [format!("counter:history_after:{session_id}")])?;
+            // F19.04: interfaces de MCP App guardadas com a conversa (`valor:mcp_app:<conversa>:…`)
+            c.execute("DELETE FROM meta WHERE substr(key, 1, length(?1)) = ?1", [format!("valor:mcp_app:{session_id}:")])?;
             c.execute("DELETE FROM sessions WHERE id=?", [session_id])?;
             Ok(())
         })
