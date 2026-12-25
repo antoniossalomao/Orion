@@ -7,7 +7,6 @@
 use crate::saidas;
 use std::time::Duration;
 
-pub const GROQ: &str = "https://api.groq.com/openai/v1";
 /// O limite de download de arquivo do bot do Telegram.
 pub const MAX_AUDIO: usize = 20 * 1024 * 1024;
 

@@ -29,13 +29,6 @@ pub const DECODE_INTERVAL: Duration = Duration::from_millis(200);
 #[error("{0}")]
 pub struct CameraError(pub String);
 
-/// Lista os dispositivos de câmera disponíveis no sistema via nokhwa.
-pub fn listar_cameras() -> Vec<String> {
-    nokhwa::query(nokhwa::utils::ApiBackend::Auto)
-        .map(|list| list.into_iter().map(|info| info.human_name()).collect())
-        .unwrap_or_default()
-}
-
 /// Abre a câmera pedindo ~640x480 em MJPEG (o driver escolhe o formato mais próximo); se o
 /// formato não existir, aceita o que o driver oferecer e o quadro é reduzido depois.
 fn open_camera(device: i32) -> Result<Camera, CameraError> {

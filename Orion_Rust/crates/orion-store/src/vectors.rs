@@ -17,10 +17,6 @@ pub fn para_blob(v: &[f32]) -> Vec<u8> {
     normalizar(v).iter().flat_map(|x| x.to_le_bytes()).collect()
 }
 
-pub fn de_blob(b: &[u8]) -> Vec<f32> {
-    b.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
-}
-
 /// Vetores de um tipo numa matriz contígua (linha `i` = `dados[i*dim..(i+1)*dim]`): uma alocação só,
 /// em vez de uma por vetor, e leitura sequencial na busca.
 struct Matriz {

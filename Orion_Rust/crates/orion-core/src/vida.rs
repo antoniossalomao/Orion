@@ -129,12 +129,7 @@ pub fn extrair_preco(texto: &str) -> Option<i64> {
 }
 
 /// "alvo" quando cruza o preço-alvo para baixo; "minima" quando fica abaixo de tudo o que já foi visto (com
-/// pelo menos 3 leituras antes, para não avisar à toa no começo); "queda" quando cai 5% ou mais desde a última.
-pub fn avaliar_preco(last: Option<i64>, novo: i64, alvo: Option<i64>) -> Option<&'static str> {
-    avaliar_preco_historico(last, None, 0, novo, alvo)
-}
-
-/// Como `avaliar_preco`, sabendo o menor preço já visto e quantas leituras houve (F23.04).
+/// pelo menos 3 leituras antes, para não avisar à toa no começo); "queda" quando cai 5% ou mais desde a última (F23.04).
 pub fn avaliar_preco_historico(last: Option<i64>, minimo: Option<i64>, leituras: usize, novo: i64, alvo: Option<i64>) -> Option<&'static str> {
     if let Some(a) = alvo {
         if novo <= a && last.is_none_or(|l| l > a) {
@@ -869,40 +864,6 @@ pub async fn sonho_do_dia(fatos: &[String], gateway: Option<&Arc<dyn Completer>>
         return None;
     }
     Some(r.chars().take(300).collect())
-}
-
-/// (duração em s, energia RMS 0..1) de um WAV PCM 16 bits. Outro formato: `None`.
-pub fn medir_wav(dados: &[u8]) -> Option<(f64, f64)> {
-    if dados.len() < 44 || &dados[0..4] != b"RIFF" || &dados[8..12] != b"WAVE" {
-        return None;
-    }
-    let (mut pos, mut taxa, mut bits, mut canais, mut audio) = (12usize, 0u32, 0u16, 1u16, None);
-    while pos + 8 <= dados.len() {
-        let id = &dados[pos..pos + 4];
-        let tam = u32::from_le_bytes(dados[pos + 4..pos + 8].try_into().ok()?) as usize;
-        let corpo = dados.get(pos + 8..(pos + 8 + tam).min(dados.len()))?;
-        if id == b"fmt " && corpo.len() >= 16 {
-            canais = u16::from_le_bytes(corpo[2..4].try_into().ok()?);
-            taxa = u32::from_le_bytes(corpo[4..8].try_into().ok()?);
-            bits = u16::from_le_bytes(corpo[14..16].try_into().ok()?);
-        } else if id == b"data" {
-            audio = Some(corpo);
-        }
-        pos += 8 + tam + (tam & 1);
-    }
-    if bits != 16 {
-        return None;
-    }
-    let audio = audio?;
-    let quadros = audio.len() / (2 * canais.max(1) as usize);
-    let duracao = quadros as f64 / taxa.max(1) as f64;
-    let amostras: Vec<i16> = audio.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
-    if amostras.is_empty() {
-        return Some((duracao, 0.0));
-    }
-    let soma: f64 = amostras.iter().map(|a| (*a as f64) * (*a as f64)).sum();
-    let rms = (soma / amostras.len() as f64).sqrt() / 32768.0;
-    Some((duracao, (rms * 10000.0).round() / 10000.0))
 }
 
 // ── E10.1: revisão guiada (uma conversa por passo; nada é agendado sem você) ──
