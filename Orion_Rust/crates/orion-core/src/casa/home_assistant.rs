@@ -244,15 +244,14 @@ impl Cliente {
         &self.base
     }
 
-    /// F27.02: no modo offline só o Home Assistant deste computador (loopback) atende; conferido a cada
-    /// pedido, antes de o token sair.
-    fn barreira(&self) -> Result<(), String> {
+    /// Barreira do modo offline, antes do DNS (F27.02).
+    fn exigir_rede(&self) -> Result<(), String> {
         orion_ai::rede::exigir_url(&self.base).map_err(|e| e.to_string())
     }
 
     /// `GET /api/`: confere endereço e token.
     pub async fn testar(&self) -> Result<String, String> {
-        self.barreira()?;
+        self.exigir_rede()?;
         let r = self.http.get(format!("{}/api/", self.base)).bearer_auth(self.token.as_str()).send().await.map_err(erro_http)?;
         if !r.status().is_success() {
             return Err(erro_status(r.status()));
@@ -262,7 +261,7 @@ impl Cliente {
     }
 
     pub async fn aparelhos(&self) -> Result<Vec<Aparelho>, String> {
-        self.barreira()?;
+        self.exigir_rede()?;
         let r = self.http.get(format!("{}/api/states", self.base)).bearer_auth(self.token.as_str()).send().await.map_err(erro_http)?;
         if !r.status().is_success() {
             return Err(erro_status(r.status()));
@@ -273,10 +272,10 @@ impl Cliente {
 
     /// Liga, desliga ou alterna o aparelho achado pelo nome; devolve o aparelho e o estado lido depois.
     pub async fn agir(&self, nome: &str, acao: &str, brilho: Option<i64>) -> Result<Value, String> {
-        self.barreira()?;
         let lista = self.aparelhos().await?;
         let a = achar(&lista, nome)?.clone();
         let (caminho, corpo) = chamada(&a, acao, brilho)?;
+        self.exigir_rede()?;
         let r = self.http.post(format!("{}{caminho}", self.base)).bearer_auth(self.token.as_str()).json(&corpo).send().await.map_err(erro_http)?;
         if !r.status().is_success() {
             return Err(erro_status(r.status()));
