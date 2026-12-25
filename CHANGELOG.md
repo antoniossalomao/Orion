@@ -6,6 +6,7 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 
 ### Adicionado
 
+- **Controle de outros programas do Windows (F25.11):** com as ferramentas de computador ligadas, o Orion vê a janela de outro programa como uma lista de botões, campos e menus (sem print) e pode clicar, abrir, digitar e escolher, sem mover o mouse nem tirar o foco de onde você está. O cartão de aprovação mostra o nome do item, e a ação é recusada se ele não estiver mais lá. Ficam fora de alcance o próprio Orion, as notificações do Windows, gerenciadores de senha, janelas privadas e campos de senha e cartão.
 - **Parar a resposta e microfone com volume real:** enquanto a resposta vem, o botão de enviar vira Parar (no chat, no Início e na mini janela) e o que já chegou fica na conversa. O botão do microfone no campo de mensagem mostra um anel que segue o volume da sua voz, o estado "transcrevendo" e solta sozinho quando o ditado termina
 - **`/tarefa` no chat:** `/tarefa <objetivo>` abre uma tarefa em segundo plano, que só lê e propõe. A página Segundo plano passa a listar essas tarefas com relatório, propostas (Usar no chat ou Descartar) e Cancelar, e se atualiza sozinha enquanto algo roda
 - **Prints nos PRs de automelhoria (F26.02):** mudança visual proposta pelo Orion agora vem com fotos de antes e depois das telas em que ela aparece. Ele abre as próprias janelas com dados de exemplo e fotografa só elas, nunca a sua tela. Mudança que não aparece em tela nenhuma é descartada.
@@ -97,6 +98,8 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 
 ### Corrigido
 
+- **`enviar_teclas` digita na janela certa:** as teclas só saem se a janela pedida veio mesmo para a frente (antes podiam cair em outra), o texto não ganha mais espaço entre as letras no PowerShell do Windows, e o Orion não manda teclas para si mesmo nem aceita atalho que troca de janela
+- **Listar as janelas abertas** pelo chat voltou a funcionar (pedia um título que não fazia falta)
 - **Sincronia entre PCs (F22.01):** com dois PCs buscando um do outro, os fatos se renovavam e eram reenviados a cada rodada; agora assentam. Um fato que você esqueceu num PC não volta mais do outro.
 - **Modo offline e a casa (F22):** com `ORION_OFFLINE=true`, o Home Assistant fora deste computador e o botão "Sincronizar agora" também são recusados.
 - **Alexa e ponte da casa (F22):** pedido de estranho no endereço público do Funnel não gasta mais o limite por minuto da sua Alexa, e um aparelho seu não fica recusado por 10 minutos quando o Tailscale demora a responder.

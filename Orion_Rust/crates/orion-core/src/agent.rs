@@ -1135,7 +1135,7 @@ impl Agent {
             let mut ctx = ctx_arc.lock();
             self.policy.note_result(chamada, &mut ctx);
             // F02.26: resultados de vault, arquivo e código são privados para este turno.
-            if matches!(chamada.name.as_str(), "buscar_memoria" | "ler_arquivo" | "listar_arquivos" | "consultar_git" | "subagente") || chamada.name.starts_with(crate::extensions::wasm::PREFIX) {
+            if matches!(chamada.name.as_str(), "buscar_memoria" | "ler_arquivo" | "listar_arquivos" | "consultar_git" | "subagente" | crate::tools::apps::LER | crate::tools::apps::AGIR) || chamada.name.starts_with(crate::extensions::wasm::PREFIX) {
                 ctx.private_data = true;
             }
             if chamada.name == "buscar_memoria" {
