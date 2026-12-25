@@ -99,6 +99,9 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 - **Contas (F23):** pagar um boleto cadastrado sem valor não mostra mais erro depois de já ter marcado a conta como paga.
 - **Mapa de lacunas (F24.04):** link para nota privada, arquivada ou modelo não aparece mais como nota que falta escrever.
 - **Lembretes e rotinas por frase (F12):** "às 8 e meia", "às 14 e 30" e "9h30 da noite" marcam a hora certa (o Orion perdia os minutos ou o período), "daqui a 3 dias às 9h" marca às 9h, e "15 para as 8" pede a hora por inteiro em vez de marcar 15:00.
+- **Reuniões (F20.06):** parar e gravar de novo no mesmo minuto não apaga mais a primeira gravação, a ata de uma gravação não aparece como a da seguinte, e a ata avisa quando a reunião é longa e o modelo leu só o começo.
+- **Modo jogo (F25.05):** o lançador aberto (Riot, Battle.net, Heroic) não liga mais o modo jogo, que nesse caso não desligava.
+- **Tarefas na nuvem (F12.15):** tarefa descartada enquanto a lista é atualizada não volta, e a criada nesse meio-tempo não some.
 - **Pânico e automelhoria:** o modo pânico agora interrompe e impede a automelhoria também pela pausa obrigatória (F26.03); a leitura do estado do pânico ali esperava outro formato e não via o pânico ligado.
 
 ### Removido
