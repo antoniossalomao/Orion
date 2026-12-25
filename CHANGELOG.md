@@ -89,6 +89,16 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 
 ### Corrigido
 
+- **Sincronia entre PCs (F22.01):** com dois PCs buscando um do outro, os fatos se renovavam e eram reenviados a cada rodada; agora assentam. Um fato que você esqueceu num PC não volta mais do outro.
+- **Modo offline e a casa (F22):** com `ORION_OFFLINE=true`, o Home Assistant fora deste computador e o botão "Sincronizar agora" também são recusados.
+- **Alexa e ponte da casa (F22):** pedido de estranho no endereço público do Funnel não gasta mais o limite por minuto da sua Alexa, e um aparelho seu não fica recusado por 10 minutos quando o Tailscale demora a responder.
+- **Extratos (F23.02):** banco que repete o identificador (FITID) em lançamentos diferentes não perde mais nenhum na importação, e conciliar com um gasto que você já categorizou mantém a sua categoria.
+- **Agenda no briefing (F20):** evento de vários dias, ou que virou a noite, aparece no briefing de hoje, não só no do dia em que começou.
+- **Monitores de páginas (F21.04):** numa página longa, o aviso não lista mais como novidade o texto que só passava do corte.
+- **Ler depois (E9.8):** página que responde erro (404, 500) não é mais salva como lida, link que falhou ou foi descartado volta para a fila quando você o guarda de novo, e no modo offline ele espera em vez de falhar.
+- **Contas (F23):** pagar um boleto cadastrado sem valor não mostra mais erro depois de já ter marcado a conta como paga.
+- **Mapa de lacunas (F24.04):** link para nota privada, arquivada ou modelo não aparece mais como nota que falta escrever.
+- **Lembretes e rotinas por frase (F12):** "às 8 e meia", "às 14 e 30" e "9h30 da noite" marcam a hora certa (o Orion perdia os minutos ou o período), "daqui a 3 dias às 9h" marca às 9h, e "15 para as 8" pede a hora por inteiro em vez de marcar 15:00.
 - **Pânico e automelhoria:** o modo pânico agora interrompe e impede a automelhoria também pela pausa obrigatória (F26.03); a leitura do estado do pânico ali esperava outro formato e não via o pânico ligado.
 
 ### Removido
