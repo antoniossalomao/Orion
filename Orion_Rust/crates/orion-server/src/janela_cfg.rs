@@ -796,7 +796,7 @@ async fn aplicar_lista(api: &Api, lista: Lista, nova: Vec<String>, feito: String
 async fn adicionar_pasta(api: &Api, dados: &Path, lista: Lista) -> Result<Value, String> {
     let escolhida = tokio::task::spawn_blocking(|| orion_client::onboarding::choose(orion_client::onboarding::Field::Vault)).await.map_err(|e| e.to_string())??;
     let Some(escolhida) = escolhida else { return Ok(Value::Null) };
-    let saved = api.get("/config/runtime").await?["saved"].clone();
+    let saved = api.get("/config/runtime?only_saved=true").await?["saved"].clone();
     let home = orion_core::downloads::dirs_home();
     let pasta = validar_pasta(&escolhida, lista, &saved, &home, dados)?;
     let mut nova = caminhos(&saved, lista.campo());
@@ -810,7 +810,7 @@ async fn adicionar_pasta(api: &Api, dados: &Path, lista: Lista) -> Result<Value,
 
 /// Sem `id`, devolve a escolha das pastas que dá para tirar; com `id`, tira essa pasta da lista.
 async fn remover_pasta(api: &Api, lista: Lista, id: &str) -> Result<Value, String> {
-    let saved = api.get("/config/runtime").await?["saved"].clone();
+    let saved = api.get("/config/runtime?only_saved=true").await?["saved"].clone();
     let atuais = caminhos(&saved, lista.campo());
     if id.is_empty() {
         if atuais.is_empty() {

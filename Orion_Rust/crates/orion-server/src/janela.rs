@@ -539,7 +539,7 @@ impl Janela {
             v.insert("auto".into(), json!(m["autonomo"].as_bool().unwrap_or(false)));
             v.insert("dnd".into(), json!(m["nao_perturbe"].as_bool().unwrap_or(false)));
         }
-        let saved = self.api.get("/config/runtime").await.map(|r| r["saved"].clone()).unwrap_or(Value::Null);
+        let saved = self.api.get("/config/runtime?only_saved=true").await.map(|r| r["saved"].clone()).unwrap_or(Value::Null);
         if saved.is_object() {
             v.insert("voice.wake".into(), json!(saved["wake_enabled"].as_bool().unwrap_or(false)));
             v.insert("voice.claps".into(), json!(saved["clap_enabled"].as_bool().unwrap_or(false)));
@@ -645,7 +645,7 @@ impl Janela {
                 return self.preferencias(patch).await;
             }
             Plano::Recurso => {
-                let saved = self.api.get("/config/runtime").await.map(|r| r["saved"].clone()).unwrap_or(Value::Null);
+                let saved = self.api.get("/config/runtime?only_saved=true").await.map(|r| r["saved"].clone()).unwrap_or(Value::Null);
                 match crate::janela_cfg::patch_recurso(key, on, &saved) {
                     Some(patch) => return self.preferencias(Value::Object(patch)).await,
                     None => Ok(()),
@@ -659,7 +659,7 @@ impl Janela {
             Plano::Inicio => orion_client::onboarding::set_autostart(on),
             Plano::Apelido => self.apelido(value.as_str().unwrap_or("")).await,
             Plano::Telegram => {
-                let saved = self.api.get("/config/runtime").await.map(|r| r["saved"].clone()).unwrap_or(Value::Null);
+                let saved = self.api.get("/config/runtime?only_saved=true").await.map(|r| r["saved"].clone()).unwrap_or(Value::Null);
                 match crate::janela_avisos::eventos_telegram(s(&saved, "telegram_events"), key, on) {
                     Some(eventos) => match self.api.put("/config/runtime", json!({"telegram_events": eventos})).await {
                         Ok(_) => self.api.reconfigure().await.map(|_| ()),
