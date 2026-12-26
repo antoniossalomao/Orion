@@ -2,6 +2,15 @@
 
 > Registro histórico, por data, do que entrou no Orion. Era o começo do antigo `ORION.md`. O estado atual fica em [ORION.md](../ORION.md); as notas por versão, no [CHANGELOG](../../CHANGELOG.md).
 
+## F25.11: controle de outros programas do Windows — 25/12/2026
+
+Pedido do Antônio: "controle de outros apps do Windows [...] pode fazer já".
+
+- **`app_ler` e `app_agir`** (`orion-core/src/tools/apps/`): `model.rs` é a parte pura (alcance, busca da janela e do item) e `win.rs` fala com o UI Automation numa leitura só, com prazo de 8 s para programa travado.
+- **Prova:** um programa de teste rodou num Windows do GitHub Actions contra um formulário WinForms, uma caixa de mensagem, o Bloco de Notas e o Explorer. Ela mostrou dois casos que o UI Automation não resolve em controle clássico e que ganharam caminho próprio: o botão que abre diálogo (prendia por 8 s) e a lista suspensa (não abria).
+- **`enviar_teclas`:** a mesma prova achou três defeitos antigos. A janela podia não vir para a frente e as teclas iam para outra; no PowerShell 5.1 o texto saía com espaço entre as letras; e nada impedia mandar teclas ao próprio Orion. Os três foram corrigidos, e atalho que troca de janela (Alt+Tab, Win+N) é recusado.
+- **`controlar_janela`:** listar janelas falhava sem título.
+
 ## F27.01: revisão dos achados e busca por variantes — 25/12/2026
 
 Pedido do Antônio: "melhora tudo q der, e vai fazendo tudo q tem pendente". Um PR, sem merge:

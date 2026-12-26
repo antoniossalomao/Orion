@@ -19,7 +19,13 @@ static ID_JANELA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^0x[0-9a-fA-F]
 
 const PS_MIDIA: &str = "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class OrionTecla { [DllImport(\"user32.dll\")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra); }';$vk = [byte][int]$env:MIDIA_VK; $n = [int]$env:MIDIA_VEZES;1..$n | ForEach-Object {[OrionTecla]::keybd_event($vk, 0, 0, [UIntPtr]::Zero);[OrionTecla]::keybd_event($vk, 0, 2, [UIntPtr]::Zero)}";
 const PS_JANELA: &str = "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class OrionJanela { [DllImport(\"user32.dll\")] public static extern bool ShowWindow(IntPtr h, int c); [DllImport(\"user32.dll\")] public static extern bool SetForegroundWindow(IntPtr h); }';$acao = $env:JANELA_ACAO; $alvo = $env:JANELA_TITULO;$todas = @(Get-Process | Where-Object { $_.MainWindowTitle });if ($acao -eq 'listar') { $todas | ForEach-Object { '{0}|{1}' -f $_.ProcessName, $_.MainWindowTitle }; exit 0 };$achadas = @($todas | Where-Object { $_.MainWindowTitle.IndexOf($alvo, [StringComparison]::OrdinalIgnoreCase) -ge 0 });if ($achadas.Count -eq 0) { [Console]::Error.WriteLine('janela não encontrada'); exit 2 };if ($achadas.Count -gt 1) { [Console]::Error.WriteLine('mais de uma janela: seja específico');$achadas | ForEach-Object { '{0}|{1}' -f $_.ProcessName, $_.MainWindowTitle }; exit 3 };$p = $achadas[0]; $h = $p.MainWindowHandle;if ($acao -eq 'focar') { [OrionJanela]::ShowWindow($h, 9) | Out-Null; [OrionJanela]::SetForegroundWindow($h) | Out-Null }elseif ($acao -eq 'minimizar') { [OrionJanela]::ShowWindow($h, 6) | Out-Null }elseif ($acao -eq 'maximizar') { [OrionJanela]::ShowWindow($h, 3) | Out-Null }elseif ($acao -eq 'restaurar') { [OrionJanela]::ShowWindow($h, 9) | Out-Null }elseif ($acao -eq 'fechar') { $p.CloseMainWindow() | Out-Null };'{0}|{1}' -f $p.ProcessName, $p.MainWindowTitle";
-const PS_TECLAS: &str = "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class OrionTeclas { [DllImport(\"user32.dll\")] public static extern bool ShowWindow(IntPtr h, int c); [DllImport(\"user32.dll\")] public static extern bool SetForegroundWindow(IntPtr h); }';$alvo = $env:JANELA_TITULO;$todas = @(Get-Process | Where-Object { $_.MainWindowTitle });$achadas = @($todas | Where-Object { $_.MainWindowTitle.IndexOf($alvo, [StringComparison]::OrdinalIgnoreCase) -ge 0 });if ($achadas.Count -eq 0) { [Console]::Error.WriteLine('janela não encontrada'); exit 2 };if ($achadas.Count -gt 1) { [Console]::Error.WriteLine('mais de uma janela: seja específico'); $achadas | ForEach-Object { '{0}|{1}' -f $_.ProcessName, $_.MainWindowTitle }; exit 3 };$p = $achadas[0];[OrionTeclas]::ShowWindow($p.MainWindowHandle, 9) | Out-Null;[OrionTeclas]::SetForegroundWindow($p.MainWindowHandle) | Out-Null;$espera = [int]$env:JANELA_ESPERA_MS; if ($espera -le 0) { $espera = 300 };Start-Sleep -Milliseconds $espera;Add-Type -AssemblyName System.Windows.Forms;$toks = @($env:TECLAS_SENDKEYS | ConvertFrom-Json);$cad = [int]$env:TECLAS_CADENCIA_MS;if ($cad -gt 0) { foreach ($t in $toks) { [System.Windows.Forms.SendKeys]::SendWait([string]$t); Start-Sleep -Milliseconds $cad } } else { [System.Windows.Forms.SendKeys]::SendWait(-join $toks) };'{0}|{1}' -f $p.ProcessName, $p.MainWindowTitle";
+// As teclas nunca vão para o Orion nem para uma notificação do Windows: Enter ali aprovaria um pedido do
+// próprio modelo (REGRAS.md: confirmação fora de banda).
+// Depois de aprovar o cartão quem está na frente é o Orion, e o Windows pode recusar a troca de janela: a
+// tecla 0xE8 (sem função) libera a troca, e se ainda assim a janela não vier, nada é digitado.
+// `$lista` à parte: no PowerShell 5.1 o ConvertFrom-Json devolve a lista como um item só, e o texto saía com
+// um espaço entre cada letra.
+const PS_TECLAS: &str = "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class OrionTeclas { [DllImport(\"user32.dll\")] public static extern bool ShowWindow(IntPtr h, int c); [DllImport(\"user32.dll\")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow(); [DllImport(\"user32.dll\")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p); [DllImport(\"user32.dll\")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra); }';$alvo = $env:JANELA_TITULO;$fora = '^(orion|shellexperiencehost|shellhost|startmenuexperiencehost|searchhost)';$todas = @(Get-Process | Where-Object { $_.MainWindowTitle -and $_.ProcessName -notmatch $fora });$achadas = @($todas | Where-Object { $_.MainWindowTitle.IndexOf($alvo, [StringComparison]::OrdinalIgnoreCase) -ge 0 });if ($achadas.Count -eq 0) { [Console]::Error.WriteLine('janela não encontrada'); exit 2 };if ($achadas.Count -gt 1) { [Console]::Error.WriteLine('mais de uma janela: seja específico'); $achadas | ForEach-Object { '{0}|{1}' -f $_.ProcessName, $_.MainWindowTitle }; exit 3 };$p = $achadas[0];[OrionTeclas]::ShowWindow($p.MainWindowHandle, 9) | Out-Null;[OrionTeclas]::keybd_event(0xE8, 0, 0, [UIntPtr]::Zero);[OrionTeclas]::keybd_event(0xE8, 0, 2, [UIntPtr]::Zero);[OrionTeclas]::SetForegroundWindow($p.MainWindowHandle) | Out-Null;$espera = [int]$env:JANELA_ESPERA_MS; if ($espera -le 0) { $espera = 300 };Start-Sleep -Milliseconds $espera;$fp = [uint32]0; $wp = [uint32]0; [OrionTeclas]::GetWindowThreadProcessId([OrionTeclas]::GetForegroundWindow(), [ref]$fp) | Out-Null;[OrionTeclas]::GetWindowThreadProcessId($p.MainWindowHandle, [ref]$wp) | Out-Null;if ($fp -ne $wp) { [Console]::Error.WriteLine('a janela não veio para a frente: nada foi digitado'); exit 4 };Add-Type -AssemblyName System.Windows.Forms;$lista = $env:TECLAS_SENDKEYS | ConvertFrom-Json;$toks = @($lista | ForEach-Object { $_ });$cad = [int]$env:TECLAS_CADENCIA_MS;if ($cad -gt 0) { foreach ($t in $toks) { [System.Windows.Forms.SendKeys]::SendWait([string]$t); Start-Sleep -Milliseconds $cad } } else { [System.Windows.Forms.SendKeys]::SendWait(-join $toks) };'{0}|{1}' -f $p.ProcessName, $p.MainWindowTitle";
 
 fn vk(acao: &str) -> u8 {
     match acao {
@@ -248,6 +254,14 @@ pub fn para_sendkeys(texto: Option<&str>, teclas: Option<&[String]>) -> Vec<Stri
     seq
 }
 
+/// Atalho que tira o foco da janela pedida: o resto das teclas cairia em outra, talvez na do Orion.
+fn troca_de_janela(tecla: &str) -> bool {
+    let k = tecla.to_lowercase();
+    let partes: Vec<&str> = k.split('+').map(str::trim).collect();
+    let tem = |ns: &[&str]| partes.iter().any(|p| ns.contains(p));
+    tem(&["win", "super", "meta"]) || (tem(&["alt"]) && tem(&["tab", "esc", "escape"])) || (tem(&["ctrl", "control"]) && tem(&["esc", "escape"]))
+}
+
 fn teclas_windows(titulo: &str, seq: &[String], espera_ms: u64, cadencia_ms: u64, t: Duration) -> Value {
     let Some((argv, env)) = ps(
         PS_TECLAS,
@@ -366,7 +380,7 @@ pub fn media_tools(timeout_s: f64) -> Vec<Tool> {
                     return Ok(json!({"ok": false, "erro": "informe parte do título da janela"}));
                 }
                 // sem título, a janela ativa depois de aprovar o cartão é o próprio Orion
-                if titulo.is_empty() || titulo.chars().count() > 200 || titulo.contains('\0') {
+                if titulo.chars().count() > 200 || titulo.contains('\0') {
                     return Ok(json!({"ok": false, "erro": "título inválido"}));
                 }
                 if cfg!(windows) {
@@ -411,6 +425,9 @@ pub fn media_tools(timeout_s: f64) -> Vec<Tool> {
                 if teclas_vec.len() > 100 {
                     return Ok(json!({"ok": false, "erro": "teclas demais numa chamada (máximo 100)"}));
                 }
+                if let Some(k) = teclas_vec.iter().find(|k| troca_de_janela(k)) {
+                    return Ok(json!({"ok": false, "erro": format!("{k} troca de janela: as teclas valem só para a janela pedida")}));
+                }
                 if texto_opt.is_none() && teclas_opt.is_none() {
                     return Ok(json!({"ok": false, "erro": "informe 'texto' para digitar ou 'teclas' para pressionar"}));
                 }
@@ -443,6 +460,24 @@ mod testes_teclas {
         let teclas = vec!["Enter".to_string(), "Ctrl+s".to_string(), "Ctrl+Shift+F5".to_string(), "ctrl+ab".to_string()];
         let seq = para_sendkeys(Some("a+b\n{x}"), Some(&teclas));
         assert_eq!(seq, ["a", "{+}", "b", "{ENTER}", "{{}", "x", "{}}", "{ENTER}", "^s", "^+{F5}", "^(ab)"]);
+    }
+
+    #[test]
+    fn atalho_que_troca_de_janela_e_recusado() {
+        for k in ["Alt+Tab", "alt + shift + tab", "Alt+Esc", "Ctrl+Escape", "Win+N", "super+a"] {
+            assert!(super::troca_de_janela(k), "{k}");
+        }
+        for k in ["Ctrl+Tab", "Tab", "Alt+F4", "Escape", "Ctrl+s", "+"] {
+            assert!(!super::troca_de_janela(k), "{k}");
+        }
+    }
+
+    #[test]
+    fn listar_janelas_nao_exige_titulo() {
+        let t = super::media_tools(5.0).into_iter().find(|t| t.name == "controlar_janela").unwrap();
+        let args = serde_json::json!({"acao": "listar"}).as_object().unwrap().clone();
+        let r = tokio::runtime::Runtime::new().unwrap().block_on(t.run(args));
+        assert!(!r.contains("título inválido"), "{r}");
     }
 
     #[test]

@@ -994,6 +994,10 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
             o.desktop.extend(documents::document_tools(vault_das_ferramentas));
             o.desktop.extend(media_extra::media_extra_tools());
             o.desktop.extend(media::media_tools(15.0));
+            for (spec, limite) in apps::specs() {
+                let _ = policy.register_tool(spec, Some(limite));
+            }
+            o.desktop.extend(apps::app_tools(orion_core::screen_memory::parse_lista(&settings.screen_exclude_apps)));
             o.desktop.extend(spotify::spotify_tools(settings.spotify_focus.clone()));
             if let Some(v) = &vision {
                 o.desktop.extend(vision::vision_tools(v.clone(), settings.data_dir.join("capturas"), 20.0));
