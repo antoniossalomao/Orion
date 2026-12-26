@@ -11,6 +11,15 @@ Pedido do Antônio: "controle de outros apps do Windows [...] pode fazer já".
 - **`enviar_teclas`:** a mesma prova achou três defeitos antigos. A janela podia não vir para a frente e as teclas iam para outra; no PowerShell 5.1 o texto saía com espaço entre as letras; e nada impedia mandar teclas ao próprio Orion. Os três foram corrigidos, e atalho que troca de janela (Alt+Tab, Win+N) é recusado.
 - **`controlar_janela`:** listar janelas falhava sem título.
 
+## F11.08: agentes de código no chat pelo ACP — 25/12/2026
+
+Pedido do Antônio: "conversa com Claude Code, Codex e Gemini pelo protocolo ACP", "faz agora". Um PR, em cima do #355:
+
+- **Cliente:** `orion-core/src/acp.rs` fala JSON-RPC com o agente, confirma o modo que pergunta antes de agir e classifica cada pedido pelo conteúdo, nunca pelo título.
+- **Aprovações:** `rotas/agente_codigo.rs` deixa o processo parado enquanto o cartão espera e continua do mesmo ponto; negar, vencer, pânico e desligar as ferramentas fecham o agente.
+- **Janela:** grupo Agentes de código no seletor, passos ao vivo e cartão com o comando ou a mudança inteira.
+- **Falta:** conversa com os três agentes logados no Windows.
+
 ## F27.01: revisão dos achados e busca por variantes — 25/12/2026
 
 Pedido do Antônio: "melhora tudo q der, e vai fazendo tudo q tem pendente". Um PR, sem merge:

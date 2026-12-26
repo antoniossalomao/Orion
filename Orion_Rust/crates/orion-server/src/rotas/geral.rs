@@ -247,6 +247,7 @@ pub async fn modo_panico(
         st.modos.entrar_panico("web")?;
         // REGRAS.md: pânico é corte; o terminal ao vivo fecha na hora
         super::trabalho::fechar_terminais();
+        super::agente_codigo::close_all();
         if let Some(e) = &st.escuta {
             e.set_suspended(true);
         }
@@ -777,6 +778,7 @@ pub async fn tool_permissions_save(
     // revogar vale na hora: o terminal ao vivo é ferramenta do computador
     if !choice.desktop_tools {
         super::trabalho::fechar_terminais();
+        super::agente_codigo::close_all();
     }
     Ok(Json(serde_json::to_value(choice).map_err(anyhow::Error::from)?))
 }
