@@ -33,6 +33,9 @@ pub struct Item {
     pub marcado: Option<bool>,
     pub selecionado: bool,
     pub aberto: Option<bool>,
+    /// Posição na tela em pixels físicos: `[esquerda, topo, largura, altura]` (F28.10: o modo ao vivo aponta
+    /// para o item antes de agir). `None` quando o programa não informa.
+    pub retangulo: Option<[i32; 4]>,
 }
 
 /// Tipo do controle do UI Automation (`UIA_*ControlTypeId`) que vira item numerado; `None` para o que é

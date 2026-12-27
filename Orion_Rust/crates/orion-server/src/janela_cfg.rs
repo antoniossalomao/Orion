@@ -1024,9 +1024,9 @@ pub fn barras_memoria(total: u64, partes: &[(String, u64)]) -> Value {
     )
 }
 
-pub fn linha_atalhos(ativos: bool, combos: &[String; 4]) -> Value {
+pub fn linha_atalhos(ativos: bool, combos: &[String; 5]) -> Value {
     let legivel = |c: &str| c.replace('+', " + ").replace("Space", "Espaço");
-    let desc = format!("{} abre a mini barra · {} captura rápida · {} pânico", legivel(&combos[0]), legivel(&combos[1]), legivel(&combos[3]));
+    let desc = format!("{} abre a mini barra · {} captura rápida · {} pânico · {} modo ao vivo", legivel(&combos[0]), legivel(&combos[1]), legivel(&combos[3]), legivel(&combos[4]));
     if ativos {
         json!({"title": "Atalhos globais", "desc": desc, "badge": "ativos", "tone": "ok"})
     } else {
@@ -1200,8 +1200,8 @@ mod tests {
         let modelos = escolha_modelos(&json!({"modelos":[{"id":"q","nome":"Qwen","tipo":"llm","bytes":4_700_000_000u64,"instalado":false},{"id":"w","tipo":"stt","instalado":false},{"id":"z","tipo":"llm","instalado":true}]}));
         assert_eq!(modelos["items"], json!([{"id":"q","title":"Qwen","desc":"4,7 GB"}]));
         assert_eq!(modelos["then"], "local.get");
-        let combos = ["Ctrl+Alt+Space".to_string(), "Ctrl+Alt+O".into(), "Ctrl+Alt+I".into(), "Ctrl+Alt+P".into()];
-        assert_eq!(linha_atalhos(true, &combos)["desc"], "Ctrl + Alt + Espaço abre a mini barra · Ctrl + Alt + O captura rápida · Ctrl + Alt + P pânico");
+        let combos = ["Ctrl+Alt+Space".to_string(), "Ctrl+Alt+O".into(), "Ctrl+Alt+I".into(), "Ctrl+Alt+P".into(), "Ctrl+Alt+L".into()];
+        assert_eq!(linha_atalhos(true, &combos)["desc"], "Ctrl + Alt + Espaço abre a mini barra · Ctrl + Alt + O captura rápida · Ctrl + Alt + P pânico · Ctrl + Alt + L modo ao vivo");
         assert_eq!(linha_atalhos(false, &combos)["tone"], "warn");
         assert_eq!(linha_atualizacao("0.1.0", Some("0.2.0"))["badge"], "pronta");
         assert_eq!(linha_atualizacao("0.1.0", None)["badge"], "versão 0.1.0");

@@ -3,11 +3,19 @@
 //!   fala, com a onda que segue o microfone (e a voz do Orion quando ele fala) e o botão de parar;
 //! - **legendas** (F15.08): as últimas falas da legenda ao vivo sobre a tela, transparente e sem pegar o
 //!   mouse, para reuniões, aulas e vídeos (com tradução para o inglês, se ligada).
+//! - **modo ao vivo** (F28.10): a pílula no topo da tela enquanto a sessão está aberta (o aviso visível o tempo
+//!   todo): o que o Orion ouviu, o que está fazendo ou esperando, o tempo que falta, Pausar/Continuar, Encerrar
+//!   e, quando há cartão, Aprovar e Negar (aprovar é só por botão);
+//! - **marcas** (F28.10): círculo, seta e legenda sobre a tela inteira, transparente e sem pegar o mouse, para
+//!   mostrar onde o Orion vai agir antes de agir e apontar sem clicar no modo "me ensina".
 //!
 //! Protocolo. Principal → filho: `{"init":{"kind":"voz"|"legenda","english":bool}}` na primeira linha, depois
 //! `{"ev":"voz","status":"recording|transcribing|thinking|speaking|starting|","parar":bool}` (sem `parar`, o botão some),
 //! `{"ev":"nivel","b":[8 números]}` (faixas de frequência, ver `orion_voice::level`) e
-//! `{"ev":"legenda","linhas":["…"],"traduzindo":bool}` (vazio esconde). Filho → principal: `{"op":"parar"}`.
+//! `{"ev":"legenda","linhas":["…"],"traduzindo":bool}` (vazio esconde), `{"ev":"ao_vivo", …estado da sessão}`
+//! (`ativa:false` esconde) e `{"ev":"marcas","marcas":[{"tipo","retangulo":[x,y,l,a],"texto"}]}` (posições em
+//! pixels físicos da tela). Filho → principal: `{"op":"parar"}`; a pílula ao vivo manda `pausar`, `retomar`,
+//! `encerrar`, e `aprovar`/`negar` com `{"arg":{"id":…}}`.
 //!
 //! Nada aqui grava ou envia: a janela só mostra números e texto que o principal manda
 //! (REGRAS.md: voz por clique é canal do agente; aprovar nunca é por voz).
@@ -17,7 +25,7 @@ use serde_json::Value;
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
 
-/// Variável de ambiente que faz o `orion.exe` abrir só uma destas janelas: `voz` ou `legenda`.
+/// Variável de ambiente que faz o `orion.exe` abrir só uma destas janelas: `voz`, `legenda`, `ao_vivo` ou `marcas`.
 pub const CHILD_ENV: &str = "ORION_SOBREPOSICAO_UI";
 
 /// Barras da onda da barra de voz.
@@ -27,10 +35,15 @@ pub const HUD_SIZE: (f64, f64) = (300.0, 64.0);
 /// Altura da janela das legendas; a largura acompanha o monitor.
 pub const CAPTION_HEIGHT: f64 = 150.0;
 
+/// Tamanho da pílula do modo ao vivo.
+pub const LIVE_SIZE: (f64, f64) = (520.0, 132.0);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Voice,
     Captions,
+    Live,
+    Marks,
 }
 
 impl Kind {
@@ -38,9 +51,80 @@ impl Kind {
         match s {
             "voz" => Some(Self::Voice),
             "legenda" => Some(Self::Captions),
+            "ao_vivo" => Some(Self::Live),
+            "marcas" => Some(Self::Marks),
             _ => None,
         }
     }
+}
+
+/// Uma marca na tela (posição em pixels físicos).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mark {
+    pub kind: String,
+    pub rect: Option<[i32; 4]>,
+    pub text: String,
+}
+
+/// Estado da sessão ao vivo para a pílula, já conferido.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct LiveState {
+    pub active: bool,
+    pub phase: String,
+    pub paused_reason: Option<String>,
+    pub left_s: u64,
+    pub heard: String,
+    pub heard_partial: bool,
+    pub answer: String,
+    pub task: Option<String>,
+    pub step: Option<String>,
+    pub card: Option<(String, String)>,
+    pub agent: String,
+    pub cloud: Option<String>,
+    pub error: Option<String>,
+}
+
+pub fn parse_live(v: &Value) -> LiveState {
+    let s = |k: &str| v[k].as_str().map(|t| crate::model::ellipsize(t, 140)).unwrap_or_default();
+    LiveState {
+        active: v["ativa"].as_bool().unwrap_or(false),
+        phase: s("fase"),
+        paused_reason: v["motivo_pausa"].as_str().map(str::to_string),
+        left_s: v["restante_s"].as_u64().unwrap_or(0),
+        heard: s("ouvido"),
+        heard_partial: v["ouvido_parcial"].as_bool().unwrap_or(false),
+        answer: s("resposta"),
+        task: v["tarefa"].as_str().map(|t| crate::model::ellipsize(t, 120)),
+        step: v["passos"][0]["texto"].as_str().or_else(|| v["passos"][0]["acao"].as_str()).map(|t| crate::model::ellipsize(t, 100)),
+        card: v["cartao"]["id"].as_str().map(|id| (id.to_string(), v["cartao"]["motivo"].as_str().map(|m| crate::model::ellipsize(m, 140)).unwrap_or_default())),
+        agent: v["agente"]["estado"].as_str().unwrap_or("").to_string(),
+        cloud: (v["saiu_do_pc"].as_bool().unwrap_or(false)).then(|| v["agente"]["nuvem"].as_str().unwrap_or("nuvem").to_string()),
+        error: v["erro"].as_str().map(|t| crate::model::ellipsize(t, 140)),
+    }
+}
+
+/// Rótulo da fase na pílula.
+pub fn live_label(phase: &str, en: bool) -> &'static str {
+    match (phase, en) {
+        ("ouvindo", false) => "Ouvindo",
+        ("ouvindo", true) => "Listening",
+        ("pensando", false) => "Pensando",
+        ("pensando", true) => "Thinking",
+        ("agindo", false) => "Agindo",
+        ("agindo", true) => "Acting",
+        ("esperando", false) => "Esperando o seu cartão",
+        ("esperando", true) => "Waiting for your approval",
+        ("pausado", false) => "Pausado",
+        ("pausado", true) => "Paused",
+        ("falando", false) => "Falando",
+        ("falando", true) => "Speaking",
+        (_, false) => "Ao vivo",
+        (_, true) => "Live",
+    }
+}
+
+pub fn mmss(s: u64) -> String {
+    format!("{:02}:{:02}", s / 60, s % 60)
 }
 
 /// Mensagem do principal já interpretada.
@@ -49,6 +133,8 @@ pub enum Incoming {
     Voice { status: String, stoppable: bool },
     Level([f32; 8]),
     Captions { lines: Vec<String>, translating: bool },
+    Live(Box<LiveState>),
+    Marks(Vec<Mark>),
 }
 
 pub fn parse_incoming(v: &Value) -> Option<Incoming> {
@@ -66,6 +152,22 @@ pub fn parse_incoming(v: &Value) -> Option<Incoming> {
             lines: v["linhas"].as_array().map(|a| a.iter().filter_map(|s| s.as_str()).map(|s| crate::model::ellipsize(s, 160)).filter(|s| !s.is_empty()).take(2).collect()).unwrap_or_default(),
             translating: v["traduzindo"].as_bool().unwrap_or(false),
         },
+        "ao_vivo" => Incoming::Live(Box::new(parse_live(v))),
+        "marcas" => Incoming::Marks(
+            v["marcas"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .take(8)
+                        .map(|m| Mark {
+                            kind: m["tipo"].as_str().unwrap_or("acao").to_string(),
+                            rect: m["retangulo"].as_array().filter(|r| r.len() == 4).map(|r| std::array::from_fn(|i| r[i].as_i64().unwrap_or(0).clamp(-100_000, 100_000) as i32)),
+                            text: m["texto"].as_str().map(|t| crate::model::ellipsize(t, 160)).unwrap_or_default(),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+        ),
         _ => return None,
     })
 }
@@ -152,9 +254,13 @@ fn connect() -> Result<(Value, UnboundedReceiver<Incoming>), String> {
 
 /// Pedido ao principal (não espera resposta).
 fn notify(op: &str) {
+    notify_arg(op, serde_json::json!({}));
+}
+
+fn notify_arg(op: &str, arg: Value) {
     use std::io::Write;
     let mut out = std::io::stdout().lock();
-    let _ = writeln!(out, "{}", serde_json::json!({"id":0,"op":op,"arg":{}}));
+    let _ = writeln!(out, "{}", serde_json::json!({"id":0,"op":op,"arg":arg}));
     let _ = out.flush();
 }
 
@@ -181,6 +287,8 @@ pub fn run() {
         (true, _) => (960.0, 400.0),
         (false, Kind::Voice) => HUD_SIZE,
         (false, Kind::Captions) => (900.0, CAPTION_HEIGHT),
+        (false, Kind::Live) => LIVE_SIZE,
+        (false, Kind::Marks) => (800.0, 600.0),
     };
     let window = WindowBuilder::new()
         .with_title("Orion")
@@ -243,6 +351,8 @@ fn App() -> Element {
     let body = match launch.kind {
         Kind::Voice => rsx! { VoiceOverlay { launch: launch.clone() } },
         Kind::Captions => rsx! { CaptionOverlay { launch: launch.clone() } },
+        Kind::Live => rsx! { LiveOverlay { launch: launch.clone() } },
+        Kind::Marks => rsx! { MarksOverlay { launch: launch.clone() } },
     };
     if !launch.preview {
         return body;
@@ -250,6 +360,8 @@ fn App() -> Element {
     let (w, h, bottom) = match launch.kind {
         Kind::Voice => (HUD_SIZE.0, HUD_SIZE.1, 24.0),
         Kind::Captions => (820.0, CAPTION_HEIGHT, 8.0),
+        Kind::Live => (LIVE_SIZE.0, LIVE_SIZE.1, 220.0),
+        Kind::Marks => (900.0, 340.0, 20.0),
     };
     rsx! {
         div { class: "pvo",
@@ -295,7 +407,7 @@ fn VoiceOverlay(launch: Launch) -> Element {
                             can_stop.set(p);
                         }
                         Incoming::Level(b) => bands.set(b),
-                        Incoming::Captions { .. } => {}
+                        Incoming::Captions { .. } | Incoming::Live(_) | Incoming::Marks(_) => {}
                     }
                 }
                 // o principal fechou o canal: a janela fecha junto em vez de ficar órfã
@@ -386,6 +498,239 @@ fn CaptionOverlay(launch: Launch) -> Element {
     }
 }
 
+
+/// Coloca a pílula ao vivo no topo do monitor, centrada.
+fn place_top(w: &DesktopContext, size: (f64, f64), gap: f64) {
+    if let Some(m) = w.current_monitor().or_else(|| w.primary_monitor()) {
+        let scale = m.scale_factor();
+        let (msize, mpos) = (m.size().to_logical::<f64>(scale), m.position().to_logical::<f64>(scale));
+        w.set_inner_size(LogicalSize::new(size.0, size.1));
+        w.set_outer_position(LogicalPosition::new(mpos.x + (msize.width - size.0) / 2.0, mpos.y + gap));
+    }
+    #[cfg(windows)]
+    {
+        use dioxus::desktop::tao::platform::windows::WindowExtWindows;
+        orion_platform::style_overlay_window(w.hwnd(), false);
+    }
+}
+
+#[component]
+fn LiveOverlay(launch: Launch) -> Element {
+    let window = use_window();
+    let preview = launch.preview;
+    let mut st = use_signal(move || {
+        if preview {
+            LiveState { active: true, phase: "agindo".into(), left_s: 1134, heard: "clica em Salvar".into(), step: Some("Vou clicar em «Salvar»".into()), agent: "pronto".into(), ..Default::default() }
+        } else {
+            LiveState::default()
+        }
+    });
+    {
+        let window = window.clone();
+        let inbox = launch.inbox.clone();
+        use_future(move || {
+            let (window, inbox) = (window.clone(), inbox.clone());
+            async move {
+                let Some(mut rx) = inbox.lock().unwrap().take() else { return };
+                let mut shown = false;
+                while let Some(m) = rx.recv().await {
+                    if let Incoming::Live(s) = m {
+                        if s.active && !shown {
+                            place_top(&window, LIVE_SIZE, 14.0);
+                        }
+                        if s.active != shown {
+                            window.set_visible(s.active);
+                            shown = s.active;
+                        }
+                        st.set(*s);
+                    }
+                }
+                window.close();
+            }
+        });
+    }
+    let s = st();
+    let en = launch.english;
+    let paused = s.phase == "pausado";
+    let label = live_label(&s.phase, en);
+    let left = mmss(s.left_s);
+    let line = if let Some((_, motivo)) = &s.card {
+        motivo.clone()
+    } else if let Some(e) = &s.error {
+        e.clone()
+    } else if !s.heard.is_empty() {
+        format!("{} {}{}", crate::ui::tr(en, "Ouvi:", "Heard:"), s.heard, if s.heard_partial { "…" } else { "" })
+    } else {
+        crate::ui::tr(en, "Fale ou digite o pedido. Mexer no mouse ou Esc duas vezes pausa.", "Speak or type. Moving the mouse or Esc twice pauses.").to_string()
+    };
+    let sub = if paused {
+        s.paused_reason.clone().map(|r| format!("{} {r}", crate::ui::tr(en, "Pausado porque", "Paused because"))).unwrap_or_default()
+    } else {
+        s.step.clone().or_else(|| s.task.clone()).or_else(|| (!s.answer.is_empty()).then(|| s.answer.clone())).unwrap_or_default()
+    };
+    let card = s.card.clone();
+    let card_id = card.as_ref().map(|c| c.0.clone()).unwrap_or_default();
+    let drag = window.clone();
+    rsx! {
+        div { class: "ilive-wrap",
+            div { class: "ilive", "data-st": "{s.phase}", onmousedown: move |_| drag.drag(),
+                div { class: "ilive-top",
+                    span { class: "ilive-dot", "aria-hidden": "true" }
+                    b { {crate::ui::tr(en, "Ao vivo", "Live")} }
+                    span { class: "ilive-st", "{label}" }
+                    if let Some(c) = &s.cloud {
+                        span { class: "ilive-tag", title: crate::ui::tr(en, "O texto da janela em uso vai para o agente", "The text of the window in use goes to the agent"), "{c}" }
+                    }
+                    span { class: "ilive-time", "{left}" }
+                }
+                p { class: "ilive-line", "{line}" }
+                if !sub.is_empty() {
+                    p { class: "ilive-sub", "{sub}" }
+                }
+                div { class: "ilive-btns", onmousedown: move |e| e.stop_propagation(),
+                    if let Some((id, _)) = card {
+                        button { class: "ilive-b ok", onclick: move |_| notify_arg("aprovar", serde_json::json!({"id": id.clone()})), {crate::ui::tr(en, "Aprovar", "Approve")} }
+                        button { class: "ilive-b", onclick: move |_| notify_arg("negar", serde_json::json!({"id": card_id.clone()})), {crate::ui::tr(en, "Negar", "Deny")} }
+                    } else if paused {
+                        button { class: "ilive-b ok", onclick: move |_| notify("retomar"), {crate::ui::tr(en, "Continuar", "Resume")} }
+                    } else {
+                        button { class: "ilive-b", onclick: move |_| notify("pausar"), {crate::ui::tr(en, "Pausar", "Pause")} }
+                    }
+                    button { class: "ilive-b danger", onclick: move |_| notify("encerrar"), {crate::ui::tr(en, "Encerrar", "End")} }
+                }
+            }
+        }
+    }
+}
+
+/// Círculo em volta do item e a seta que chega nele, já em coordenadas da janela das marcas.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Forma {
+    pub key: usize,
+    pub class: String,
+    pub cx: f64,
+    pub cy: f64,
+    pub rx: f64,
+    pub ry: f64,
+    pub sx: f64,
+    pub sy: f64,
+    pub ex: f64,
+    pub ey: f64,
+    /// Triângulo da ponta da seta (`points` do SVG).
+    pub ponta: String,
+}
+
+pub fn forma(key: usize, kind: &str, rect: [i32; 4], origin: (i32, i32), scale: f64) -> Forma {
+    let (x, y, w, h) = to_local(rect, origin, scale);
+    let (cx, cy, rx, ry) = (x + w / 2.0, y + h / 2.0, w / 2.0 + 10.0, h / 2.0 + 8.0);
+    // a seta vem de cima à esquerda, fora do círculo; perto da borda, vem de baixo à direita
+    let (sx, sy) = if cx - rx - 46.0 > 4.0 && cy - ry - 36.0 > 4.0 { (cx - rx - 46.0, cy - ry - 36.0) } else { (cx + rx + 46.0, cy + ry + 36.0) };
+    let (ex, ey) = (cx + (sx - cx).signum() * rx * 0.72, cy + (sy - cy).signum() * ry * 0.72);
+    let (dx, dy) = (ex - sx, ey - sy);
+    let n = (dx * dx + dy * dy).sqrt().max(1.0);
+    let (ux, uy) = (dx / n, dy / n);
+    let (bx, by) = (ex - ux * 11.0, ey - uy * 11.0);
+    let ponta = format!("{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}", ex, ey, bx - uy * 5.5, by + ux * 5.5, bx + uy * 5.5, by - ux * 5.5);
+    Forma { key, class: format!("imk imk-{kind}"), cx, cy, rx, ry, sx, sy, ex, ey, ponta }
+}
+
+/// Retângulo em pixels físicos → posição lógica dentro da janela das marcas.
+pub fn to_local(rect: [i32; 4], origin: (i32, i32), scale: f64) -> (f64, f64, f64, f64) {
+    let s = if scale > 0.0 { scale } else { 1.0 };
+    (((rect[0] - origin.0) as f64) / s, ((rect[1] - origin.1) as f64) / s, rect[2].max(1) as f64 / s, rect[3].max(1) as f64 / s)
+}
+
+#[component]
+fn MarksOverlay(launch: Launch) -> Element {
+    let window = use_window();
+    let preview = launch.preview;
+    let mut marks = use_signal(move || if preview { vec![Mark { kind: "acao".into(), rect: Some([300, 160, 120, 34]), text: "Vou clicar em «Salvar»".into() }] } else { Vec::new() });
+    let mut frame = use_signal(|| ((0i32, 0i32), 1.0f64));
+    {
+        let window = window.clone();
+        let inbox = launch.inbox.clone();
+        use_future(move || {
+            let (window, inbox) = (window.clone(), inbox.clone());
+            async move {
+                let Some(mut rx) = inbox.lock().unwrap().take() else { return };
+                let mut shown = false;
+                while let Some(m) = rx.recv().await {
+                    if let Incoming::Marks(v) = m {
+                        let on = !v.is_empty();
+                        if on {
+                            // a janela cobre o monitor onde está a primeira marca com posição
+                            let centro = v.iter().find_map(|m| m.rect).map(|r| (r[0] + r[2] / 2, r[1] + r[3] / 2));
+                            let mon = window
+                                .available_monitors()
+                                .find(|mo| {
+                                    let (p, sz) = (mo.position(), mo.size());
+                                    centro.is_some_and(|(x, y)| x >= p.x && y >= p.y && x < p.x + sz.width as i32 && y < p.y + sz.height as i32)
+                                })
+                                .or_else(|| window.primary_monitor());
+                            if let Some(mo) = mon {
+                                use dioxus::desktop::tao::dpi::{PhysicalPosition, PhysicalSize};
+                                let (p, sz) = (mo.position(), mo.size());
+                                window.set_outer_position(PhysicalPosition::new(p.x, p.y));
+                                window.set_inner_size(PhysicalSize::new(sz.width, sz.height));
+                                frame.set(((p.x, p.y), mo.scale_factor()));
+                            }
+                            if !shown {
+                                let _ = window.set_ignore_cursor_events(true);
+                                #[cfg(windows)]
+                                {
+                                    use dioxus::desktop::tao::platform::windows::WindowExtWindows;
+                                    orion_platform::style_overlay_window(window.hwnd(), true);
+                                }
+                            }
+                        }
+                        if on != shown {
+                            window.set_visible(on);
+                            shown = on;
+                        }
+                        marks.set(v);
+                    }
+                }
+                window.close();
+            }
+        });
+    }
+    let (origin, scale) = frame();
+    let list = marks();
+    let formas: Vec<Forma> = list.iter().enumerate().filter_map(|(k, m)| m.rect.map(|r| forma(k, &m.kind, r, origin, scale))).collect();
+    let textos: Vec<(usize, String, String, String)> = list
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| !m.text.is_empty())
+        .map(|(k, m)| {
+            let style = match m.rect {
+                Some(r) => {
+                    let (x, y, _, h) = to_local(r, origin, scale);
+                    let top = if y > 70.0 { y - 58.0 } else { y + h + 16.0 };
+                    format!("left:{:.0}px;top:{:.0}px", (x - 40.0).max(8.0), top)
+                }
+                None => "left:50%;bottom:72px;transform:translateX(-50%)".to_string(),
+            };
+            (k, format!("imk-txt imk-txt-{}", m.kind), style, m.text.clone())
+        })
+        .collect();
+    rsx! {
+        div { class: "imarks",
+            svg { class: "imarks-svg", width: "100%", height: "100%",
+                for f in formas.iter() {
+                    g { key: "{f.key}", class: "{f.class}",
+                        ellipse { cx: "{f.cx:.1}", cy: "{f.cy:.1}", rx: "{f.rx:.1}", ry: "{f.ry:.1}" }
+                        line { x1: "{f.sx:.1}", y1: "{f.sy:.1}", x2: "{f.ex:.1}", y2: "{f.ey:.1}" }
+                        polygon { points: "{f.ponta}" }
+                    }
+                }
+            }
+            for (k, class, style, text) in textos.iter() {
+                span { key: "t{k}", class: "{class}", style: "{style}", "{text}" }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -414,6 +759,17 @@ mod tests {
         assert_eq!(lines, vec!["a", "b"], "vazias saem e ficam no máximo duas");
         assert!(translating);
         assert!(parse_incoming(&json!({"ev":"outro"})).is_none());
+    }
+
+    #[test]
+    fn ao_vivo_e_marcas_do_principal() {
+        let Some(Incoming::Live(s)) = parse_incoming(&json!({"ev":"ao_vivo","ativa":true,"fase":"esperando","restante_s":75,"cartao":{"id":"a1","motivo":"ação para enviar"},"saiu_do_pc":true,"agente":{"estado":"pronto","nuvem":"Anthropic"}})) else { panic!() };
+        assert!(s.active && s.card == Some(("a1".into(), "ação para enviar".into())));
+        assert_eq!((mmss(s.left_s), s.cloud.as_deref()), ("01:15".into(), Some("Anthropic")));
+        assert_eq!(live_label("pausado", false), "Pausado");
+        let Some(Incoming::Marks(m)) = parse_incoming(&json!({"ev":"marcas","marcas":[{"tipo":"acao","retangulo":[10,20,30,40],"texto":"x"},{"tipo":"legenda","retangulo":null,"texto":"y"}]})) else { panic!() };
+        assert_eq!((m[0].rect, m[1].rect), (Some([10, 20, 30, 40]), None));
+        assert_eq!(to_local([150, 250, 40, 20], (100, 200), 2.0), (25.0, 25.0, 20.0, 10.0));
     }
 
     #[test]

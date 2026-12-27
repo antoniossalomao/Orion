@@ -217,6 +217,20 @@ pub struct Settings {
     pub voice_live_voice: String,
     pub voice_live_api_key: String,
     pub voice_live_max_min: u32,
+    /// F28: modo ao vivo (opera os programas do Windows por voz e texto). Começa desligado; ligar só libera o
+    /// atalho, a ilha e a bandeja de abrir a sessão, que dura `live_mode_minutes`.
+    pub live_mode_enabled: bool,
+    pub live_mode_minutes: u32,
+    /// Programas que a sessão pode ler e usar, separados por vírgula (nomes do executável).
+    pub live_mode_programs: String,
+    /// `claude`, `codex` ou vazio (só comandos por regra).
+    pub live_mode_agent: String,
+    /// Modelo do agente; vazio escolhe o mais rápido que ele oferecer.
+    pub live_mode_model: String,
+    pub live_mode_voice: bool,
+    pub live_mode_speak: bool,
+    /// Agir antes do fim da frase, só com comando reversível ("para", "onde fica").
+    pub live_mode_partial: bool,
     /// Estilo das respostas (0 = mais curto/casual, 2 = neutro, 4 = mais detalhado/formal). Vira preferência, nunca política.
     pub tone_directness: u8,
     pub tone_formality: u8,
@@ -693,6 +707,14 @@ impl Settings {
             voice_live_voice: e.s("voice_live_voice", "Charon"),
             voice_live_api_key: e.s("voice_live_api_key", ""),
             voice_live_max_min: e.num("voice_live_max_min", 20u32, Some(1), Some(60))?,
+            live_mode_enabled: e.b("live_mode_enabled", false)?,
+            live_mode_minutes: e.num("live_mode_minutes", crate::ao_vivo::DURACAO_PADRAO_MIN, Some(1), Some(crate::ao_vivo::DURACAO_MAX_MIN))?,
+            live_mode_programs: e.s("live_mode_programs", crate::ao_vivo::permissoes::PROGRAMAS_PADRAO),
+            live_mode_agent: e.s("live_mode_agent", "claude"),
+            live_mode_model: e.s("live_mode_model", ""),
+            live_mode_voice: e.b("live_mode_voice", true)?,
+            live_mode_speak: e.b("live_mode_speak", true)?,
+            live_mode_partial: e.b("live_mode_partial", true)?,
             tone_directness: e.num("tone_directness", 2u8, Some(0), Some(4))?,
             tone_formality: e.num("tone_formality", 2u8, Some(0), Some(4))?,
             tone_custom: e.s("tone_custom", "").trim().to_string(),
@@ -819,6 +841,8 @@ impl Settings {
         self.briefing_weather = false;
         self.voice_speak = false;
         self.voice_live_enabled = false;
+        // F28: o agente do modo ao vivo sai para a Anthropic ou a OpenAI; offline ficam só os comandos por regra
+        self.live_mode_agent.clear();
         self.transcribe_groq_fallback = false;
         self.transcribe_provider.clear();
         self.embed_provider.clear();

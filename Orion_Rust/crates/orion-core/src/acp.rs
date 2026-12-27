@@ -111,6 +111,35 @@ impl Launch {
     }
 }
 
+/// Como abrir a sessão. O chat abre sem servidor MCP; o modo ao vivo (F28.09) abre com o canal de
+/// ferramentas de tela, válido só enquanto a sessão ao vivo existir, e pede o modelo mais rápido.
+#[derive(Debug, Clone, Default)]
+pub struct OpenOptions {
+    /// Entradas `mcpServers` do `session/new` (stdio: `{name, command, args, env}`).
+    pub mcp_servers: Vec<Value>,
+    /// Modelo pedido pelo id; vazio escolhe o mais rápido que o agente oferecer quando `fastest`.
+    pub model: String,
+    pub fastest: bool,
+}
+
+/// Servidor MCP por stdio no formato do ACP.
+pub fn stdio_server(name: &str, command: &Path, args: &[&str], env: &[(&str, &str)]) -> Value {
+    json!({
+        "name": name,
+        "command": command.to_string_lossy(),
+        "args": args,
+        "env": env.iter().map(|(k, v)| json!({"name": k, "value": v})).collect::<Vec<_>>(),
+    })
+}
+
+/// Preferência de modelo rápido, na ordem: o primeiro que aparecer no id ganha.
+const FAST_HINTS: &[&str] = &["haiku", "flash-lite", "flash", "mini", "fast", "low"];
+
+/// O modelo mais rápido entre os ids oferecidos (`None` se nenhum parecer rápido).
+pub fn fastest_model(ids: &[String]) -> Option<String> {
+    FAST_HINTS.iter().find_map(|h| ids.iter().find(|id| id.to_lowercase().contains(h)).cloned())
+}
+
 /// O que acontece durante um turno.
 #[derive(Debug)]
 pub enum Event {
@@ -128,6 +157,23 @@ pub struct PermissionRequest {
     rpc_id: Value,
     pub tool: Map<String, Value>,
     options: Vec<Value>,
+}
+
+impl PermissionRequest {
+    /// O pedido é para usar uma ferramenta do servidor MCP `server` que o Orion passou na sessão? Confere o
+    /// título e o nome que o Claude Code e o Codex mandam (`mcp__server__ferramenta`, `server.ferramenta`,
+    /// `server/ferramenta`), nunca o texto que a ferramenta recebe.
+    pub fn is_mcp_tool_of(&self, server: &str) -> bool {
+        let names = [
+            self.tool.get("title").and_then(Value::as_str).unwrap_or(""),
+            self.tool.get("_meta").and_then(|m| m["claudeCode"]["toolName"].as_str()).unwrap_or(""),
+            self.tool.get("rawInput").and_then(|r| r["server"].as_str()).unwrap_or(""),
+        ];
+        let s = server.to_lowercase();
+        names.iter().map(|n| n.trim().to_lowercase()).any(|n| {
+            n.starts_with(&format!("mcp__{s}__")) || n.starts_with(&format!("{s}.")) || n.starts_with(&format!("{s}/")) || n.starts_with(&format!("{s}:")) || n == s
+        })
+    }
 }
 
 /// Processo do agente. Sair de escopo mata a árvore inteira (adaptador, agente e o que ele abriu).
@@ -155,6 +201,9 @@ pub struct Session {
     pub root: PathBuf,
     /// A sessão anterior do agente continuou (ele lembra da conversa).
     pub resumed: bool,
+    /// Modelos que o agente ofereceu e o que ficou valendo (vazio se o agente não informa).
+    pub models: Vec<String>,
+    pub model: Option<String>,
     tools: HashMap<String, Map<String, Value>>,
 }
 
@@ -187,14 +236,19 @@ fn text_of<'a>(v: &'a Value, k: &str) -> &'a str {
 impl Session {
     /// Abre o agente em `root`, continua `previous` se ele souber, e confirma o modo que pergunta antes de agir.
     pub async fn open(launch: &Launch, root: &Path, previous: Option<&str>) -> Result<Session, String> {
+        Self::open_with(launch, root, previous, &OpenOptions::default()).await
+    }
+
+    /// Como [`open`](Self::open), com servidores MCP e escolha de modelo.
+    pub async fn open_with(launch: &Launch, root: &Path, previous: Option<&str>, opts: &OpenOptions) -> Result<Session, String> {
         orion_ai::rede::exigir_online("o agente de código").map_err(|e| e.to_string())?;
-        match tokio::time::timeout(OPEN_TIMEOUT, Self::handshake(launch, root, previous)).await {
+        match tokio::time::timeout(OPEN_TIMEOUT, Self::handshake(launch, root, previous, opts)).await {
             Ok(r) => r,
             Err(_) => Err(format!("{} não respondeu a tempo", launch.agent.label)),
         }
     }
 
-    async fn handshake(launch: &Launch, root: &Path, previous: Option<&str>) -> Result<Session, String> {
+    async fn handshake(launch: &Launch, root: &Path, previous: Option<&str>, opts: &OpenOptions) -> Result<Session, String> {
         let agent = launch.agent;
         let mut cmd = Command::new(&launch.program);
         cmd.args(&launch.args).current_dir(root).env_clear();
@@ -242,6 +296,8 @@ impl Session {
             id: String::new(),
             root: root.to_path_buf(),
             resumed: false,
+            models: vec![],
+            model: None,
             tools: HashMap::new(),
         };
         // sem `fs` nem `terminal`: o agente usa as próprias ferramentas, que pedem permissão
@@ -251,7 +307,7 @@ impl Session {
         if hello["protocolVersion"].as_i64() != Some(PROTOCOL) {
             return Err(format!("{} fala outra versão do ACP ({}); o Orion fala a {PROTOCOL}", agent.label, hello["protocolVersion"]));
         }
-        let mut params = json!({"cwd": root.to_string_lossy(), "mcpServers": []});
+        let mut params = json!({"cwd": root.to_string_lossy(), "mcpServers": opts.mcp_servers});
         if agent.id == "claude" {
             params["_meta"] = claude_meta();
         }
@@ -294,9 +350,19 @@ impl Session {
             return Err(format!("{} não ofereceu o modo que pergunta antes de agir (\"{}\"); não abri a conversa", agent.label, agent.safe_mode));
         }
         let id = s.id.clone();
-        s.request("session/set_mode", json!({"sessionId": id, "modeId": agent.safe_mode}))
+        s.request("session/set_mode", json!({"sessionId": id.clone(), "modeId": agent.safe_mode}))
             .await
             .map_err(|e| format!("{} não aceitou o modo que pergunta antes de agir: {e}", agent.label))?;
+        // modelo: o pedido ou o mais rápido oferecido. Falhar aqui não fecha a sessão (risco do plano: nem todo
+        // agente troca o modelo pelo ACP; fica o da configuração dele)
+        s.models = opened["models"]["availableModels"].as_array().map(|m| m.iter().filter_map(|x| x["modelId"].as_str().map(str::to_string)).collect()).unwrap_or_default();
+        s.model = opened["models"]["currentModelId"].as_str().map(str::to_string);
+        let want = if !opts.model.is_empty() { Some(opts.model.clone()).filter(|m| s.models.contains(m)) } else if opts.fastest { fastest_model(&s.models) } else { None };
+        if let Some(m) = want.filter(|m| s.model.as_deref() != Some(m.as_str())) {
+            if s.request("session/set_model", json!({"sessionId": id, "modelId": m.clone()})).await.is_ok() {
+                s.model = Some(m);
+            }
+        }
         Ok(s)
     }
 

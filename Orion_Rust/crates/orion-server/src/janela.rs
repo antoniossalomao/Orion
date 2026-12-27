@@ -593,10 +593,14 @@ impl Janela {
             crate::janela_avisos::valores_telegram(&saved, &mut v);
             crate::janela_navegador::valores(&self.api, &saved, &mut v).await;
             crate::janela_casa::valores(&self.api, &saved, &mut v).await;
+            crate::janela_ao_vivo::valores(&saved, &mut v);
             v.insert("tone".into(), json!(tom_da_preferencia(saved["tone_directness"].as_u64().unwrap_or(2))));
             v.insert("tone_text".into(), json!(s(&saved, "tone_custom")));
         }
         crate::janela_cfg::valores(&self.api, &self.dados, &saved, &mut v).await;
+        if let Ok(e) = self.api.get("/ao-vivo/estado").await {
+            v.insert("live.estado".into(), crate::janela_ao_vivo::linhas_estado(&e));
+        }
         if let Ok(c) = self.api.get("/camera/privacidade").await {
             v.insert("cam.allowed".into(), json!(c["liberada"].as_bool().unwrap_or(true)));
             v.insert("cam.luz".into(), crate::janela_camera::linhas_luz(&c));
@@ -665,6 +669,10 @@ impl Janela {
                     patch.insert("voice_enabled".into(), json!(true));
                 }
                 return self.preferencias(Value::Object(patch)).await;
+            }
+            Plano::AoVivo => {
+                let patch = crate::janela_ao_vivo::patch(key, &value)?;
+                return self.preferencias(patch).await;
             }
             Plano::CameraChave => {
                 let r = self.api.post("/camera/privacidade", json!({"liberada": on})).await?;
@@ -976,6 +984,8 @@ enum Plano {
     CameraChave,
     /// F26.05: automelhoria de inteligência liga e desliga (`/aprendizado/ligado`).
     Aprendizado,
+    /// F28: Configurações › Modo ao vivo (`live.*` → `live_mode_*`).
+    AoVivo,
     /// Guardado em `janela-config.json`, onde quem usa lê: notificação e som dos avisos
     /// (`janela_avisos`), modelo padrão das conversas novas e aparência da janela.
     Local,
@@ -1008,6 +1018,7 @@ fn plano_cfg(key: &str) -> Plano {
         "call" => Plano::Apelido,
         "maestro" => Plano::Maestro,
         "aprendizado.ligado" => Plano::Aprendizado,
+        k if crate::janela_ao_vivo::eh_dela(k) => Plano::AoVivo,
         k if crate::janela_avisos::e_telegram(k) => Plano::Telegram,
         "local.keep" => Plano::ManterModelo,
         k if crate::janela_cfg::e_recurso(k) => Plano::Recurso,

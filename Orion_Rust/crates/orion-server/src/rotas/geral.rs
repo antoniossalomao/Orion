@@ -248,6 +248,7 @@ pub async fn modo_panico(
         // REGRAS.md: pânico é corte; o terminal ao vivo fecha na hora
         super::trabalho::fechar_terminais();
         super::agente_codigo::close_all();
+        orion_core::ao_vivo::global().encerrar("modo pânico");
         if let Some(e) = &st.escuta {
             e.set_suspended(true);
         }

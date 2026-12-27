@@ -152,7 +152,7 @@ impl Uia {
             for p in [
                 UIA_ControlTypePropertyId, UIA_NamePropertyId, UIA_HelpTextPropertyId, UIA_AutomationIdPropertyId, UIA_IsEnabledPropertyId, UIA_IsPasswordPropertyId,
                 UIA_IsOffscreenPropertyId, UIA_ValueValuePropertyId, UIA_ValueIsReadOnlyPropertyId, UIA_ToggleToggleStatePropertyId,
-                UIA_SelectionItemIsSelectedPropertyId, UIA_ExpandCollapseExpandCollapseStatePropertyId,
+                UIA_SelectionItemIsSelectedPropertyId, UIA_ExpandCollapseExpandCollapseStatePropertyId, UIA_BoundingRectanglePropertyId,
             ] {
                 cache.AddProperty(p).map_err(falha)?;
             }
@@ -197,14 +197,16 @@ fn sim(e: &IUIAutomationElement, id: UIA_PROPERTY_ID) -> bool {
 
 fn item(e: &IUIAutomationElement, tipo: &'static str, nome: String) -> Item {
     // SAFETY: leituras do cache.
-    let (senha, ligado, fora) = unsafe {
+    let (senha, ligado, fora, caixa) = unsafe {
         (
             // sem resposta, trata como senha (falha fechada)
             e.CachedIsPassword().map_or(true, |b| b.as_bool()),
             e.CachedIsEnabled().map_or(true, |b| b.as_bool()),
             e.CachedIsOffscreen().is_ok_and(|b| b.as_bool()),
+            e.CachedBoundingRectangle().ok(),
         )
     };
+    let retangulo = caixa.filter(|r| r.right > r.left && r.bottom > r.top).map(|r| [r.left, r.top, r.right - r.left, r.bottom - r.top]);
     let com_valor = matches!(tipo, "campo" | "lista" | "documento" | "ajuste");
     let nome = [Some(nome), texto_de(e, UIA_HelpTextPropertyId), texto_de(e, UIA_AutomationIdPropertyId)].into_iter().flatten().find(|s| !s.trim().is_empty()).unwrap_or_default();
     Item {
@@ -218,6 +220,7 @@ fn item(e: &IUIAutomationElement, tipo: &'static str, nome: String) -> Item {
         marcado: matches!(tipo, "caixa" | "botao").then(|| numero_de(e, UIA_ToggleToggleStatePropertyId)).flatten().map(|v| v == ToggleState_On.0),
         selecionado: sim(e, UIA_SelectionItemIsSelectedPropertyId),
         aberto: numero_de(e, UIA_ExpandCollapseExpandCollapseStatePropertyId).filter(|v| *v != ExpandCollapseState_LeafNode.0).map(|v| v != ExpandCollapseState_Collapsed.0),
+        retangulo: if fora { None } else { retangulo },
     }
 }
 
@@ -422,6 +425,68 @@ impl Leitura {
             })();
             fechar();
             r
+        }
+    }
+}
+
+/// Retângulo da janela na tela (pixels físicos): `[esquerda, topo, largura, altura]`.
+pub fn retangulo(j: &Janela) -> Option<[i32; 4]> {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
+    let mut r = RECT::default();
+    // SAFETY: leitura sobre o handle; falha se a janela morreu.
+    unsafe { GetWindowRect(HWND(j.hwnd as *mut _), &mut r) }.ok()?;
+    (r.right > r.left && r.bottom > r.top).then_some([r.left, r.top, r.right - r.left, r.bottom - r.top])
+}
+
+/// Traz a janela para a frente (F28.02: "vai para o Excel"). Confere depois se ela ficou em foco.
+pub fn focar(j: &Janela) -> Result<(), String> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VIRTUAL_KEY};
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE};
+    let h = HWND(j.hwnd as *mut _);
+    // SAFETY: chamadas sobre um handle de topo vivo; o INPUT é só uma tecla sem efeito (0xE8, sem uso), o mesmo
+    // truque de `enviar_teclas` para o Windows aceitar a troca de foco vinda de um processo em segundo plano.
+    unsafe {
+        if IsIconic(h).as_bool() {
+            let _ = ShowWindow(h, SW_RESTORE);
+        }
+        let tecla = |flags: KEYBD_EVENT_FLAGS| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0xE8), wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 } } };
+        let _ = SendInput(&[tecla(KEYBD_EVENT_FLAGS(0)), tecla(KEYEVENTF_KEYUP)], std::mem::size_of::<INPUT>() as i32);
+        let _ = SetForegroundWindow(h);
+        std::thread::sleep(Duration::from_millis(60));
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid));
+        if pid == j.pid {
+            Ok(())
+        } else {
+            Err("o Windows não trouxe a janela para a frente".into())
+        }
+    }
+}
+
+/// Posição do cursor (pixels físicos).
+pub fn cursor() -> Option<(i32, i32)> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    let mut p = POINT::default();
+    // SAFETY: escreve só em `p`.
+    unsafe { GetCursorPos(&mut p) }.ok().map(|()| (p.x, p.y))
+}
+
+/// Clique por posição (F28.11), para programa sem texto acessível. Move o cursor de verdade: o Windows
+/// marca a entrada como injetada, e o freio do modo ao vivo ignora o que vem marcado assim.
+pub fn clicar_posicao(x: i32, y: i32) -> Result<(), String> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, MOUSE_EVENT_FLAGS};
+    use windows::Win32::UI::WindowsAndMessaging::SetCursorPos;
+    let botao = |f: MOUSE_EVENT_FLAGS| INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx: 0, dy: 0, mouseData: 0, dwFlags: f, time: 0, dwExtraInfo: 0 } } };
+    // SAFETY: move o cursor e manda um clique; os INPUT vivem até a volta da chamada.
+    unsafe {
+        SetCursorPos(x, y).map_err(|e| format!("não consegui mover o cursor: {e}"))?;
+        let n = SendInput(&[botao(MOUSEEVENTF_LEFTDOWN), botao(MOUSEEVENTF_LEFTUP)], std::mem::size_of::<INPUT>() as i32);
+        if n == 2 {
+            Ok(())
+        } else {
+            Err("o Windows recusou o clique (outra janela de administrador em foco?)".into())
         }
     }
 }

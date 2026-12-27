@@ -256,6 +256,8 @@ impl Local for Interno {
 
     fn panico(&self) -> Result<String, String> {
         let n = self.atual().ok_or("O banco cifrado ainda está trancado.")?;
+        // REGRAS.md: pânico é corte; o modo ao vivo fecha na hora, sem esperar a vigia
+        orion_core::ao_vivo::global().encerrar("modo pânico");
         match n.st.modos.entrar_panico("atalho_desktop") {
             Ok(_) => Ok("Pânico ligado. Entre na conta e retome nas configurações.".into()),
             Err(e) => Err(e.to_string()),

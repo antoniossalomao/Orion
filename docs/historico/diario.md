@@ -1,6 +1,15 @@
-# Diário de entregas (até 25/12/2026)
+# Diário de entregas (até 27/12/2026)
 
 > Registro histórico, por data, do que entrou no Orion. Era o começo do antigo `ORION.md`. O estado atual fica em [ORION.md](../ORION.md); as notas por versão, no [CHANGELOG](../../CHANGELOG.md).
+
+## F28: modo ao vivo — 27/12/2026
+
+Pedido do Antônio: "implemente no Orion um modo ao vivo [...] completa, integrada e pronta para uso", com o plano de 12 PRs em 6 fases como base. Entrou num PR só, em cima do #356 e do #357, sem merge e sem teste rodado.
+
+- **Núcleo** (`orion-core/src/ao_vivo/`): sessão com prazo, freio por geração, comandos por regra, permissões por sessão e por programa, limites, medição por etapa, voz contínua e o agente ACP com o canal de ferramentas de tela.
+- **Windows:** ganchos de mouse e teclado que ignoram a entrada injetada, aviso de mudança de janela e, no `tools::apps`, retângulo dos itens, foco e clique por posição.
+- **Janela e ilha:** rotas `/ao-vivo/*`, atalho Ctrl+Alt+L na bandeja e nos atalhos, botão na ilha, pílula com Aprovar e Negar e as marcas sobre a tela, página Configurações › Modo ao vivo.
+- **Conferido:** `cargo check` e `cargo clippy -D warnings` no Linux e a checagem de tipos para `x86_64-pc-windows-gnu`; nada rodado de verdade.
 
 ## F25.11: controle de outros programas do Windows — 25/12/2026
 

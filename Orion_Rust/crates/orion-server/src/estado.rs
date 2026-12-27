@@ -213,6 +213,10 @@ pub fn build_policy(settings: &Settings, ops: Option<Arc<Operations>>) -> Policy
     for spec in orion_core::acp::tool_specs() {
         let _ = policy.register_tool(spec, Some((120, 60)));
     }
+    // F28: cartões do modo ao vivo (ação sensível, programa fora da lista, captura avulsa), um a cada uso
+    for spec in orion_core::ao_vivo::permissoes::specs() {
+        let _ = policy.register_tool(spec, Some((120, 60)));
+    }
     policy
 }
 

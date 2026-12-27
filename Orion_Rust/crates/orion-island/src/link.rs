@@ -6,7 +6,7 @@
 //! `{"ev":"face","face":{"phase":"reading","title":"…","sub":"…"}|null}` (ver [`FaceView`]),
 //! `{"ev":"main_focus","value":bool}` (janela principal em primeiro plano), `{"ev":"hidden","value":bool}` e
 //! `{"ev":"camera","on":bool,"video":bool}` (luz da câmera, F18.06; ver [`CameraLight`]).
-//! Ilha → principal: `{"op":"enviar","arg":{"text":"…"}}`, `mic`, `live`, `parar`, `abrir` (janela principal)
+//! Ilha → principal: `{"op":"enviar","arg":{"text":"…"}}`, `mic`, `live`, `ao_vivo` (modo ao vivo, F28), `parar`, `abrir` (janela principal)
 //! e `face` (toque na ilha do Face ID: começa ou cancela a leitura na janela principal).
 use crate::model::{Event, FacePhase};
 use serde_json::{json, Value};

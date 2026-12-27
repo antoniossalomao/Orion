@@ -127,12 +127,13 @@ A resposta é `{"ok": true, "texto": "..."}`, para o atalho mostrar ou falar. No
 | Ctrl+Alt+O | Global | Captura rápida |
 | Ctrl+Alt+I | Global | "Isso?" com Click to Do: fotografa o monitor do mouse; clique num texto ou arraste uma área para agir (a imagem só sai do PC quando você pergunta) |
 | Alt+Shift+O | Chrome e Edge, com a extensão do Orion | Salva a seleção, ou a página, no vault |
+| Ctrl+Alt+L | Global | Abre e encerra o modo ao vivo (se estiver ligado nas Configurações) |
 | Ctrl+Alt+P | Global | Pânico |
 | Ctrl K | Janela | Paleta |
 | Ctrl , | Janela | Configurações |
 | Esc | Janela | Fecha a camada, o menu ou as Configurações |
 
-Os quatro atalhos globais podem ser trocados em Configurações; se outro app já usa a combinação, o Orion volta à anterior e avisa. O menu da bandeja traz Abrir mini barra, Captura rápida, Isso?, Orçamento e rotinas, Pânico e Sair do Orion.
+Os cinco atalhos globais podem ser trocados em Configurações; se outro app já usa a combinação, o Orion volta à anterior e avisa. O menu da bandeja traz Abrir mini barra, Captura rápida, Isso?, Orçamento e rotinas, Modo ao vivo, Pânico e Sair do Orion.
 
 ## Agentes de código
 
@@ -146,3 +147,17 @@ No seletor de modelo do chat, o grupo **Agentes de código** conversa com o Clau
 3. Comece a conversa num projeto que tenha pasta e escolha o agente no seletor.
 
 Quando ele quer mudar um arquivo ou rodar um comando, aparece um cartão com o texto inteiro, e ele espera até 10 minutos. Negar, ou deixar vencer, fecha o agente; o próximo pedido continua a sessão dele. Edição fora da pasta do projeto é recusada sozinha. Ler arquivos do projeto não pede aprovação: o agente lê por conta própria e manda à nuvem dele. Com pasta bloqueada, ele não abre. Este modo aceita só texto, e as configurações pessoais do Claude Code (regras de permissão, ganchos) não valem aqui.
+
+## Modo ao vivo
+
+Você fala, e o Orion opera os programas abertos: lê a janela, clica, digita, troca de janela e aponta na tela. Ele começa desligado.
+
+1. Em Configurações › Este computador › Modo ao vivo, ligue **Modo ao vivo** e confira a duração e a lista de programas que ele pode usar.
+2. Para os pedidos que não são comando simples, escolha o agente (Claude Code ou Codex) e instale o adaptador dele, como em [Agentes de código](#agentes-de-código). Sem agente, valem só os comandos simples.
+3. Abra a sessão com **Ctrl+Alt+L**, pelo botão da ilha ou pela bandeja. A pílula no topo da tela mostra o que ele está fazendo e o tempo que falta.
+
+Comandos que ele entende sem modelo: "clica em Salvar", "abre o Bloco de Notas", "digita bom dia no campo Assunto", "seleciona Arial na lista Fonte", "vai para o Excel", "onde fica Exportar?" (aponta sem clicar), "lê a tela", "limpa a tela", "pausa", "continua", "cancela" e "encerra". O resto vai ao agente, que lembra das tarefas anteriores da sessão. Falar no meio de uma tarefa corrige o pedido; falar enquanto ele fala corta a fala dele.
+
+Para tomar o controle: mexa o mouse ou digite, e ele pausa na hora; Esc duas vezes cancela o que estava na fila. "Continua" ou **Continuar** na pílula retomam. **Encerrar**, Ctrl+Alt+L de novo, o prazo, o pânico ou bloquear a tela fecham a sessão.
+
+Enviar, apagar, comprar e publicar sempre esperam o seu **Aprovar** na pílula ou na fila de aprovações, e programa fora da lista pede para ser liberado só nesta sessão. Ficam de fora senhas, cartões, janela privada, gerenciadores de senha e o próprio Orion. O registro guarda programa, ação e hora, sem o que foi digitado; o áudio e a imagem não vão ao disco. Com agente, o texto da fala e das janelas que ele lê vai para a nuvem dele (a pílula mostra qual).

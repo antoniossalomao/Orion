@@ -36,6 +36,8 @@ preferences! {
     wake_max_s: f64, wake_silence_s: f64, wake_max_per_hour: u32,
     clap_enabled: bool, clap_ratio: f64, clap_action: String,
     voice_live_enabled: bool, voice_live_max_min: u32,
+    live_mode_enabled: bool, live_mode_minutes: u32, live_mode_programs: String, live_mode_agent: String, live_mode_model: String,
+    live_mode_voice: bool, live_mode_speak: bool, live_mode_partial: bool,
     vision_tools: bool, camera: bool, camera_device: u32, camera_watch: bool,
     presence_enabled: bool, presence_bt: String, presence_away_min: u32, presence_lock: bool,
     presence_camera: bool, presence_camera_away_s: u32,
@@ -109,6 +111,7 @@ impl RuntimePreferences {
                 );
             }
         }
+        anyhow::ensure!(["", "claude", "codex"].contains(&self.live_mode_agent.as_str()), "live_mode_agent: use claude, codex ou vazio");
         for (value, min, max, name) in [
             (self.wake_threshold, 0.0001, 0.9999, "wake_threshold"),
             (self.wake_max_s, 3.0, 60.0, "wake_max_s"),
@@ -126,6 +129,7 @@ impl RuntimePreferences {
                 60.0,
                 "voice_live_max_min",
             ),
+            (self.live_mode_minutes as f64, 1.0, 60.0, "live_mode_minutes"),
             (self.camera_device as f64, 0.0, 16.0, "camera_device"),
             (
                 self.presence_away_min as f64,

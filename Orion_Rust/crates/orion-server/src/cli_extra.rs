@@ -15,6 +15,19 @@ fn perguntar(p: &str) -> bool {
     s.trim().eq_ignore_ascii_case("s")
 }
 
+/// F28.08: o canal de ferramentas de tela do modo ao vivo. O agente da sessão abre este processo com o token
+/// dela; o MCP vai linha a linha ao app pela ponte do canal, que confere o token. stdout é do protocolo.
+pub fn ao_vivo_canal(s: &Settings) -> anyhow::Result<i32> {
+    let token = std::env::var(orion_core::ao_vivo::canal::ENV_TOKEN).unwrap_or_default();
+    if token.trim().is_empty() {
+        eprintln!("orion ao-vivo-canal: aberto só pelo agente do modo ao vivo, com o token da sessão");
+        return Ok(2);
+    }
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+    let endereco = orion_core::ao_vivo::canal::endereco(&s.data_dir);
+    Ok(rt.block_on(mcp_ponte::servir_stdio(&endereco, token.trim(), None)))
+}
+
 /// O Orion como servidor MCP só de leitura (E7.7, F19.06). Em modo servidor, stdout é do protocolo: tudo o
 /// que for mensagem humana sai em stderr.
 ///
