@@ -639,12 +639,9 @@ fn LiveOverlay(launch: Launch) -> Element {
     let en = launch.english;
     let paused = s.phase == "pausado";
     let label = live_label(&s.phase, en);
-    let left = mmss(s.left_s);
+    let left = crate::ui::tempo_restante(s.left_s);
     // a bolinha cresce até 45% com a voz; parada, respira devagar pelo CSS
     let lv = format!("{:.2}", s.level.clamp(0.0, 1.0));
-    // anel do tempo: a fração que ainda falta da sessão
-    let falta = if s.total_s > 0 { (s.left_s as f64 / s.total_s as f64).clamp(0.0, 1.0) } else { 1.0 };
-    let anel = format!("{:.3}", falta);
     let card = s.card.clone();
     let card_id = card.as_ref().map(|c| c.0.clone()).unwrap_or_default();
     let sub = if let Some((_, motivo)) = &s.card {
@@ -661,8 +658,7 @@ fn LiveOverlay(launch: Launch) -> Element {
         div { class: if open { "iorb-wrap open" } else { "iorb-wrap" },
             onmouseenter: move |_| hover.set(true),
             onmouseleave: move |_| if !preview { hover.set(false) },
-            div { class: "iorb", "data-st": "{s.phase}", style: "--t:{anel}", title: "{label}", onmousedown: move |_| drag.drag(),
-                span { class: "iorb-time-ring", "aria-hidden": "true" }
+            div { class: "iorb", "data-st": "{s.phase}", title: "{label}", onmousedown: move |_| drag.drag(),
                 canvas { class: "isl-esfera", "data-st": "{s.phase}", "data-lv": "{lv}", "aria-hidden": "true" }
             }
             if open {

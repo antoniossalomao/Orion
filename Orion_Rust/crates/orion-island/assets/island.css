@@ -199,39 +199,42 @@
 @keyframes isl-wave { 0%, 60%, 100% { opacity: .25; transform: none; } 30% { opacity: 1; transform: translateY(-3px); } }
 .isl-ib { transition: background .2s, color .2s, transform .12s ease; } .isl-ib:active:not(:disabled) { transform: scale(.92); }
 
-/* ---- modo ao vivo dentro da ilha (F28.14): bolinha, fase, o que acontece, tempo; aberta, controles ---- */
-.isl-live { height: 100%; display: flex; flex-direction: column; padding: 0 10px 0 6px; user-select: none; }
-.isl-live.open { padding: 8px 14px 12px 10px; gap: 6px; }
-.isl-lrow { display: flex; align-items: center; gap: 8px; height: 40px; flex: none; min-width: 0; }
-.isl-live.open .isl-lrow { height: 32px; }
-.isl-orb { width: 30px; height: 30px; cursor: default; }
-.isl-orb .iorb-core { width: 15px; height: 15px; }
-.isl-orb .iorb-halo { inset: 5px; }
-.isl-lst { font: 500 13px var(--font); color: #f4f4f5; white-space: nowrap; animation: isl-fade .25s ease both; }
-.isl-lcap { font: 400 12px var(--font); color: rgba(255,255,255,.5); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; animation: isl-in .3s ease both; }
-.isl-lmodel { font: 500 11px var(--mono, var(--font)); color: rgba(255,255,255,.42); white-space: nowrap; }
-.isl-ltag { padding: 1px 7px; border-radius: 6px; background: rgba(255,255,255,.08); color: rgba(255,255,255,.7); font: 500 10px var(--font); }
-.isl-ltime { font: 500 12px var(--mono, var(--font)); color: rgba(255,255,255,.5); font-variant-numeric: tabular-nums; flex: none; }
-.isl-lsub { margin: 0 0 0 4px; font: 400 15px/1.35 var(--font); color: #f4f4f5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; animation: isl-in .3s cubic-bezier(.16,1,.3,1) both; }
-.isl-lfoot { display: flex; align-items: center; gap: 6px; margin-top: auto; min-width: 0; }
-.isl-lsteps { display: flex; gap: 6px; min-width: 0; overflow: hidden; }
-.isl-lstep { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 9px 0 6px; border-radius: 12px; background: rgba(255,255,255,.06); color: rgba(255,255,255,.5); font: 500 11px var(--font); white-space: nowrap; max-width: 170px; overflow: hidden; text-overflow: ellipsis; flex: none; }
-.isl-lstep .isl-i, .isl-lstep .isl-i svg { width: 12px; height: 12px; }
-.isl-lstep.new { color: #f4f4f5; background: rgba(255,255,255,.1); animation: icap-rise .3s cubic-bezier(.16,1,.3,1) both; } .isl-lstep.new .isl-i { color: var(--ok); }
-.isl-lb { height: 28px; padding: 0 14px; border-radius: 14px; background: rgba(255,255,255,.08); color: #f4f4f5; font: 500 12px var(--font); flex: none; transition: background .2s, transform .12s ease; }
-.isl-lb:hover { background: rgba(255,255,255,.16); } .isl-lb:active { transform: scale(.95); }
+/* ---- modo ao vivo dentro da ilha (F28.14): preto, uma fonte só, a esfera como único ponto de cor ---- */
+.isl-live { height: 100%; display: flex; flex-direction: column; padding: 0 16px 0 8px; user-select: none; }
+.isl-live.open { padding: 12px 16px 14px 14px; }
+.isl-lrow { display: flex; align-items: center; gap: 10px; height: 44px; flex: none; min-width: 0; }
+.isl-live.open .isl-lrow { height: 40px; gap: 12px; }
+.isl-esfera { display: block; pointer-events: none; }
+.isl-lorb { width: 34px; height: 34px; flex: none; }
+.isl-live.open .isl-lorb { width: 40px; height: 40px; }
+.isl-lhead { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; }
+.isl-live.open .isl-lhead { flex-direction: column; gap: 1px; }
+.isl-lst { font: 500 13px/1.2 var(--font); color: #f4f4f5; white-space: nowrap; flex: none; animation: isl-fade .25s ease both; }
+.isl-live.open .isl-lst { font-size: 14px; }
+.isl-lcap { flex: 1; min-width: 0; font: 400 13px/1.2 var(--font); color: rgba(255,255,255,.5); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; animation: isl-in .3s ease both; }
+.isl-lmodel { font: 400 11.5px/1.2 var(--font); color: rgba(255,255,255,.38); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.isl-ltime { flex: none; font: 400 12px/1 var(--font); color: rgba(255,255,255,.42); font-variant-numeric: tabular-nums; }
+.isl-lbody { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 10px 2px 0 52px; }
+.isl-lsub { margin: 0; font: 400 15px/1.4 var(--font); color: #f4f4f5; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; animation: isl-in .3s cubic-bezier(.16,1,.3,1) both; }
+.isl-lyou { margin-right: 6px; color: rgba(255,255,255,.4); font-weight: 400; }
+.isl-lyou::after { content: ":"; }
+.isl-lsteps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.isl-lsteps li { display: flex; align-items: center; gap: 7px; min-width: 0; font: 400 12px/1.25 var(--font); color: rgba(255,255,255,.42); }
+.isl-lsteps li span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.isl-lsteps li .isl-i, .isl-lsteps li .isl-i svg { width: 13px; height: 13px; flex: none; }
+.isl-lsteps li.new { color: rgba(255,255,255,.78); animation: icap-rise .3s cubic-bezier(.16,1,.3,1) both; }
+.isl-lsteps li.new .isl-i { color: var(--ok); }
+.isl-lfoot { display: flex; align-items: center; gap: 8px; flex: none; padding-left: 52px; }
+.isl-lb { height: 30px; padding: 0 16px; border-radius: 15px; background: rgba(255,255,255,.07); color: #f4f4f5; font: 500 12.5px var(--font); flex: none; transition: background .2s, transform .12s ease; }
+.isl-lb:hover { background: rgba(255,255,255,.14); } .isl-lb:active { transform: scale(.96); }
 .isl-lb.ok { background: #f4f4f5; color: #0b0c0f; } .isl-lb.ok:hover { background: #fff; }
-.isl-lb.danger { color: #ff8a95; } .isl-lb.danger:hover { background: rgba(255,138,149,.14); }
-.isl.live .isl-body, .isl.live.open .isl-body { border-color: rgba(255,255,255,.1); }
-.isl:has(.isl-live.card) .isl-body { border-color: rgba(255,255,255,.32); }
-.isl:has(.isl-live.err) .isl-body { border-color: rgba(240,124,136,.4); }
-.isl:has(.isl-live[data-st="pausado"]) .isl-body { border-color: rgba(255,255,255,.2); }
-@media (prefers-reduced-motion: reduce) { .isl, .isl-body, .isl-belt { transition: none; } .isl-row, .isl-live, .isl-lst, .isl-lcap, .isl-lsub, .isl-lstep, .isl-think i, .isl-who small .isl-dot, .isl-pv .ans { animation: none !important; } }
-.isl-lyou { display: inline-block; margin-right: 8px; padding: 0 7px; border-radius: 6px; background: rgba(255,255,255,.08); color: rgba(255,255,255,.55); font: 500 11px/18px var(--font); vertical-align: 2px; }
-.isl-lstep { flex: 0 1 auto; min-width: 0; } .isl-lstep span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-/* ---- esfera de pontinhos no lugar da bolinha (F28.14): o canvas ocupa o lugar, o anel do tempo fica fino em volta ---- */
-.isl-esfera { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+.isl-lb.danger { background: transparent; color: rgba(255,138,149,.9); padding: 0 10px; } .isl-lb.danger:hover { background: rgba(255,138,149,.1); }
+.isl:has(.isl-live.card) .isl-body { border-color: rgba(255,255,255,.26); }
+.isl:has(.isl-live.err) .isl-body { border-color: rgba(240,124,136,.36); }
+/* bolinha avulsa (sem ilha): a mesma esfera, sem anel */
 .iorb { width: 44px; height: 44px; }
-.isl-orb { width: 34px; height: 34px; margin-left: -2px; }
-.iorb-time-ring { opacity: .7; -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 calc(100% - 1.5px)); mask: radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 calc(100% - 1.5px)); }
-.iorb[data-st="pausado"] .iorb-time-ring { opacity: .35; }
+.iorb .isl-esfera { position: absolute; inset: 0; width: 100%; height: 100%; }
+.iorb-time-ring { display: none; }
+@media (prefers-reduced-motion: reduce) { .isl, .isl-body, .isl-belt { transition: none; } .isl-row, .isl-live, .isl-lst, .isl-lcap, .isl-lsub, .isl-lsteps li, .isl-think i, .isl-who small .isl-dot, .isl-pv .ans { animation: none !important; } }
+.isl-lhint { margin: -4px 0 0; font: 400 12px/1.3 var(--font); color: rgba(255,255,255,.4); }
+.isl-live.card .isl-lsub { font-size: 16px; }

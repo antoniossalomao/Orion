@@ -231,23 +231,37 @@ pub fn DeskIsland(data: DeskData, on_act: EventHandler<DeskAct>) -> Element {
     }
 }
 
+/// Fase curta para a ilha (cabe na pílula; "Esperando o seu cartão" vira "Precisa de você").
+fn fase_curta(phase: &str, en: bool) -> &'static str {
+    match phase {
+        "esperando" => tr(en, "Precisa de você", "Needs you"),
+        p => crate::overlay::live_label(p, en),
+    }
+}
+
+/// Tempo que falta, em palavras: "18 min" ou, no último minuto, "45 s".
+pub fn tempo_restante(left_s: u64) -> String {
+    if left_s >= 60 {
+        format!("{} min", left_s.div_ceil(60))
+    } else {
+        format!("{left_s} s")
+    }
+}
+
 /// F28: o modo ao vivo dentro da ilha. Recolhida é uma pílula com a bolinha (fase, voz e anel do tempo),
 /// o que está acontecendo e o tempo; aberta mostra o modelo, o que você disse, os últimos passos e os
 /// botões Pausar ou Continuar e Encerrar, ou Aprovar e Negar quando há cartão. O mouse em cima abre.
 #[component]
 fn LiveIsland(s: crate::overlay::LiveState, open: bool, en: bool, on_act: EventHandler<DeskAct>) -> Element {
-    use crate::overlay::{live_label, mmss};
     let paused = s.phase == "pausado";
-    let label = live_label(&s.phase, en);
-    let left = mmss(s.left_s);
+    let label = fase_curta(&s.phase, en);
+    let left = tempo_restante(s.left_s);
     let lv = format!("{:.2}", s.level.clamp(0.0, 1.0));
-    let falta = if s.total_s > 0 { (s.left_s as f64 / s.total_s as f64).clamp(0.0, 1.0) } else { 1.0 };
-    let anel = format!("{falta:.3}");
-    // uma linha só, do mais urgente ao mais calmo
+    // a frase principal, do mais urgente ao mais calmo
     let linha = if let Some((_, motivo)) = &s.card {
         motivo.clone()
     } else if paused {
-        s.paused_reason.clone().map(|r| format!("{} {r}", tr(en, "Pausado porque", "Paused because"))).unwrap_or_else(|| tr(en, "Você tem o controle", "You're in control").to_string())
+        s.paused_reason.clone().map(|r| format!("{} {r}.", tr(en, "Pausei porque", "Paused because"))).unwrap_or_else(|| tr(en, "Você tem o controle.", "You're in control.").to_string())
     } else if let Some(e) = &s.error {
         e.clone()
     } else if !s.answer.is_empty() && matches!(s.phase.as_str(), "falando" | "ouvindo") {
@@ -255,63 +269,73 @@ fn LiveIsland(s: crate::overlay::LiveState, open: bool, en: bool, on_act: EventH
     } else if !s.heard.is_empty() {
         s.heard.clone()
     } else {
-        tr(en, "Pode falar", "Go ahead").to_string()
+        tr(en, "Pode falar.", "Go ahead.").to_string()
     };
-    // recolhida, agindo, o passo mais novo diz mais que a frase; aberta, os passos já têm a linha deles
-    let curta = match s.steps.first() {
-        Some(p) if s.phase == "agindo" && s.card.is_none() => model::ellipsize(p, 30),
-        _ if paused && s.card.is_none() => model::ellipsize(s.paused_reason.as_deref().unwrap_or(""), 30),
-        _ => model::ellipsize(&linha, 30),
+    // recolhida: agindo, o passo mais novo; pausado, só o motivo; o resto, a frase (o CSS corta no fim da linha)
+    let curta = match (s.steps.first(), &s.paused_reason) {
+        (Some(p), _) if s.phase == "agindo" && s.card.is_none() => p.clone(),
+        (_, Some(r)) if paused && s.card.is_none() => r.clone(),
+        _ => linha.clone(),
     };
-    let voce = s.card.is_none() && !paused && s.error.is_none() && linha == s.heard && !s.heard.is_empty();
+    let voce = s.card.is_none() && !paused && s.error.is_none() && !s.heard.is_empty() && linha == s.heard;
     let card = s.card.clone();
-    let tone = if s.card.is_some() { "card" } else if s.error.is_some() { "err" } else { "" };
+    let tone = if s.card.is_some() { " card" } else if s.error.is_some() { " err" } else { "" };
+    let estado = if open { "open" } else { "" };
     rsx! {
-        div { class: if open { "isl-live open {tone}" } else { "isl-live {tone}" }, "data-st": "{s.phase}",
+        div { class: "isl-live {estado}{tone}", "data-st": "{s.phase}",
             onmouseenter: move |_| on_act.call(DeskAct::LiveHover(true)),
             onmouseleave: move |_| on_act.call(DeskAct::LiveHover(false)),
             div { class: "isl-lrow",
-                div { class: "iorb isl-orb", "data-st": "{s.phase}", style: "--t:{anel}", aria_hidden: "true",
-                    span { class: "iorb-time-ring" }
-                    // a esfera de pontinhos da página Início (assets/esfera.js): cor, giro e onda pela fase e pela voz
-                    canvas { class: "isl-esfera", "data-st": "{s.phase}", "data-lv": "{lv}" }
+                // a esfera de pontinhos da página Início (assets/esfera.js): cor, giro e onda pela fase e pela voz
+                canvas { class: "isl-esfera isl-lorb", "data-st": "{s.phase}", "data-lv": "{lv}", aria_hidden: "true" }
+                div { class: "isl-lhead",
+                    span { class: "isl-lst", key: "{label}", "{label}" }
+                    if open {
+                        if let Some(m) = &s.model { span { class: "isl-lmodel", "{m}" } }
+                        if let Some(c) = &s.cloud { span { class: "isl-lmodel", title: tr(en, "O texto vai para o agente", "The text goes to the agent"), "· {c}" } }
+                    } else {
+                        span { class: "isl-lcap", key: "{curta}", "{curta}" }
+                    }
                 }
-                span { class: "isl-lst", key: "{label}", "{label}" }
-                if open {
-                    if let Some(m) = &s.model { span { class: "isl-lmodel", "{m}" } }
-                    if let Some(c) = &s.cloud { span { class: "isl-ltag", title: tr(en, "O texto vai para o agente", "The text goes to the agent"), "{c}" } }
-                } else {
-                    span { class: "isl-lcap", key: "{curta}", "{curta}" }
-                }
-                span { class: "isl-grow" }
-                span { class: "isl-ltime", "{left}" }
+                span { class: "isl-ltime", title: tr(en, "Tempo que falta", "Time left"), "{left}" }
             }
             if open {
-                p { class: "isl-lsub", key: "{linha}",
-                    if voce { span { class: "isl-lyou", {tr(en, "Você", "You")} } }
-                    "{linha}"
-                }
-                div { class: "isl-lfoot",
-                    div { class: "isl-lsteps",
-                        for (i, p) in s.steps.iter().take(if card.is_some() { 0 } else { 2 }).enumerate() {
-                            span { key: "{p}", class: if i == 0 { "isl-lstep new" } else { "isl-lstep" }, Ico { name: "check" } span { "{p}" } }
+                div { class: "isl-lbody",
+                    p { class: "isl-lsub", key: "{linha}",
+                        if voce { span { class: "isl-lyou", {tr(en, "Você", "You")} } }
+                        "{linha}"
+                    }
+                    if card.is_some() {
+                        p { class: "isl-lhint", {tr(en, "Só faço isso com o seu Aprovar.", "I'll only do this if you approve.")} }
+                    }
+                    if card.is_none() && !s.steps.is_empty() {
+                        ul { class: "isl-lsteps",
+                            for (i, p) in s.steps.iter().take(2).enumerate() {
+                                li { key: "{p}", class: if i == 0 { "new" } else { "" }, Ico { name: "check" } span { "{p}" } }
+                            }
                         }
                     }
-                    span { class: "isl-grow" }
+                }
+                div { class: "isl-lfoot",
                     if let Some((id, _)) = card {
                         {
                             let id2 = id.clone();
                             rsx! {
-                                button { class: "isl-lb ok", onclick: move |_| on_act.call(DeskAct::LiveDecide(true, id.clone())), {tr(en, "Aprovar", "Approve")} }
+                                button { class: "isl-lb danger", onclick: move |_| on_act.call(DeskAct::LiveCmd("encerrar")), {tr(en, "Encerrar", "End")} }
+                                span { class: "isl-grow" }
                                 button { class: "isl-lb", onclick: move |_| on_act.call(DeskAct::LiveDecide(false, id2.clone())), {tr(en, "Negar", "Deny")} }
+                                button { class: "isl-lb ok", onclick: move |_| on_act.call(DeskAct::LiveDecide(true, id.clone())), {tr(en, "Aprovar", "Approve")} }
                             }
                         }
-                    } else if paused {
-                        button { class: "isl-lb ok", onclick: move |_| on_act.call(DeskAct::LiveCmd("retomar")), {tr(en, "Continuar", "Resume")} }
                     } else {
-                        button { class: "isl-lb", onclick: move |_| on_act.call(DeskAct::LiveCmd("pausar")), {tr(en, "Pausar", "Pause")} }
+                        span { class: "isl-grow" }
+                        button { class: "isl-lb danger", onclick: move |_| on_act.call(DeskAct::LiveCmd("encerrar")), {tr(en, "Encerrar", "End")} }
+                        if paused {
+                            button { class: "isl-lb ok", onclick: move |_| on_act.call(DeskAct::LiveCmd("retomar")), {tr(en, "Continuar", "Resume")} }
+                        } else {
+                            button { class: "isl-lb", onclick: move |_| on_act.call(DeskAct::LiveCmd("pausar")), {tr(en, "Pausar", "Pause")} }
+                        }
                     }
-                    button { class: "isl-lb danger", onclick: move |_| on_act.call(DeskAct::LiveCmd("encerrar")), {tr(en, "Encerrar", "End")} }
                 }
             }
         }

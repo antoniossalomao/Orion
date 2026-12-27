@@ -57,8 +57,8 @@ impl Mode {
             Self::Face(FacePhase::Reading) => (344.0, 64.0),
             Self::Face(FacePhase::Success) => (320.0, 64.0),
             Self::Face(FacePhase::Error) => (372.0, 72.0),
-            Self::Live => (300.0, 40.0),
-            Self::LiveOpen => (468.0, 144.0),
+            Self::Live => (372.0, 44.0),
+            Self::LiveOpen => (480.0, 190.0),
         }
     }
 
@@ -72,7 +72,7 @@ impl Mode {
     pub fn bottom_radius(self) -> f64 {
         match self {
             Self::Compact | Self::Face(FacePhase::Standby) => 16.0,
-            Self::Live => 20.0,
+            Self::Live => 22.0,
             Self::Desktop | Self::Face(_) => 24.0,
             Self::Expanded | Self::LiveOpen => 28.0,
         }
