@@ -499,9 +499,10 @@ impl Sessao {
                 }
                 Motivo::Mouse
             }
-            // uma tecla sozinha só freia com o Orion agindo; ouvindo, digitar é você usando o PC
+            // uma tecla sozinha só freia com o Orion agindo; ouvindo, digitar é você usando o PC. Digitando
+            // num campo do próprio Orion (o pedido escrito na ilha), também não freia: é você falando com ele.
             Entrada::Tecla | Entrada::Esc => {
-                if !matches!(self.estado.lock().fase, Fase::Agindo | Fase::Pensando) {
+                if !matches!(self.estado.lock().fase, Fase::Agindo | Fase::Pensando) || self.foco_no_orion() {
                     return;
                 }
                 Motivo::Teclado
@@ -514,6 +515,13 @@ impl Sessao {
     #[cfg(windows)]
     fn no_orion(&self, x: i32, y: i32) -> bool {
         let Some(pid) = ganchos_win::programa_no_ponto(x, y) else { return false };
+        pid == std::process::id() || orion_pid(pid)
+    }
+
+    /// A janela em primeiro plano é do Orion (ilha, bolinha, janela principal)? Ali digitar não freia.
+    #[cfg(windows)]
+    fn foco_no_orion(&self) -> bool {
+        let Some(pid) = ganchos_win::programa_em_foco() else { return false };
         pid == std::process::id() || orion_pid(pid)
     }
 

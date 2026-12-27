@@ -17,7 +17,7 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetAncestor, GetMessageW, GetWindowThreadProcessId, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, WindowFromPoint, GA_ROOT, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT,
+    CallNextHookEx, GetAncestor, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, WindowFromPoint, GA_ROOT, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT,
     WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_QUIT, WM_RBUTTONDOWN, WM_SYSKEYDOWN,
 };
 
@@ -128,6 +128,20 @@ pub fn programa_no_ponto(x: i32, y: i32) -> Option<u32> {
         let raiz = GetAncestor(h, GA_ROOT);
         let mut pid = 0u32;
         GetWindowThreadProcessId(if raiz.0.is_null() { h } else { raiz }, Some(&mut pid));
+        (pid != 0).then_some(pid)
+    }
+}
+
+/// O processo dono da janela em primeiro plano (para onde vão as teclas).
+pub fn programa_em_foco() -> Option<u32> {
+    // SAFETY: leitura da janela em primeiro plano e do processo dono.
+    unsafe {
+        let h = GetForegroundWindow();
+        if h.0.is_null() {
+            return None;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(h, Some(&mut pid));
         (pid != 0).then_some(pid)
     }
 }

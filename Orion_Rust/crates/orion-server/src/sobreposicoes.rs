@@ -124,12 +124,21 @@ fn id_valido(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-/// Pedidos da pílula do modo ao vivo. Aprovar e negar vão pela mesma rota dos cartões, pelo canal `ao_vivo`.
+/// Pedidos da pílula do modo ao vivo (e da ilha). Aprovar e negar vão pela mesma rota dos cartões, pelo canal
+/// `ao_vivo`; o pedido escrito vai pela rota do pedido por texto.
 pub(crate) async fn pedido_da_pilula(janela: &Janela, v: &Value) {
     let r = match v["op"].as_str().unwrap_or("") {
         "pausar" => janela.api.post("/ao-vivo/pausar", json!({})).await,
         "retomar" => janela.api.post("/ao-vivo/retomar", json!({})).await,
         "encerrar" => janela.api.post("/ao-vivo/encerrar", json!({})).await,
+        // F28.14: pedido escrito na ilha ou na bolinha, na mesma sessão da voz
+        "pedido" => {
+            let texto = v["arg"]["texto"].as_str().unwrap_or("").trim();
+            if texto.is_empty() || texto.chars().count() > 2000 {
+                return;
+            }
+            janela.api.post("/ao-vivo/pedido", json!({"texto": texto})).await
+        }
         op @ ("aprovar" | "negar") => {
             let id = v["arg"]["id"].as_str().unwrap_or("");
             if !id_valido(id) {
