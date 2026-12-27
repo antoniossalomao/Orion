@@ -21,7 +21,7 @@ impl Despacho {
         Arc::new(Self { ativa: Mutex::new(None), acordar_tx: tx, acordar_rx: Mutex::new(rx), sair: AtomicBool::new(false) })
     }
 
-    /// `nome`: `mostrar`, `mini`, `captura`, `painel` ou `sair`.
+    /// `nome`: `mostrar`, `mini`, `captura`, `painel`, `aprovacoes` ou `sair`.
     pub fn avisar(&self, nome: &str) {
         if nome == "sair" {
             self.sair.store(true, Ordering::Relaxed);
