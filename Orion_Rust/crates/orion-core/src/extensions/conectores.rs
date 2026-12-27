@@ -7,6 +7,10 @@
 //! As listas de ferramentas são as documentadas pelos fornecedores; nomes que um servidor não tiver
 //! não fazem nada. Leitura roda direto; o resto pede confirmação no chat (conexão revisada confirma
 //! tudo que não é leitura).
+//!
+//! Slack e Notion entram por login OAuth na janela (`orion-server/src/rotas/conectores.rs`): a conta
+//! fica em `oauth_accounts` com os tokens no cofre (`orion-core/src/accounts.rs`), e o retorno do
+//! navegador chega num ouvinte temporário só em `127.0.0.1`, aberto para aquele login e fechado no fim.
 
 use orion_policy::Risk;
 use serde_json::{json, Map, Value};
@@ -19,9 +23,32 @@ pub enum Acesso {
     Token { segredo: &'static str, rotulo: &'static str, dica: &'static str },
     /// Programa local que você instalou; um valor vai do cofre para a variável `var` ao subir.
     Local { executavel: &'static str, args: &'static [&'static str], var: &'static str, segredo: &'static str, rotulo: &'static str, dica: &'static str },
-    /// Só entra por login OAuth, que a janela ainda não faz: aparece com o motivo, sem botão.
-    OAuth { motivo: &'static str },
+    /// Login OAuth no navegador do sistema, com retorno num ouvinte temporário em `127.0.0.1`.
+    OAuth {
+        /// Escopos pedidos; vazio quando o servidor não usa escopos (a permissão é escolhida na tela dele).
+        escopos: &'static [&'static str],
+        /// Precisa de um app seu no fornecedor (ID do cliente e, se não for PKCE, a chave).
+        app_proprio: bool,
+        /// Endereços fixos de autorização e de token, quando o fornecedor não oferece registro dinâmico.
+        fixo: Option<(&'static str, &'static str)>,
+        /// Domínios em que a página de login pode estar (o próprio ou subdomínio).
+        dominios: &'static [&'static str],
+        /// Porta fixa do retorno, para fornecedor que só aceita endereço de retorno cadastrado; 0 = livre.
+        porta: u16,
+        dica: &'static str,
+    },
 }
+
+/// Porta fixa do retorno do login do Slack: o endereço `http://localhost:47826/accounts/callback` vai
+/// cadastrado no app Slack, que confere o endereço de retorno pelo prefixo.
+pub const PORTA_SLACK: u16 = 47826;
+
+/// Escopos de usuário do Slack para as ferramentas abaixo (documentação do servidor MCP do Slack).
+const ESCOPOS_SLACK: &[&str] = &[
+    "search:read.public", "search:read.private", "search:read.mpim", "search:read.im", "search:read.files", "search:read.users", "channels:history", "groups:history",
+    "mpim:history", "im:history", "channels:read", "groups:read", "im:read", "mpim:read", "users:read", "users:read.email", "files:read", "canvases:read", "chat:write",
+    "canvases:write",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Conector {
@@ -59,9 +86,20 @@ const CATALOGO: &[Conector] = &[
         nome: "Slack",
         descricao: "Canais, conversas e busca de mensagens pelo servidor oficial do Slack.",
         url: "https://mcp.slack.com/mcp",
-        acesso: Acesso::OAuth { motivo: "O Slack só aceita login OAuth com um app Slack registrado por você, e a janela ainda não faz login OAuth de servidor MCP." },
-        leitura: &[],
-        escrita: &[],
+        acesso: Acesso::OAuth {
+            escopos: ESCOPOS_SLACK,
+            app_proprio: true,
+            fixo: Some(("https://slack.com/oauth/v2_user/authorize", "https://slack.com/api/oauth.v2.user.access")),
+            dominios: &["slack.com"],
+            porta: PORTA_SLACK,
+            dica: "O Slack só aceita app registrado por você (app interno do seu workspace). Em api.slack.com/apps, crie o app, ligue o PKCE em OAuth & Permissions, cadastre o endereço de retorno http://localhost:47826/accounts/callback e copie o Client ID.",
+        },
+        // nomes do servidor oficial; os que ele não tiver não fazem nada
+        leitura: &[
+            "slack_search_public", "slack_search_public_and_private", "slack_search_channels", "slack_search_users", "slack_read_channel", "slack_read_thread",
+            "slack_read_canvas", "slack_read_user_profile",
+        ],
+        escrita: &["slack_send_message", "slack_send_message_draft", "slack_schedule_message", "slack_create_canvas", "slack_update_canvas"],
         docs: "https://docs.slack.dev/ai/slack-mcp-server",
     },
     Conector {
@@ -87,7 +125,14 @@ const CATALOGO: &[Conector] = &[
         nome: "Notion",
         descricao: "Páginas e bancos de dados pelo servidor oficial da Notion.",
         url: "https://mcp.notion.com/mcp",
-        acesso: Acesso::OAuth { motivo: "A Notion só aceita login OAuth no servidor oficial, e a janela ainda não faz login OAuth de servidor MCP." },
+        acesso: Acesso::OAuth {
+            escopos: &[],
+            app_proprio: false,
+            fixo: None,
+            dominios: &["notion.com", "notion.so"],
+            porta: 0,
+            dica: "Login na Notion pelo navegador; você escolhe lá quais páginas o Orion vê. O Orion se registra sozinho no servidor oficial.",
+        },
         leitura: &["notion-search", "notion-fetch", "notion-get-comments", "notion-get-users", "notion-get-teams", "notion-get-self"],
         escrita: &["notion-create-pages", "notion-update-page", "notion-move-pages", "notion-duplicate-page", "notion-create-database", "notion-create-comment"],
         docs: "https://developers.notion.com/docs/mcp",
@@ -115,9 +160,77 @@ pub fn conector(id: &str) -> Option<&'static Conector> {
     CATALOGO.iter().find(|c| c.id == id)
 }
 
+/// Endereços fixos de autorização e de token do conector do catálogo com este endereço de servidor.
+pub fn oauth_fixo(url: &str) -> Option<(&'static str, &'static str)> {
+    CATALOGO.iter().find(|c| c.url == url).and_then(|c| match c.acesso {
+        Acesso::OAuth { fixo, .. } => fixo,
+        _ => None,
+    })
+}
+
+/// ID e chave do seu app no fornecedor, conferidos antes de ir ao cofre.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppProprio {
+    pub client_id: String,
+    pub client_secret: Option<String>,
+}
+
 impl Conector {
     pub fn disponivel(&self) -> bool {
-        !matches!(self.acesso, Acesso::OAuth { .. })
+        true
+    }
+
+    pub fn oauth(&self) -> bool {
+        matches!(self.acesso, Acesso::OAuth { .. })
+    }
+
+    /// Só abre no navegador a página de login `https` de um dos domínios do conector.
+    pub fn login_permitido(&self, endereco: &str) -> bool {
+        let Acesso::OAuth { dominios, .. } = self.acesso else { return false };
+        let Ok(u) = url::Url::parse(endereco) else { return false };
+        let host = u.host_str().unwrap_or("").to_ascii_lowercase();
+        u.scheme() == "https" && u.username().is_empty() && u.password().is_none() && u.port().is_none() && !endereco.chars().any(|c| c.is_whitespace() || c.is_control())
+            && dominios.iter().any(|d| host == *d || host.ends_with(&format!(".{d}")))
+    }
+
+    /// O app próprio (Slack) a partir do que você digitou; `None` para conector que se registra sozinho.
+    pub fn app_proprio(&self, campos: &Value) -> Result<Option<AppProprio>, String> {
+        let Acesso::OAuth { app_proprio, .. } = self.acesso else { return Err("Este conector entra por chave, não por login.".into()) };
+        if !app_proprio {
+            return Ok(None);
+        }
+        let texto = |k: &str| campos[k].as_str().unwrap_or("").trim().to_string();
+        let id = texto("client_id");
+        let chave = texto("client_secret");
+        let limpo = |v: &str| !v.is_empty() && v.len() <= 256 && v.chars().all(|c| c.is_ascii_graphic());
+        if !limpo(&id) {
+            return Err("Client ID: copie o valor inteiro de Basic Information no app Slack.".into());
+        }
+        if !chave.is_empty() && !limpo(&chave) {
+            return Err("Client Secret: cole o valor inteiro, sem espaços (ou deixe vazio com o PKCE ligado).".into());
+        }
+        Ok(Some(AppProprio { client_id: id, client_secret: Some(chave).filter(|c| !c.is_empty()) }))
+    }
+
+    /// Escopos que a conta OAuth pede.
+    pub fn escopos(&self) -> Vec<String> {
+        match self.acesso {
+            Acesso::OAuth { escopos, .. } => escopos.iter().map(|s| (*s).to_string()).collect(),
+            _ => vec![],
+        }
+    }
+
+    /// Porta fixa do retorno do login (0 = livre).
+    pub fn porta_retorno(&self) -> u16 {
+        match self.acesso {
+            Acesso::OAuth { porta, .. } => porta,
+            _ => 0,
+        }
+    }
+
+    /// Configuração da conexão HTTP revisada que usa a conta OAuth `conta`.
+    pub fn conexao_oauth(&self, conta: &str) -> Value {
+        json!({"id": self.id, "transport": "http", "url": self.url, "enabled": true, "authorized": true, "account_id": conta, "classifications": self.classificacoes()})
     }
 
     /// Classes de risco que a conexão recebe.
@@ -137,7 +250,13 @@ impl Conector {
         let (tipo, campos, motivo, dica) = match self.acesso {
             Acesso::Token { rotulo, dica, .. } => ("token", json!([{"key": "token", "label": rotulo, "secret": true}]), "", dica),
             Acesso::Local { rotulo, dica, .. } => ("local", json!([{"key": "programa", "label": "Programa", "secret": false}, {"key": "endereco", "label": rotulo, "secret": true}]), "", dica),
-            Acesso::OAuth { motivo } => ("oauth", json!([]), motivo, ""),
+            Acesso::OAuth { app_proprio: true, dica, .. } => (
+                "oauth",
+                json!([{"key": "client_id", "label": "Client ID", "secret": false}, {"key": "client_secret", "label": "Client Secret (vazio com PKCE)", "secret": true}]),
+                "",
+                dica,
+            ),
+            Acesso::OAuth { dica, .. } => ("oauth", json!([]), "", dica),
         };
         json!({
             "id": self.id, "nome": self.nome, "descricao": self.descricao, "url": self.url, "acesso": tipo, "disponivel": self.disponivel(),
@@ -149,7 +268,7 @@ impl Conector {
     pub fn conexao(&self, campos: &Value) -> Result<(Value, Vec<(&'static str, String)>), String> {
         let texto = |k: &str| campos[k].as_str().unwrap_or("").trim().to_string();
         match self.acesso {
-            Acesso::OAuth { motivo } => Err(motivo.into()),
+            Acesso::OAuth { .. } => Err("Este conector entra por login no navegador.".into()),
             Acesso::Token { segredo, rotulo, .. } => {
                 let token = texto("token");
                 if token.is_empty() || token.len() > 4096 || token.chars().any(|c| c.is_whitespace() || c.is_control()) {
@@ -201,7 +320,7 @@ mod tests {
             assert_eq!(p["disponivel"].as_bool(), Some(c.disponivel()));
             assert!(!p.to_string().contains("ORION_MCP_"), "a tela não vê o nome do segredo");
         }
-        assert!(!conector("slack").unwrap().disponivel() && !conector("notion").unwrap().disponivel());
+        assert!(conector("slack").unwrap().oauth() && conector("notion").unwrap().oauth());
     }
 
     #[test]
@@ -237,9 +356,37 @@ mod tests {
     }
 
     #[test]
-    fn oauth_explica_e_nao_cria_nada() {
+    fn oauth_nao_cria_conexao_por_chave() {
         let e = conector("notion").unwrap().conexao(&json!({})).unwrap_err();
-        assert!(e.contains("OAuth"));
+        assert!(e.contains("login"));
+    }
+
+    #[test]
+    fn oauth_vira_conexao_com_a_conta() {
+        let n = conector("notion").unwrap();
+        let conta = "0123456789abcdef0123456789abcdef";
+        let ConnectionConfig::Http(h) = parse_config(&n.conexao_oauth(conta)).unwrap() else { panic!("http") };
+        assert_eq!((h.account_id.as_deref(), h.secret_ref.as_deref()), (Some(conta), None));
+        assert_eq!(h.classifications.get("notion-search"), Some(&Risk::Read));
+        assert!(n.app_proprio(&json!({})).unwrap().is_none(), "a Notion se registra sozinha");
+        assert!(n.escopos().is_empty());
+        assert_eq!(oauth_fixo("https://mcp.slack.com/mcp").map(|f| f.1), Some("https://slack.com/api/oauth.v2.user.access"));
+        assert_eq!(oauth_fixo("https://mcp.notion.com/mcp"), None);
+    }
+
+    #[test]
+    fn slack_pede_o_app_e_so_abre_login_do_slack() {
+        let s = conector("slack").unwrap();
+        assert!(s.app_proprio(&json!({})).is_err());
+        assert_eq!(s.app_proprio(&json!({"client_id": " 123.456 "})).unwrap(), Some(AppProprio { client_id: "123.456".into(), client_secret: None }));
+        assert!(s.app_proprio(&json!({"client_id": "1", "client_secret": "com espaço"})).is_err());
+        assert_eq!(s.porta_retorno(), PORTA_SLACK);
+        assert!(s.login_permitido("https://slack.com/oauth/v2_user/authorize?client_id=1"));
+        assert!(!s.login_permitido("http://slack.com/oauth"));
+        assert!(!s.login_permitido("https://slack.com.evil.example/oauth"));
+        assert!(!s.login_permitido("https://evil.example/?u=https://slack.com"));
+        assert!(conector("notion").unwrap().login_permitido("https://mcp.notion.com/authorize?x=1"));
+        assert!(!conector("github").unwrap().login_permitido("https://github.com/login"));
     }
 
     #[test]

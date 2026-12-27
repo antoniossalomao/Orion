@@ -4,6 +4,10 @@
 //! de cliente, PKCE S256, troca de código e renovação. Os tokens ficam no cofre sob
 //! `ORION_ACCOUNT_<id>_<revisão>_{TOKENS,CLIENT,METADATA}`; revogar troca a revisão, e a identidade
 //! antiga deixa de valer antes mesmo de o cofre ser limpo.
+//!
+//! Conta do catálogo de conectores (F19.05): pode não pedir escopo (a Notion escolhe as páginas na tela
+//! dela) e pode usar o app que você registrou no fornecedor (o Slack não tem registro dinâmico), guardado
+//! em `ORION_ACCOUNT_<id>_APP`, que sobrevive a autorizar de novo e some quando a conta é revogada.
 
 use crate::extensions::host::{validar_endpoint, Connection, ConnectionConfig, HttpConfig, MCPError, MCPHost, OAuthFactory};
 use base64::Engine;
@@ -33,6 +37,15 @@ fn aleatorio(n: usize) -> String {
     let mut b = vec![0u8; n];
     rand::thread_rng().fill_bytes(&mut b);
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b)
+}
+
+fn chave_app(id: &str) -> String {
+    format!("ORION_ACCOUNT_{}_APP", id.to_uppercase())
+}
+
+/// Escopos concedidos na resposta do token: separados por espaço (RFC 6749) ou por vírgula (Slack).
+fn escopos_concedidos(token: &Value) -> Vec<String> {
+    token.get("scope").and_then(Value::as_str).unwrap_or("").split(|c: char| c.is_whitespace() || c == ',').filter(|s| !s.is_empty()).map(String::from).collect()
 }
 
 fn loopback(h: &str) -> bool {
@@ -95,6 +108,38 @@ impl Accounts {
 
     pub fn listar(&self) -> R<Vec<Value>> {
         Ok(self.memory.query("SELECT * FROM oauth_accounts", &[]).map_err(mcp)?.iter().map(|r| self.public(r)).collect())
+    }
+
+    /// Conta de um conector do catálogo, pessoal, criada pela janela (F19.05). Reaproveita a conta que já
+    /// existir para o mesmo servidor; `escopos` vazio vale só aqui (a tela de login do fornecedor decide).
+    pub fn criar_catalogo(&self, name: &str, url: &str, escopos: &[String]) -> R<Value> {
+        validar_endpoint(url).map_err(|_| MCPError::new("account_endpoint_invalid"))?;
+        if let Some(r) = self.memory.query("SELECT * FROM oauth_accounts WHERE url=? AND scope='personal'", &[&url]).map_err(mcp)?.into_iter().next() {
+            return Ok(self.public(&r));
+        }
+        if escopos.len() > 32 || escopos.iter().any(|s| s.is_empty() || s.len() > 256 || s.chars().any(|c| (c as u32) < 33)) {
+            return Err(MCPError::new("account_scope_invalid"));
+        }
+        let n = self.memory.query("SELECT count(*) AS n FROM oauth_accounts", &[]).map_err(mcp)?;
+        if n[0]["n"].as_i64().unwrap_or(0) >= 32 {
+            return Err(MCPError::new("account_limit"));
+        }
+        let id = orion_store::uuid_hex();
+        let mut ord = escopos.to_vec();
+        ord.sort();
+        ord.dedup();
+        let (sc, rev) = (json!(ord).to_string(), orion_store::uuid_hex());
+        self.memory
+            .tx(|c| Ok(c.execute("INSERT INTO oauth_accounts(id,name,url,scope,scopes,granted,revision,state) VALUES (?,?,?,?,?,?,?,?)", rusqlite::params![id, name, url, "personal", sc, "[]", rev, "unauthorized"])?))
+            .map_err(mcp)?;
+        Ok(self.public(&self.row(&id)?))
+    }
+
+    /// Guarda o app seu no fornecedor (ID do cliente e, opcional, a chave) para a conta `id`.
+    pub async fn definir_app(&self, id: &str, client_id: &str, client_secret: Option<&str>) -> R<()> {
+        self.row(id)?;
+        let (k, v) = (chave_app(id), json!({"client_id": client_id, "client_secret": client_secret}).to_string());
+        tokio::task::spawn_blocking(move || set_secret(&k, &v)).await.map_err(mcp)?.map_err(|_| MCPError::new("credential_store_unavailable"))
     }
 
     pub fn criar(&self, body: &Value) -> R<Value> {
@@ -231,6 +276,10 @@ impl Accounts {
         }
         if disable_only {
             self.memory.tx(|c| Ok(c.execute("UPDATE oauth_accounts SET state='unauthorized' WHERE id=?", [id])?)).map_err(mcp)?;
+        } else {
+            // revogada de vez: o app próprio também sai do cofre
+            let k = chave_app(id);
+            let _ = tokio::task::spawn_blocking(move || set_secret(&k, "")).await;
         }
         // a revisão antiga já não vale em nenhum dos dois casos: os tokens dela não ficam órfãos no cofre
         let rev = row["revision"].as_str().unwrap_or("").to_uppercase();
@@ -310,8 +359,9 @@ impl Provider {
     async fn guardar_tokens(&self, token: &Value) -> Result<(), McpError> {
         let row = self.valido()?;
         let permitidos: Vec<String> = serde_json::from_str(row["scopes"].as_str().unwrap_or("[]")).unwrap_or_default();
-        let mut concedidos: Vec<String> = token.get("scope").and_then(Value::as_str).unwrap_or("").split_whitespace().map(String::from).collect();
-        if concedidos.iter().any(|s| !permitidos.contains(s)) {
+        let mut concedidos = escopos_concedidos(token);
+        // conta sem escopo pedido (catálogo): a permissão foi escolhida na tela do fornecedor
+        if !permitidos.is_empty() && concedidos.iter().any(|s| !permitidos.contains(s)) {
             return Err(oerr("account_scope_exceeded"));
         }
         let expira = token.get("expires_in").and_then(Value::as_f64).map(|s| agora() + s);
@@ -338,6 +388,12 @@ impl Provider {
     /// RFC 9728 → RFC 8414/OIDC; sem metadados, os caminhos padrão do servidor.
     async fn descobrir(&self, www: Option<&str>) -> Result<Meta, McpError> {
         if let Some(m) = self.meta.lock().await.clone() {
+            return Ok(m);
+        }
+        if let Some((a, t)) = crate::extensions::conectores::oauth_fixo(&self.url) {
+            // fornecedor sem descoberta nem registro dinâmico (Slack): endereços documentados por ele
+            let m = Meta { authorization_endpoint: a.into(), token_endpoint: t.into(), registration_endpoint: None };
+            *self.meta.lock().await = Some(m.clone());
             return Ok(m);
         }
         if let Some(raw) = self.ler("METADATA").await {
@@ -402,15 +458,26 @@ impl Provider {
         Ok(m)
     }
 
-    async fn cliente(&self, meta: &Meta) -> Result<String, McpError> {
+    /// ID do cliente e, se houver, a chave: o app seu (Slack), o já registrado ou um registro novo.
+    async fn cliente(&self, meta: &Meta) -> Result<(String, Option<String>), McpError> {
         self.valido()?;
+        let segredo = |c: &Value| c["client_secret"].as_str().filter(|s| !s.is_empty()).map(String::from);
+        let k = chave_app(&self.id);
+        if let Some(app) = bloqueante(move || get_secret(&k)).await.filter(|s| !s.is_empty()).and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
+            if let Some(id) = app["client_id"].as_str() {
+                return Ok((id.into(), segredo(&app)));
+            }
+        }
         if let Some(c) = self.ler("CLIENT").await {
             if let Some(id) = c["client_id"].as_str() {
-                return Ok(id.into());
+                return Ok((id.into(), segredo(&c)));
             }
         }
         let reg = meta.registration_endpoint.clone().ok_or_else(|| oerr("oauth_registration_unsupported"))?;
-        let corpo = json!({"client_name": "Orion", "redirect_uris": [self.callback_url], "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"], "token_endpoint_auth_method": "none", "scope": self.scopes.join(" ")});
+        let mut corpo = json!({"client_name": "Orion", "redirect_uris": [self.callback_url], "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"], "token_endpoint_auth_method": "none"});
+        if !self.scopes.is_empty() {
+            corpo["scope"] = json!(self.scopes.join(" "));
+        }
         let mut m = orion_ai::saidas::medir(&format!("oauth:{}", self.id), "oauth", "registro", corpo.to_string().len(), "");
         orion_ai::rede::exigir_url(&reg).map_err(|e| McpError::Perdida(e.to_string()))?; // F27.02
         let r = self.contas.http.post(&reg).json(&corpo).send().await.map_err(|e| McpError::Perdida(e.to_string()))?;
@@ -422,7 +489,16 @@ impl Provider {
         let id = v["client_id"].as_str().ok_or_else(|| oerr("oauth_registration_failed"))?.to_string();
         self.valido()?;
         self.gravar("CLIENT", &v).await?;
-        Ok(id)
+        Ok((id, segredo(&v)))
+    }
+
+    /// Campos do cliente no pedido de token; a chave só vai quando existe (cliente confidencial).
+    fn campos_cliente(cliente: (String, Option<String>)) -> Vec<(&'static str, String)> {
+        let mut v = vec![("client_id", cliente.0)];
+        if let Some(s) = cliente.1 {
+            v.push(("client_secret", s));
+        }
+        v
     }
 
     async fn pedir_token(&self, meta: &Meta, mut campos: Vec<(&str, String)>) -> Result<Value, McpError> {
@@ -444,8 +520,9 @@ impl Provider {
 
     async fn renovar(&self, meta: &Meta, atual: &Value) -> Result<bool, McpError> {
         let Some(refresh) = atual["refresh_token"].as_str() else { return Ok(false) };
-        let client = self.cliente(meta).await?;
-        match self.pedir_token(meta, vec![("grant_type", "refresh_token".into()), ("refresh_token", refresh.into()), ("client_id", client)]).await {
+        let mut campos = vec![("grant_type", "refresh_token".to_string()), ("refresh_token", refresh.to_string())];
+        campos.extend(Self::campos_cliente(self.cliente(meta).await?));
+        match self.pedir_token(meta, campos).await {
             Ok(mut novo) => {
                 // o servidor pode omitir o refresh token novo: o antigo continua valendo
                 if novo.get("refresh_token").is_none() {
@@ -472,7 +549,8 @@ impl Provider {
             }
         }
         let flow = self.flow.clone().ok_or_else(|| oerr("account_authorization_required"))?;
-        let client = self.cliente(&meta).await?;
+        let cliente = self.cliente(&meta).await?;
+        let client = cliente.0.clone();
         let verificador = aleatorio(48);
         use sha2::{Digest, Sha256};
         let desafio = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(verificador.as_bytes()));
@@ -485,8 +563,12 @@ impl Provider {
             .append_pair("state", &state)
             .append_pair("code_challenge", &desafio)
             .append_pair("code_challenge_method", "S256")
-            .append_pair("scope", &self.scopes.join(" "))
             .append_pair("resource", &self.url);
+        if !self.scopes.is_empty() {
+            // o Slack separa escopos por vírgula; o padrão OAuth, por espaço
+            let slack = crate::extensions::conectores::oauth_fixo(&self.url).is_some_and(|f| f.0.starts_with("https://slack.com/"));
+            u.query_pairs_mut().append_pair("scope", &self.scopes.join(if slack { "," } else { " " }));
+        }
         if u.scheme() != "https" && !(u.scheme() == "http" && loopback(u.host_str().unwrap_or(""))) {
             return Err(oerr("account_authorization_url_invalid"));
         }
@@ -496,9 +578,9 @@ impl Provider {
         let espera = (flow.expires - agora()).max(0.0);
         let (code, _iss) = tokio::time::timeout(Duration::from_secs_f64(espera), rx).await.map_err(|_| McpError::Tempo)?.map_err(|_| oerr("oauth_callback_invalid"))?;
         self.valido()?;
-        let tok = self
-            .pedir_token(&meta, vec![("grant_type", "authorization_code".into()), ("code", code), ("redirect_uri", self.callback_url.clone()), ("client_id", client), ("code_verifier", verificador)])
-            .await?;
+        let mut campos = vec![("grant_type", "authorization_code".to_string()), ("code", code), ("redirect_uri", self.callback_url.clone()), ("code_verifier", verificador)];
+        campos.extend(Self::campos_cliente(cliente));
+        let tok = self.pedir_token(&meta, campos).await?;
         self.guardar_tokens(&tok).await?;
         // metadados de descoberta persistem para a renovação na próxima sessão
         self.valido()?;
@@ -525,5 +607,17 @@ impl Auth for Provider {
 
     fn nao_autorizado<'a>(&'a self, www: Option<&'a str>) -> BoxFuture<'a, Result<(), McpError>> {
         Box::pin(self.fluxo(www))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escopos_por_espaco_ou_virgula() {
+        assert_eq!(escopos_concedidos(&json!({"scope": "a b"})), ["a", "b"]);
+        assert_eq!(escopos_concedidos(&json!({"scope": "search:read.public,chat:write"})), ["search:read.public", "chat:write"]);
+        assert!(escopos_concedidos(&json!({})).is_empty());
     }
 }
