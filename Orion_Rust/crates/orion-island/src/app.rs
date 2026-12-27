@@ -54,7 +54,7 @@ pub fn run() {
         window = window.with_transparent(true).with_always_on_top(true).with_visible(false);
     }
     let backdrop = if child { "html,body{background:transparent!important}" } else { PREVIEW_CSS };
-    let head = orion_ui::head_html(&format!("{}{backdrop}", crate::CSS));
+    let head = crate::head(backdrop);
     let cfg = Config::new()
         .with_window(window)
         .with_menu(None)

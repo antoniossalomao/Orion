@@ -375,7 +375,7 @@ pub fn run() {
         window.with_skip_taskbar(true)
     };
     let backdrop = if launch.preview { PREVIEW_CSS } else { "html,body{background:transparent!important;overflow:hidden}" };
-    let head = orion_ui::head_html(&format!("{}{backdrop}", crate::CSS));
+    let head = crate::head(backdrop);
     let cfg = Config::new()
         .with_window(window)
         .with_menu(None)
@@ -661,10 +661,9 @@ fn LiveOverlay(launch: Launch) -> Element {
         div { class: if open { "iorb-wrap open" } else { "iorb-wrap" },
             onmouseenter: move |_| hover.set(true),
             onmouseleave: move |_| if !preview { hover.set(false) },
-            div { class: "iorb", "data-st": "{s.phase}", style: "--lv:{lv};--t:{anel}", title: "{label}", onmousedown: move |_| drag.drag(),
+            div { class: "iorb", "data-st": "{s.phase}", style: "--t:{anel}", title: "{label}", onmousedown: move |_| drag.drag(),
                 span { class: "iorb-time-ring", "aria-hidden": "true" }
-                span { class: "iorb-halo", "aria-hidden": "true" }
-                span { class: "iorb-core", "aria-hidden": "true" }
+                canvas { class: "isl-esfera", "data-st": "{s.phase}", "data-lv": "{lv}", "aria-hidden": "true" }
             }
             if open {
                 div { class: "iorb-bar", onmousedown: move |e| e.stop_propagation(),

@@ -18,5 +18,14 @@ pub mod overlay;
 /// CSS dos componentes (prefixos `isl-`, `ih-`, `icam-`, `ivoz-`: não colide com as outras telas).
 pub const CSS: &str = include_str!("../assets/island.css");
 
+/// F28.14: a esfera de pontinhos da página Início, em miniatura, para a bolinha do modo ao vivo.
+/// Liga sozinha em todo `canvas.isl-esfera` (estado em `data-st` e `data-lv`).
+pub const ESFERA_JS: &str = include_str!("../assets/esfera.js");
+
+/// Cabeçalho das janelas da ilha: o visual comum, o CSS da ilha e a esfera.
+pub fn head(extra_css: &str) -> String {
+    format!("{}<script>{ESFERA_JS}</script>", orion_ui::head_html(&format!("{CSS}{extra_css}")))
+}
+
 /// Variável de ambiente que faz o `orion.exe` abrir só a ilha (processo filho).
 pub const CHILD_ENV: &str = "ORION_ILHA_UI";

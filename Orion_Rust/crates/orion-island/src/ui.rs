@@ -271,10 +271,10 @@ fn LiveIsland(s: crate::overlay::LiveState, open: bool, en: bool, on_act: EventH
             onmouseenter: move |_| on_act.call(DeskAct::LiveHover(true)),
             onmouseleave: move |_| on_act.call(DeskAct::LiveHover(false)),
             div { class: "isl-lrow",
-                div { class: "iorb isl-orb", "data-st": "{s.phase}", style: "--lv:{lv};--t:{anel}", aria_hidden: "true",
+                div { class: "iorb isl-orb", "data-st": "{s.phase}", style: "--t:{anel}", aria_hidden: "true",
                     span { class: "iorb-time-ring" }
-                    span { class: "iorb-halo" }
-                    span { class: "iorb-core" }
+                    // a esfera de pontinhos da página Início (assets/esfera.js): cor, giro e onda pela fase e pela voz
+                    canvas { class: "isl-esfera", "data-st": "{s.phase}", "data-lv": "{lv}" }
                 }
                 span { class: "isl-lst", key: "{label}", "{label}" }
                 if open {
