@@ -118,7 +118,8 @@ impl Frase {
 /// Liga a escuta numa thread própria. `parar` encerra; `orion_falando` diz se a fala do Orion está tocando
 /// (aí só a fala sustentada conta, e ela chama `interromper`).
 #[cfg(windows)]
-pub fn ouvir(cfg: ConfigVoz, parar: Arc<AtomicBool>, orion_falando: Arc<AtomicBool>, interromper: Arc<dyn Fn() + Send + Sync>, ao_ouvir: Arc<dyn Fn(Ouvido) + Send + Sync>) -> Result<(), String> {
+/// `nivel`: volume do microfone de 0 a 1 (bits de `f32`), para a bolinha do topo reagir à sua voz.
+pub fn ouvir(cfg: ConfigVoz, parar: Arc<AtomicBool>, orion_falando: Arc<AtomicBool>, nivel: Arc<std::sync::atomic::AtomicU32>, interromper: Arc<dyn Fn() + Send + Sync>, ao_ouvir: Arc<dyn Fn(Ouvido) + Send + Sync>) -> Result<(), String> {
     let whisper = cfg.whisper.clone().filter(|p| p.is_file()).ok_or("falta o modelo Whisper: baixe-o na tela Modelos")?;
     std::thread::Builder::new()
         .name("orion-ao-vivo-voz".into())
@@ -149,6 +150,7 @@ pub fn ouvir(cfg: ConfigVoz, parar: Arc<AtomicBool>, orion_falando: Arc<AtomicBo
                     continue;
                 };
                 let amostras: Vec<i16> = q.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+                nivel.store(volume(&amostras).to_bits(), Ordering::Relaxed);
                 let fala = match vad.as_mut() {
                     Some(v) => {
                         use crate::wake::SpeechVad;
@@ -209,8 +211,18 @@ pub fn ouvir(cfg: ConfigVoz, parar: Arc<AtomicBool>, orion_falando: Arc<AtomicBo
 }
 
 #[cfg(not(windows))]
-pub fn ouvir(_: ConfigVoz, _: Arc<AtomicBool>, _: Arc<AtomicBool>, _: Arc<dyn Fn() + Send + Sync>, _: Arc<dyn Fn(Ouvido) + Send + Sync>) -> Result<(), String> {
+pub fn ouvir(_: ConfigVoz, _: Arc<AtomicBool>, _: Arc<AtomicBool>, _: Arc<std::sync::atomic::AtomicU32>, _: Arc<dyn Fn() + Send + Sync>, _: Arc<dyn Fn(Ouvido) + Send + Sync>) -> Result<(), String> {
     Err("voz contínua só no Windows; a sessão segue por texto".into())
+}
+
+/// Volume de 0 a 1 do quadro (RMS com ganho, para a fala normal chegar perto de 0,6).
+pub fn volume(amostras: &[i16]) -> f32 {
+    if amostras.is_empty() {
+        return 0.0;
+    }
+    let soma: f64 = amostras.iter().map(|a| (*a as f64) * (*a as f64)).sum();
+    let rms = (soma / amostras.len() as f64).sqrt() / 32768.0;
+    ((rms * 8.0).sqrt() as f32).clamp(0.0, 1.0)
 }
 
 /// Frases que o Whisper inventa no silêncio ou no ruído (legendas de vídeo do treino).

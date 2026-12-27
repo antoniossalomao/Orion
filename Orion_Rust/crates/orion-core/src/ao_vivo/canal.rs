@@ -97,7 +97,22 @@ pub fn ferramentas() -> Vec<Value> {
             &["item"],
             true,
         ),
-        ferramenta("tela_legenda", "Mostra uma legenda curta na tela (o que você está fazendo ou esperando).", json!({"texto": {"type": "string"}}), &["texto"], true),
+        ferramenta("tela_legenda", "Mostra uma legenda grande no meio da tela (o que você está fazendo, explicando ou esperando).", json!({"texto": {"type": "string"}}), &["texto"], true),
+        ferramenta(
+            "tela_desenhar",
+            "Desenha sobre a tela, sem clicar: circulo ou destaque num item (pelo nome) ou numa área [x, y, largura, altura]; seta de um ponto a outro ([[x1,y1],[x2,y2]]) ou até um item; traco livre por pontos; texto (legenda no meio). Posições relativas ao canto da janela, como em tela_capturar. Some sozinho depois de {segundos} (2 a 30, padrão 8). Use para explicar e ensinar.",
+            json!({
+                "janela": janela,
+                "tipo": {"type": "string", "enum": ["circulo", "destaque", "seta", "traco", "texto"]},
+                "item": {"type": "string"},
+                "area": {"type": "array", "items": {"type": "integer"}, "minItems": 4, "maxItems": 4},
+                "pontos": {"type": "array", "maxItems": 200, "items": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2}},
+                "texto": {"type": "string"},
+                "segundos": {"type": "integer"},
+            }),
+            &["tipo"],
+            true,
+        ),
         ferramenta(
             "tela_capturar",
             "Só para programa sem texto acessível (tela_ler vazio): fotografa a janela, lê o texto no computador e devolve linhas com posição. O cartão só aparece se o Antônio ligou os cartões.",
@@ -216,6 +231,21 @@ impl Canal {
                 Ok(json!({"ok": true}))
             }
             "tela_capturar" => s.captura(opcional(&a, "janela")).await,
+            "tela_desenhar" => {
+                let par = |v: &Value| -> Option<[i32; 2]> { Some([v.get(0)?.as_i64()? as i32, v.get(1)?.as_i64()? as i32]) };
+                let area = a["area"].as_array().filter(|v| v.len() == 4).and_then(|v| Some([v[0].as_i64()? as i32, v[1].as_i64()? as i32, v[2].as_i64()? as i32, v[3].as_i64()? as i32]));
+                let pontos: Vec<[i32; 2]> = a["pontos"].as_array().map(|v| v.iter().filter_map(par).collect()).unwrap_or_default();
+                s.desenhar(super::Desenho {
+                    tipo: texto(&a, "tipo"),
+                    janela: opcional(&a, "janela"),
+                    item: opcional(&a, "item"),
+                    area,
+                    pontos,
+                    texto: texto(&a, "texto"),
+                    segundos: a["segundos"].as_u64().unwrap_or(8),
+                })
+                .await
+            }
             "tela_clicar_posicao" => {
                 let (x, y) = (a["x"].as_i64().ok_or("informe x")? as i32, a["y"].as_i64().ok_or("informe y")? as i32);
                 s.clicar_posicao(opcional(&a, "janela"), x, y, &texto(&a, "descricao")).await

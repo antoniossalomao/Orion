@@ -127,6 +127,8 @@ pub struct Marca {
     /// `acao` (antes de agir), `feito`, `ensino` (aponta sem clicar) ou `legenda` (só texto).
     pub tipo: &'static str,
     pub retangulo: Option<[i32; 4]>,
+    /// Pontos do traço livre ou da seta (pixels físicos da tela).
+    pub pontos: Vec<[i32; 2]>,
     pub texto: String,
     pub ate: Instant,
 }
@@ -173,6 +175,8 @@ pub struct Sessao {
     tarefas: Mutex<Vec<tokio::task::JoinHandle<()>>>,
     pasta_agente: Mutex<Option<tempfile::TempDir>>,
     proxima_marca: AtomicU64,
+    /// Volume do microfone (bits de `f32`), para a bolinha.
+    nivel: Arc<std::sync::atomic::AtomicU32>,
     /// Esperando o cartão: mexer no mouse para clicar em Aprovar não puxa o freio (Esc duas vezes puxa).
     esperando_cartao: AtomicBool,
     #[cfg(windows)]
@@ -280,6 +284,7 @@ impl Sessao {
             tarefas: Mutex::new(vec![]),
             pasta_agente: Mutex::new(None),
             proxima_marca: AtomicU64::new(1),
+            nivel: Arc::new(std::sync::atomic::AtomicU32::new(0)),
             esperando_cartao: AtomicBool::new(false),
             #[cfg(windows)]
             mouse: Mutex::new(freio::MouseVigia::default()),
@@ -368,6 +373,7 @@ impl Sessao {
                 vc,
                 self.voz_parar.clone(),
                 self.orion_falando.clone(),
+                self.nivel.clone(),
                 Arc::new(move || {
                     abort.store(true, Ordering::SeqCst);
                     if let Some(s) = fraco2.upgrade() {
@@ -702,8 +708,9 @@ impl Sessao {
     fn marcar(&self, tipo: &'static str, retangulo: Option<[i32; 4]>, texto: &str, dura: Duration) -> u64 {
         let id = self.proxima_marca.fetch_add(1, Ordering::SeqCst);
         let mut e = self.estado.lock();
-        e.marcas.retain(|m| m.tipo == "legenda" || tipo == "legenda");
-        e.marcas.push(Marca { id, tipo, retangulo, texto: texto.chars().take(160).collect(), ate: Instant::now() + dura });
+        // os desenhos ficam até vencer; a marca de ação anterior sai
+        e.marcas.retain(|m| matches!(m.tipo, "legenda" | "circulo" | "destaque" | "seta" | "traco") || tipo == "legenda");
+        e.marcas.push(Marca { id, tipo, retangulo, pontos: vec![], texto: texto.chars().take(160).collect(), ate: Instant::now() + dura });
         id
     }
 
@@ -711,7 +718,7 @@ impl Sessao {
         let id = self.proxima_marca.fetch_add(1, Ordering::SeqCst);
         let mut e = self.estado.lock();
         e.marcas.retain(|m| m.tipo != "legenda");
-        e.marcas.push(Marca { id, tipo: "legenda", retangulo: None, texto: texto.chars().take(220).collect(), ate: Instant::now() + dura });
+        e.marcas.push(Marca { id, tipo: "legenda", retangulo: None, pontos: vec![], texto: texto.chars().take(220).collect(), ate: Instant::now() + dura });
     }
 
     fn trocar_marca(&self, id: u64, tipo: &'static str, texto: &str) {
@@ -754,6 +761,10 @@ impl Sessao {
             }
             Comando::Tecla { combo, nome } => self.tecla(None, &combo, &nome, Some(crono)).await.map(|_| String::new()),
             Comando::Janela { op, nome } => self.janela_op(nome, op, Some(crono)).await.map(|_| String::new()),
+            Comando::Desenhar { tipo, alvo } => self
+                .desenhar(Desenho { tipo: tipo.into(), item: Some(alvo), segundos: 8, ..Default::default() })
+                .await
+                .map(|_| String::new()),
             Comando::Ler => {
                 let v = bloquear(move || {
                     let j = tela::janela(None, &excl)?;
@@ -1118,6 +1129,46 @@ impl Sessao {
         self.legenda(texto, Duration::from_secs(8));
     }
 
+    /// Desenho livre sobre a tela (F28.11): círculo ou destaque num item ou numa área, seta, traço e texto.
+    /// Posições relativas ao canto da janela, como em `tela_capturar`. Só desenha: não clica nem digita.
+    pub(crate) async fn desenhar(&self, d: Desenho) -> Result<Value, String> {
+        self.porta()?;
+        let excl = self.alcance();
+        let (jn, item) = (d.janela.clone(), d.item.clone());
+        let (j, achado) = bloquear(move || {
+            let j = tela::janela(jn.as_deref(), &excl)?;
+            let a = match item.as_deref().filter(|i| !i.trim().is_empty()) {
+                Some(i) => Some(tela::localizar(&j, i, &[])?),
+                None => None,
+            };
+            Ok((j, a))
+        })
+        .await?;
+        let base = tela::retangulo_da_janela(&j).unwrap_or([0, 0, 0, 0]);
+        let abs = |p: [i32; 2]| [base[0] + p[0], base[1] + p[1]];
+        let retangulo = achado.as_ref().and_then(|a| a.item.retangulo).or_else(|| d.area.map(|r| [base[0] + r[0], base[1] + r[1], r[2].max(1), r[3].max(1)]));
+        let pontos: Vec<[i32; 2]> = d.pontos.iter().take(200).copied().map(abs).collect();
+        let tipo: &'static str = match d.tipo.as_str() {
+            "circulo" => "circulo",
+            "destaque" => "destaque",
+            "seta" => "seta",
+            "traco" => "traco",
+            "texto" => "legenda",
+            _ => return Err("tipo: circulo, destaque, seta, traco ou texto".into()),
+        };
+        match tipo {
+            "circulo" | "destaque" if retangulo.is_none() => return Err("informe o item ou a área".into()),
+            "seta" if pontos.len() != 2 && retangulo.is_none() => return Err("a seta precisa de dois pontos (de, até) ou de um item".into()),
+            "traco" if pontos.len() < 2 => return Err("o traço precisa de pelo menos dois pontos".into()),
+            _ => {}
+        }
+        let dura = Duration::from_secs(d.segundos.clamp(2, 30));
+        let id = self.proxima_marca.fetch_add(1, Ordering::SeqCst);
+        let texto: String = d.texto.chars().take(160).collect();
+        self.estado.lock().marcas.push(Marca { id, tipo, retangulo, pontos, texto, ate: Instant::now() + dura });
+        Ok(json!({"ok": true, "desenhado": tipo, "some_em_s": dura.as_secs()}))
+    }
+
     pub(crate) async fn abrir_programa_do_agente(&self, nome: &str) -> Result<String, String> {
         self.abrir_programa(nome, None).await
     }
@@ -1232,7 +1283,7 @@ impl Sessao {
 
     pub fn json(&self) -> Value {
         let e = self.estado.lock();
-        let marcas: Vec<Value> = e.marcas.iter().filter(|m| m.ate > Instant::now()).map(|m| json!({"id": m.id, "tipo": m.tipo, "retangulo": m.retangulo, "texto": m.texto})).collect();
+        let marcas: Vec<Value> = e.marcas.iter().filter(|m| m.ate > Instant::now()).map(|m| json!({"id": m.id, "tipo": m.tipo, "retangulo": m.retangulo, "pontos": m.pontos, "texto": m.texto})).collect();
         json!({
             "ativa": !self.encerrada(),
             "id": self.id,
@@ -1243,6 +1294,7 @@ impl Sessao {
             "programas": e.permissao.programas,
             "ouvido": e.ouvido,
             "ouvido_parcial": e.ouvido_parcial,
+            "nivel": (f32::from_bits(self.nivel.load(Ordering::Relaxed)) * 100.0).round() / 100.0,
             "resposta": e.resposta,
             "tarefa": e.tarefa,
             "passos": e.passos.iter().rev().take(8).cloned().collect::<Vec<_>>(),
@@ -1283,6 +1335,20 @@ fn orion_pid(pid: u32) -> bool {
         r.is_ok()
     };
     ok && std::path::Path::new(&String::from_utf16_lossy(&buf[..n as usize])).file_stem().is_some_and(|s| s.to_string_lossy().to_lowercase().starts_with("orion"))
+}
+
+/// Pedido de desenho do agente ou da regra.
+#[derive(Debug, Clone, Default)]
+pub struct Desenho {
+    pub tipo: String,
+    pub janela: Option<String>,
+    pub item: Option<String>,
+    /// `[x, y, largura, altura]` relativos à janela.
+    pub area: Option<[i32; 4]>,
+    /// Pontos relativos à janela.
+    pub pontos: Vec<[i32; 2]>,
+    pub texto: String,
+    pub segundos: u64,
 }
 
 /// Roda o trabalho bloqueante (UI Automation, COM) fora do runtime.

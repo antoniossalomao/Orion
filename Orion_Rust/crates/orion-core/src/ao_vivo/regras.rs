@@ -33,13 +33,15 @@ pub enum Comando {
     Tecla { combo: Vec<u16>, nome: String },
     /// Minimizar, maximizar, restaurar ou fechar a janela em uso ou a nomeada.
     Janela { op: &'static str, nome: Option<String> },
+    /// Círculo, destaque ou seta num item, sem clicar ("circula Salvar", "destaca o total").
+    Desenhar { tipo: &'static str, alvo: String },
 }
 
 impl Comando {
     /// Comando que pode rodar com a frase ainda pela metade: não muda nada que não se desfaça sozinho
     /// (plano: o Whisper pode errar em trecho parcial).
     pub fn reversivel(&self) -> bool {
-        matches!(self, Comando::Pausar | Comando::Retomar | Comando::Cancelar | Comando::Apontar { .. } | Comando::Ler | Comando::LimparMarcas)
+        matches!(self, Comando::Pausar | Comando::Retomar | Comando::Cancelar | Comando::Apontar { .. } | Comando::Ler | Comando::LimparMarcas | Comando::Desenhar { .. })
     }
 
     /// Nome curto para o registro (sem o texto digitado).
@@ -59,6 +61,7 @@ impl Comando {
             Comando::LimparMarcas => "limpar_marcas",
             Comando::Tecla { .. } => "tecla",
             Comando::Janela { .. } => "janela",
+            Comando::Desenhar { .. } => "desenhar",
         }
     }
 }
@@ -256,6 +259,14 @@ pub fn entender(frase: &str) -> Option<Comando> {
             }
         }
     }
+    for (prefixos, tipo) in [(&["circula ", "faz um circulo em ", "faz um circulo no ", "faz um circulo na ", "circula o ", "circula a "][..], "circulo"), (&["destaca ", "realca ", "grifa ", "marca bem "][..], "destaque"), (&["aponta para ", "aponta pra ", "aponta pro ", "aponta o ", "aponta a "][..], "seta")] {
+        if let Some(r) = sem_prefixo(&t, &s, prefixos) {
+            let a = alvo(r);
+            if !a.is_empty() {
+                return Some(Comando::Desenhar { tipo, alvo: a });
+            }
+        }
+    }
     if let Some(r) = sem_prefixo(&t, &s, &["me mostra onde fica ", "me mostra onde esta ", "mostra onde fica ", "mostra onde esta ", "onde fica ", "onde esta ", "cade ", "me ensina onde fica "]) {
         let a = alvo(r);
         return (!a.is_empty()).then_some(Comando::Apontar { alvo: a });
@@ -359,6 +370,8 @@ mod testes {
         assert_eq!(c("fecha o Bloco de Notas"), Some(Comando::Janela { op: "fechar", nome: Some("Bloco de Notas".into()) }));
         assert_eq!(c("fecha o modo ao vivo"), Some(Comando::Encerrar));
         assert_eq!(c("atalho ctrl banana"), None);
+        assert_eq!(c("circula o botão Salvar"), Some(Comando::Desenhar { tipo: "circulo", alvo: "Salvar".into() }));
+        assert_eq!(c("destaca Total"), Some(Comando::Desenhar { tipo: "destaque", alvo: "Total".into() }));
     }
 
     #[test]

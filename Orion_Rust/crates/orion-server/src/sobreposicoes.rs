@@ -8,7 +8,7 @@
 //! - as legendas mostram as falas da legenda ao vivo dos últimos segundos, com a legenda ligada
 //!   (`subtitles`, opt-in) e "Na tela" (`subtitle_overlay`). Somem com a barra de voz na tela.
 //!
-//! - o modo ao vivo (F28.10): a pílula no topo enquanto a sessão está aberta e as marcas (círculo, seta e
+//! - o modo ao vivo (F28.10): a bolinha no topo enquanto a sessão está aberta e a camada das marcas (círculo, seta e
 //!   legenda) sobre a tela; a pílula devolve Pausar, Continuar, Encerrar, Aprovar e Negar, que viram as rotas
 //!   `/ao-vivo/*` e `/approvals/:id/decide` (aprovar é só por botão, num canal do próprio Orion).
 //!
@@ -308,15 +308,21 @@ pub fn abrir(rt: tokio::runtime::Handle, janela: Arc<Janela>, english: bool) -> 
                     vivo = None;
                 }
             }
-            let lista = if ao_vivo { estado_vivo["marcas"].clone() } else { json!([]) };
-            let tem_marcas = lista.as_array().is_some_and(|a| !a.is_empty());
-            if tem_marcas && marcas.is_none() {
+            // a camada das marcas fica aberta a sessão inteira: desenhos e a legenda grande do meio da tela
+            let lista = if ao_vivo {
+                json!({"ativa": true, "marcas": estado_vivo["marcas"], "ouvido": estado_vivo["ouvido"], "parcial": estado_vivo["ouvido_parcial"], "fase": estado_vivo["fase"]})
+            } else {
+                json!({"ativa": false, "marcas": []})
+            };
+            if ao_vivo && marcas.is_none() {
                 marcas = Filho::abrir("marcas", english, |_: &Value| {});
                 enviado_marcas = Value::Null;
             }
             if let Some(f) = marcas.as_mut() {
                 if lista != enviado_marcas {
-                    if !f.mandar(&json!({"ev": "marcas", "marcas": lista})) {
+                    let mut msg = lista.clone();
+                    msg["ev"] = json!("marcas");
+                    if !f.mandar(&msg) {
                         marcas = None;
                     }
                     enviado_marcas = lista;

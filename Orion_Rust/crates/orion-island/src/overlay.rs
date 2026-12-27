@@ -35,8 +35,11 @@ pub const HUD_SIZE: (f64, f64) = (300.0, 64.0);
 /// Altura da janela das legendas; a largura acompanha o monitor.
 pub const CAPTION_HEIGHT: f64 = 150.0;
 
-/// Tamanho da pílula do modo ao vivo.
-pub const LIVE_SIZE: (f64, f64) = (520.0, 132.0);
+/// Bolinha do modo ao vivo no topo (fechada) e com a barra de controles (mouse em cima ou cartão).
+pub const ORB_SIZE: (f64, f64) = (64.0, 56.0);
+pub const ORB_OPEN: (f64, f64) = (380.0, 132.0);
+/// Tamanho da prévia da bolinha aberta.
+pub const LIVE_SIZE: (f64, f64) = ORB_OPEN;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -63,7 +66,20 @@ impl Kind {
 pub struct Mark {
     pub kind: String,
     pub rect: Option<[i32; 4]>,
+    /// Pontos do traço livre ou da seta.
+    pub points: Vec<[i32; 2]>,
     pub text: String,
+}
+
+/// O que a janela das marcas mostra: os desenhos e a legenda grande do meio da tela.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct MarksState {
+    pub active: bool,
+    pub marks: Vec<Mark>,
+    /// O que o Orion ouviu, ainda pela metade (`heard_partial`) ou a frase inteira.
+    pub heard: String,
+    pub heard_partial: bool,
+    pub phase: String,
 }
 
 /// Estado da sessão ao vivo para a pílula, já conferido.
@@ -82,6 +98,8 @@ pub struct LiveState {
     pub agent: String,
     pub cloud: Option<String>,
     pub error: Option<String>,
+    /// Volume do microfone, 0 a 1: a bolinha cresce com a sua voz.
+    pub level: f32,
 }
 
 pub fn parse_live(v: &Value) -> LiveState {
@@ -100,6 +118,7 @@ pub fn parse_live(v: &Value) -> LiveState {
         agent: v["agente"]["estado"].as_str().unwrap_or("").to_string(),
         cloud: (v["saiu_do_pc"].as_bool().unwrap_or(false)).then(|| v["agente"]["nuvem"].as_str().unwrap_or("nuvem").to_string()),
         error: v["erro"].as_str().map(|t| crate::model::ellipsize(t, 140)),
+        level: v["nivel"].as_f64().filter(|f| f.is_finite()).unwrap_or(0.0).clamp(0.0, 1.0) as f32,
     }
 }
 
@@ -134,7 +153,17 @@ pub enum Incoming {
     Level([f32; 8]),
     Captions { lines: Vec<String>, translating: bool },
     Live(Box<LiveState>),
-    Marks(Vec<Mark>),
+    Marks(Box<MarksState>),
+}
+
+fn parse_mark(m: &Value) -> Mark {
+    let n = |x: &Value| x.as_i64().unwrap_or(0).clamp(-100_000, 100_000) as i32;
+    Mark {
+        kind: m["tipo"].as_str().unwrap_or("acao").to_string(),
+        rect: m["retangulo"].as_array().filter(|r| r.len() == 4).map(|r| std::array::from_fn(|i| n(&r[i]))),
+        points: m["pontos"].as_array().map(|a| a.iter().take(200).filter_map(|p| p.as_array().filter(|p| p.len() == 2).map(|p| [n(&p[0]), n(&p[1])])).collect()).unwrap_or_default(),
+        text: m["texto"].as_str().map(|t| crate::model::ellipsize(t, 160)).unwrap_or_default(),
+    }
 }
 
 pub fn parse_incoming(v: &Value) -> Option<Incoming> {
@@ -153,21 +182,13 @@ pub fn parse_incoming(v: &Value) -> Option<Incoming> {
             translating: v["traduzindo"].as_bool().unwrap_or(false),
         },
         "ao_vivo" => Incoming::Live(Box::new(parse_live(v))),
-        "marcas" => Incoming::Marks(
-            v["marcas"]
-                .as_array()
-                .map(|a| {
-                    a.iter()
-                        .take(8)
-                        .map(|m| Mark {
-                            kind: m["tipo"].as_str().unwrap_or("acao").to_string(),
-                            rect: m["retangulo"].as_array().filter(|r| r.len() == 4).map(|r| std::array::from_fn(|i| r[i].as_i64().unwrap_or(0).clamp(-100_000, 100_000) as i32)),
-                            text: m["texto"].as_str().map(|t| crate::model::ellipsize(t, 160)).unwrap_or_default(),
-                        })
-                        .collect()
-                })
-                .unwrap_or_default(),
-        ),
+        "marcas" => Incoming::Marks(Box::new(MarksState {
+            active: v["ativa"].as_bool().unwrap_or(true),
+            marks: v["marcas"].as_array().map(|a| a.iter().take(12).map(parse_mark).collect()).unwrap_or_default(),
+            heard: v["ouvido"].as_str().map(|t| crate::model::ellipsize(t, 160)).unwrap_or_default(),
+            heard_partial: v["parcial"].as_bool().unwrap_or(false),
+            phase: v["fase"].as_str().unwrap_or("").to_string(),
+        })),
         _ => return None,
     })
 }
@@ -287,7 +308,7 @@ pub fn run() {
         (true, _) => (960.0, 400.0),
         (false, Kind::Voice) => HUD_SIZE,
         (false, Kind::Captions) => (900.0, CAPTION_HEIGHT),
-        (false, Kind::Live) => LIVE_SIZE,
+        (false, Kind::Live) => ORB_SIZE,
         (false, Kind::Marks) => (800.0, 600.0),
     };
     let window = WindowBuilder::new()
@@ -499,7 +520,7 @@ fn CaptionOverlay(launch: Launch) -> Element {
 }
 
 
-/// Coloca a pílula ao vivo no topo do monitor, centrada.
+/// Coloca a bolinha ao vivo no topo do monitor, centrada.
 fn place_top(w: &DesktopContext, size: (f64, f64), gap: f64) {
     if let Some(m) = w.current_monitor().or_else(|| w.primary_monitor()) {
         let scale = m.scale_factor();
@@ -514,17 +535,22 @@ fn place_top(w: &DesktopContext, size: (f64, f64), gap: f64) {
     }
 }
 
+/// A bolinha do modo ao vivo: um ponto no topo da tela que cresce com a sua voz e muda com o estado
+/// (ouvindo, pensando, agindo, pausado). Fechada, a janela é do tamanho dela, para não tampar a barra de
+/// título de ninguém; com o mouse em cima ou com um cartão, abre a barra com o tempo e os botões.
 #[component]
 fn LiveOverlay(launch: Launch) -> Element {
     let window = use_window();
     let preview = launch.preview;
     let mut st = use_signal(move || {
         if preview {
-            LiveState { active: true, phase: "agindo".into(), left_s: 1134, heard: "clica em Salvar".into(), step: Some("Vou clicar em «Salvar»".into()), agent: "pronto".into(), ..Default::default() }
+            LiveState { active: true, phase: "agindo".into(), left_s: 1134, heard: "clica em Salvar".into(), step: Some("Vou clicar em «Salvar»".into()), agent: "pronto".into(), level: 0.5, ..Default::default() }
         } else {
             LiveState::default()
         }
     });
+    let mut hover = use_signal(move || preview);
+    let mut shown = use_signal(|| false);
     {
         let window = window.clone();
         let inbox = launch.inbox.clone();
@@ -532,15 +558,15 @@ fn LiveOverlay(launch: Launch) -> Element {
             let (window, inbox) = (window.clone(), inbox.clone());
             async move {
                 let Some(mut rx) = inbox.lock().unwrap().take() else { return };
-                let mut shown = false;
                 while let Some(m) = rx.recv().await {
                     if let Incoming::Live(s) = m {
-                        if s.active && !shown {
-                            place_top(&window, LIVE_SIZE, 14.0);
+                        let on = s.active;
+                        if on && !shown() {
+                            place_top(&window, if s.card.is_some() { ORB_OPEN } else { ORB_SIZE }, 6.0);
                         }
-                        if s.active != shown {
-                            window.set_visible(s.active);
-                            shown = s.active;
+                        if on != shown() {
+                            window.set_visible(on);
+                            shown.set(on);
                         }
                         st.set(*s);
                     }
@@ -550,88 +576,184 @@ fn LiveOverlay(launch: Launch) -> Element {
         });
     }
     let s = st();
+    let open = hover() || s.card.is_some();
+    {
+        // abre e fecha a janela junto com a barra
+        let window = window.clone();
+        use_effect(move || {
+            let aberto = hover() || st.read().card.is_some();
+            if shown() && !preview {
+                place_top(&window, if aberto { ORB_OPEN } else { ORB_SIZE }, 6.0);
+            }
+        });
+    }
     let en = launch.english;
     let paused = s.phase == "pausado";
     let label = live_label(&s.phase, en);
     let left = mmss(s.left_s);
-    let line = if let Some((_, motivo)) = &s.card {
-        motivo.clone()
-    } else if let Some(e) = &s.error {
-        e.clone()
-    } else if !s.heard.is_empty() {
-        format!("{} {}{}", crate::ui::tr(en, "Ouvi:", "Heard:"), s.heard, if s.heard_partial { "…" } else { "" })
-    } else {
-        crate::ui::tr(en, "Fale ou digite o pedido. Mexer no mouse ou Esc duas vezes pausa.", "Speak or type. Moving the mouse or Esc twice pauses.").to_string()
-    };
-    let sub = if paused {
-        s.paused_reason.clone().map(|r| format!("{} {r}", crate::ui::tr(en, "Pausado porque", "Paused because"))).unwrap_or_default()
-    } else {
-        s.step.clone().or_else(|| s.task.clone()).or_else(|| (!s.answer.is_empty()).then(|| s.answer.clone())).unwrap_or_default()
-    };
+    // a bolinha cresce até 45% com a voz; parada, respira devagar pelo CSS
+    let lv = format!("{:.2}", s.level.clamp(0.0, 1.0));
     let card = s.card.clone();
     let card_id = card.as_ref().map(|c| c.0.clone()).unwrap_or_default();
+    let sub = if let Some((_, motivo)) = &s.card {
+        motivo.clone()
+    } else if paused {
+        s.paused_reason.clone().map(|r| format!("{} {r}", crate::ui::tr(en, "Pausado porque", "Paused because"))).unwrap_or_default()
+    } else if let Some(e) = &s.error {
+        e.clone()
+    } else {
+        crate::ui::tr(en, "Mexer no mouse ou Esc duas vezes pausa", "Moving the mouse or Esc twice pauses").to_string()
+    };
     let drag = window.clone();
     rsx! {
-        div { class: "ilive-wrap",
-            div { class: "ilive", "data-st": "{s.phase}", onmousedown: move |_| drag.drag(),
-                div { class: "ilive-top",
-                    span { class: "ilive-dot", "aria-hidden": "true" }
-                    b { {crate::ui::tr(en, "Ao vivo", "Live")} }
-                    span { class: "ilive-st", "{label}" }
-                    if let Some(c) = &s.cloud {
-                        span { class: "ilive-tag", title: crate::ui::tr(en, "O texto da janela em uso vai para o agente", "The text of the window in use goes to the agent"), "{c}" }
+        div { class: if open { "iorb-wrap open" } else { "iorb-wrap" },
+            onmouseenter: move |_| hover.set(true),
+            onmouseleave: move |_| if !preview { hover.set(false) },
+            div { class: "iorb", "data-st": "{s.phase}", style: "--lv:{lv}", title: "{label}", onmousedown: move |_| drag.drag(),
+                span { class: "iorb-halo", "aria-hidden": "true" }
+                span { class: "iorb-core", "aria-hidden": "true" }
+            }
+            if open {
+                div { class: "iorb-bar", onmousedown: move |e| e.stop_propagation(),
+                    div { class: "iorb-top",
+                        span { class: "iorb-st", "{label}" }
+                        if let Some(c) = &s.cloud {
+                            span { class: "iorb-tag", title: crate::ui::tr(en, "O texto vai para o agente", "The text goes to the agent"), "{c}" }
+                        }
+                        span { class: "iorb-time", "{left}" }
                     }
-                    span { class: "ilive-time", "{left}" }
-                }
-                p { class: "ilive-line", "{line}" }
-                if !sub.is_empty() {
-                    p { class: "ilive-sub", "{sub}" }
-                }
-                div { class: "ilive-btns", onmousedown: move |e| e.stop_propagation(),
-                    if let Some((id, _)) = card {
-                        button { class: "ilive-b ok", onclick: move |_| notify_arg("aprovar", serde_json::json!({"id": id.clone()})), {crate::ui::tr(en, "Aprovar", "Approve")} }
-                        button { class: "ilive-b", onclick: move |_| notify_arg("negar", serde_json::json!({"id": card_id.clone()})), {crate::ui::tr(en, "Negar", "Deny")} }
-                    } else if paused {
-                        button { class: "ilive-b ok", onclick: move |_| notify("retomar"), {crate::ui::tr(en, "Continuar", "Resume")} }
-                    } else {
-                        button { class: "ilive-b", onclick: move |_| notify("pausar"), {crate::ui::tr(en, "Pausar", "Pause")} }
+                    p { class: "iorb-sub", "{sub}" }
+                    div { class: "iorb-btns",
+                        if let Some((id, _)) = card {
+                            button { class: "iorb-b ok", onclick: move |_| notify_arg("aprovar", serde_json::json!({"id": id.clone()})), {crate::ui::tr(en, "Aprovar", "Approve")} }
+                            button { class: "iorb-b", onclick: move |_| notify_arg("negar", serde_json::json!({"id": card_id.clone()})), {crate::ui::tr(en, "Negar", "Deny")} }
+                        } else if paused {
+                            button { class: "iorb-b ok", onclick: move |_| notify("retomar"), {crate::ui::tr(en, "Continuar", "Resume")} }
+                        } else {
+                            button { class: "iorb-b", onclick: move |_| notify("pausar"), {crate::ui::tr(en, "Pausar", "Pause")} }
+                        }
+                        button { class: "iorb-b danger", onclick: move |_| notify("encerrar"), {crate::ui::tr(en, "Encerrar", "End")} }
                     }
-                    button { class: "ilive-b danger", onclick: move |_| notify("encerrar"), {crate::ui::tr(en, "Encerrar", "End")} }
                 }
             }
         }
     }
 }
 
-/// Círculo em volta do item e a seta que chega nele, já em coordenadas da janela das marcas.
+/// Elipse em volta do item, já em coordenadas da janela das marcas.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Forma {
+pub struct Anel {
     pub key: usize,
     pub class: String,
     pub cx: f64,
     pub cy: f64,
     pub rx: f64,
     pub ry: f64,
+}
+
+/// Seta: a linha e o triângulo da ponta (`points` do SVG).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Seta {
+    pub key: usize,
+    pub class: String,
     pub sx: f64,
     pub sy: f64,
     pub ex: f64,
     pub ey: f64,
-    /// Triângulo da ponta da seta (`points` do SVG).
     pub ponta: String,
 }
 
-pub fn forma(key: usize, kind: &str, rect: [i32; 4], origin: (i32, i32), scale: f64) -> Forma {
-    let (x, y, w, h) = to_local(rect, origin, scale);
-    let (cx, cy, rx, ry) = (x + w / 2.0, y + h / 2.0, w / 2.0 + 10.0, h / 2.0 + 8.0);
-    // a seta vem de cima à esquerda, fora do círculo; perto da borda, vem de baixo à direita
-    let (sx, sy) = if cx - rx - 46.0 > 4.0 && cy - ry - 36.0 > 4.0 { (cx - rx - 46.0, cy - ry - 36.0) } else { (cx + rx + 46.0, cy + ry + 36.0) };
-    let (ex, ey) = (cx + (sx - cx).signum() * rx * 0.72, cy + (sy - cy).signum() * ry * 0.72);
+/// Destaque de área (retângulo de cantos redondos).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Caixa {
+    pub key: usize,
+    pub class: String,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+/// Traço livre (`points` da polyline).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Traco {
+    pub key: usize,
+    pub class: String,
+    pub pontos: String,
+}
+
+/// O que se desenha para as marcas, separado por forma.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Desenho {
+    pub aneis: Vec<Anel>,
+    pub setas: Vec<Seta>,
+    pub caixas: Vec<Caixa>,
+    pub tracos: Vec<Traco>,
+}
+
+fn ponta(sx: f64, sy: f64, ex: f64, ey: f64) -> String {
     let (dx, dy) = (ex - sx, ey - sy);
     let n = (dx * dx + dy * dy).sqrt().max(1.0);
     let (ux, uy) = (dx / n, dy / n);
-    let (bx, by) = (ex - ux * 11.0, ey - uy * 11.0);
-    let ponta = format!("{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}", ex, ey, bx - uy * 5.5, by + ux * 5.5, bx + uy * 5.5, by - ux * 5.5);
-    Forma { key, class: format!("imk imk-{kind}"), cx, cy, rx, ry, sx, sy, ex, ey, ponta }
+    let (bx, by) = (ex - ux * 14.0, ey - uy * 14.0);
+    format!("{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}", ex, ey, bx - uy * 7.0, by + ux * 7.0, bx + uy * 7.0, by - ux * 7.0)
+}
+
+/// Seta que chega no item vindo de fora dele (de cima à esquerda; perto da borda, de baixo à direita).
+fn seta_ate(key: usize, class: &str, cx: f64, cy: f64, rx: f64, ry: f64) -> Seta {
+    let (sx, sy) = if cx - rx - 56.0 > 4.0 && cy - ry - 44.0 > 4.0 { (cx - rx - 56.0, cy - ry - 44.0) } else { (cx + rx + 56.0, cy + ry + 44.0) };
+    let (ex, ey) = (cx + (sx - cx).signum() * rx * 0.72, cy + (sy - cy).signum() * ry * 0.72);
+    Seta { key, class: class.to_string(), sx, sy, ex, ey, ponta: ponta(sx, sy, ex, ey) }
+}
+
+/// Converte as marcas em formas na janela que começa em `origin` (pixels físicos), com a escala do monitor.
+pub fn desenho(marks: &[Mark], origin: (i32, i32), scale: f64) -> Desenho {
+    let mut d = Desenho::default();
+    let ponto = |p: [i32; 2]| {
+        let s = if scale > 0.0 { scale } else { 1.0 };
+        (((p[0] - origin.0) as f64) / s, ((p[1] - origin.1) as f64) / s)
+    };
+    for (k, m) in marks.iter().enumerate() {
+        let class = format!("imk imk-{}", m.kind);
+        let anel = m.rect.map(|r| {
+            let (x, y, w, h) = to_local(r, origin, scale);
+            (x, y, w, h, x + w / 2.0, y + h / 2.0, w / 2.0 + 12.0, h / 2.0 + 10.0)
+        });
+        match m.kind.as_str() {
+            "acao" | "ensino" | "feito" => {
+                if let Some((_, _, _, _, cx, cy, rx, ry)) = anel {
+                    d.aneis.push(Anel { key: k, class: class.clone(), cx, cy, rx, ry });
+                    if m.kind != "feito" {
+                        d.setas.push(seta_ate(k, &class, cx, cy, rx, ry));
+                    }
+                }
+            }
+            "circulo" => {
+                if let Some((_, _, _, _, cx, cy, rx, ry)) = anel {
+                    d.aneis.push(Anel { key: k, class, cx, cy, rx, ry });
+                }
+            }
+            "destaque" => {
+                if let Some((x, y, w, h, ..)) = anel {
+                    d.caixas.push(Caixa { key: k, class, x: x - 6.0, y: y - 4.0, w: w + 12.0, h: h + 8.0 });
+                }
+            }
+            "seta" => {
+                if let [a, b] = m.points[..] {
+                    let ((sx, sy), (ex, ey)) = (ponto(a), ponto(b));
+                    d.setas.push(Seta { key: k, class, sx, sy, ex, ey, ponta: ponta(sx, sy, ex, ey) });
+                } else if let Some((_, _, _, _, cx, cy, rx, ry)) = anel {
+                    d.setas.push(seta_ate(k, &class, cx, cy, rx, ry));
+                }
+            }
+            "traco" if m.points.len() >= 2 => {
+                let pontos = m.points.iter().map(|p| ponto(*p)).map(|(x, y)| format!("{x:.1},{y:.1}")).collect::<Vec<_>>().join(" ");
+                d.tracos.push(Traco { key: k, class, pontos });
+            }
+            _ => {}
+        }
+    }
+    d
 }
 
 /// Retângulo em pixels físicos → posição lógica dentro da janela das marcas.
@@ -640,11 +762,44 @@ pub fn to_local(rect: [i32; 4], origin: (i32, i32), scale: f64) -> (f64, f64, f6
     (((rect[0] - origin.0) as f64) / s, ((rect[1] - origin.1) as f64) / s, rect[2].max(1) as f64 / s, rect[3].max(1) as f64 / s)
 }
 
+/// A legenda grande do meio da tela: o que você disse (em cima, apagado) e o que o Orion vai fazer ou
+/// responde (embaixo, maior). A frase do Orion é a legenda mais nova, ou a da ação em andamento.
+pub fn legenda_central(st: &MarksState) -> (String, String) {
+    let principal = st
+        .marks
+        .iter()
+        .rev()
+        .find(|m| m.rect.is_none() && m.kind == "legenda" && !m.text.is_empty())
+        .or_else(|| st.marks.iter().rev().find(|m| matches!(m.kind.as_str(), "acao" | "feito") && !m.text.is_empty()))
+        .map(|m| m.text.clone())
+        .unwrap_or_default();
+    let ouvido = if st.heard.is_empty() { String::new() } else { format!("{}{}", st.heard, if st.heard_partial { "…" } else { "" }) };
+    (ouvido, principal)
+}
+
+/// A camada transparente sobre a tela, do tamanho do monitor e sem pegar o mouse: desenhos, rótulos perto
+/// dos itens e a legenda grande do meio.
 #[component]
 fn MarksOverlay(launch: Launch) -> Element {
     let window = use_window();
     let preview = launch.preview;
-    let mut marks = use_signal(move || if preview { vec![Mark { kind: "acao".into(), rect: Some([300, 160, 120, 34]), text: "Vou clicar em «Salvar»".into() }] } else { Vec::new() });
+    let mut st = use_signal(move || {
+        if preview {
+            MarksState {
+                active: true,
+                heard: "me mostra onde salvo esse arquivo".into(),
+                marks: vec![
+                    Mark { kind: "ensino".into(), rect: Some([120, 40, 96, 30]), points: vec![], text: "Salvar".into() },
+                    Mark { kind: "destaque".into(), rect: Some([560, 46, 250, 24]), points: vec![], text: String::new() },
+                    Mark { kind: "traco".into(), rect: None, points: vec![[560, 82], [620, 86], [690, 80], [760, 85], [810, 81]], text: String::new() },
+                    Mark { kind: "legenda".into(), rect: None, points: vec![], text: "É aqui, em «Salvar». Quer que eu clique?".into() },
+                ],
+                ..Default::default()
+            }
+        } else {
+            MarksState::default()
+        }
+    });
     let mut frame = use_signal(|| ((0i32, 0i32), 1.0f64));
     {
         let window = window.clone();
@@ -656,10 +811,10 @@ fn MarksOverlay(launch: Launch) -> Element {
                 let mut shown = false;
                 while let Some(m) = rx.recv().await {
                     if let Incoming::Marks(v) = m {
-                        let on = !v.is_empty();
+                        let on = v.active;
                         if on {
-                            // a janela cobre o monitor onde está a primeira marca com posição
-                            let centro = v.iter().find_map(|m| m.rect).map(|r| (r[0] + r[2] / 2, r[1] + r[3] / 2));
+                            // a janela cobre o monitor onde está a primeira marca com posição (ou o principal)
+                            let centro = v.marks.iter().find_map(|m| m.rect).map(|r| (r[0] + r[2] / 2, r[1] + r[3] / 2));
                             let mon = window
                                 .available_monitors()
                                 .find(|mo| {
@@ -670,9 +825,11 @@ fn MarksOverlay(launch: Launch) -> Element {
                             if let Some(mo) = mon {
                                 use dioxus::desktop::tao::dpi::{PhysicalPosition, PhysicalSize};
                                 let (p, sz) = (mo.position(), mo.size());
-                                window.set_outer_position(PhysicalPosition::new(p.x, p.y));
-                                window.set_inner_size(PhysicalSize::new(sz.width, sz.height));
-                                frame.set(((p.x, p.y), mo.scale_factor()));
+                                if frame().0 != (p.x, p.y) || !shown {
+                                    window.set_outer_position(PhysicalPosition::new(p.x, p.y));
+                                    window.set_inner_size(PhysicalSize::new(sz.width, sz.height));
+                                    frame.set(((p.x, p.y), mo.scale_factor()));
+                                }
                             }
                             if !shown {
                                 let _ = window.set_ignore_cursor_events(true);
@@ -687,7 +844,7 @@ fn MarksOverlay(launch: Launch) -> Element {
                             window.set_visible(on);
                             shown = on;
                         }
-                        marks.set(v);
+                        st.set(*v);
                     }
                 }
                 window.close();
@@ -695,37 +852,78 @@ fn MarksOverlay(launch: Launch) -> Element {
         });
     }
     let (origin, scale) = frame();
-    let list = marks();
-    let formas: Vec<Forma> = list.iter().enumerate().filter_map(|(k, m)| m.rect.map(|r| forma(k, &m.kind, r, origin, scale))).collect();
-    let textos: Vec<(usize, String, String, String)> = list
+    let estado = st();
+    let d = desenho(&estado.marks, origin, scale);
+    let (ouvido, principal) = legenda_central(&estado);
+    // rótulos perto dos itens: só os desenhos com texto (a ação já está na legenda do meio)
+    let rotulos: Vec<(usize, String, String)> = estado
+        .marks
         .iter()
         .enumerate()
-        .filter(|(_, m)| !m.text.is_empty())
-        .map(|(k, m)| {
-            let style = match m.rect {
-                Some(r) => {
+        .filter(|(_, m)| !m.text.is_empty() && matches!(m.kind.as_str(), "ensino" | "circulo" | "destaque" | "seta" | "traco"))
+        .filter_map(|(k, m)| {
+            let (x, y, h) = match (m.rect, m.points.first()) {
+                (Some(r), _) => {
                     let (x, y, _, h) = to_local(r, origin, scale);
-                    let top = if y > 70.0 { y - 58.0 } else { y + h + 16.0 };
-                    format!("left:{:.0}px;top:{:.0}px", (x - 40.0).max(8.0), top)
+                    (x, y, h)
                 }
-                None => "left:50%;bottom:72px;transform:translateX(-50%)".to_string(),
+                (None, Some(p)) => {
+                    let (x, y, _, _) = to_local([p[0], p[1], 1, 1], origin, scale);
+                    (x, y, 0.0)
+                }
+                _ => return None,
             };
-            (k, format!("imk-txt imk-txt-{}", m.kind), style, m.text.clone())
+            let top = if y > 80.0 { y - 62.0 } else { y + h + 20.0 };
+            Some((k, format!("left:{:.0}px;top:{:.0}px", (x - 40.0).max(8.0), top), m.text.clone()))
         })
         .collect();
+    let pensando = estado.phase == "pensando";
     rsx! {
         div { class: "imarks",
             svg { class: "imarks-svg", width: "100%", height: "100%",
-                for f in formas.iter() {
-                    g { key: "{f.key}", class: "{f.class}",
-                        ellipse { cx: "{f.cx:.1}", cy: "{f.cy:.1}", rx: "{f.rx:.1}", ry: "{f.ry:.1}" }
-                        line { x1: "{f.sx:.1}", y1: "{f.sy:.1}", x2: "{f.ex:.1}", y2: "{f.ey:.1}" }
-                        polygon { points: "{f.ponta}" }
+                // cada forma vai duas vezes: um contorno escuro largo por baixo e o traço branco por cima, para
+                // aparecer em janela clara e escura
+                for c in d.caixas.iter() {
+                    g { key: "c{c.key}", class: "{c.class}",
+                        rect { class: "imk-sob", x: "{c.x:.1}", y: "{c.y:.1}", width: "{c.w:.1}", height: "{c.h:.1}", rx: "8" }
+                        rect { class: "imk-tr", x: "{c.x:.1}", y: "{c.y:.1}", width: "{c.w:.1}", height: "{c.h:.1}", rx: "8" }
+                    }
+                }
+                for a in d.aneis.iter() {
+                    g { key: "a{a.key}", class: "{a.class}",
+                        ellipse { class: "imk-sob", cx: "{a.cx:.1}", cy: "{a.cy:.1}", rx: "{a.rx:.1}", ry: "{a.ry:.1}" }
+                        ellipse { class: "imk-tr", cx: "{a.cx:.1}", cy: "{a.cy:.1}", rx: "{a.rx:.1}", ry: "{a.ry:.1}" }
+                    }
+                }
+                for t in d.tracos.iter() {
+                    g { key: "t{t.key}", class: "{t.class}",
+                        polyline { class: "imk-sob", points: "{t.pontos}" }
+                        polyline { class: "imk-tr", points: "{t.pontos}" }
+                    }
+                }
+                for f in d.setas.iter() {
+                    g { key: "s{f.key}", class: "{f.class} imk-arrow",
+                        line { class: "imk-sob", x1: "{f.sx:.1}", y1: "{f.sy:.1}", x2: "{f.ex:.1}", y2: "{f.ey:.1}" }
+                        polygon { class: "imk-sob", points: "{f.ponta}" }
+                        line { class: "imk-tr", x1: "{f.sx:.1}", y1: "{f.sy:.1}", x2: "{f.ex:.1}", y2: "{f.ey:.1}" }
+                        polygon { class: "imk-tr", points: "{f.ponta}" }
                     }
                 }
             }
-            for (k, class, style, text) in textos.iter() {
-                span { key: "t{k}", class: "{class}", style: "{style}", "{text}" }
+            for (k, style, text) in rotulos.iter() {
+                span { key: "r{k}", class: "imk-txt", style: "{style}", "{text}" }
+            }
+            if !ouvido.is_empty() || !principal.is_empty() || pensando {
+                div { class: "icap",
+                    if !ouvido.is_empty() {
+                        p { class: if estado.heard_partial { "icap-heard partial" } else { "icap-heard" }, "{ouvido}" }
+                    }
+                    if !principal.is_empty() {
+                        p { key: "{principal}", class: "icap-main", "{principal}" }
+                    } else if pensando {
+                        p { class: "icap-main icap-dots", span {} span {} span {} }
+                    }
+                }
             }
         }
     }
@@ -767,8 +965,11 @@ mod tests {
         assert!(s.active && s.card == Some(("a1".into(), "ação para enviar".into())));
         assert_eq!((mmss(s.left_s), s.cloud.as_deref()), ("01:15".into(), Some("Anthropic")));
         assert_eq!(live_label("pausado", false), "Pausado");
-        let Some(Incoming::Marks(m)) = parse_incoming(&json!({"ev":"marcas","marcas":[{"tipo":"acao","retangulo":[10,20,30,40],"texto":"x"},{"tipo":"legenda","retangulo":null,"texto":"y"}]})) else { panic!() };
-        assert_eq!((m[0].rect, m[1].rect), (Some([10, 20, 30, 40]), None));
+        let Some(Incoming::Marks(m)) = parse_incoming(&json!({"ev":"marcas","ouvido":"clica em Salvar","parcial":false,"marcas":[{"tipo":"acao","retangulo":[10,20,30,40],"texto":"x"},{"tipo":"legenda","retangulo":null,"texto":"y"},{"tipo":"traco","pontos":[[0,0],[5,5]],"texto":""}]})) else { panic!() };
+        assert_eq!((m.marks[0].rect, m.marks[1].rect), (Some([10, 20, 30, 40]), None));
+        assert_eq!(legenda_central(&m), ("clica em Salvar".to_string(), "y".to_string()), "a legenda nova ganha da ação");
+        let d = desenho(&m.marks, (0, 0), 1.0);
+        assert_eq!((d.aneis.len(), d.setas.len(), d.tracos.len()), (1, 1, 1));
         assert_eq!(to_local([150, 250, 40, 20], (100, 200), 2.0), (25.0, 25.0, 20.0, 10.0));
     }
 
