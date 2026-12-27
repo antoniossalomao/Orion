@@ -184,6 +184,22 @@ impl Canal {
 
     async fn chamar(&self, nome: &str, a: Value) -> Result<Value, String> {
         let s = self.sessao.upgrade().filter(|s| !s.encerrada()).ok_or("o modo ao vivo fechou")?;
+        executar_ferramenta(&s, nome, a).await
+    }
+}
+
+/// As ferramentas de tela no formato de função dos provedores (OpenAI, Gemini, Groq…), para o agente com os
+/// modelos do Orion, que roda aqui dentro sem MCP.
+pub fn ferramentas_de_funcao() -> Vec<Value> {
+    ferramentas()
+        .into_iter()
+        .map(|f| json!({"type": "function", "function": {"name": f["name"], "description": f["description"], "parameters": f["inputSchema"]}}))
+        .collect()
+}
+
+/// Uma ferramenta de tela, pelas mesmas travas da sessão: vale para o canal MCP e para o agente de dentro.
+pub async fn executar_ferramenta(s: &Sessao, nome: &str, a: Value) -> Result<Value, String> {
+    {
         if s.freio.pausado() {
             return Err("o Antônio pausou: pare e espere ele dizer \"continua\"".into());
         }
@@ -191,7 +207,7 @@ impl Canal {
         match nome {
             "tela_janelas" => Ok(s.listar_para_agente()),
             "tela_ler" => s.ler_para_agente(opcional(&a, "janela"), texto(&a, "busca")).await,
-            "tela_agir" => passo(&s, opcional(&a, "janela"), &a).await,
+            "tela_agir" => passo(s, opcional(&a, "janela"), &a).await,
             "tela_sequencia" => {
                 let passos = a["passos"].as_array().filter(|p| !p.is_empty()).ok_or("informe os passos")?;
                 if passos.len() > 12 {
@@ -205,7 +221,7 @@ impl Canal {
                         s.passo_de_ferramenta()?;
                     }
                     let j = opcional(p, "janela").or_else(|| geral.clone());
-                    match passo(&s, j, p).await {
+                    match passo(s, j, p).await {
                         Ok(v) => {
                             feitos.push(json!({"passo": n + 1, "acao": texto(p, "acao"), "feito": v.get("feito").cloned().unwrap_or(json!(true)), "conferido": v.get("conferido").cloned().unwrap_or(json!(true))}));
                             ultimo = v;

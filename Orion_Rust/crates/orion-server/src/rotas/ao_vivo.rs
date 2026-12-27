@@ -23,13 +23,32 @@ fn barrado(st: &Estado) -> Option<(u16, String)> {
     None
 }
 
-/// O agente pela assinatura dele. Com acesso total, pasta bloqueada não desliga o agente: os pedidos dele que
-/// tocam nela são recusados. Sem acesso total (só tela, pasta vazia), pasta bloqueada desliga, porque o agente
-/// lê arquivos por conta própria, como no agente de código do chat.
+/// Qual agente atende o que a regra não entende. `auto` (padrão) escolhe o mais rápido que estiver
+/// configurado: os modelos do Orion (gateway, camada rápida, sem processo nem MCP), depois o Claude Code e o
+/// Codex pela assinatura. Com acesso total, pasta bloqueada não desliga o agente de assinatura: os pedidos
+/// dele que tocam nela são recusados. Sem acesso total, pasta bloqueada desliga, porque esse agente lê
+/// arquivos por conta própria, como no agente de código do chat.
 fn agente_permitido(st: &Estado) -> Result<Option<String>, String> {
-    let a = st.settings.live_mode_agent.trim().to_lowercase();
+    let mut a = st.settings.live_mode_agent.trim().to_lowercase();
     if a.is_empty() {
         return Ok(None);
+    }
+    let gateway = st.gateway.as_ref().is_some_and(|g| g.configured());
+    if a == "auto" {
+        let instalado = |id: &str| orion_core::acp::agent(id).is_some_and(|s| orion_core::acp::Launch::find(s).is_ok());
+        a = if gateway {
+            "orion".into()
+        } else if instalado("claude") {
+            "claude".into()
+        } else if instalado("codex") {
+            "codex".into()
+        } else {
+            return Err("nenhum modelo configurado no Orion e nenhum agente (Claude Code ou Codex) instalado: valem os comandos simples".into());
+        };
+    }
+    if a == "orion" {
+        // modo offline: o gateway só chega aos modelos deste computador
+        return if gateway { Ok(Some(a)) } else { Err("nenhum modelo configurado no Orion: configure um em Modelos".into()) };
     }
     if !st.settings.live_mode_agent_full && !st.policy.path_guard.blocked_roots.is_empty() {
         return Err("há pastas bloqueadas: o agente do modo ao vivo fica desligado (os comandos simples valem)".into());
@@ -105,6 +124,7 @@ fn recursos(st: &Estado) -> Recursos {
                 w.set_suspended(on);
             }
         }),
+        gateway: st.gateway.clone(),
         notificar: Arc::new(|t, m| {
             let (t, m) = (t.to_string(), m.to_string());
             std::thread::spawn(move || {

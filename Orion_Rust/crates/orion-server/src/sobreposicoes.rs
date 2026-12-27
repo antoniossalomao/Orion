@@ -310,7 +310,7 @@ pub fn abrir(rt: tokio::runtime::Handle, janela: Arc<Janela>, english: bool) -> 
             }
             // a camada das marcas fica aberta a sessão inteira: desenhos e a legenda grande do meio da tela
             let lista = if ao_vivo {
-                json!({"ativa": true, "marcas": estado_vivo["marcas"], "ouvido": estado_vivo["ouvido"], "parcial": estado_vivo["ouvido_parcial"], "fase": estado_vivo["fase"]})
+                json!({"ativa": true, "marcas": estado_vivo["marcas"], "ouvido": estado_vivo["ouvido"], "parcial": estado_vivo["ouvido_parcial"], "fase": estado_vivo["fase"], "passos": estado_vivo["passos"]})
             } else {
                 json!({"ativa": false, "marcas": []})
             };
