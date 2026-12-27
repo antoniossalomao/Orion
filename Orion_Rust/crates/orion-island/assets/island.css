@@ -238,3 +238,18 @@
 @media (prefers-reduced-motion: reduce) { .isl, .isl-body, .isl-belt { transition: none; } .isl-row, .isl-live, .isl-lst, .isl-lcap, .isl-lsub, .isl-lsteps li, .isl-think i, .isl-who small .isl-dot, .isl-pv .ans { animation: none !important; } }
 .isl-lhint { margin: -4px 0 0; font: 400 12px/1.3 var(--font); color: rgba(255,255,255,.4); }
 .isl-live.card .isl-lsub { font-size: 16px; }
+/* ---- marcas em todos os monitores (F28.14): a legenda do meio fica no monitor escolhido ---- */
+.icap-area { position: absolute; }
+.icap-area .icap { width: min(78%, 980px); }
+/* ---- pedido escrito na ilha (F28.14): um campo baixo e escuro, o enviar aparece ao escrever ---- */
+.isl-lask { flex: 1; min-width: 0; height: 32px; display: flex; align-items: center; gap: 4px; padding: 0 4px 0 12px; border-radius: 16px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.08); transition: border-color .2s ease, background .2s ease; }
+.isl-lask.on { border-color: rgba(255,255,255,.22); background: rgba(255,255,255,.07); }
+.isl-lin { flex: 1; min-width: 0; height: 100%; background: transparent; border: 0; outline: none; color: #f4f4f5; font: 400 13px var(--font); user-select: text; }
+.isl-lin::placeholder { color: rgba(255,255,255,.35); }
+.isl-lsend { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: #f4f4f5; color: #0b0c0f; flex: none; transition: opacity .2s ease, transform .2s cubic-bezier(.34,1.56,.64,1); }
+.isl-lsend:disabled { opacity: 0; transform: scale(.6); pointer-events: none; }
+.isl-lsend .isl-i, .isl-lsend .isl-i svg { width: 14px; height: 14px; }
+.isl-lfoot { padding-left: 52px; }
+.isl-live.open .isl-lbody { gap: 8px; }
+.iorb-model, .iorb-time { font-family: var(--font); font-weight: 400; }
+.iorb-bar .isl-lask { flex: none; }

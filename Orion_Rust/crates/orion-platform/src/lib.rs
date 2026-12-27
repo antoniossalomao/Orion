@@ -21,7 +21,7 @@ pub use tray_art::CameraLight;
 #[cfg(windows)]
 mod janela;
 #[cfg(windows)]
-pub use janela::{allow_foreground, main_window, set_main_window, set_mica, style_main_window, style_island_window, style_overlay_window, desktop_focused, window_focused, Estilo};
+pub use janela::{allow_foreground, main_window, set_main_window, set_mica, style_main_window, style_island_window, style_overlay_window, overlay_keyboard, desktop_focused, window_focused, Estilo};
 #[cfg(windows)]
 pub mod som;
 #[cfg(windows)]
@@ -57,6 +57,8 @@ pub fn set_main_window(_hwnd: isize) {}
 pub fn style_island_window(_hwnd: isize, _radius: i32, _shoulder: i32, _interactive: bool) {}
 #[cfg(not(windows))]
 pub fn style_overlay_window(_hwnd: isize, _click_through: bool) {}
+#[cfg(not(windows))]
+pub fn overlay_keyboard(_hwnd: isize, _on: bool) {}
 #[cfg(not(windows))]
 pub fn desktop_focused() -> Option<bool> { None }
 #[cfg(not(windows))]
