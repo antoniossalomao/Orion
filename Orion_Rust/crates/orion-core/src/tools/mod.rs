@@ -1,5 +1,6 @@
 //! Ferramentas nativas, todas sob a política de risco.
 
+pub mod apps;
 pub mod audio;
 pub mod system_extra;
 pub mod builtin;
