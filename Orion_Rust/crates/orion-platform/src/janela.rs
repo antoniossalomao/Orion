@@ -23,6 +23,7 @@ extern "system" {
     fn SetWindowPos(hwnd: isize, after: isize, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32;
     fn GetWindowLongPtrW(hwnd: isize, index: i32) -> isize;
     fn SetWindowLongPtrW(hwnd: isize, index: i32, value: isize) -> isize;
+    fn SetForegroundWindow(hwnd: isize) -> i32;
 }
 #[link(name = "gdi32")]
 extern "system" {
@@ -132,6 +133,21 @@ pub fn style_overlay_window(hwnd: isize, click_through: bool) {
         if style != original {
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style);
             SetWindowPos(hwnd, 0, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        }
+    }
+}
+
+/// Deixa uma sobreposição receber teclado (F28.14: o campo do pedido na bolinha) ou volta a não roubar o foco.
+/// Só chamada com um clique seu no campo, então trazer a janela para a frente é o que você pediu.
+pub fn overlay_keyboard(hwnd: isize, on: bool) {
+    unsafe {
+        let original = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let style = if on { original & !WS_EX_NOACTIVATE } else { original | WS_EX_NOACTIVATE };
+        if style != original {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style);
+        }
+        if on {
+            SetForegroundWindow(hwnd);
         }
     }
 }

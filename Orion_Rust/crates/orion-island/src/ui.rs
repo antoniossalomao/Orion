@@ -80,6 +80,8 @@ pub enum DeskAct {
     LiveCmd(&'static str),
     /// F28: aprovar (`true`) ou negar o cartão com este id (só por botão, nunca por voz).
     LiveDecide(bool, String),
+    /// F28.14: pedido escrito na ilha, na mesma sessão da voz.
+    LiveSay(String),
 }
 
 #[derive(Clone, PartialEq)]
@@ -281,10 +283,21 @@ fn LiveIsland(s: crate::overlay::LiveState, open: bool, en: bool, on_act: EventH
     let card = s.card.clone();
     let tone = if s.card.is_some() { " card" } else if s.error.is_some() { " err" } else { "" };
     let estado = if open { "open" } else { "" };
+    // pedido escrito: enquanto você escreve, a ilha não recolhe ao tirar o mouse
+    let mut draft = use_signal(String::new);
+    let mut typing = use_signal(|| false);
+    let mut say = move |_: ()| {
+        let t = draft.peek().trim().to_string();
+        if !t.is_empty() && t.chars().count() <= 2000 {
+            draft.set(String::new());
+            on_act.call(DeskAct::LiveSay(t));
+        }
+    };
+    let pode = !draft.read().trim().is_empty();
     rsx! {
         div { class: "isl-live {estado}{tone}", "data-st": "{s.phase}",
             onmouseenter: move |_| on_act.call(DeskAct::LiveHover(true)),
-            onmouseleave: move |_| on_act.call(DeskAct::LiveHover(false)),
+            onmouseleave: move |_| if !typing() && draft.peek().trim().is_empty() { on_act.call(DeskAct::LiveHover(false)) },
             div { class: "isl-lrow",
                 // a esfera de pontinhos da página Início (assets/esfera.js): cor, giro e onda pela fase e pela voz
                 canvas { class: "isl-esfera isl-lorb", "data-st": "{s.phase}", "data-lv": "{lv}", aria_hidden: "true" }
@@ -328,7 +341,24 @@ fn LiveIsland(s: crate::overlay::LiveState, open: bool, en: bool, on_act: EventH
                             }
                         }
                     } else {
-                        span { class: "isl-grow" }
+                        div { class: if typing() { "isl-lask on" } else { "isl-lask" },
+                            input { class: "isl-lin", r#type: "text", maxlength: "2000", spellcheck: "false",
+                                placeholder: tr(en, "Escreva um pedido", "Type a request"), value: "{draft}",
+                                aria_label: tr(en, "Pedido escrito", "Typed request"),
+                                onfocus: move |_| typing.set(true),
+                                onblur: move |_| typing.set(false),
+                                oninput: move |e| draft.set(e.value()),
+                                onkeydown: move |e| {
+                                    if e.key() == Key::Enter {
+                                        e.prevent_default();
+                                        say(());
+                                    } else if e.key() == Key::Escape {
+                                        draft.set(String::new());
+                                    }
+                                },
+                            }
+                            button { class: "isl-lsend", disabled: !pode, title: tr(en, "Enviar", "Send"), onclick: move |_| say(()), Ico { name: "up" } }
+                        }
                         button { class: "isl-lb danger", onclick: move |_| on_act.call(DeskAct::LiveCmd("encerrar")), {tr(en, "Encerrar", "End")} }
                         if paused {
                             button { class: "isl-lb ok", onclick: move |_| on_act.call(DeskAct::LiveCmd("retomar")), {tr(en, "Continuar", "Resume")} }

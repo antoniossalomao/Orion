@@ -37,7 +37,7 @@ pub const CAPTION_HEIGHT: f64 = 150.0;
 
 /// Bolinha do modo ao vivo no topo (fechada) e com a barra de controles (mouse em cima ou cartão).
 pub const ORB_SIZE: (f64, f64) = (64.0, 56.0);
-pub const ORB_OPEN: (f64, f64) = (380.0, 132.0);
+pub const ORB_OPEN: (f64, f64) = (380.0, 176.0);
 /// Tamanho da prévia da bolinha aberta.
 pub const LIVE_SIZE: (f64, f64) = ORB_OPEN;
 
@@ -599,6 +599,9 @@ fn LiveOverlay(launch: Launch) -> Element {
         }
     });
     let mut hover = use_signal(move || preview);
+    // F28.14: pedido escrito; enquanto você escreve, a barra não fecha ao tirar o mouse
+    let mut draft = use_signal(String::new);
+    let mut typing = use_signal(|| false);
     let mut shown = use_signal(|| false);
     {
         let window = window.clone();
@@ -654,10 +657,12 @@ fn LiveOverlay(launch: Launch) -> Element {
         crate::ui::tr(en, "Mexer no mouse ou Esc duas vezes pausa", "Moving the mouse or Esc twice pauses").to_string()
     };
     let drag = window.clone();
+    let (kb, kb2) = (window.clone(), window.clone());
+    let _ = (&kb, &kb2);
     rsx! {
         div { class: if open { "iorb-wrap open" } else { "iorb-wrap" },
             onmouseenter: move |_| hover.set(true),
-            onmouseleave: move |_| if !preview { hover.set(false) },
+            onmouseleave: move |_| if !preview && !typing() && draft.peek().trim().is_empty() { hover.set(false) },
             div { class: "iorb", "data-st": "{s.phase}", title: "{label}", onmousedown: move |_| drag.drag(),
                 canvas { class: "isl-esfera", "data-st": "{s.phase}", "data-lv": "{lv}", "aria-hidden": "true" }
             }
@@ -674,6 +679,41 @@ fn LiveOverlay(launch: Launch) -> Element {
                         span { class: "iorb-time", "{left}" }
                     }
                     p { class: "iorb-sub", "{sub}" }
+                    if s.card.is_none() {
+                        div { class: if typing() { "isl-lask on" } else { "isl-lask" },
+                            input { class: "isl-lin", r#type: "text", maxlength: "2000", spellcheck: "false",
+                                placeholder: crate::ui::tr(en, "Escreva um pedido", "Type a request"), value: "{draft}",
+                                // a bolinha não rouba o foco; o clique no campo deixa ela receber teclado até sair dele
+                                onmousedown: move |_| {
+                                    #[cfg(windows)]
+                                    {
+                                        use dioxus::desktop::tao::platform::windows::WindowExtWindows;
+                                        orion_platform::overlay_keyboard(kb.hwnd(), true);
+                                    }
+                                },
+                                onfocus: move |_| typing.set(true),
+                                onblur: move |_| {
+                                    typing.set(false);
+                                    #[cfg(windows)]
+                                    {
+                                        use dioxus::desktop::tao::platform::windows::WindowExtWindows;
+                                        orion_platform::overlay_keyboard(kb2.hwnd(), false);
+                                    }
+                                },
+                                oninput: move |e| draft.set(e.value()),
+                                onkeydown: move |e| {
+                                    if e.key() == Key::Enter {
+                                        e.prevent_default();
+                                        let t = draft.peek().trim().to_string();
+                                        if !t.is_empty() {
+                                            draft.set(String::new());
+                                            notify_arg("pedido", serde_json::json!({"texto": t}));
+                                        }
+                                    }
+                                },
+                            }
+                        }
+                    }
                     div { class: "iorb-btns",
                         if let Some((id, _)) = card {
                             button { class: "iorb-b ok", onclick: move |_| notify_arg("aprovar", serde_json::json!({"id": id.clone()})), {crate::ui::tr(en, "Aprovar", "Approve")} }
@@ -808,6 +848,20 @@ pub fn desenho(marks: &[Mark], origin: (i32, i32), scale: f64) -> Desenho {
 }
 
 /// Retângulo em pixels físicos → posição lógica dentro da janela das marcas.
+/// Retângulo `[x, y, largura, altura]` que cobre todos os monitores, em pixels físicos da área de trabalho.
+pub fn uniao(monitores: &[[i32; 4]]) -> Option<[i32; 4]> {
+    let x0 = monitores.iter().map(|m| m[0]).min()?;
+    let y0 = monitores.iter().map(|m| m[1]).min()?;
+    let x1 = monitores.iter().map(|m| m[0] + m[2]).max()?;
+    let y1 = monitores.iter().map(|m| m[1] + m[3]).max()?;
+    Some([x0, y0, x1 - x0, y1 - y0])
+}
+
+/// O monitor que contém o ponto (em pixels físicos), se algum.
+pub fn monitor_de(monitores: &[[i32; 4]], (x, y): (i32, i32)) -> Option<[i32; 4]> {
+    monitores.iter().copied().find(|m| x >= m[0] && y >= m[1] && x < m[0] + m[2] && y < m[1] + m[3])
+}
+
 pub fn to_local(rect: [i32; 4], origin: (i32, i32), scale: f64) -> (f64, f64, f64, f64) {
     let s = if scale > 0.0 { scale } else { 1.0 };
     (((rect[0] - origin.0) as f64) / s, ((rect[1] - origin.1) as f64) / s, rect[2].max(1) as f64 / s, rect[3].max(1) as f64 / s)
@@ -852,7 +906,9 @@ fn MarksOverlay(launch: Launch) -> Element {
             MarksState::default()
         }
     });
+    // a janela cobre todos os monitores (F28.14): origem física dela e o monitor da legenda do meio
     let mut frame = use_signal(|| ((0i32, 0i32), 1.0f64));
+    let mut alvo = use_signal(|| None::<[i32; 4]>);
     {
         let window = window.clone();
         let inbox = launch.inbox.clone();
@@ -865,24 +921,28 @@ fn MarksOverlay(launch: Launch) -> Element {
                     if let Incoming::Marks(v) = m {
                         let on = v.active;
                         if on {
-                            // a janela cobre o monitor onde está a primeira marca com posição (ou o principal)
-                            let centro = v.marks.iter().find_map(|m| m.rect).map(|r| (r[0] + r[2] / 2, r[1] + r[3] / 2));
-                            let mon = window
-                                .available_monitors()
-                                .find(|mo| {
-                                    let (p, sz) = (mo.position(), mo.size());
-                                    centro.is_some_and(|(x, y)| x >= p.x && y >= p.y && x < p.x + sz.width as i32 && y < p.y + sz.height as i32)
-                                })
-                                .or_else(|| window.primary_monitor());
-                            if let Some(mo) = mon {
-                                use dioxus::desktop::tao::dpi::{PhysicalPosition, PhysicalSize};
+                            // F28.14: uma janela só cobre todos os monitores, em pixels físicos. A janela é uma
+                            // superfície única, então converter pela escala dela vale em qualquer monitor, mesmo
+                            // com DPI diferente em cada um. A legenda do meio vai para o monitor da primeira marca
+                            // com posição (ou o principal).
+                            use dioxus::desktop::tao::dpi::{PhysicalPosition, PhysicalSize};
+                            let rect = |mo: &dioxus::desktop::tao::monitor::MonitorHandle| {
                                 let (p, sz) = (mo.position(), mo.size());
-                                if frame().0 != (p.x, p.y) || !shown {
-                                    window.set_outer_position(PhysicalPosition::new(p.x, p.y));
-                                    window.set_inner_size(PhysicalSize::new(sz.width, sz.height));
-                                    frame.set(((p.x, p.y), mo.scale_factor()));
+                                [p.x, p.y, sz.width as i32, sz.height as i32]
+                            };
+                            let mons: Vec<[i32; 4]> = window.available_monitors().map(|m| rect(&m)).collect();
+                            if let Some(u) = uniao(&mons) {
+                                // o Windows pode redimensionar a janela ao trocar de DPI: confere a cada atualização
+                                let (pos, tam) = (window.outer_position().ok(), window.inner_size());
+                                if !shown || pos.map(|p| (p.x, p.y)) != Some((u[0], u[1])) || (tam.width as i32, tam.height as i32) != (u[2], u[3]) {
+                                    window.set_outer_position(PhysicalPosition::new(u[0], u[1]));
+                                    window.set_inner_size(PhysicalSize::new(u[2] as u32, u[3] as u32));
                                 }
+                                frame.set(((u[0], u[1]), window.scale_factor()));
                             }
+                            let centro = v.marks.iter().find_map(|m| m.rect).map(|r| (r[0] + r[2] / 2, r[1] + r[3] / 2));
+                            let principal = window.primary_monitor().map(|m| rect(&m));
+                            alvo.set(centro.and_then(|c| monitor_de(&mons, c)).or(principal).or_else(|| mons.first().copied()));
                             if !shown {
                                 let _ = window.set_ignore_cursor_events(true);
                                 #[cfg(windows)]
@@ -904,6 +964,12 @@ fn MarksOverlay(launch: Launch) -> Element {
         });
     }
     let (origin, scale) = frame();
+    // área da legenda do meio: o monitor escolhido, em pixels da janela (na prévia, a janela inteira)
+    let area = alvo().map(|m| {
+        let (x, y, w, h) = to_local(m, origin, scale);
+        format!("left:{x:.0}px;top:{y:.0}px;width:{w:.0}px;height:{h:.0}px")
+    });
+    let area = area.unwrap_or_else(|| "inset:0".into());
     let estado = st();
     let d = desenho(&estado.marks, origin, scale);
     let (ouvido, principal) = legenda_central(&estado);
@@ -966,6 +1032,7 @@ fn MarksOverlay(launch: Launch) -> Element {
                 span { key: "r{k}", class: "imk-txt", style: "{style}", "{text}" }
             }
             if !ouvido.is_empty() || !principal.is_empty() || pensando || (!estado.steps.is_empty() && estado.phase != "ouvindo") {
+                div { class: "icap-area", style: "{area}",
                 div { class: "icap",
                     if !ouvido.is_empty() {
                         p { class: if estado.heard_partial { "icap-heard partial" } else { "icap-heard" }, "{ouvido}" }
@@ -983,6 +1050,7 @@ fn MarksOverlay(launch: Launch) -> Element {
                         }
                     }
                 }
+                }
             }
         }
     }
@@ -992,6 +1060,20 @@ fn MarksOverlay(launch: Launch) -> Element {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn marcas_cobrem_todos_os_monitores() {
+        // principal 1920x1080 a 100% e um 4K à esquerda, um pouco mais alto
+        let mons = [[0, 0, 1920, 1080], [-3840, -300, 3840, 2160]];
+        assert_eq!(uniao(&mons), Some([-3840, -300, 5760, 2160]));
+        assert_eq!(monitor_de(&mons, (-100, 500)), Some(mons[1]));
+        assert_eq!(monitor_de(&mons, (100, 500)), Some(mons[0]));
+        assert_eq!(monitor_de(&mons, (100, 1500)), None);
+        assert_eq!(uniao(&[]), None);
+        // um item no 4K, em pixels físicos, cai no lugar certo da janela com a escala dela
+        let (x, y, _, _) = to_local([-3000, 200, 100, 40], (-3840, -300), 1.5);
+        assert_eq!((x.round(), y.round()), (560.0, 333.0));
+    }
 
     #[test]
     fn onda_espelhada_com_graves_no_meio() {

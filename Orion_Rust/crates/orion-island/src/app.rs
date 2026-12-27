@@ -81,7 +81,8 @@ fn layout(w: &DesktopContext, mode: Mode) {
     #[cfg(windows)]
     {
         use dioxus::desktop::tao::platform::windows::WindowExtWindows;
-        orion_platform::style_island_window(w.hwnd(), mode.bottom_radius().round() as i32, crate::model::SHOULDER as i32, mode == Mode::Expanded);
+        // aberta (painel ou modo ao vivo com o campo do pedido), a ilha recebe teclado
+        orion_platform::style_island_window(w.hwnd(), mode.bottom_radius().round() as i32, crate::model::SHOULDER as i32, matches!(mode, Mode::Expanded | Mode::LiveOpen));
     }
 }
 
@@ -210,6 +211,7 @@ fn Desktop(launch: Launch) -> Element {
                 DeskAct::Face => link::notify("face", json!({})),
                 DeskAct::LiveHover(h) => { let _ = tx.send(Event::LiveHover(h)); }
                 DeskAct::LiveCmd(op) => link::notify("vivo", json!({"op": op})),
+                DeskAct::LiveSay(texto) => link::notify("vivo", json!({"op": "pedido", "arg": {"texto": texto}})),
                 DeskAct::LiveDecide(ok, id) => link::notify("vivo", json!({"op": if ok { "aprovar" } else { "negar" }, "arg": {"id": id}})),
             } }
         }
