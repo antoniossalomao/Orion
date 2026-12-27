@@ -251,6 +251,39 @@ pub struct Approval {
     pub decision: Option<bool>,
     /// Revisão antes do commit (F11.06), quando o pedido faz um `git commit`.
     pub review: Option<Review>,
+    /// Pedido de um agente de código (ACP): o cartão mostra o comando ou a mudança inteira.
+    pub code: Option<CodeAsk>,
+}
+
+/// O que um agente de código pede para fazer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CodeAsk {
+    pub agent: String,
+    /// `command`, `edit` ou `other`.
+    pub kind: String,
+    /// Pasta do comando, arquivo da edição ou descrição do pedido.
+    pub target: String,
+    pub full: String,
+    /// O texto não coube inteiro: só dá para negar.
+    pub truncated: bool,
+}
+
+impl CodeAsk {
+    fn from_json(v: &Value) -> Option<Self> {
+        let t = |k: &str| v[k].as_str().unwrap_or("").to_string();
+        v.is_object().then(|| Self { agent: t("agent"), kind: t("kind"), target: t("target"), full: t("full"), truncated: v["truncated"].as_bool() == Some(true) })
+    }
+
+    pub fn title(&self, en: bool) -> String {
+        match (self.kind.as_str(), en) {
+            ("command", false) => format!("{} quer rodar um comando", self.agent),
+            ("command", true) => format!("{} wants to run a command", self.agent),
+            ("edit", false) => format!("{} quer mudar um arquivo", self.agent),
+            ("edit", true) => format!("{} wants to change a file", self.agent),
+            (_, false) => format!("{} pede permissão", self.agent),
+            (_, true) => format!("{} asks for permission", self.agent),
+        }
+    }
 }
 
 /// Revisão local do que o commit vai levar: resumo e os achados mais graves primeiro.
@@ -365,6 +398,7 @@ impl Message {
             detail: a["detail"].as_str().unwrap_or("").into(),
             decision: None,
             review: Review::from_json(&a["review"]),
+            code: CodeAsk::from_json(&a["code"]),
         });
         let role = if v["role"].as_str() == Some("user") { Role::User } else { Role::Assistant };
         let apps = v["apps"]
@@ -433,6 +467,11 @@ pub fn bold_spans(text: &str) -> Vec<(bool, String)> {
 /// vira "Claude opus-5-5 (assinatura)"; o resto (o que o núcleo chama de tier ou modelo) fica como veio.
 pub fn model_label(raw: &str) -> String {
     let raw = raw.trim();
+    if let Some(id) = raw.strip_prefix("agente:") {
+        // o fluxo diz `agente:claude/acp`; o histórico, `agente:claude`
+        let id = id.split('/').next().unwrap_or("");
+        return CODE_AGENTS.iter().find(|(_, i)| *i == id).map_or_else(|| raw.to_string(), |(l, _)| l.to_string());
+    }
     match raw.strip_prefix("assinatura:") {
         Some(rest) => {
             let mut p = rest.splitn(2, ':');
@@ -445,6 +484,14 @@ pub fn model_label(raw: &str) -> String {
         }
         None => raw.to_string(),
     }
+}
+
+/// Agentes de código do seletor (ACP): rótulo e id do núcleo.
+pub const CODE_AGENTS: [(&str, &str); 3] = [("Claude Code", "claude"), ("Codex CLI", "codex"), ("Gemini (Antigravity)", "gemini")];
+
+/// Agente de código escolhido no seletor, se for um.
+pub fn code_agent(label: &str) -> Option<&'static str> {
+    CODE_AGENTS.iter().find(|(l, _)| *l == label).map(|(_, id)| *id)
 }
 
 /// Escolha do seletor de modelo que vai ao núcleo: só Claude e Codex rodam pela CLI oficial da assinatura
@@ -475,6 +522,18 @@ mod tests {
         assert_eq!(model_label(""), "");
         let m = Message::from_reply(&serde_json::json!({"text":"oi","model":"assinatura:claude"}), "x");
         assert_eq!(m.model, "Claude (assinatura)");
+    }
+
+    #[test]
+    fn agente_de_codigo_tem_rotulo_proprio_e_nao_vira_assinatura() {
+        for (label, id) in CODE_AGENTS {
+            assert_eq!(code_agent(label), Some(id));
+            assert!(assinatura(label, 1).is_none(), "{label}");
+            assert_eq!(model_label(&format!("agente:{id}/acp")), label);
+        }
+        assert!(code_agent("Claude Opus 5.5").is_none());
+        let m = Message::from_json(&serde_json::json!({"approval":{"id":"a","title":"t","code":{"agent":"Codex","kind":"command","target":"/p","full":"cargo test","truncated":false}}}));
+        assert_eq!(m.approval.unwrap().code.unwrap().full, "cargo test");
     }
 
     #[test]

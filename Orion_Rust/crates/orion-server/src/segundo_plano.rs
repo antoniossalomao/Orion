@@ -21,7 +21,7 @@ impl Despacho {
         Arc::new(Self { ativa: Mutex::new(None), acordar_tx: tx, acordar_rx: Mutex::new(rx), sair: AtomicBool::new(false) })
     }
 
-    /// `nome`: `mostrar`, `mini`, `captura`, `painel` ou `sair`.
+    /// `nome`: `mostrar`, `mini`, `captura`, `painel`, `aprovacoes` ou `sair`.
     pub fn avisar(&self, nome: &str) {
         if nome == "sair" {
             self.sair.store(true, Ordering::Relaxed);
@@ -55,7 +55,7 @@ pub fn iniciar(api: orion_client::net::Api, rt: tokio::runtime::Handle, d: Arc<D
         orion_client::keys::enable_persistence();
         let combos = orion_client::keys::GLOBAL.map(|a| orion_client::keys::effective(a.id));
         let t = orion_client::i18n::text;
-        let labels = [t("Abrir mini barra"), t("Captura rápida"), t("Isso?"), t("Orçamento e rotinas"), t("Pânico — cortar tudo"), t("Sair do Orion")].map(|s| s.to_string());
+        let labels = [t("Abrir mini barra"), t("Captura rápida"), t("Isso?"), t("Orçamento e rotinas"), t("Pânico — cortar tudo"), t("Sair do Orion"), t("Modo ao vivo")].map(|s| s.to_string());
         // F18.06: luz da câmera e "Cortar câmera" na bandeja, lidos do núcleo (mesmo processo)
         let camera = orion_platform::CameraTray {
             status: Arc::new(luz_da_bandeja),
@@ -63,7 +63,7 @@ pub fn iniciar(api: orion_client::net::Api, rt: tokio::runtime::Handle, d: Arc<D
             cut: t("Cortar câmera").to_string(),
             cut_done: t("Câmera cortada (libere em Configurações)").to_string(),
         };
-        let rx = match orion_platform::spawn_shell(labels, [combos[0].to_string(), combos[1].to_string(), combos[2].to_string(), combos[3].to_string()], Some(camera)) {
+        let rx = match orion_platform::spawn_shell(labels, combos.map(|c| c.to_string()), Some(camera)) {
             Ok(rx) => rx,
             Err(e) => {
                 eprintln!("bandeja indisponível: {e}");
@@ -86,6 +86,15 @@ pub fn iniciar(api: orion_client::net::Api, rt: tokio::runtime::Handle, d: Arc<D
                         });
                     }
                     A::Budget => d.avisar("painel"),
+                    // F28: abre ou encerra o modo ao vivo (gesto seu; nunca por voz nem pelo modelo)
+                    A::LiveMode => {
+                        let api = api.clone();
+                        rt.spawn(async move {
+                            if let Err(e) = api.post("/ao-vivo/alternar", serde_json::json!({})).await {
+                                let _ = orion_core::tools::system_tools::notificar("Orion", &format!("Modo ao vivo: {e}"), false, std::time::Duration::from_secs(10));
+                            }
+                        });
+                    }
                     A::Panic => {
                         let api = api.clone();
                         rt.spawn(async move {

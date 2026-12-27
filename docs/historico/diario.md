@@ -1,6 +1,42 @@
-# Diário de entregas (até 25/12/2026)
+# Diário de entregas (até 27/12/2026)
 
 > Registro histórico, por data, do que entrou no Orion. Era o começo do antigo `ORION.md`. O estado atual fica em [ORION.md](../ORION.md); as notas por versão, no [CHANGELOG](../../CHANGELOG.md).
+
+## F28: modo ao vivo — 27/12/2026
+
+Pedido do Antônio: "implemente no Orion um modo ao vivo [...] completa, integrada e pronta para uso", com o plano de 12 PRs em 6 fases como base. Entrou num PR só, em cima do #356 e do #357, sem merge e sem teste rodado.
+
+- **Núcleo** (`orion-core/src/ao_vivo/`): sessão com prazo, freio por geração, comandos por regra, permissões por sessão e por programa, limites, medição por etapa, voz contínua e o agente ACP com o canal de ferramentas de tela.
+- **Windows:** ganchos de mouse e teclado que ignoram a entrada injetada, aviso de mudança de janela e, no `tools::apps`, retângulo dos itens, foco e clique por posição.
+- **Janela e ilha:** rotas `/ao-vivo/*`, atalho Ctrl+Alt+L na bandeja e nos atalhos, botão na ilha, pílula com Aprovar e Negar e as marcas sobre a tela, página Configurações › Modo ao vivo.
+- **Acesso total (mesmo dia):** a pedido ("acesso a tudo, permissão total, controle total, e baixa latência, e ser mt preciso"), cartões e exclusões viraram opções desligadas, o agente ganhou arquivos e terminal, entraram atalhos e operações de janela por regra, `tela_sequencia`, aquecimento do agente e do Whisper, e a conferência depois de cada ação com uma nova tentativa.
+- **Conferido:** `cargo check` e `cargo clippy -D warnings` no Linux e a checagem de tipos para `x86_64-pc-windows-gnu`; nada rodado de verdade.
+
+## F25.11: controle de outros programas do Windows — 25/12/2026
+
+Pedido do Antônio: "controle de outros apps do Windows [...] pode fazer já".
+
+- **`app_ler` e `app_agir`** (`orion-core/src/tools/apps/`): `model.rs` é a parte pura (alcance, busca da janela e do item) e `win.rs` fala com o UI Automation numa leitura só, com prazo de 8 s para programa travado.
+- **Prova:** um programa de teste rodou num Windows do GitHub Actions contra um formulário WinForms, uma caixa de mensagem, o Bloco de Notas e o Explorer. Ela mostrou dois casos que o UI Automation não resolve em controle clássico e que ganharam caminho próprio: o botão que abre diálogo (prendia por 8 s) e a lista suspensa (não abria).
+- **`enviar_teclas`:** a mesma prova achou três defeitos antigos. A janela podia não vir para a frente e as teclas iam para outra; no PowerShell 5.1 o texto saía com espaço entre as letras; e nada impedia mandar teclas ao próprio Orion. Os três foram corrigidos, e atalho que troca de janela (Alt+Tab, Win+N) é recusado.
+- **`controlar_janela`:** listar janelas falhava sem título.
+
+## F11.08: agentes de código no chat pelo ACP — 25/12/2026
+
+Pedido do Antônio: "conversa com Claude Code, Codex e Gemini pelo protocolo ACP", "faz agora". Um PR, em cima do #355:
+
+- **Cliente:** `orion-core/src/acp.rs` fala JSON-RPC com o agente, confirma o modo que pergunta antes de agir e classifica cada pedido pelo conteúdo, nunca pelo título.
+- **Aprovações:** `rotas/agente_codigo.rs` deixa o processo parado enquanto o cartão espera e continua do mesmo ponto; negar, vencer, pânico e desligar as ferramentas fecham o agente.
+- **Janela:** grupo Agentes de código no seletor, passos ao vivo e cartão com o comando ou a mudança inteira.
+- **Falta:** conversa com os três agentes logados no Windows.
+
+## Aprovar e negar pela notificação do Windows — 25/12/2026
+
+Pedido do Antônio. Um PR, sobre a junção dos PRs da noite (#355):
+
+- **Botões:** `orion-platform/src/toast.rs` mostra a notificação pela API do Windows, com nome e ícone do Orion; o clique volta por uma função no próprio processo. Notificação de outra abertura do Orion não decide nada.
+- **Regras:** `janela_avisos.rs` só oferece Aprovar quando o pedido inteiro cabe nas três linhas, sem caractere invisível, segredo mascarado nem relatório de revisão. A decisão confere sessão aberta e tela desbloqueada, usa a mesma rota da janela e fica gravada com o canal `notificacao`.
+- **Aceite:** `cargo run -p orion-platform --example notificacao` mostra uma notificação de exemplo e escreve a ação clicada.
 
 ## F27.01: revisão dos achados e busca por variantes — 25/12/2026
 

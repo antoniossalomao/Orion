@@ -8,11 +8,14 @@ pub enum DesktopAction {
     QuickCapture,
     /// Ctrl+Alt+I: "Isso?".
     Isso,
+    /// Ctrl+Alt+L (F28): abre ou encerra o modo ao vivo; também no menu da bandeja.
+    LiveMode,
     /// F18.06: "Cortar câmera" no menu da bandeja; só corta, liberar de novo é nas Configurações.
     CutCamera,
     Exit,
 }
 pub mod despertar;
+pub mod toast;
 pub mod tray_art;
 pub use tray_art::CameraLight;
 #[cfg(windows)]

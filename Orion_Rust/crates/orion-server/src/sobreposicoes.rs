@@ -8,6 +8,10 @@
 //! - as legendas mostram as falas da legenda ao vivo dos últimos segundos, com a legenda ligada
 //!   (`subtitles`, opt-in) e "Na tela" (`subtitle_overlay`). Somem com a barra de voz na tela.
 //!
+//! - o modo ao vivo (F28.10): a bolinha no topo enquanto a sessão está aberta e a camada das marcas (círculo, seta e
+//!   legenda) sobre a tela; a pílula devolve Pausar, Continuar, Encerrar, Aprovar e Negar, que viram as rotas
+//!   `/ao-vivo/*` e `/approvals/:id/decide` (aprovar é só por botão, num canal do próprio Orion).
+//!
 //! Nada aqui grava ou envia: os filhos só recebem texto e números (REGRAS.md: voz por clique é canal do
 //! agente; aprovar nunca é por voz; a legenda escuta o áudio só com a opção ligada e não grava nem envia nada).
 use crate::janela::Janela;
@@ -29,7 +33,7 @@ struct Filho {
 }
 
 impl Filho {
-    fn abrir(tipo: &str, english: bool, ao_pedir: impl Fn(&str) + Send + 'static) -> Option<Self> {
+    fn abrir(tipo: &str, english: bool, ao_pedir: impl Fn(&Value) + Send + 'static) -> Option<Self> {
         let exe = std::env::current_exe().ok()?;
         let mut child = Command::new(exe).env(CHILD_ENV, tipo).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
         let mut entrada = child.stdin.take()?;
@@ -39,7 +43,7 @@ impl Filho {
         std::thread::spawn(move || {
             for line in std::io::BufReader::new(saida).lines().map_while(Result::ok) {
                 if let Ok(v) = serde_json::from_str::<Value>(&line) {
-                    ao_pedir(v["op"].as_str().unwrap_or(""));
+                    ao_pedir(&v);
                 }
             }
         });
@@ -115,6 +119,31 @@ fn faixas_json(b: &[f32; 8]) -> Value {
     json!(b.iter().map(|x| (x * 1000.0).round() / 1000.0).collect::<Vec<_>>())
 }
 
+/// Id de aprovação que a pílula pode mandar de volta (o mesmo formato de `token_urlsafe`).
+fn id_valido(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// Pedidos da pílula do modo ao vivo. Aprovar e negar vão pela mesma rota dos cartões, pelo canal `ao_vivo`.
+async fn pedido_da_pilula(janela: &Janela, v: &Value) {
+    let r = match v["op"].as_str().unwrap_or("") {
+        "pausar" => janela.api.post("/ao-vivo/pausar", json!({})).await,
+        "retomar" => janela.api.post("/ao-vivo/retomar", json!({})).await,
+        "encerrar" => janela.api.post("/ao-vivo/encerrar", json!({})).await,
+        op @ ("aprovar" | "negar") => {
+            let id = v["arg"]["id"].as_str().unwrap_or("");
+            if !id_valido(id) {
+                return;
+            }
+            janela.api.post(&format!("/approvals/{id}/decide"), json!({"approved": op == "aprovar", "channel": "ao_vivo"})).await
+        }
+        _ => return,
+    };
+    if let Err(e) = r {
+        tracing::warn!("pedido da pílula do modo ao vivo falhou: {e}");
+    }
+}
+
 /// Liga o laço. Fora do Windows (como a ilha) ou com `ORION_SOBREPOSICOES=0`, devolve `None`.
 pub fn abrir(rt: tokio::runtime::Handle, janela: Arc<Janela>, english: bool) -> Option<Sobreposicoes> {
     if !cfg!(windows) || std::env::var("ORION_SOBREPOSICOES").is_ok_and(|v| v == "0") {
@@ -136,6 +165,11 @@ pub fn abrir(rt: tokio::runtime::Handle, janela: Arc<Janela>, english: bool) -> 
         let mut enviado_nivel: Option<[f32; 8]> = None;
         let mut enviado_leg: Option<(Vec<String>, bool)> = None;
         let (mut linhas, mut traduzindo) = (Vec::<String>::new(), false);
+        // F28: pílula e marcas do modo ao vivo
+        let (mut vivo, mut marcas): (Option<Filho>, Option<Filho>) = (None, None);
+        let mut lido_vivo: Option<Instant> = None;
+        let mut estado_vivo = Value::Null;
+        let (mut enviado_vivo, mut enviado_marcas) = (Value::Null, Value::Null);
         while !fim.load(Ordering::SeqCst) {
             if lido_cfg.is_none_or(|t| t.elapsed() >= Duration::from_secs(2)) {
                 lido_cfg = Some(Instant::now());
@@ -160,8 +194,8 @@ pub fn abrir(rt: tokio::runtime::Handle, janela: Arc<Janela>, english: bool) -> 
                 enviado_voz = None;
             } else if ativa && voz.is_none() {
                 let (janela, rt) = (janela.clone(), rt2.clone());
-                voz = Filho::abrir("voz", english, move |op| {
-                    if op == "parar" {
+                voz = Filho::abrir("voz", english, move |v| {
+                    if v["op"] == "parar" {
                         let janela = janela.clone();
                         rt.spawn(async move {
                             let _ = janela.voz_parar().await;
@@ -213,7 +247,7 @@ pub fn abrir(rt: tokio::runtime::Handle, janela: Arc<Janela>, english: bool) -> 
                 // com a barra de voz na tela, a legenda dá a vez (a captura da legenda também pausa)
                 let mostrar = if ativa && voz.is_some() { Vec::new() } else { linhas.clone() };
                 if !mostrar.is_empty() && leg.is_none() {
-                    leg = Filho::abrir("legenda", english, |_| {});
+                    leg = Filho::abrir("legenda", english, |_: &Value| {});
                     enviado_leg = None;
                 }
                 if let Some(f) = leg.as_mut() {
@@ -230,11 +264,78 @@ pub fn abrir(rt: tokio::runtime::Handle, janela: Arc<Janela>, english: bool) -> 
                 enviado_leg = None;
                 linhas.clear();
             }
-            // rápido só enquanto a onda mexe
-            let passo = if ativa && voz.is_some() { 50 } else { 250 };
+            // ---- modo ao vivo (sempre que houver sessão; não depende da barra de voz)
+            let ao_vivo = estado_vivo["ativa"] == true;
+            if logado {
+                let intervalo = if ao_vivo { Duration::from_millis(150) } else { Duration::from_millis(1000) };
+                if lido_vivo.is_none_or(|t| t.elapsed() >= intervalo) {
+                    lido_vivo = Some(Instant::now());
+                    estado_vivo = janela.api.get("/ao-vivo/estado").await.unwrap_or(Value::Null);
+                }
+            } else {
+                estado_vivo = Value::Null;
+            }
+            let ao_vivo = estado_vivo["ativa"] == true;
+            if ao_vivo && vivo.is_none() {
+                let (janela, rt) = (janela.clone(), rt2.clone());
+                vivo = Filho::abrir("ao_vivo", english, move |v| {
+                    let (janela, v) = (janela.clone(), v.clone());
+                    rt.spawn(async move { pedido_da_pilula(&janela, &v).await });
+                });
+                enviado_vivo = Value::Null;
+            }
+            if let Some(f) = vivo.as_mut() {
+                let mut e = estado_vivo.clone();
+                if !e.is_object() {
+                    e = json!({"ativa": false});
+                }
+                // as marcas vão para a outra janela; a pílula não precisa delas
+                if let Some(o) = e.as_object_mut() {
+                    o.remove("marcas");
+                    o.remove("tempos");
+                    o.remove("tempos_medianos");
+                    o.remove("config");
+                }
+                if e != enviado_vivo {
+                    let mut msg = e.clone();
+                    msg["ev"] = json!("ao_vivo");
+                    if !f.mandar(&msg) {
+                        vivo = None;
+                    }
+                    enviado_vivo = e;
+                }
+                if !ao_vivo {
+                    vivo = None;
+                }
+            }
+            // a camada das marcas fica aberta a sessão inteira: desenhos e a legenda grande do meio da tela
+            let lista = if ao_vivo {
+                json!({"ativa": true, "marcas": estado_vivo["marcas"], "ouvido": estado_vivo["ouvido"], "parcial": estado_vivo["ouvido_parcial"], "fase": estado_vivo["fase"]})
+            } else {
+                json!({"ativa": false, "marcas": []})
+            };
+            if ao_vivo && marcas.is_none() {
+                marcas = Filho::abrir("marcas", english, |_: &Value| {});
+                enviado_marcas = Value::Null;
+            }
+            if let Some(f) = marcas.as_mut() {
+                if lista != enviado_marcas {
+                    let mut msg = lista.clone();
+                    msg["ev"] = json!("marcas");
+                    if !f.mandar(&msg) {
+                        marcas = None;
+                    }
+                    enviado_marcas = lista;
+                }
+                if !ao_vivo {
+                    marcas = None;
+                }
+            }
+            // rápido só enquanto a onda mexe ou o modo ao vivo está aberto
+            let passo = if (ativa && voz.is_some()) || ao_vivo { 50 } else { 250 };
             tokio::time::sleep(Duration::from_millis(passo)).await;
         }
-        drop((voz, leg));
+        drop((voz, leg, vivo, marcas));
         orion_voice::level::want_mic_level(false);
     });
     Some(Sobreposicoes { parar })
@@ -243,6 +344,13 @@ pub fn abrir(rt: tokio::runtime::Handle, janela: Arc<Janela>, english: bool) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pilula_so_devolve_id_de_aprovacao_valido() {
+        assert!(id_valido("aB3_-x"));
+        assert!(!id_valido("../modo"));
+        assert!(!id_valido(""));
+    }
 
     #[test]
     fn preferencias_padrao_e_legenda_so_com_as_duas() {

@@ -1,6 +1,8 @@
 //! Núcleo do Orion: configuração, persona, agente, ferramentas, extensões e rotinas.
 
 pub mod accounts;
+pub mod acp;
+pub mod ao_vivo;
 pub mod agenda;
 pub mod agenda_frase;
 pub mod agent;

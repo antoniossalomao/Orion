@@ -1,6 +1,8 @@
 //! Rotas da API (as mesmas do `app.py`), com login em todas exceto descoberta e saúde
 //! (REGRAS.md: toda rota da API exige login). Sem `/docs` nem `/openapi.json`.
 
+pub mod agente_codigo;
+pub mod ao_vivo;
 pub mod audios;
 pub mod automacao;
 pub mod automelhoria;
@@ -105,6 +107,14 @@ pub fn router(st: Estado) -> Router {
         .route("/budget", get(budget_status).put(budget_configure))
         .route("/budget/calibrate", post(budget_calibrate))
         .route("/modo", get(modo_estado))
+        // F28: modo ao vivo (abre e fecha só por gesto seu)
+        .route("/ao-vivo/estado", get(ao_vivo::estado))
+        .route("/ao-vivo/ligar", post(ao_vivo::ligar))
+        .route("/ao-vivo/encerrar", post(ao_vivo::encerrar))
+        .route("/ao-vivo/alternar", post(ao_vivo::alternar))
+        .route("/ao-vivo/pausar", post(ao_vivo::pausar))
+        .route("/ao-vivo/retomar", post(ao_vivo::retomar))
+        .route("/ao-vivo/pedido", post(ao_vivo::pedido))
         .route("/config/cota", get(cota_resumo))
         .route("/config/chaves", get(chaves_estado))
         .route("/config/chave", post(chave_guardar))

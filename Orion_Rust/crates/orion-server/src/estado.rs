@@ -202,13 +202,22 @@ pub fn build_policy(settings: &Settings, ops: Option<Arc<Operations>>) -> Policy
     let safe = orion_policy::paths::trusted_roots(&settings.repos, &settings.extra_safe_roots);
     let guard = PathGuard { protected_roots: orion_core::config::raizes_protegidas(), safe_roots: safe, system_roots: orion_policy::paths::system_roots(), blocked_roots: settings.blocked_roots.clone() };
     let approvals = Arc::new(ApprovalStore::new(settings.approval_ttl_s, orion_policy::wall_clock()));
-    PolicyEngine::new(guard).with_approvals(approvals).with_audit(Arc::new(move |evento| {
+    let policy = PolicyEngine::new(guard).with_approvals(approvals).with_audit(Arc::new(move |evento| {
         tracing::info!(target: "orion.audit", "tool_decision {}", evento);
         match &ops {
             Some(o) => o.audit_add(evento).map(|_| ()).map_err(|e| e.to_string()),
             None => Ok(()),
         }
-    }))
+    }));
+    // pedidos de permissão dos agentes de código (ACP); o modelo do Orion não vê estas ferramentas
+    for spec in orion_core::acp::tool_specs() {
+        let _ = policy.register_tool(spec, Some((120, 60)));
+    }
+    // F28: cartões do modo ao vivo (ação sensível, programa fora da lista, captura avulsa), um a cada uso
+    for spec in orion_core::ao_vivo::permissoes::specs() {
+        let _ = policy.register_tool(spec, Some((120, 60)));
+    }
+    policy
 }
 
 fn espera(camada: &str) -> f64 {
@@ -994,6 +1003,10 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
             o.desktop.extend(documents::document_tools(vault_das_ferramentas));
             o.desktop.extend(media_extra::media_extra_tools());
             o.desktop.extend(media::media_tools(15.0));
+            for (spec, limite) in apps::specs() {
+                let _ = policy.register_tool(spec, Some(limite));
+            }
+            o.desktop.extend(apps::app_tools(orion_core::screen_memory::parse_lista(&settings.screen_exclude_apps)));
             o.desktop.extend(spotify::spotify_tools(settings.spotify_focus.clone()));
             if let Some(v) = &vision {
                 o.desktop.extend(vision::vision_tools(v.clone(), settings.data_dir.join("capturas"), 20.0));

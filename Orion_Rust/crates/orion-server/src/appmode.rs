@@ -256,6 +256,8 @@ impl Local for Interno {
 
     fn panico(&self) -> Result<String, String> {
         let n = self.atual().ok_or("O banco cifrado ainda está trancado.")?;
+        // REGRAS.md: pânico é corte; o modo ao vivo fecha na hora, sem esperar a vigia
+        orion_core::ao_vivo::global().encerrar("modo pânico");
         match n.st.modos.entrar_panico("atalho_desktop") {
             Ok(_) => Ok("Pânico ligado. Entre na conta e retome nas configurações.".into()),
             Err(e) => Err(e.to_string()),
@@ -965,11 +967,11 @@ pub fn run(mut s: Settings, fundo: bool) -> anyhow::Result<i32> {
 fn abrir_janela(api: orion_client::net::Api, runtime: &tokio::runtime::Runtime, dados: std::path::PathBuf, fundo: bool) -> anyhow::Result<()> {
     use crate::segundo_plano::{iniciar, Despacho};
     let janela = crate::janela::Janela::new(api.clone(), dados.clone());
+    let desp = Despacho::novo();
     // notificação e som dos avisos (Configurações › Geral › Avisos), com a janela aberta ou na bandeja
-    crate::janela_avisos::iniciar(janela.clone(), runtime.handle());
+    crate::janela_avisos::iniciar(janela.clone(), runtime.handle(), desp.clone());
     // F18.05: presença na mesa esconde e mostra a janela, e cumprimenta na volta
     crate::janela_avisos::iniciar_presenca(janela.clone(), runtime.handle());
-    let desp = Despacho::novo();
     let bandeja = iniciar(api.clone(), runtime.handle().clone(), desp.clone());
     let mut init = runtime.block_on(janela.init());
     let _ilha = crate::ilha::abrir(runtime.handle().clone(), janela.clone(), init["language"] == "en", desp.clone(), &dados);
@@ -1528,6 +1530,25 @@ mod tests {
         assert!(!cont["text"].as_str().unwrap_or("").is_empty(), "{cont}");
         assert!(alvo.exists(), "aprovar escreve o arquivo");
         let _ = std::fs::remove_file(alvo);
+
+        // clique na notificação do Windows: sem o botão Aprovar só abre o Orion; com ele vale uma vez
+        use crate::janela_avisos::decidir;
+        let desp = crate::segundo_plano::Despacho::novo();
+        let r = h("enviar".into(), json!({"conv":real,"text":"ESCREVER"})).await.unwrap();
+        let id = r["approval"]["id"].as_str().unwrap().to_string();
+        decidir(&janela, &desp, &id, "aprovar", false).await;
+        assert_eq!(desp.acordar_rx.lock().try_recv().unwrap()["nome"], "aprovacoes");
+        assert!(!alvo.exists(), "pedido que não coube inteiro não se aprova pela notificação");
+        decidir(&janela, &desp, &id, "aprovar", true).await;
+        assert!(alvo.exists(), "o botão Aprovar escreve o arquivo");
+        let _ = std::fs::remove_file(alvo);
+        decidir(&janela, &desp, &id, "aprovar", true).await;
+        assert!(!alvo.exists(), "o mesmo pedido não vale duas vezes");
+        let r = h("enviar".into(), json!({"conv":real,"text":"ESCREVER"})).await.unwrap();
+        let id = r["approval"]["id"].as_str().unwrap().to_string();
+        decidir(&janela, &desp, &id, "negar", true).await;
+        decidir(&janela, &desp, &id, "aprovar", true).await;
+        assert!(!alvo.exists(), "negado não volta a valer");
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -10,7 +10,8 @@
 //!   `face_cancelar {session}` (aviso; sem sessão cancela a leitura atual).
 //! - `convs` → `[{id,title,day,pinned}]`; `conversa {id}` → `{messages:[{role,text,tools,approval}]}`.
 //! - `enviar {conv,text}` → `{conv,text,tools,approval}` (`conv` é o id real quando a conversa era nova).
-//!   Durante o turno chegam avisos `{"ev":"chat_delta","conv","real","text"}`; `parar {conv}` → `true` se
+//!   Durante o turno chegam avisos `{"ev":"chat_delta","conv","real","text"}` e, com um agente de código
+//!   (`agente_codigo` no pedido), `{"ev":"chat_tool","conv","real","id","name","detail"}`; `parar {conv}` → `true` se
 //!   interrompeu, e a resposta de `enviar` volta com o que já havia e `"stopped":true`.
 //! - `aprovar {id,allow,conv}` → `null` se negou; se aprovou, a continuação `{text,tools,approval}`.
 //! - `cfg_set {key,value}` (aviso) e `cfg_action {name,arg}` → texto do aviso ou `{toast,values,pick}`: Configurações.

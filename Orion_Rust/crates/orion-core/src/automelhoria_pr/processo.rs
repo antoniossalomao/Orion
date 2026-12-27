@@ -69,13 +69,19 @@ fn ler_fim(f: &mut std::fs::File, limite: usize) -> String {
 
 /// Mata o processo e todos os descendentes.
 fn matar_arvore(filho: &mut std::process::Child) {
+    matar_arvore_pid(filho.id());
+    let _ = filho.kill();
+    let _ = filho.wait();
+}
+
+/// Derruba a árvore de um filho ainda não recolhido, que nasceu líder do próprio grupo (Unix).
+pub(crate) fn matar_arvore_pid(pid: u32) {
     #[cfg(unix)]
     {
         // o filho nasceu líder do próprio grupo: o sinal no grupo pega rustc e testes
-        let pid = filho.id() as i32;
         // SAFETY: kill(2) com o id de grupo do próprio filho; não toca memória.
         unsafe {
-            libc::kill(-pid, libc::SIGKILL);
+            libc::kill(-(pid as i32), libc::SIGKILL);
         }
     }
     #[cfg(windows)]
@@ -84,15 +90,13 @@ fn matar_arvore(filho: &mut std::process::Child) {
         let raiz = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
         let taskkill = std::path::PathBuf::from(raiz).join("System32").join("taskkill.exe");
         let _ = Command::new(taskkill)
-            .args(["/PID", &filho.id().to_string(), "/T", "/F"])
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .creation_flags(0x0800_0000)
             .status();
     }
-    let _ = filho.kill();
-    let _ = filho.wait();
 }
 
 /// Comando com o ambiente exato do pedido, líder do próprio grupo (para a parada pegar os filhos dele).

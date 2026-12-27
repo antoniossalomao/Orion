@@ -117,6 +117,21 @@ pub async fn atender<S: AsyncRead + AsyncWrite + Unpin>(export: &Export, fluxo: 
 
 /// Ouve a ponte até a tarefa ser abortada (`encerrar_fundo`). Falha ao abrir só vai ao log: o app segue.
 pub async fn ouvir(export: Arc<Export>, endereco: String) {
+    let atender_um: Atendente = Arc::new(move |fluxo| {
+        let ex = export.clone();
+        Box::pin(async move {
+            let _ = atender(&ex, fluxo).await;
+        })
+    });
+    ouvir_com(atender_um, endereco).await
+}
+
+/// Quem atende cada conexão aceita (a ponte de leitura ou o canal do modo ao vivo, F28.08).
+pub type Atendente = Arc<dyn Fn(Box<dyn Fluxo>) -> futures::future::BoxFuture<'static, ()> + Send + Sync>;
+
+/// O ouvinte da ponte com outro atendente: mesmo endereço local, mesma regra de só este usuário e só esta
+/// máquina, mesmo teto de conexões.
+pub async fn ouvir_com(atendente: Atendente, endereco: String) {
     let vagas = Arc::new(tokio::sync::Semaphore::new(MAX_CONEXOES));
     // as conexões morrem junto com a tarefa (o JoinSet aborta as dele ao ser solto)
     let mut conexoes = tokio::task::JoinSet::new();
@@ -164,10 +179,10 @@ pub async fn ouvir(export: Arc<Export>, endereco: String) {
             }
             while conexoes.try_join_next().is_some() {}
             let Ok(vaga) = vagas.clone().try_acquire_owned() else { continue };
-            let ex = export.clone();
+            let f = atendente.clone();
             conexoes.spawn(async move {
                 let _vaga = vaga;
-                let _ = atender(&ex, fluxo).await;
+                f(Box::new(fluxo)).await;
             });
         }
     }
@@ -206,10 +221,10 @@ pub async fn ouvir(export: Arc<Export>, endereco: String) {
             let fluxo = std::mem::replace(&mut servidor, proximo);
             while conexoes.try_join_next().is_some() {}
             let Ok(vaga) = vagas.clone().try_acquire_owned() else { continue };
-            let ex = export.clone();
+            let f = atendente.clone();
             conexoes.spawn(async move {
                 let _vaga = vaga;
-                let _ = atender(&ex, fluxo).await;
+                f(Box::new(fluxo)).await;
             });
         }
     }

@@ -1,6 +1,6 @@
 //! Ilha de desktop como processo filho do `orion.exe` (Windows). O principal manda eventos
 //! (`logged`, `context`, `state`, `face`, `main_focus`, `hidden`, `camera`) e atende os pedidos dela
-//! (`enviar`, `abrir`, `mic`, `live`, `parar`, `face`).
+//! (`enviar`, `abrir`, `mic`, `live`, `ao_vivo`, `parar`, `face`).
 //! Protocolo em `orion_island::link`. A ilha só pede; quem envia ao modelo é o núcleo (REGRAS.md).
 //!
 //! A janela principal conversa com a ilha por aqui ([`com_ilha`]): manda o Face ID que está na tela
@@ -183,6 +183,14 @@ pub fn abrir(rt: tokio::runtime::Handle, janela: Arc<Janela>, english: bool, des
                     "parar" => {
                         rt.spawn(async move {
                             let _ = janela.voz_parar().await;
+                        });
+                    }
+                    // F28: o botão da ilha abre ou encerra o modo ao vivo (gesto seu)
+                    "ao_vivo" => {
+                        rt.spawn(async move {
+                            if let Err(e) = janela.api.post("/ao-vivo/alternar", json!({})).await {
+                                mandar(&saida, estado("", false, None, Some(&e)));
+                            }
                         });
                     }
                     _ => {}

@@ -187,6 +187,8 @@ struct Ctx {
     turn: Signal<Option<Turn>>,
     /// Texto da resposta chegando em fluxo (`chat_delta`); vazio fora de um turno.
     live: Signal<String>,
+    /// O que o agente de código está fazendo neste turno: `(id, nome, detalhe)`.
+    live_tools: Signal<Vec<(String, String, String)>>,
     /// Anexos enviados ao núcleo e esperando o próximo pedido.
     attachments: Signal<Vec<Attachment>>,
     /// Escolhendo ou enviando um anexo.
@@ -495,8 +497,9 @@ fn free(ctx: Ctx) -> bool {
 
 /// Começa um turno na conversa `conv`.
 fn begin_turn(ctx: Ctx, conv: &str) {
-    let (mut busy, mut live, mut turn) = (ctx.busy, ctx.live, ctx.turn);
+    let (mut busy, mut live, mut turn, mut live_tools) = (ctx.busy, ctx.live, ctx.turn, ctx.live_tools);
     live.set(String::new());
+    live_tools.set(Vec::new());
     turn.set(Some(Turn::new(conv)));
     busy.set(true);
 }
@@ -600,6 +603,9 @@ fn send_full(ctx: Ctx, text: String, tela: Option<String>) {
     }
     if let Some(a) = crate::model::assinatura(&ctx.ex.model.peek(), *ctx.ex.effort.peek()) {
         arg["assinatura"] = a;
+    }
+    if let Some(a) = crate::model::code_agent(&ctx.ex.model.peek()) {
+        arg["agente_codigo"] = json!(a);
     }
     let picked = ctx.ex.model.peek().clone();
     dioxus::core::spawn_forever(async move {
@@ -805,10 +811,11 @@ fn App() -> Element {
         convs: use_signal(|| convs_from(&init["convs"])),
         active: use_signal(|| chat_scene.then(|| "c1".to_string())),
         title: use_signal(|| if chat_scene { "Janela principal em Dioxus".to_string() } else { String::new() }),
-        msgs: use_signal(|| if chat_scene { sample_chat() } else { vec![] }),
+        msgs: use_signal(|| if scene == "chat-agente" { sample_agent() } else if chat_scene { sample_chat() } else { vec![] }),
         busy: use_signal(|| false),
         turn: use_signal(|| None),
         live: use_signal(String::new),
+        live_tools: use_signal(Vec::new),
         attachments: use_signal(Vec::new),
         attaching: use_signal(|| false),
         draft: use_signal(String::new),
@@ -847,6 +854,8 @@ fn App() -> Element {
                 layers::on_action(ctx, ov, v["nome"].as_str().unwrap_or(""));
             } else if v["ev"] == "presenca" {
                 layers::on_presence(&v);
+            } else if v["ev"] == "chat_tool" {
+                on_tool(ctx, &v);
             } else if v["ev"] == "chat_delta" && of_turn(ctx, &v) {
                 // Resposta em fluxo, só do turno em andamento desta janela. Os pedaços que chegam em até
                 // LIVE_EVERY desde o último redesenho entram juntos: cada redesenho refaz o layout e a pintura
@@ -879,6 +888,8 @@ fn App() -> Element {
                 if let Some(v) = next {
                     if v["ev"] == "acao" {
                         layers::on_action(ctx, ov, v["nome"].as_str().unwrap_or(""));
+                    } else if v["ev"] == "chat_tool" {
+                        on_tool(ctx, &v);
                     } else if v["ev"] == "presenca" {
                         layers::on_presence(&v);
                     }
@@ -915,6 +926,30 @@ fn App() -> Element {
     }
 }
 
+/// Passo de um agente de código no turno em andamento: entra na lista ao vivo ou atualiza a linha dele.
+fn on_tool(ctx: Ctx, v: &Value) {
+    if !of_turn(ctx, v) || !*ctx.busy.peek() {
+        return;
+    }
+    let t = |k: &str| v[k].as_str().unwrap_or("").to_string();
+    let step = (t("id"), t("name"), t("detail"));
+    let mut tools = ctx.live_tools;
+    {
+        let mut list = tools.write();
+        match list.iter_mut().find(|x| x.0 == step.0) {
+            Some(x) => *x = step,
+            None => list.push(step),
+        }
+        // só o fim da lista aparece durante o turno; a resposta traz tudo
+        let extra = list.len().saturating_sub(LIVE_STEPS);
+        list.drain(..extra);
+    }
+    scroll_live();
+}
+
+/// Passos do agente de código à vista durante o turno.
+const LIVE_STEPS: usize = 5;
+
 /// O pedaço de resposta é do turno em andamento? (A ilha e a página Aprovações também geram pedaços.)
 /// De quebra guarda o id real, que chega junto quando a conversa é nova.
 fn of_turn(ctx: Ctx, v: &Value) -> bool {
@@ -932,6 +967,18 @@ fn of_turn(ctx: Ctx, v: &Value) -> bool {
     true
 }
 
+/// Conversa de exemplo com um agente de código (`--screen=chat-agente`).
+fn sample_agent() -> Vec<Message> {
+    let reply = |v: Value| Message::from_reply(&v, "");
+    vec![
+        Message::user("O teste do parser falha com arquivo vazio. Corrige?"),
+        reply(json!({"text":"O `parse` lê a primeira linha sem conferir se ela existe. Vou devolver uma lista vazia nesse caso.","model":"agente:claude",
+            "tools":[{"name":"Abrir","detail":"Claude Code em C:\\Projetos\\leitor"},{"name":"Buscar","detail":"fn parse"},{"name":"Ler","detail":"src/parser.rs"},{"name":"Editar","detail":"src/parser.rs"}],
+            "approval":{"id":"ap-1","title":"","detail":"","code":{"agent":"Claude Code","kind":"edit","target":"C:\\Projetos\\leitor\\src\\parser.rs","truncated":false,
+                "full":"*** src/parser.rs\n@@ -12,5 +12,7 @@\n pub fn parse(text: &str) -> Vec<Row> {\n-    let head = text.lines().next().unwrap();\n+    let Some(head) = text.lines().next() else {\n+        return vec![];\n+    };\n     let cols = head.split(',').count();\n     text.lines().skip(1).map(|l| row(l, cols)).collect()\n"}}})),
+    ]
+}
+
 /// Conversa de exemplo da prévia (`--screen=chat`).
 fn sample_chat() -> Vec<Message> {
     vec![
@@ -943,7 +990,7 @@ fn sample_chat() -> Vec<Message> {
                 crate::model::Tool { name: "Ler arquivo".into(), detail: "crates/orion-app/src/island.rs".into(), done: true },
                 crate::model::Tool { name: "Buscar no vault".into(), detail: "“decisões da interface”".into(), done: true },
             ],
-            approval: Some(crate::model::Approval { id: "ap-1".into(), title: "Criar o crate orion-main".into(), detail: "Orion_Rust/crates/orion-main/".into(), decision: None, review: None }),
+            approval: Some(crate::model::Approval { id: "ap-1".into(), title: "Criar o crate orion-main".into(), detail: "Orion_Rust/crates/orion-main/".into(), decision: None, review: None, code: None }),
             private: None,
             model: "Claude Opus 5.5".into(),
             apps: vec![],
@@ -1447,10 +1494,35 @@ fn LiveReply(ctx: Ctx) -> Element {
         return rsx! {};
     }
     let text = ctx.live.read().clone();
-    if text.is_empty() {
+    let tools = ctx.live_tools.read().clone();
+    if text.is_empty() && tools.is_empty() {
         return rsx! {};
     }
-    rsx! { div { class: "mrow bot live", div { class: "txt md", crate::chatmd::ChatMd { text, en: ctx.en } } } }
+    rsx! {
+        div { class: "mrow bot live",
+            if !text.is_empty() { div { class: "txt md", crate::chatmd::ChatMd { text, en: ctx.en } } }
+            if !tools.is_empty() {
+                div { class: "tl",
+                    for (id, name, detail) in tools {
+                        div { class: "tool", key: "{id}",
+                            i { class: "dot" }
+                            span { class: "tn", "{name}" }
+                            span { class: "td", "{detail}" }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Cor da linha no cartão do agente de código: só a edição tem linhas de diff.
+fn diff_class(kind: &str, line: &str) -> &'static str {
+    match line.as_bytes().first() {
+        Some(b'+') if kind != "command" => "l add",
+        Some(b'-') if kind != "command" => "l del",
+        _ => "l",
+    }
 }
 
 /// Refaz o turno a partir do pedido `index`: com texto novo é editar; com o mesmo texto é regenerar.
@@ -1459,6 +1531,11 @@ fn resend(ctx: Ctx, index: usize, text: String) {
     let mut msgs = ctx.msgs;
     let text = text.trim().to_string();
     if text.is_empty() || !free(ctx) {
+        return;
+    }
+    // o que o agente já mudou nos arquivos não volta ao refazer o pedido
+    if crate::model::code_agent(&ctx.ex.model.peek()).is_some() {
+        toast(tr(ctx.en, "Com um agente de código, mande um pedido novo em vez de refazer este.", "With a coding agent, send a new request instead of redoing this one.").to_string());
         return;
     }
     let (original, ordem) = {
@@ -1560,8 +1637,9 @@ fn Bubble(ctx: Ctx, index: usize, m: Message) -> Element {
             }
             if !m.tools.is_empty() {
                 div { class: "tl",
-                    for t in m.tools.iter() {
-                        div { class: "tool", key: "{t.name}{t.detail}",
+                    // o mesmo passo pode se repetir (um agente lê o arquivo duas vezes): a chave é a posição
+                    for (i, t) in m.tools.iter().enumerate() {
+                        div { class: "tool", key: "{i}",
                             i { class: if t.done { "dot" } else { "dot run" } }
                             span { class: "tn", "{t.name}" }
                             span { class: "td", "{t.detail}" }
@@ -1574,16 +1652,30 @@ fn Bubble(ctx: Ctx, index: usize, m: Message) -> Element {
             }
             if let Some(a) = m.approval.clone() {
                 div { class: "appr",
-                    div { class: "at", b { "{a.title}" } small { "{a.detail}" } }
+                    if let Some(c) = a.code.as_ref() {
+                        div { class: "at", b { "{c.title(en)}" } small { title: "{c.target}", "{c.target}" } }
+                    } else {
+                        div { class: "at", b { "{a.title}" } small { "{a.detail}" } }
+                    }
                     match a.decision {
                         None => rsx! {
                             div { class: "ab",
                                 button { class: "btn quiet", onclick: move |_| decide(ctx, index, false), {tr(en, "Negar", "Deny")} }
-                                button { class: "btn primary sm", onclick: move |_| decide(ctx, index, true), {tr(en, "Aprovar", "Approve")} }
+                                button { class: "btn primary sm", disabled: a.code.as_ref().is_some_and(|c| c.truncated), onclick: move |_| decide(ctx, index, true), {tr(en, "Aprovar", "Approve")} }
                             }
                         },
                         Some(true) => rsx! { span { class: "res ok", {icon("check")} {tr(en, "Aprovado", "Approved")} } },
                         Some(false) => rsx! { span { class: "res no", {icon("x")} {tr(en, "Negado", "Denied")} } },
+                    }
+                    if let Some(c) = a.code.clone() {
+                        div { class: "code-ask",
+                            for (i, l) in c.full.lines().enumerate() {
+                                div { key: "{i}", class: diff_class(&c.kind, l), "{l}" }
+                            }
+                        }
+                        if c.truncated {
+                            div { class: "rev-more", {tr(en, "O texto não coube inteiro aqui, então só dá para negar.", "The text didn't fit here in full, so it can only be denied.")} }
+                        }
                     }
                     if let Some(r) = a.review.clone() {
                         div { class: "rev {r.verdict}",
