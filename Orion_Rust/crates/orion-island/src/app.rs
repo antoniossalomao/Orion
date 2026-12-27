@@ -192,6 +192,7 @@ fn Desktop(launch: Launch) -> Element {
                 DeskAct::Send(text) => link::notify("enviar", json!({"text": text})),
                 DeskAct::Mic => link::notify("mic", json!({})),
                 DeskAct::Live => link::notify("live", json!({})),
+                DeskAct::LiveMode => link::notify("ao_vivo", json!({})),
                 DeskAct::Stop => link::notify("parar", json!({})),
                 DeskAct::Face => link::notify("face", json!({})),
             } }

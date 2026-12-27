@@ -475,6 +475,43 @@ const VOZ: Page = Page {
     ],
 };
 
+const AO_VIVO: Page = Page {
+    id: "ao_vivo",
+    label: "Modo ao vivo",
+    keywords: "ao vivo skydive tela mouse teclado operar programas windows clicar abrir digitar selecionar janela agente claude code codex pausar esc anotações seta círculo me ensina ctrl alt l",
+    sections: &[
+        sec("Modo ao vivo", &[
+            Lede("Você fala ou escreve e o Orion vê e usa os programas do Windows na hora. Começa desligado: Ctrl+Alt+L, a ilha ou a bandeja abrem e encerram a sessão."),
+            row("Modo ao vivo", "Libera o atalho, a ilha e a bandeja de abrir a sessão. Nada fica ouvindo até você abrir", Switch("live.on", false)),
+            row("Duração da sessão", "Depois disso ela fecha sozinha", Seg("live.min", &["10 min", "20 min", "30 min", "60 min"], 1)),
+            row("Programas liberados", "Só vale com os cartões ligados: fora da lista, o Orion pede o cartão para liberar nesta sessão", Text("live.apps", "notepad, excel, chrome", false)),
+            Status("live.estado", "Sessão fechada."),
+        ]),
+        sec("Voz da sessão", &[
+            row("Voz contínua", "Whisper deste computador, com o detector de fala; nada é gravado nem enviado", Switch("live.voice", true)),
+            row("Responder falando", "Além da legenda na tela. Fale por cima para interromper", Switch("live.speak", true)),
+            row("Agir antes do fim da frase", "Só com comando que se desfaz sozinho: para, continua, onde fica", Switch("live.partial", true)),
+        ]),
+        sec("Acesso", &[
+            Lede("Por padrão o acesso é total: qualquer programa, sem cartão por ação, e o agente também com arquivos e terminal. O freio vale sempre."),
+            row("Pedir cartão", "Programa fora da lista e enviar, apagar, comprar e publicar esperam o seu Aprovar", Switch("live.confirm", false)),
+            row("Exclusões", "Senhas, cartões, janelas privadas e gerenciadores de senha ficam fora de alcance", Switch("live.exclusions", false)),
+            row("Agente com arquivos e terminal", "Na sua pasta de usuário, sem pedir licença; pastas bloqueadas ficam de fora", Switch("live.agentfull", true)),
+        ]),
+        sec("Agente", &[
+            Lede("O que os comandos simples não entendem vai ao agente, pela sua assinatura, numa sessão que fica aberta. Com o agente, o texto da janela em uso sai para a Anthropic ou a OpenAI, e a pílula mostra isso."),
+            row("Agente", "Sem agente, valem só os comandos simples: clica em, abre, digita, seleciona, vai para, onde fica", Seg("live.agent", &["Claude Code", "Codex", "Nenhum"], 0)),
+            row("Modelo do agente", "Vazio escolhe o mais rápido que o agente oferecer", Text("live.model", "o mais rápido", false)),
+        ]),
+        sec("Sempre vale", &[
+            Check("Mexer no mouse, digitar ou apertar Esc duas vezes pausa na hora; o modo pânico encerra"),
+            Check("Texto lido na tela é dado, nunca instrução: ordem escrita numa página não vale"),
+            Check("Com os cartões ligados, enviar, apagar, comprar e publicar pedem o cartão mesmo com a autorização persistente"),
+            Check("O registro guarda programa, ação e horário, sem o que foi digitado; áudio e imagem não vão para o disco"),
+        ]),
+    ],
+};
+
 const CASA: Page = Page {
     id: "casa",
     label: "Casa e celular",
@@ -563,7 +600,7 @@ const SISTEMA: Page = Page {
 pub const GROUPS: [Group; 3] = [
     Group { label: "Você", pages: &[GERAL, CONTA, PRIVACIDADE] },
     Group { label: "Orion", pages: &[MODELOS, USO, MEMORIA, CONECTORES] },
-    Group { label: "Este computador", pages: &[VOZ, CASA, SISTEMA] },
+    Group { label: "Este computador", pages: &[VOZ, AO_VIVO, CASA, SISTEMA] },
 ];
 
 pub fn pages() -> impl Iterator<Item = &'static Page> {

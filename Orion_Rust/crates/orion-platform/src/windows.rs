@@ -35,18 +35,18 @@ pub struct NativeShell {
     tooltip: String,
     camera: Option<CameraMenu>,
     keys: GlobalHotKeyManager,
-    /// Na ordem de `GLOBAL_ORDER`: mini barra, captura rápida, "Isso?" e pânico. `None` é atalho extra que não
-    /// conseguiu registrar: fica inativo, fora do despacho e da desregistração. Troca em tempo de execução.
-    hot: std::sync::Arc<std::sync::Mutex<[Option<HotKey>; 4]>>,
+    /// Na ordem de `GLOBAL_ORDER`: mini barra, captura rápida, "Isso?", pânico e modo ao vivo. `None` é atalho
+    /// extra que não conseguiu registrar: fica inativo, fora do despacho e da desregistração. Troca em tempo de execução.
+    hot: std::sync::Arc<std::sync::Mutex<[Option<HotKey>; 5]>>,
     /// A mini barra pode estar desligada em Sistema: nesse caso trocar a combinação só guarda o valor novo.
     mini_on: std::sync::atomic::AtomicBool,
     menu_ids: Vec<(MenuId, DesktopAction)>,
 }
 /// Combinações padrão, na ordem de `GLOBAL_ORDER`.
-const DEFAULTS: [&str; 4] = ["Ctrl+Alt+Space", "Ctrl+Alt+O", "Ctrl+Alt+I", "Ctrl+Alt+P"];
+const DEFAULTS: [&str; 5] = ["Ctrl+Alt+Space", "Ctrl+Alt+O", "Ctrl+Alt+I", "Ctrl+Alt+P", "Ctrl+Alt+L"];
 
 /// Ordem dos atalhos globais em `NativeShell::rebind`.
-pub const GLOBAL_ORDER: [&str; 4] = ["mini", "captura", "isso", "panico"];
+pub const GLOBAL_ORDER: [&str; 5] = ["mini", "captura", "isso", "panico", "ao_vivo"];
 
 /// Converte `Ctrl+Alt+Space` em atalho do sistema. Aceita letras, dígitos, F1–F12 e Espaço, com Ctrl e/ou Alt (e Shift).
 pub fn parse_combo(combo: &str) -> Option<HotKey> {
@@ -90,19 +90,19 @@ fn function(n: u8) -> Option<Code> {
 
 impl NativeShell {
     pub fn new() -> anyhow::Result<Self> {
-        Self::new_with_labels(["Abrir mini barra", "Captura rápida", "Isso?", "Orçamento e rotinas", "Pânico — cortar tudo", "Sair do Orion"])
+        Self::new_with_labels(["Abrir mini barra", "Captura rápida", "Isso?", "Orçamento e rotinas", "Pânico — cortar tudo", "Sair do Orion", "Modo ao vivo"])
     }
-    pub fn new_with_labels(labels: [&str; 6]) -> anyhow::Result<Self> {
+    pub fn new_with_labels(labels: [&str; 7]) -> anyhow::Result<Self> {
         Self::new_with_bindings(labels, DEFAULTS, None)
     }
-    /// Registra os quatro atalhos já com as combinações em vigor (ordem de `GLOBAL_ORDER`), de uma vez, para que
+    /// Registra os cinco atalhos já com as combinações em vigor (ordem de `GLOBAL_ORDER`), de uma vez, para que
     /// trocas entre ações sobrevivam à reabertura. Combinação inválida ou ocupada por outro app volta ao padrão;
-    /// mini barra e pânico são obrigatórios, captura rápida e "Isso?" são extras.
-    pub fn new_with_bindings(labels: [&str; 6], combos: [&str; 4], camera: Option<CameraTray>) -> anyhow::Result<Self> {
+    /// mini barra e pânico são obrigatórios, captura rápida, "Isso?" e o modo ao vivo são extras.
+    pub fn new_with_bindings(labels: [&str; 7], combos: [&str; 5], camera: Option<CameraTray>) -> anyhow::Result<Self> {
         let keys = GlobalHotKeyManager::new()?;
-        let mut chosen: [Option<HotKey>; 4] = [None; 4];
+        let mut chosen: [Option<HotKey>; 5] = [None; 5];
         // obrigatórios (mini barra e pânico) primeiro, para que o plano B de um extra nunca tome a combinação deles
-        for i in [0, 3, 1, 2] {
+        for i in [0, 3, 1, 2, 4] {
             let mandatory = i == 0 || i == 3;
             let default = parse_combo(DEFAULTS[i]).expect("padrão válido");
             let effective = parse_combo(combos[i]).unwrap_or(default);
@@ -125,6 +125,7 @@ impl NativeShell {
             (labels[0], DesktopAction::MiniBar),
             (labels[1], DesktopAction::QuickCapture),
             (labels[2], DesktopAction::Isso),
+            (labels[6], DesktopAction::LiveMode),
             (labels[3], DesktopAction::Budget),
         ] {
             let item = MenuItem::new(label, true, None);
@@ -208,7 +209,7 @@ impl NativeShell {
         let hot = self.hot.clone();
         let menu_ids = self.menu_ids.clone();
         std::sync::Arc::new(move || {
-        let [mini, captura, isso, panic] = hot.lock().unwrap_or_else(|e| e.into_inner()).map(|k| k.map(|k| k.id()));
+        let [mini, captura, isso, panic, ao_vivo] = hot.lock().unwrap_or_else(|e| e.into_inner()).map(|k| k.map(|k| k.id()));
         let mut actions = Vec::new();
         while let Ok(event) = GlobalHotKeyEvent::receiver().try_recv() {
             if event.state != HotKeyState::Pressed {
@@ -225,6 +226,9 @@ impl NativeShell {
             }
             if Some(event.id) == isso {
                 actions.push(DesktopAction::Isso)
+            }
+            if Some(event.id) == ao_vivo {
+                actions.push(DesktopAction::LiveMode)
             }
         }
         while let Ok(event) = tray_icon::TrayIconEvent::receiver().try_recv() {
@@ -253,13 +257,13 @@ impl Drop for NativeShell {
 /// Bandeja e atalhos globais numa thread própria, com o laço de mensagens do Windows que eles exigem
 /// (na janela em iced era o iced que fornecia). As ações chegam pelo canal devolvido; a bandeja vive enquanto o
 /// canal existir. Devolve o erro se um atalho obrigatório já estiver em uso.
-pub fn spawn_shell(labels: [String; 6], combos: [String; 4], camera: Option<CameraTray>) -> anyhow::Result<std::sync::mpsc::Receiver<DesktopAction>> {
+pub fn spawn_shell(labels: [String; 7], combos: [String; 5], camera: Option<CameraTray>) -> anyhow::Result<std::sync::mpsc::Receiver<DesktopAction>> {
     use windows_sys::Win32::UI::WindowsAndMessaging::{DispatchMessageW, PeekMessageW, TranslateMessage, MSG, PM_REMOVE};
     let (tx, rx) = std::sync::mpsc::channel();
     let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), String>>();
     std::thread::spawn(move || {
-        let l: [&str; 6] = std::array::from_fn(|i| labels[i].as_str());
-        let c: [&str; 4] = std::array::from_fn(|i| combos[i].as_str());
+        let l: [&str; 7] = std::array::from_fn(|i| labels[i].as_str());
+        let c: [&str; 5] = std::array::from_fn(|i| combos[i].as_str());
         let shell = match NativeShell::new_with_bindings(l, c, camera) {
             Ok(s) => {
                 let _ = ready_tx.send(Ok(()));
