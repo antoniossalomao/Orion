@@ -33,7 +33,8 @@ fn agente_permitido(st: &Estado) -> Result<Option<String>, String> {
     if a.is_empty() {
         return Ok(None);
     }
-    let gateway = st.gateway.as_ref().is_some_and(|g| g.configured());
+    // o texto da tela não vai a provedor que treina com os dados: só conta o gateway com outro provedor
+    let gateway = st.gateway.as_ref().is_some_and(|g| g.endpoint_snapshot().iter().any(|e| e.tier == orion_ai::gateway::CAMADA_LOCAL || !orion_ai::gateway::ChatGateway::TRAINING_PROVIDERS.contains(&e.provedor.as_str())));
     if a == "auto" {
         let instalado = |id: &str| orion_core::acp::agent(id).is_some_and(|s| orion_core::acp::Launch::find(s).is_ok());
         a = if gateway {
@@ -48,7 +49,7 @@ fn agente_permitido(st: &Estado) -> Result<Option<String>, String> {
     }
     if a == "orion" {
         // modo offline: o gateway só chega aos modelos deste computador
-        return if gateway { Ok(Some(a)) } else { Err("nenhum modelo configurado no Orion: configure um em Modelos".into()) };
+        return if gateway { Ok(Some(a)) } else { Err("nenhum modelo do Orion pode receber o texto da tela (Google e Mistral podem treinar com os dados): configure outro em Modelos".into()) };
     }
     if !st.settings.live_mode_agent_full && !st.policy.path_guard.blocked_roots.is_empty() {
         return Err("há pastas bloqueadas: o agente do modo ao vivo fica desligado (os comandos simples valem)".into());
