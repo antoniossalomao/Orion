@@ -351,6 +351,7 @@ pub fn router(st: Estado) -> Router {
         .route("/mcp/apps/:id/decidir", post(mcp_apps::app_decidir))
         .route("/mcp/catalogo", get(conectores::catalogo_listar))
         .route("/mcp/catalogo/:id", post(conectores::catalogo_adicionar))
+        .route("/mcp/catalogo/:id/oauth", post(conectores::catalogo_oauth))
         .route("/accounts", get(contas_listar).post(conta_criar))
         .route("/accounts/:id/authorize", post(conta_autorizar))
         .route("/accounts/:id/revoke", post(conta_revogar))

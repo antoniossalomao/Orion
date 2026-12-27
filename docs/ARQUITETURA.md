@@ -260,6 +260,7 @@ As chamadas dos provedores, serviços, ferramentas e canais gravam uma linha em 
 | Página do produto (qualquer host público) | Monitor de preços pela página (F23.04, `orion-core/src/precos_web.rs`): uma leitura por dia ou Ler agora; sai só o pedido da página, e da resposta só fica o preço | Opt-in das Ferramentas da web (`ORION_WEB_TOOLS`); netguard a cada leitura; fora no pânico e no modo offline; cada leitura no registro de saídas |
 | Catálogos de plugins | Índice remoto e pacote | `ORION_PLUGIN_CATALOGS` (vazio por padrão); SHA-256 fixado no índice |
 | Servidores de autorização OAuth de MCP | Conectar conta de um servidor MCP remoto | Pedido seu na tela de conexões |
+| Slack (`slack.com` e `mcp.slack.com`) e Notion (`mcp.notion.com`) | Login OAuth e servidor MCP oficial dos conectores do catálogo (F19.05) | Botão Slack ou Notion em Configurações › Conectores e extensões; o retorno do login chega num ouvinte temporário só no loopback (porta livre na Notion, 47826 no Slack), fechado no fim ou em 185 s |
 | Sites de vídeo (yt-dlp) | `orion transcrever <link>` | Comando seu; o link passa pela netguard |
 | Provedor da chave | Botão "Testar" do primeiro uso | Pedido seu |
 | NuGet da Microsoft | ONNX Runtime DirectML e DirectML do motor de visão | Só seleção explícita no instalador; versão, tamanho e SHA-256 fixados |

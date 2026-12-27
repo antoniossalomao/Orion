@@ -90,6 +90,16 @@ pub struct Field {
     pub secret: bool,
 }
 
+/// Campos que podem ficar vazios (a chave do app do Slack, dispensada com o PKCE ligado).
+const OPCIONAIS: &[&str] = &["client_secret"];
+
+impl Field {
+    /// O botão do diálogo só libera com os campos obrigatórios preenchidos.
+    pub fn required(&self) -> bool {
+        !OPCIONAIS.contains(&self.key)
+    }
+}
+
 /// Diálogo que pede texto antes de mandar a ação; os campos vão juntos no `arg` da ação.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Ask {
@@ -146,6 +156,22 @@ pub fn ask(action: &str) -> Option<Ask> {
             note: "Servidor oficial do Linear (mcp.linear.app). Crie a chave em Linear › Settings › Security & access › Personal API keys. Leitura roda direto; criar ou mudar algo pede sua confirmação no chat.",
             fields: &[Field { key: "token", label: "Chave de API", placeholder: "lin_api_…", secret: true }],
             ok: "Adicionar",
+        },
+        // F19.05: Slack e Notion entram por login no navegador; o retorno chega só em 127.0.0.1
+        "cat.slack" => Ask {
+            title: "Adicionar o Slack",
+            note: "Login no Slack pelo navegador, com um app interno seu (o Slack não aceita outro). Em api.slack.com/apps: crie o app, ligue o PKCE em OAuth & Permissions, cadastre o endereço de retorno http://localhost:47826/accounts/callback e copie o Client ID. Com o PKCE ligado, a chave fica vazia. Leitura roda direto; mandar mensagem ou mexer em canvas pede sua confirmação no chat.",
+            fields: &[
+                Field { key: "client_id", label: "Client ID", placeholder: "1234567890.1234567890", secret: false },
+                Field { key: "client_secret", label: "Client Secret (vazio com PKCE)", placeholder: "Deixe vazio com o PKCE ligado", secret: true },
+            ],
+            ok: "Abrir o login",
+        },
+        "cat.notion" => Ask {
+            title: "Adicionar a Notion",
+            note: "Login na Notion pelo navegador; lá você escolhe quais páginas o Orion vê. O Orion se registra sozinho no servidor oficial (mcp.notion.com) e guarda o acesso no cofre do sistema. Leitura roda direto; criar ou mudar páginas pede sua confirmação no chat.",
+            fields: &[],
+            ok: "Abrir o login",
         },
         "cat.postgres" => Ask {
             title: "Adicionar o PostgreSQL",
@@ -416,7 +442,7 @@ const CONECTORES: Page = Page {
         sec("Catálogo de conectores", &[
             Lede("Servidores MCP oficiais, prontos para adicionar. A chave fica no cofre do sistema; leitura roda direto e o resto pede sua confirmação no chat."),
             Status("cat.lista", "Abra de novo para ver o catálogo."),
-            row("Adicionar do catálogo", "Slack e Notion entram quando a janela fizer login OAuth", Btns(&[("cat.github", "GitHub", Normal), ("cat.linear", "Linear", Normal), ("cat.postgres", "PostgreSQL", Normal)])),
+            row("Adicionar do catálogo", "Slack e Notion abrem o login no navegador", Btns(&[("cat.github", "GitHub", Normal), ("cat.slack", "Slack", Normal), ("cat.notion", "Notion", Normal), ("cat.linear", "Linear", Normal), ("cat.postgres", "PostgreSQL", Normal)])),
         ]),
         sec("Servidores MCP", &[
             Lede("Por comando local (stdio) ou endereço (HTTP). As ferramentas de cada servidor aparecem no chat."),
@@ -1002,7 +1028,8 @@ mod tests {
         assert_eq!(ask("cat.github").unwrap().fields.iter().map(|f| (f.key, f.secret)).collect::<Vec<_>>(), [("token", true)]);
         assert_eq!(ask("cat.linear").unwrap().fields.iter().map(|f| (f.key, f.secret)).collect::<Vec<_>>(), [("token", true)]);
         assert_eq!(ask("cat.postgres").unwrap().fields.iter().map(|f| (f.key, f.secret)).collect::<Vec<_>>(), [("programa", false), ("endereco", true)]);
-        assert!(ask("cat.slack").is_none() && ask("cat.notion").is_none(), "OAuth ainda não entra pela janela");
+        assert_eq!(ask("cat.slack").unwrap().fields.iter().map(|f| (f.key, f.secret)).collect::<Vec<_>>(), [("client_id", false), ("client_secret", true)]);
+        assert!(ask("cat.notion").unwrap().fields.is_empty(), "a Notion só abre o login");
         assert_eq!(pages().find(|p| p.id == "conectores").unwrap().label, "Conectores e extensões");
     }
 

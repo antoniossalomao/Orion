@@ -224,7 +224,7 @@ pub fn SettingsPane(init: Value, link: Link, page: Option<String>, #[props(defau
                         div { class: "acts",
                             button { class: "btn ghost", onclick: move |_| { asking.set(None); form.write().clear(); }, {t(en, "Cancelar")} }
                             button { class: "btn primary",
-                                disabled: a.fields.iter().any(|f| form.read().get(f.key).is_none_or(|v| v.trim().is_empty())),
+                                disabled: a.fields.iter().filter(|f| f.required()).any(|f| form.read().get(f.key).is_none_or(|v| v.trim().is_empty())),
                                 onclick: move |_| {
                                     let arg = json!(form.read().iter().map(|(k, v)| (k.to_string(), json!(v.trim()))).collect::<serde_json::Map<_, _>>());
                                     asking.set(None);

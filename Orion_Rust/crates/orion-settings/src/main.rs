@@ -35,9 +35,9 @@ fn main() {
         "mcp.lista":[{"title":"github","desc":"Comando local","badge":"conectado","tone":"ok"}],
         "cat.lista":[
             {"title":"GitHub","desc":"Repositórios, issues e pull requests pelo servidor oficial do GitHub.","badge":"conectado","tone":"ok"},
-            {"title":"Slack","desc":"Canais, conversas e busca de mensagens pelo servidor oficial do Slack. O Slack só aceita login OAuth com um app Slack registrado por você, e a janela ainda não faz login OAuth de servidor MCP.","badge":"precisa de OAuth","tone":"plain"},
+            {"title":"Slack","desc":"Canais, conversas e busca de mensagens pelo servidor oficial do Slack.","badge":"login no navegador","tone":"plain"},
             {"title":"PostgreSQL","desc":"Esquemas, consultas e saúde do banco pelo Postgres MCP Pro, em modo restrito (só leitura).","badge":"disponível","tone":"plain"},
-            {"title":"Notion","desc":"Páginas e bancos de dados pelo servidor oficial da Notion. A Notion só aceita login OAuth no servidor oficial, e a janela ainda não faz login OAuth de servidor MCP.","badge":"precisa de OAuth","tone":"plain"},
+            {"title":"Notion","desc":"Páginas e bancos de dados pelo servidor oficial da Notion.","badge":"login no navegador","tone":"plain"},
             {"title":"Linear","desc":"Issues, projetos e times pelo servidor oficial do Linear.","badge":"disponível","tone":"plain"}
         ],
         "plug.lista":[{"id":"contador","title":"Contador de palavras 1.0.0","desc":"Desligado; ligue para revisar as permissões. Conta palavras das suas notas.","on":false}],

@@ -52,6 +52,13 @@ const PAIRS: &[(&str, &str)] = &[
     ("Adicionar", "Add"),
     ("Adicionar o Linear", "Add Linear"),
     ("Servidor oficial do Linear (mcp.linear.app). Crie a chave em Linear › Settings › Security & access › Personal API keys. Leitura roda direto; criar ou mudar algo pede sua confirmação no chat.", "Linear's official server (mcp.linear.app). Create the key in Linear › Settings › Security & access › Personal API keys. Reading runs directly; creating or changing something asks for your confirmation in the chat."),
+    ("Adicionar o Slack", "Add Slack"),
+    ("Login no Slack pelo navegador, com um app interno seu (o Slack não aceita outro). Em api.slack.com/apps: crie o app, ligue o PKCE em OAuth & Permissions, cadastre o endereço de retorno http://localhost:47826/accounts/callback e copie o Client ID. Com o PKCE ligado, a chave fica vazia. Leitura roda direto; mandar mensagem ou mexer em canvas pede sua confirmação no chat.", "Sign in to Slack in the browser, with an internal app of yours (Slack accepts no other). At api.slack.com/apps: create the app, turn on PKCE in OAuth & Permissions, add the redirect URL http://localhost:47826/accounts/callback and copy the Client ID. With PKCE on, leave the secret empty. Reading runs directly; sending a message or changing a canvas asks for your confirmation in the chat."),
+    ("Client Secret (vazio com PKCE)", "Client Secret (empty with PKCE)"),
+    ("Deixe vazio com o PKCE ligado", "Leave empty with PKCE on"),
+    ("Abrir o login", "Open sign-in"),
+    ("Adicionar a Notion", "Add Notion"),
+    ("Login na Notion pelo navegador; lá você escolhe quais páginas o Orion vê. O Orion se registra sozinho no servidor oficial (mcp.notion.com) e guarda o acesso no cofre do sistema. Leitura roda direto; criar ou mudar páginas pede sua confirmação no chat.", "Sign in to Notion in the browser; there you choose which pages Orion sees. Orion registers itself with the official server (mcp.notion.com) and keeps the access in the system vault. Reading runs directly; creating or changing pages asks for your confirmation in the chat."),
     ("Adicionar o PostgreSQL", "Add PostgreSQL"),
     ("Postgres MCP Pro em modo restrito (só leitura), rodando neste computador. Instale com uv tool install postgres-mcp e informe o caminho completo do postgres-mcp.exe. O endereço do banco vai para o cofre do sistema. Cada consulta SQL pede sua confirmação no chat.", "Postgres MCP Pro in restricted mode (read-only), running on this computer. Install it with uv tool install postgres-mcp and enter the full path to postgres-mcp.exe. The database address goes to the system vault. Each SQL query asks for your confirmation in the chat."),
     ("Programa", "Program"),
@@ -286,7 +293,7 @@ const PAIRS: &[(&str, &str)] = &[
     ("Servidores MCP oficiais, prontos para adicionar. A chave fica no cofre do sistema; leitura roda direto e o resto pede sua confirmação no chat.", "Official MCP servers, ready to add. The key stays in the system vault; reading runs directly and the rest asks for your confirmation in the chat."),
     ("Abra de novo para ver o catálogo.", "Open again to see the catalog."),
     ("Adicionar do catálogo", "Add from the catalog"),
-    ("Slack e Notion entram quando a janela fizer login OAuth", "Slack and Notion come when the window supports OAuth sign-in"),
+    ("Slack e Notion abrem o login no navegador", "Slack and Notion open the sign-in in your browser"),
     ("Servidores MCP", "MCP servers"),
     ("Por comando local (stdio) ou endereço (HTTP). As ferramentas de cada servidor aparecem no chat.", "By local command (stdio) or address (HTTP). Each server's tools show up in the chat."),
     ("Nenhum servidor configurado. Adicione para as ferramentas aparecerem no chat.", "No server set up. Add one for its tools to show up in the chat."),
@@ -462,6 +469,7 @@ const PAIRS: &[(&str, &str)] = &[
 /// Textos iguais nos dois idiomas (nomes de produto, exemplos de formato, medidas).
 #[cfg(test)]
 const SAME: &[&str] = &[
+    "Client ID", "Slack", "Notion",
     "Plugins", "Português", "English", "Geist", "Normal", "Telegram", "Auto", "Claude", "Codex", "Orion", "Gemini", "Groq", "Cohere", "Web", "GitHub", "Linear", "PostgreSQL", "Skills", "Skill ID", "Tailscale",
     "Home Assistant", "Alexa", "Phone Link", "Maestro",
 ];
