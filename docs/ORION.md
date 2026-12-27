@@ -40,7 +40,7 @@ Legenda: **feito** (no código e conferido), **no código** (falta o aceite no W
 | Marco | Fases | Tema | Estado |
 |---|---|---|---|
 | M0 e M1 | F00 a F10, R1 | V1: fundação, janela, segurança, gateway, agente, chat, vault, Configurações, projetos, painel e instalador | **No código.** Falta o aceite no Windows e o release assinado ([roadmap da V1](roadmap/v1.md)) |
-| M2 | F11 a F13 | Trabalho e código: terminal, diff por blocos, árvore de arquivos, GitHub no app, revisão antes do commit, agenda em linguagem natural, fila resiliente, gatilho de pasta, briefing com tempo, uso real das assinaturas e preempção | **No código** (a extensão do VS Code saiu do plano em 20/12/2026) |
+| M2 | F11 a F13 | Trabalho e código: terminal, diff por blocos, árvore de arquivos, GitHub no app, revisão antes do commit, agenda em linguagem natural, fila resiliente, gatilho de pasta, briefing com tempo, uso real das assinaturas, preempção e agentes de código pelo ACP | **No código** (a extensão do VS Code saiu do plano em 20/12/2026) |
 | M3 | F14 | Telegram e controle remoto | **Adiado (20/12/2026).** O Telegram está desligado: o bot não sobe e a janela não mostra as opções dele; o código fica, e religar é trocar `TELEGRAM_LIGADO` para `true` em `orion-core/src/channels/mod.rs` e `orion-ui/src/lib.rs`. Antes, cliente, mensagens e cartões de aprovação existiam; faltavam PIN para comandos críticos, Wake-on-LAN e fila com o PC suspenso |
 | M4 | F15 | Voz | **Parcial.** Captura, palmas, AEC3, Whisper local, o VAD Silero e o modelo treinado da palavra "Orion" em cascata (acústico, Silero e Whisper; F15.06) existem; barra de voz flutuante, legendas sobre a tela e briefing em áudio (F15.09) no código desde 21/12/2026 (falta o aceite no Windows, com microfone e alto-falante); falta homologar a palavra no microfone (`orion wake-homologar`) |
 | M5 | F16 e F17 | Grafo da memória e efeitos | **No código.** Feito com WebGPU da WebView2, não com o crate `wgpu` (a janela é Dioxus), e física por grade com hash em vez de Barnes-Hut (a repulsão tem corte curto). Brilho dos nós, vidro e corte fora da tomada entraram; o brilho nas estrelas do céu ficou de fora |
@@ -48,8 +48,9 @@ Legenda: **feito** (no código e conferido), **no código** (falta o aceite no W
 | M7 | F19 | Extensões e MCP | **Parcial.** Cliente e servidor MCP feitos; plugins WASM (F19.03) no manifesto, no diálogo de permissão e como ferramenta do agente; extensão de navegador para o vault (F19.07), o Orion como servidor de contexto do Claude Code, Cursor e Zed (F19.06), MCP Apps e catálogo de conectores (F19.04, F19.05) no código; falta o aceite no Windows; Slack e Notion esperam OAuth na janela |
 | M8 | F20 a F25 | Tela, web, casa, finanças, estudo e utilidades | **Parcial.** A F20 inteira no código (memória da tela com OCR do Windows, Click to Do e atas de reunião, 21/12/2026), a F21 inteira (pesquisa profunda com dossiê, navegador guiado ao vivo com notas e monitores de páginas), a F23 (extratos OFX e CSV, Google Calendar, preços pela página e diário noturno, em Mais › Vida, 21/12/2026), a F24 (FSRS, cartões de notas e PDFs, tutor socrático e mapa de lacunas, em Mais › Estudo) e a F25 inteira (documentos, Spotify, modo jogo e as ferramentas de sistema, arquivos, PDF, imagem e mídia); a F22 no código, toda desligada por padrão (Tailscale e fatos entre PCs, Home Assistant, skill privada da Alexa, atalhos do celular e notificações do Phone Link, em Configurações › Casa e celular); falta o aceite no Windows |
 | M9 | F26 e F27 | Automelhoria, auditoria final, 2.0 e macOS | **Começou.** Fila de automelhoria com evidência e pausa obrigatória (F26.01, F26.03) no código, opt-in; PR automático com prints de front end (F26.02), auditoria de dependências (F26.04) e automelhoria de inteligência ligada à fila (F26.05) também; faltam o aceite no Windows e a F27 |
+| Fora dos marcos | F28 | Modo ao vivo: voz em tempo real, tela e mouse | **No código, sem merge (27/12/2026).** Sessão com prazo e freio, acesso total por padrão (cartões e exclusões opcionais), voz contínua, agente pela assinatura com arquivos e terminal e marcas na tela; PR aberto em cima do #356 e do #357, com a mudança do REGRAS.md em PR separado. Nada testado; falta o aceite no Windows |
 
-Item por item, com o que foi feito e o que falta em cada um: [roadmap da V1](roadmap/v1.md) (F00 a F10) e [roadmap pós-V1](roadmap/pos-v1.md) (F11 a F27).
+Item por item, com o que foi feito e o que falta em cada um: [roadmap da V1](roadmap/v1.md) (F00 a F10) e [roadmap pós-V1](roadmap/pos-v1.md) (F11 a F28).
 
 <a id="melhorias-pre-v1"></a>
 <a id="melhorias-pos-v1"></a>
@@ -94,7 +95,7 @@ Ordem combinada depois da V1 ([registro de decisões](decisoes/registro.md)):
 | [REGRAS.md](REGRAS.md) | Princípios, onde o código os impõe e o teste que os prova |
 | [ARQUITETURA.md](ARQUITETURA.md) | Processos, crates, dados, saídas para fora e fluxos |
 | [roadmap/v1.md](roadmap/v1.md) | Checklist da V1 (F00 a F10, R1), especificação da interface e do instalador |
-| [roadmap/pos-v1.md](roadmap/pos-v1.md) | Checklist pós-V1 (F11 a F27) e especificações |
+| [roadmap/pos-v1.md](roadmap/pos-v1.md) | Checklist pós-V1 (F11 a F28) e especificações |
 | [decisoes/](decisoes/README.md) | ADRs e registro de decisões por data |
 | [guias/](README.md#guias) | Instalação, uso, configuração, linha de comando e desenvolvimento |
 | [historico/](README.md#histórico) | Diário de entregas, auditoria de outubro e a migração para Rust |

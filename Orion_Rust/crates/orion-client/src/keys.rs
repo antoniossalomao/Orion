@@ -1,5 +1,5 @@
 //! Atalhos globais do teclado (§25), tratados por assinatura de eventos.
-//! Os atalhos da janela e os quatro globais (Ctrl+Alt+Espaço, O, I e P) são personalizáveis com detecção de
+//! Os atalhos da janela e os cinco globais (Ctrl+Alt+Espaço, O, I, P e L) são personalizáveis com detecção de
 //! conflito (F01.22); a escala e as teclas fixas (Enter, Esc, setas) aparecem na tela como reservadas,
 //! geradas da lista `RESERVED`.
 
@@ -23,12 +23,13 @@ pub const ACTIONS: [Action; 4] = [
 ];
 
 /// Atalhos globais do sistema, valem em qualquer app. A ordem acompanha `orion_platform::GLOBAL_ORDER`
-/// (mini barra, captura rápida, "Isso?", pânico).
-pub const GLOBAL: [Action; 4] = [
+/// (mini barra, captura rápida, "Isso?", pânico, modo ao vivo).
+pub const GLOBAL: [Action; 5] = [
     Action { id: "g_mini", label: "Trazer a janela de qualquer lugar (mini barra)", default: "Ctrl+Alt+Space" },
     Action { id: "g_captura", label: "Captura rápida", default: "Ctrl+Alt+O" },
     Action { id: "g_isso", label: "Isso? (capturar a tela)", default: "Ctrl+Alt+I" },
     Action { id: "g_panico", label: "Pânico: corta tudo", default: "Ctrl+Alt+P" },
+    Action { id: "g_aovivo", label: "Modo ao vivo: abrir e encerrar", default: "Ctrl+Alt+L" },
 ];
 
 /// Posição do atalho global em `GLOBAL`/`GLOBAL_ORDER`, se o id for global.

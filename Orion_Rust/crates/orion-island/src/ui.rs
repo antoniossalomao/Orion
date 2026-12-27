@@ -29,6 +29,7 @@ fn svg_icon(name: &str) -> &'static str {
         "stop" => r#"<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/>"#,
         "face" => r#"<path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M9 9.5v1.5M15 9.5v1.5M12 9.5v3.5h-.8M9 16c1.7 1.2 4.3 1.2 6 0"/>"#,
         "check" => r#"<path d="M5 12.5l4.5 4.5L19 7.5"/>"#,
+        "pointer" => r#"<path d="M6 3.5l11.5 9-5.2.8 3 6.2-2.3 1.1-3-6.2L6 18z"/>"#,
         _ => "",
     }
 }
@@ -68,6 +69,8 @@ pub enum DeskAct {
     Send(String),
     Mic,
     Live,
+    /// F28: abre ou encerra o modo ao vivo (a pílula no topo da tela mostra que está aberto).
+    LiveMode,
     Stop,
     /// Toque na ilha do Face ID: começa (pílula) ou cancela (lendo) a leitura na janela principal.
     Face,
@@ -186,6 +189,7 @@ pub fn DeskIsland(data: DeskData, on_act: EventHandler<DeskAct>) -> Element {
                     div { class: "isl-ctl",
                         button { class: if state.mic { "isl-ib on" } else { "isl-ib" }, title: tr(en, "Falar (clique para gravar)", "Speak (click to record)"), onclick: move |_| on_act.call(DeskAct::Mic), Ico { name: "mic" } }
                         button { class: if state.live { "isl-ib on" } else { "isl-ib" }, title: tr(en, "Voz ao vivo", "Live voice"), onclick: move |_| on_act.call(DeskAct::Live), Ico { name: "wave" } }
+                        button { class: "isl-ib", title: tr(en, "Modo ao vivo: o Orion vê e usa os programas (Ctrl+Alt+L)", "Live mode: Orion sees and uses your apps (Ctrl+Alt+L)"), onclick: move |_| on_act.call(DeskAct::LiveMode), Ico { name: "pointer" } }
                         span { class: if active { "isl-hint on" } else { "isl-hint" }, {if active { tr(en, "Microfone em uso", "Microphone in use") } else { tr(en, "Clique no microfone para falar", "Click the microphone to speak") }} }
                         span { class: "isl-grow" }
                         if state.streaming {

@@ -20,6 +20,7 @@ mod janela_canvas;
 mod janela_camera;
 mod janela_voz;
 mod janela_uso;
+mod janela_ao_vivo;
 mod janela_cfg;
 mod janela_plugins;
 mod context_tools;
@@ -220,6 +221,10 @@ enum Cmd {
         #[arg(long)]
         sim: bool,
     },
+    /// F28: canal de ferramentas de tela do modo ao vivo (stdio), aberto pelo agente da sessão com o token
+    /// dela. Sem sessão aberta no app, não faz nada.
+    #[command(name = "ao-vivo-canal", hide = true)]
+    AoVivoCanal,
     /// O Orion como servidor de contexto MCP só de leitura (stdio) para Claude Code, Cursor e Zed.
     #[command(name = "mcp-servidor")]
     McpServidor {
@@ -718,7 +723,7 @@ fn rodar(cli: Cli) -> anyhow::Result<i32> {
     }
     // comandos que cuidam da própria senha não passam pelo prompt automático
     // `mcp-servidor` também: aberto pela ferramenta, sem terminal, fala com o app pela ponte (F19.06)
-    let cuida_da_senha = matches!(cmd, Cmd::App | Cmd::McpServidor { .. } | Cmd::ContaRecuperar | Cmd::BackupImportar { .. } | Cmd::BackupExportar { .. } | Cmd::DbCifrar { .. } | Cmd::DbSenha { .. } | Cmd::DbRecuperar { .. } | Cmd::DbNovaRecuperacao { .. } | Cmd::DbApagarClaro);
+    let cuida_da_senha = matches!(cmd, Cmd::App | Cmd::McpServidor { .. } | Cmd::AoVivoCanal | Cmd::ContaRecuperar | Cmd::BackupImportar { .. } | Cmd::BackupExportar { .. } | Cmd::DbCifrar { .. } | Cmd::DbSenha { .. } | Cmd::DbRecuperar { .. } | Cmd::DbNovaRecuperacao { .. } | Cmd::DbApagarClaro);
     if !cuida_da_senha {
         cli_db::unlock_if_needed(&s)?;
     }
@@ -741,6 +746,7 @@ fn rodar(cli: Cli) -> anyhow::Result<i32> {
         Cmd::Logs { dia } => cli_db::ler_logs(&s, dia.as_deref()),
         Cmd::LocalTest { .. } => Ok(0),
         Cmd::ExtrairDocumento { .. } => Ok(0),
+        Cmd::AoVivoCanal => cli_extra::ao_vivo_canal(&s),
         Cmd::McpServidor { token, revogar, acao: None } => cli_extra::mcp_servidor(&s, *token, *revogar),
         Cmd::McpServidor { acao: Some(AcaoMcp::Conectar { ferramenta, projeto, permissoes, dias, escrever }), .. } => {
             cli_db::unlock_if_needed(&s)?;
