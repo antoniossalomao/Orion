@@ -499,9 +499,9 @@ const AO_VIVO: Page = Page {
             row("Agente com arquivos e terminal", "Na sua pasta de usuário, sem pedir licença; pastas bloqueadas ficam de fora", Switch("live.agentfull", true)),
         ]),
         sec("Agente", &[
-            Lede("O que os comandos simples não entendem vai ao agente, pela sua assinatura, numa sessão que fica aberta. Com o agente, o texto da janela em uso sai para a Anthropic ou a OpenAI, e a pílula mostra isso."),
-            row("Agente", "Sem agente, valem só os comandos simples: clica em, abre, digita, seleciona, vai para, onde fica", Seg("live.agent", &["Claude Code", "Codex", "Nenhum"], 0)),
-            row("Modelo do agente", "Vazio escolhe o mais rápido que o agente oferecer", Text("live.model", "o mais rápido", false)),
+            Lede("O que os comandos simples não entendem vai ao agente, numa conversa que fica aberta a sessão toda. Automático usa o mais rápido que estiver configurado: os modelos do Orion (API, assinatura ou local, pela camada rápida), depois o Claude Code e o Codex pela assinatura. O texto da janela em uso vai para quem atende."),
+            row("Agente", "Sem agente, valem só os comandos simples: clica em, abre, digita, seleciona, vai para, onde fica", Seg("live.agent", &["Automático", "Modelos do Orion", "Claude Code", "Codex", "Nenhum"], 0)),
+            row("Modelo do agente", "Só para Claude Code e Codex. Vazio escolhe o mais rápido que o agente oferecer", Text("live.model", "o mais rápido", false)),
         ]),
         sec("Sempre vale", &[
             Check("Mexer no mouse, digitar ou apertar Esc duas vezes pausa na hora; o modo pânico encerra"),

@@ -135,7 +135,10 @@ async fn turno(sessao: &Arc<Sessao>, s: &mut Session, rx: &mut UnboundedReceiver
     loop {
         tokio::select! {
             ev = s.next(&gate) => match ev {
-                Ok(Event::Text(t)) => texto.push_str(&t),
+                Ok(Event::Text(t)) => {
+                    texto.push_str(&t);
+                    sessao.legenda_parcial(&texto);
+                }
                 Ok(Event::Tool(v)) => sessao.passo_do_agente(&v),
                 Ok(Event::Permission(req)) => {
                     let da_tela = req.is_mcp_tool_of(super::canal::SERVIDOR);

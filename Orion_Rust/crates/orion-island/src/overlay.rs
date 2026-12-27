@@ -80,6 +80,8 @@ pub struct MarksState {
     pub heard: String,
     pub heard_partial: bool,
     pub phase: String,
+    /// Últimos passos, do mais antigo ao mais novo, já em frase curta ("Clicou · notepad").
+    pub steps: Vec<String>,
 }
 
 /// Estado da sessão ao vivo para a pílula, já conferido.
@@ -100,6 +102,10 @@ pub struct LiveState {
     pub error: Option<String>,
     /// Volume do microfone, 0 a 1: a bolinha cresce com a sua voz.
     pub level: f32,
+    /// Duração da sessão, para o anel do tempo em volta da bolinha.
+    pub total_s: u64,
+    /// Modelo que está respondendo (agente), se houver.
+    pub model: Option<String>,
 }
 
 pub fn parse_live(v: &Value) -> LiveState {
@@ -119,6 +125,8 @@ pub fn parse_live(v: &Value) -> LiveState {
         cloud: (v["saiu_do_pc"].as_bool().unwrap_or(false)).then(|| v["agente"]["nuvem"].as_str().unwrap_or("nuvem").to_string()),
         error: v["erro"].as_str().map(|t| crate::model::ellipsize(t, 140)),
         level: v["nivel"].as_f64().filter(|f| f.is_finite()).unwrap_or(0.0).clamp(0.0, 1.0) as f32,
+        total_s: v["duracao_s"].as_u64().unwrap_or(0),
+        model: v["agente"]["modelo"].as_str().filter(|m| !m.is_empty()).map(|m| crate::model::ellipsize(m, 28)),
     }
 }
 
@@ -156,6 +164,29 @@ pub enum Incoming {
     Marks(Box<MarksState>),
 }
 
+/// Passo da sessão em frase curta: o do Orion pelo verbo e o programa; o do agente pelo resumo dele.
+pub fn passo_curto(p: &Value) -> Option<String> {
+    if let Some(t) = p["texto"].as_str().filter(|t| !t.trim().is_empty()) {
+        return Some(crate::model::ellipsize(t, 48));
+    }
+    let verbo = match p["acao"].as_str()? {
+        "clicar" | "clicar_posicao" => "Clicou",
+        "abrir" => "Abriu",
+        "digitar" => "Digitou",
+        "selecionar" => "Escolheu",
+        "tecla" => "Apertou",
+        "trocar_janela" => "Trocou de janela",
+        "abrir_programa" => "Abriu o programa",
+        "minimizar" => "Minimizou",
+        "maximizar" => "Maximizou",
+        "restaurar" => "Restaurou",
+        "fechar" => "Fechou",
+        outro => outro,
+    };
+    let prog = p["programa"].as_str().unwrap_or("");
+    Some(if prog.is_empty() { verbo.to_string() } else { format!("{verbo} · {}", crate::model::ellipsize(prog, 20)) })
+}
+
 fn parse_mark(m: &Value) -> Mark {
     let n = |x: &Value| x.as_i64().unwrap_or(0).clamp(-100_000, 100_000) as i32;
     Mark {
@@ -188,6 +219,7 @@ pub fn parse_incoming(v: &Value) -> Option<Incoming> {
             heard: v["ouvido"].as_str().map(|t| crate::model::ellipsize(t, 160)).unwrap_or_default(),
             heard_partial: v["parcial"].as_bool().unwrap_or(false),
             phase: v["fase"].as_str().unwrap_or("").to_string(),
+            steps: v["passos"].as_array().map(|a| a.iter().take(3).rev().filter_map(passo_curto).collect()).unwrap_or_default(),
         })),
         _ => return None,
     })
@@ -544,7 +576,7 @@ fn LiveOverlay(launch: Launch) -> Element {
     let preview = launch.preview;
     let mut st = use_signal(move || {
         if preview {
-            LiveState { active: true, phase: "agindo".into(), left_s: 1134, heard: "clica em Salvar".into(), step: Some("Vou clicar em «Salvar»".into()), agent: "pronto".into(), level: 0.5, ..Default::default() }
+            LiveState { active: true, phase: "agindo".into(), left_s: 840, total_s: 1200, heard: "clica em Salvar".into(), step: Some("Vou clicar em «Salvar»".into()), agent: "pronto".into(), level: 0.5, model: Some("gemini-2.5-flash".into()), ..Default::default() }
         } else {
             LiveState::default()
         }
@@ -593,6 +625,9 @@ fn LiveOverlay(launch: Launch) -> Element {
     let left = mmss(s.left_s);
     // a bolinha cresce até 45% com a voz; parada, respira devagar pelo CSS
     let lv = format!("{:.2}", s.level.clamp(0.0, 1.0));
+    // anel do tempo: a fração que ainda falta da sessão
+    let falta = if s.total_s > 0 { (s.left_s as f64 / s.total_s as f64).clamp(0.0, 1.0) } else { 1.0 };
+    let anel = format!("{:.3}", falta);
     let card = s.card.clone();
     let card_id = card.as_ref().map(|c| c.0.clone()).unwrap_or_default();
     let sub = if let Some((_, motivo)) = &s.card {
@@ -609,7 +644,8 @@ fn LiveOverlay(launch: Launch) -> Element {
         div { class: if open { "iorb-wrap open" } else { "iorb-wrap" },
             onmouseenter: move |_| hover.set(true),
             onmouseleave: move |_| if !preview { hover.set(false) },
-            div { class: "iorb", "data-st": "{s.phase}", style: "--lv:{lv}", title: "{label}", onmousedown: move |_| drag.drag(),
+            div { class: "iorb", "data-st": "{s.phase}", style: "--lv:{lv};--t:{anel}", title: "{label}", onmousedown: move |_| drag.drag(),
+                span { class: "iorb-time-ring", "aria-hidden": "true" }
                 span { class: "iorb-halo", "aria-hidden": "true" }
                 span { class: "iorb-core", "aria-hidden": "true" }
             }
@@ -617,6 +653,9 @@ fn LiveOverlay(launch: Launch) -> Element {
                 div { class: "iorb-bar", onmousedown: move |e| e.stop_propagation(),
                     div { class: "iorb-top",
                         span { class: "iorb-st", "{label}" }
+                        if let Some(m) = &s.model {
+                            span { class: "iorb-model", "{m}" }
+                        }
                         if let Some(c) = &s.cloud {
                             span { class: "iorb-tag", title: crate::ui::tr(en, "O texto vai para o agente", "The text goes to the agent"), "{c}" }
                         }
@@ -788,6 +827,7 @@ fn MarksOverlay(launch: Launch) -> Element {
             MarksState {
                 active: true,
                 heard: "me mostra onde salvo esse arquivo".into(),
+                steps: vec!["Trocou de janela · winword".into(), "Leu a janela".into()],
                 marks: vec![
                     Mark { kind: "ensino".into(), rect: Some([120, 40, 96, 30]), points: vec![], text: "Salvar".into() },
                     Mark { kind: "destaque".into(), rect: Some([560, 46, 250, 24]), points: vec![], text: String::new() },
@@ -913,15 +953,22 @@ fn MarksOverlay(launch: Launch) -> Element {
             for (k, style, text) in rotulos.iter() {
                 span { key: "r{k}", class: "imk-txt", style: "{style}", "{text}" }
             }
-            if !ouvido.is_empty() || !principal.is_empty() || pensando {
+            if !ouvido.is_empty() || !principal.is_empty() || pensando || (!estado.steps.is_empty() && estado.phase != "ouvindo") {
                 div { class: "icap",
                     if !ouvido.is_empty() {
                         p { class: if estado.heard_partial { "icap-heard partial" } else { "icap-heard" }, "{ouvido}" }
                     }
                     if !principal.is_empty() {
-                        p { key: "{principal}", class: "icap-main", "{principal}" }
+                        p { class: "icap-main", "{principal}" }
                     } else if pensando {
                         p { class: "icap-main icap-dots", span {} span {} span {} }
+                    }
+                    if !estado.steps.is_empty() {
+                        div { class: "icap-steps",
+                            for (i, passo) in estado.steps.iter().enumerate() {
+                                span { key: "{i}-{passo}", class: if i + 1 == estado.steps.len() { "icap-step new" } else { "icap-step" }, "{passo}" }
+                            }
+                        }
                     }
                 }
             }

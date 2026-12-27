@@ -223,7 +223,7 @@ pub struct Settings {
     pub live_mode_minutes: u32,
     /// Programas que a sessão pode ler e usar, separados por vírgula (nomes do executável).
     pub live_mode_programs: String,
-    /// `claude`, `codex` ou vazio (só comandos por regra).
+    /// `auto` (o mais rápido configurado), `orion` (modelos do Orion), `claude`, `codex` ou vazio (só regras).
     pub live_mode_agent: String,
     /// Modelo do agente; vazio escolhe o mais rápido que ele oferecer.
     pub live_mode_model: String,
@@ -716,7 +716,7 @@ impl Settings {
             live_mode_enabled: e.b("live_mode_enabled", false)?,
             live_mode_minutes: e.num("live_mode_minutes", crate::ao_vivo::DURACAO_PADRAO_MIN, Some(1), Some(crate::ao_vivo::DURACAO_MAX_MIN))?,
             live_mode_programs: e.s("live_mode_programs", crate::ao_vivo::permissoes::PROGRAMAS_PADRAO),
-            live_mode_agent: e.s("live_mode_agent", "claude"),
+            live_mode_agent: e.s("live_mode_agent", "auto"),
             live_mode_model: e.s("live_mode_model", ""),
             live_mode_voice: e.b("live_mode_voice", true)?,
             live_mode_speak: e.b("live_mode_speak", true)?,
@@ -850,8 +850,8 @@ impl Settings {
         self.briefing_weather = false;
         self.voice_speak = false;
         self.voice_live_enabled = false;
-        // F28: o agente do modo ao vivo sai para a Anthropic ou a OpenAI; offline ficam só os comandos por regra
-        self.live_mode_agent.clear();
+        // F28: offline, o agente do modo ao vivo fica nos modelos do Orion, e o gateway só chega aos locais
+        self.live_mode_agent = "orion".into();
         self.transcribe_groq_fallback = false;
         self.transcribe_provider.clear();
         self.embed_provider.clear();

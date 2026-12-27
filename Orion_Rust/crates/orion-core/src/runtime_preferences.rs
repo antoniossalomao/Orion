@@ -111,7 +111,7 @@ impl RuntimePreferences {
                 );
             }
         }
-        anyhow::ensure!(["", "claude", "codex"].contains(&self.live_mode_agent.as_str()), "live_mode_agent: use claude, codex ou vazio");
+        anyhow::ensure!(["", "auto", "orion", "claude", "codex"].contains(&self.live_mode_agent.as_str()), "live_mode_agent: use auto, orion, claude, codex ou vazio");
         for (value, min, max, name) in [
             (self.wake_threshold, 0.0001, 0.9999, "wake_threshold"),
             (self.wake_max_s, 3.0, 60.0, "wake_max_s"),

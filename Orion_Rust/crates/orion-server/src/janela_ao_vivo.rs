@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 /// Minutos da escolha "Duração da sessão", na ordem da tela.
 pub const MINUTOS: [u32; 4] = [10, 20, 30, 60];
 /// Agente da escolha "Agente", na ordem da tela.
-pub const AGENTES: [&str; 3] = ["claude", "codex", ""];
+pub const AGENTES: [&str; 5] = ["auto", "orion", "claude", "codex", ""];
 
 /// A chave é desta página?
 pub fn eh_dela(key: &str) -> bool {
@@ -26,7 +26,7 @@ pub fn patch(key: &str, value: &Value) -> Result<Value, String> {
         "live.exclusions" => json!({"live_mode_exclusions": on}),
         "live.agentfull" => json!({"live_mode_agent_full": on}),
         "live.min" => json!({"live_mode_minutes": MINUTOS.get(pick).copied().unwrap_or(20)}),
-        "live.agent" => json!({"live_mode_agent": AGENTES.get(pick).copied().unwrap_or("claude")}),
+        "live.agent" => json!({"live_mode_agent": AGENTES.get(pick).copied().unwrap_or("auto")}),
         "live.model" => {
             if texto.chars().count() > 120 || !texto.chars().all(|c| c.is_ascii_alphanumeric() || "-._/:[]".contains(c)) {
                 return Err("modelo inválido: use o id que o agente mostra (ex.: claude-haiku-4-5)".into());
@@ -56,7 +56,7 @@ pub fn valores(saved: &Value, v: &mut serde_json::Map<String, Value>) {
     v.insert("live.agentfull".into(), b("live_mode_agent_full", true));
     let min = saved["live_mode_minutes"].as_u64().unwrap_or(20) as u32;
     v.insert("live.min".into(), json!(MINUTOS.iter().position(|m| *m == min).unwrap_or(1)));
-    let agente = saved["live_mode_agent"].as_str().unwrap_or("claude");
+    let agente = saved["live_mode_agent"].as_str().unwrap_or("auto");
     v.insert("live.agent".into(), json!(AGENTES.iter().position(|a| *a == agente).unwrap_or(0)));
     v.insert("live.model".into(), json!(saved["live_mode_model"].as_str().unwrap_or("")));
     v.insert("live.apps".into(), json!(saved["live_mode_programs"].as_str().unwrap_or(orion_core::ao_vivo::permissoes::PROGRAMAS_PADRAO)));
@@ -95,13 +95,14 @@ mod tests {
     #[test]
     fn escolhas_da_tela_viram_preferencias() {
         assert_eq!(patch("live.min", &json!(3)).unwrap(), json!({"live_mode_minutes": 60}));
-        assert_eq!(patch("live.agent", &json!(2)).unwrap(), json!({"live_mode_agent": ""}));
+        assert_eq!(patch("live.agent", &json!(4)).unwrap(), json!({"live_mode_agent": ""}));
+        assert_eq!(patch("live.agent", &json!(0)).unwrap(), json!({"live_mode_agent": "auto"}));
         assert_eq!(patch("live.apps", &json!("Notepad.exe; excel")).unwrap(), json!({"live_mode_programs": "excel, notepad"}));
         assert!(patch("live.apps", &json!("C:\\x\\y.exe")).is_err());
         assert!(patch("live.model", &json!("rm -rf")).is_err());
         let mut v = serde_json::Map::new();
         valores(&json!({"live_mode_minutes": 30, "live_mode_agent": "codex"}), &mut v);
-        assert_eq!((v["live.min"].clone(), v["live.agent"].clone(), v["live.on"].clone()), (json!(2), json!(1), json!(false)));
+        assert_eq!((v["live.min"].clone(), v["live.agent"].clone(), v["live.on"].clone()), (json!(2), json!(3), json!(false)));
     }
 
     #[test]
