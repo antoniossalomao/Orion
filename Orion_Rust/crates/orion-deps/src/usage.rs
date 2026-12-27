@@ -4,8 +4,10 @@
 //!
 //! É busca de texto, sem compilar. Conta como chamada `Tipo::funcao` e `x.funcao(` quando `x` foi declarado
 //! com o tipo no mesmo arquivo; `.funcao(` em outro receptor, num arquivo que usa o tipo, fica como
-//! "possível" (nome comum como `clear` existe em `Vec` também). Pode não ver chamada por reexportação ou
-//! macro, por isso "não achei" só baixa a prioridade e diz que é verificação de texto; nunca esconde o aviso.
+//! "possível" (nome comum como `clear` existe em `Vec` também). Receptor que o arquivo só declara com outro
+//! tipo (`let mut input = Vec::with_capacity(n)`, `let v: Vec<f32> = ..`, `vec![..]`) não conta nem como
+//! possível. Pode não ver chamada por reexportação ou macro, por isso "não achei" só baixa a prioridade e diz
+//! que é verificação de texto; nunca esconde o aviso.
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -148,6 +150,33 @@ fn non_test_lines(text: &str) -> Vec<bool> {
     live
 }
 
+/// Coleções da biblioteca padrão com métodos de nome comum (`clear`, `extend_from_slice`, `truncate`).
+/// Só elas contam como "outro tipo": um tipo do próprio crate pode chegar ao tipo do aviso por `Deref`.
+const STD_TYPES: &str = r"(?:Vec|VecDeque|String|HashMap|HashSet|BTreeMap|BTreeSet|BinaryHeap)";
+
+/// Variáveis que o arquivo só cria como coleção da biblioteca padrão, numa ligação `let` com o tipo escrito
+/// ou com o construtor à vista (`let mut input = Vec::with_capacity(n)`, `let v: Vec<f32> = ..`,
+/// `let b = vec![..]`). Quem aparece também em `typed_receivers` fica de fora: na dúvida, a chamada conta.
+fn other_receivers(text: &str, owner: &str, typed: &[String]) -> Vec<String> {
+    let owner_word = Regex::new(&format!(r"\b{}\b", regex::escape(owner))).expect("regex fixa");
+    let bind = Regex::new(r"\blet\s+(?:mut\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*(?::\s*([^=;]+?))?\s*=\s*([^;]*)").expect("regex fixa");
+    let ann_std = Regex::new(&format!(r"^\s*(?:(?:std|alloc)\s*::\s*(?:[a-z_]+\s*::\s*)*)?{STD_TYPES}\s*(?:<|$)")).expect("regex fixa");
+    let ctor_std = Regex::new(&format!(r"^\s*(?:vec\s*!|(?:(?:std|alloc)\s*::\s*(?:[a-z_]+\s*::\s*)*)?{STD_TYPES}\s*(?:::\s*<[^>]*>\s*)?::\s*(?:new|with_capacity|from|default)\b)")).expect("regex fixa");
+    let mut names: Vec<String> = vec![];
+    for c in bind.captures_iter(text) {
+        let n = c[1].to_string();
+        let other = match c.get(2) {
+            Some(ann) => ann_std.is_match(ann.as_str()) && !owner_word.is_match(ann.as_str()),
+            None => ctor_std.is_match(&c[3]) && !owner_word.is_match(&c[3]),
+        };
+        if other && n != "self" && !typed.contains(&n) && !names.contains(&n) {
+            names.push(n);
+        }
+    }
+    names
+}
+
+
 /// Procura as funções nos crates dados (`(nome, pasta)`); para cada um, `src/` e o que mais houver de `.rs`
 /// fora de `tests/`, `benches/` e `examples/` (que não entram no executável).
 pub fn search(functions: &[String], crates: &[(String, Option<PathBuf>)]) -> Usage {
@@ -187,13 +216,27 @@ pub fn search(functions: &[String], crates: &[(String, Option<PathBuf>)]) -> Usa
                 let typed_call = (!typed.is_empty())
                     .then(|| Regex::new(&format!(r"\b(?:{})\s*\.\s*{}\s*(::\s*<[^>]*>\s*)?\(", typed.iter().map(|t| regex::escape(t)).collect::<Vec<_>>().join("|"), regex::escape(&p.name))).ok())
                     .flatten();
+                let others = if owner_here { other_receivers(&text, &p.owner, &typed) } else { vec![] };
+                let receiver = Regex::new(&format!(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\.\s*{}\s*(::\s*<[^>]*>\s*)?\(", regex::escape(&p.name))).ok();
+                // `.f(` só em receptores que o arquivo declara com outro tipo: não é o método do aviso
+                let only_others = |code: &str| {
+                    let Some(re) = receiver.as_ref() else { return false };
+                    let mut any = false;
+                    for c in re.captures_iter(code) {
+                        if !others.iter().any(|o| o == &c[1]) {
+                            return false;
+                        }
+                        any = true;
+                    }
+                    any && p.method.as_ref().is_some_and(|m| m.find_iter(code).count() == re.find_iter(code).count())
+                };
                 for (n, line) in text.lines().enumerate() {
                     if !live[n] {
                         continue;
                     }
                     let code = line.split("//").next().unwrap_or("");
                     let sure = p.qualified.is_match(code) || typed_call.as_ref().is_some_and(|r| r.is_match(code));
-                    let maybe = !sure && owner_here && p.method.as_ref().is_some_and(|m| m.is_match(code));
+                    let maybe = !sure && owner_here && p.method.as_ref().is_some_and(|m| m.is_match(code)) && !only_others(code);
                     let hit = || Hit { krate: name.clone(), file: rel.to_string_lossy().replace('\\', "/"), line: n + 1, function: p.function.clone() };
                     if sure && hits.len() < 8 {
                         hits.push(hit());
@@ -253,6 +296,10 @@ mod tests {
         std::fs::write(d.path().join("src/lib.rs"), code).unwrap();
         let alvo = ["circular_buffer::CircularBuffer::extend_from_slice".to_string()];
         let crates = [("oww".to_string(), Some(d.path().to_path_buf()))];
+        // `input` é um Vec criado à vista: não conta nem como possível
+        assert_eq!(search(&alvo, &crates), Usage::NotFound { crates: vec!["oww".into()] });
+        // receptor sem tipo conhecido no arquivo continua possível
+        std::fs::write(d.path().join("src/lib.rs"), format!("{code}fn k(b: &mut Buf) {{ b.extend_from_slice(&[1.0]); }}\n")).unwrap();
         assert!(matches!(search(&alvo, &crates), Usage::Possible { .. }));
         std::fs::write(d.path().join("src/lib.rs"), format!("{code}fn g(s: &mut S) {{ s.feature_buffer.extend_from_slice(&[1.0]); }}\nfn h() {{ let mut ring = CircularBuffer::<4, u8>::boxed(); ring.clear(); }}\n")).unwrap();
         let Usage::Found { hits } = search(&alvo, &crates) else { panic!() };

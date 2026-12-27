@@ -101,6 +101,7 @@ Mudanças do Orion por versão. Datas no formato AAAA-MM-DD. A versão vem de `O
 
 ### Corrigido
 
+- **Dependências (F26.04):** a busca da função afetada não confunde mais o método de um `Vec` ou de outra coleção da biblioteca padrão com o do pacote do aviso. Em Configurações › Sistema › Dependências, o aviso do circular-buffer (via palavra de ativação) aparece como "chamada não achada", com prioridade menor, em vez de "possível".
 - **`enviar_teclas` digita na janela certa:** as teclas só saem se a janela pedida veio mesmo para a frente (antes podiam cair em outra), o texto não ganha mais espaço entre as letras no PowerShell do Windows, e o Orion não manda teclas para si mesmo nem aceita atalho que troca de janela
 - **Listar as janelas abertas** pelo chat voltou a funcionar (pedia um título que não fazia falta)
 - **Sincronia entre PCs (F22.01):** com dois PCs buscando um do outro, os fatos se renovavam e eram reenviados a cada rodada; agora assentam. Um fato que você esqueceu num PC não volta mais do outro.
