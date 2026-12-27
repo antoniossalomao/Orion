@@ -8,7 +8,7 @@
 //! - as legendas mostram as falas da legenda ao vivo dos últimos segundos, com a legenda ligada
 //!   (`subtitles`, opt-in) e "Na tela" (`subtitle_overlay`). Somem com a barra de voz na tela.
 //!
-//! - o modo ao vivo (F28.10): a bolinha no topo enquanto a sessão está aberta e a camada das marcas (círculo, seta e
+//! - o modo ao vivo (F28.10): com a ilha aberta, o estado vai para ela (F28.14); sem ilha, a bolinha no topo enquanto a sessão está aberta e a camada das marcas (círculo, seta e
 //!   legenda) sobre a tela; a pílula devolve Pausar, Continuar, Encerrar, Aprovar e Negar, que viram as rotas
 //!   `/ao-vivo/*` e `/approvals/:id/decide` (aprovar é só por botão, num canal do próprio Orion).
 //!
@@ -125,7 +125,7 @@ fn id_valido(id: &str) -> bool {
 }
 
 /// Pedidos da pílula do modo ao vivo. Aprovar e negar vão pela mesma rota dos cartões, pelo canal `ao_vivo`.
-async fn pedido_da_pilula(janela: &Janela, v: &Value) {
+pub(crate) async fn pedido_da_pilula(janela: &Janela, v: &Value) {
     let r = match v["op"].as_str().unwrap_or("") {
         "pausar" => janela.api.post("/ao-vivo/pausar", json!({})).await,
         "retomar" => janela.api.post("/ao-vivo/retomar", json!({})).await,
@@ -276,7 +276,26 @@ pub fn abrir(rt: tokio::runtime::Handle, janela: Arc<Janela>, english: bool) -> 
                 estado_vivo = Value::Null;
             }
             let ao_vivo = estado_vivo["ativa"] == true;
-            if ao_vivo && vivo.is_none() {
+            // F28.14: com a ilha aberta, a sessão aparece nela e a bolinha avulsa não abre
+            let na_ilha = crate::ilha::ativa();
+            if na_ilha {
+                vivo = None;
+                let mut e = estado_vivo.clone();
+                if !e.is_object() {
+                    e = json!({"ativa": false});
+                }
+                if let Some(o) = e.as_object_mut() {
+                    o.remove("marcas");
+                    o.remove("tempos");
+                    o.remove("tempos_medianos");
+                    o.remove("config");
+                }
+                if e != enviado_vivo {
+                    crate::ilha::ao_vivo(&e);
+                    enviado_vivo = e;
+                }
+            }
+            if ao_vivo && !na_ilha && vivo.is_none() {
                 let (janela, rt) = (janela.clone(), rt2.clone());
                 vivo = Filho::abrir("ao_vivo", english, move |v| {
                     let (janela, v) = (janela.clone(), v.clone());

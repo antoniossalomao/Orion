@@ -74,6 +74,12 @@ pub enum DeskAct {
     Stop,
     /// Toque na ilha do Face ID: começa (pílula) ou cancela (lendo) a leitura na janela principal.
     Face,
+    /// F28: mouse entrou (`true`) ou saiu da ilha no modo ao vivo.
+    LiveHover(bool),
+    /// F28: `pausar`, `retomar` ou `encerrar` a sessão.
+    LiveCmd(&'static str),
+    /// F28: aprovar (`true`) ou negar o cartão com este id (só por botão, nunca por voz).
+    LiveDecide(bool, String),
 }
 
 #[derive(Clone, PartialEq)]
@@ -87,6 +93,8 @@ pub struct DeskData {
     pub en: bool,
     /// Luz da câmera (F18.06): ponto vermelho no canto da ilha enquanto a webcam está ligada.
     pub camera: CameraLight,
+    /// F28: sessão do modo ao vivo (`Mode::Live` e `Mode::LiveOpen`).
+    pub live: Option<crate::overlay::LiveState>,
 }
 
 /// Id do campo de texto do painel (o principal pede foco nele ao chamar).
@@ -101,7 +109,7 @@ pub fn focus_composer() {
 /// O corpo cresce por transição de CSS; os ombros côncavos fundem a ilha à borda da tela.
 #[component]
 pub fn DeskIsland(data: DeskData, on_act: EventHandler<DeskAct>) -> Element {
-    let DeskData { mode, state, face, shortcut, en, camera } = data;
+    let DeskData { mode, state, face, shortcut, en, camera, live } = data;
     let (w, h) = mode.size();
     let radius = mode.bottom_radius();
     let mut draft = use_signal(String::new);
@@ -147,13 +155,14 @@ pub fn DeskIsland(data: DeskData, on_act: EventHandler<DeskAct>) -> Element {
                 }
             }
         }
+        Mode::Live | Mode::LiveOpen => rsx! { LiveIsland { s: live.unwrap_or_default(), open: mode == Mode::LiveOpen, en, on_act } },
         Mode::Compact => rsx! {
             button { class: "isl-hit isl-row", onclick: move |_| on_act.call(DeskAct::Wake), Belt {} span { class: "isl-grow" } Bars { active } }
         },
         Mode::Desktop => rsx! {
             button { class: "isl-hit isl-row isl-gap", onclick: move |_| on_act.call(DeskAct::Wake),
                 Belt {}
-                span { class: "isl-who", b { "Orion" } small { "{status}" } }
+                span { class: "isl-who", b { "Orion" } small { class: if active { "on" } else if streaming { "think" } else { "" }, i { class: "isl-dot" } "{status}" } }
                 span { class: "isl-grow" }
                 kbd { class: "isl-kbd", "{shortcut}" }
                 Bars { active }
@@ -183,7 +192,8 @@ pub fn DeskIsland(data: DeskData, on_act: EventHandler<DeskAct>) -> Element {
                     }
                     div { class: "isl-pv",
                         if let Some(n) = &state.notice { span { class: "warn", "{n}" } }
-                        else if let Some(a) = &answer { span { class: "ans", "{a}" } }
+                        else if let Some(a) = &answer { span { class: "ans", key: "{a}", "{a}" } }
+                        else if streaming { span { class: "isl-think", i {} i {} i {} } }
                         else { span { class: "dim", {tr(en, "Uma pergunta, uma ideia ou o próximo passo.", "A question, an idea or the next step.")} } }
                     }
                     div { class: "isl-ctl",
@@ -216,6 +226,117 @@ pub fn DeskIsland(data: DeskData, on_act: EventHandler<DeskAct>) -> Element {
             // F18.06: a luz fica fora do botão para nunca virar alvo de clique; só avisa
             if let Some(luz) = camera.label(en) {
                 i { class: if camera.video { "isl-luz" } else { "isl-luz foto" }, role: "status", aria_label: luz, title: luz }
+            }
+        }
+    }
+}
+
+/// Fase curta para a ilha (cabe na pílula; "Esperando o seu cartão" vira "Precisa de você").
+fn fase_curta(phase: &str, en: bool) -> &'static str {
+    match phase {
+        "esperando" => tr(en, "Precisa de você", "Needs you"),
+        p => crate::overlay::live_label(p, en),
+    }
+}
+
+/// Tempo que falta, em palavras: "18 min" ou, no último minuto, "45 s".
+pub fn tempo_restante(left_s: u64) -> String {
+    if left_s >= 60 {
+        format!("{} min", left_s.div_ceil(60))
+    } else {
+        format!("{left_s} s")
+    }
+}
+
+/// F28: o modo ao vivo dentro da ilha. Recolhida é uma pílula com a bolinha (fase, voz e anel do tempo),
+/// o que está acontecendo e o tempo; aberta mostra o modelo, o que você disse, os últimos passos e os
+/// botões Pausar ou Continuar e Encerrar, ou Aprovar e Negar quando há cartão. O mouse em cima abre.
+#[component]
+fn LiveIsland(s: crate::overlay::LiveState, open: bool, en: bool, on_act: EventHandler<DeskAct>) -> Element {
+    let paused = s.phase == "pausado";
+    let label = fase_curta(&s.phase, en);
+    let left = tempo_restante(s.left_s);
+    let lv = format!("{:.2}", s.level.clamp(0.0, 1.0));
+    // a frase principal, do mais urgente ao mais calmo
+    let linha = if let Some((_, motivo)) = &s.card {
+        motivo.clone()
+    } else if paused {
+        s.paused_reason.clone().map(|r| format!("{} {r}.", tr(en, "Pausei porque", "Paused because"))).unwrap_or_else(|| tr(en, "Você tem o controle.", "You're in control.").to_string())
+    } else if let Some(e) = &s.error {
+        e.clone()
+    } else if !s.answer.is_empty() && matches!(s.phase.as_str(), "falando" | "ouvindo") {
+        s.answer.clone()
+    } else if !s.heard.is_empty() {
+        s.heard.clone()
+    } else {
+        tr(en, "Pode falar.", "Go ahead.").to_string()
+    };
+    // recolhida: agindo, o passo mais novo; pausado, só o motivo; o resto, a frase (o CSS corta no fim da linha)
+    let curta = match (s.steps.first(), &s.paused_reason) {
+        (Some(p), _) if s.phase == "agindo" && s.card.is_none() => p.clone(),
+        (_, Some(r)) if paused && s.card.is_none() => r.clone(),
+        _ => linha.clone(),
+    };
+    let voce = s.card.is_none() && !paused && s.error.is_none() && !s.heard.is_empty() && linha == s.heard;
+    let card = s.card.clone();
+    let tone = if s.card.is_some() { " card" } else if s.error.is_some() { " err" } else { "" };
+    let estado = if open { "open" } else { "" };
+    rsx! {
+        div { class: "isl-live {estado}{tone}", "data-st": "{s.phase}",
+            onmouseenter: move |_| on_act.call(DeskAct::LiveHover(true)),
+            onmouseleave: move |_| on_act.call(DeskAct::LiveHover(false)),
+            div { class: "isl-lrow",
+                // a esfera de pontinhos da página Início (assets/esfera.js): cor, giro e onda pela fase e pela voz
+                canvas { class: "isl-esfera isl-lorb", "data-st": "{s.phase}", "data-lv": "{lv}", aria_hidden: "true" }
+                div { class: "isl-lhead",
+                    span { class: "isl-lst", key: "{label}", "{label}" }
+                    if open {
+                        if let Some(m) = &s.model { span { class: "isl-lmodel", "{m}" } }
+                        if let Some(c) = &s.cloud { span { class: "isl-lmodel", title: tr(en, "O texto vai para o agente", "The text goes to the agent"), "· {c}" } }
+                    } else {
+                        span { class: "isl-lcap", key: "{curta}", "{curta}" }
+                    }
+                }
+                span { class: "isl-ltime", title: tr(en, "Tempo que falta", "Time left"), "{left}" }
+            }
+            if open {
+                div { class: "isl-lbody",
+                    p { class: "isl-lsub", key: "{linha}",
+                        if voce { span { class: "isl-lyou", {tr(en, "Você", "You")} } }
+                        "{linha}"
+                    }
+                    if card.is_some() {
+                        p { class: "isl-lhint", {tr(en, "Só faço isso com o seu Aprovar.", "I'll only do this if you approve.")} }
+                    }
+                    if card.is_none() && !s.steps.is_empty() {
+                        ul { class: "isl-lsteps",
+                            for (i, p) in s.steps.iter().take(2).enumerate() {
+                                li { key: "{p}", class: if i == 0 { "new" } else { "" }, Ico { name: "check" } span { "{p}" } }
+                            }
+                        }
+                    }
+                }
+                div { class: "isl-lfoot",
+                    if let Some((id, _)) = card {
+                        {
+                            let id2 = id.clone();
+                            rsx! {
+                                button { class: "isl-lb danger", onclick: move |_| on_act.call(DeskAct::LiveCmd("encerrar")), {tr(en, "Encerrar", "End")} }
+                                span { class: "isl-grow" }
+                                button { class: "isl-lb", onclick: move |_| on_act.call(DeskAct::LiveDecide(false, id2.clone())), {tr(en, "Negar", "Deny")} }
+                                button { class: "isl-lb ok", onclick: move |_| on_act.call(DeskAct::LiveDecide(true, id.clone())), {tr(en, "Aprovar", "Approve")} }
+                            }
+                        }
+                    } else {
+                        span { class: "isl-grow" }
+                        button { class: "isl-lb danger", onclick: move |_| on_act.call(DeskAct::LiveCmd("encerrar")), {tr(en, "Encerrar", "End")} }
+                        if paused {
+                            button { class: "isl-lb ok", onclick: move |_| on_act.call(DeskAct::LiveCmd("retomar")), {tr(en, "Continuar", "Resume")} }
+                        } else {
+                            button { class: "isl-lb", onclick: move |_| on_act.call(DeskAct::LiveCmd("pausar")), {tr(en, "Pausar", "Pause")} }
+                        }
+                    }
+                }
             }
         }
     }
