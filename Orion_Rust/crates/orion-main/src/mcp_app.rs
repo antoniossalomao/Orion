@@ -7,6 +7,11 @@
 //! - rascunho (`ui/message`): o texto entra no campo de mensagem e nunca é enviado sozinho;
 //! - link (`ui/open-link`): o endereço inteiro aparece com o botão Abrir; sem clique, nada abre.
 //!
+//! Quando a interface chama uma ferramenta de escrita, o cartão aparece entre o cabeçalho do Orion e a
+//! moldura (a altura da interface não move os botões), com os argumentos inteiros, e só o seu clique em
+//! Aprovar roda a ferramenta, uma vez (REGRAS.md: interface de MCP App roda isolada, sem rede, e só
+//! escreve com o seu cartão).
+//!
 //! Tela cheia e janela separada também só abrem com o seu clique, e o cabeçalho do Orion com o nome do
 //! servidor fica sempre à vista: a interface não consegue se passar pelo Orion. A janela separada usa a
 //! mesma moldura e a mesma ponte, e fecha junto com a principal.
@@ -84,6 +89,43 @@ pub fn resposta(id: &Value, r: &Result<Value, String>) -> Value {
 pub fn juntar_rascunho(atual: &str, texto: &str) -> String {
     let atual = atual.trim_end();
     if atual.is_empty() { texto.to_string() } else { format!("{atual}\n\n{texto}") }
+}
+
+/// Tempo com o Aprovar desligado depois que o cartão aparece: um clique que ia para a interface não aprova.
+const ESPERA_DO_CARTAO: std::time::Duration = std::time::Duration::from_millis(800);
+
+/// Escrita que a interface pediu e que espera a sua decisão. `rpc` é o id a responder na moldura.
+#[derive(Clone, PartialEq)]
+struct Escrita {
+    rpc: Value,
+    id: String,
+    ferramenta: String,
+    motivo: String,
+    args: String,
+}
+
+/// O pedido de escrita que veio em `acao`; `None` se a resposta não é um.
+fn escrita(rpc: &Value, acao: &Value) -> Option<Escrita> {
+    if acao["tipo"] != "aprovacao" {
+        return None;
+    }
+    let t = |k: &str| acao[k].as_str().unwrap_or("").to_string();
+    let args = serde_json::to_string_pretty(&acao["args"]).unwrap_or_default();
+    Some(Escrita { rpc: rpc.clone(), id: t("id"), ferramenta: t("ferramenta"), motivo: t("motivo"), args: as_claras(&args) })
+}
+
+/// Troca caracteres invisíveis e de direção por `\u{…}`: eles fariam o cartão mostrar outra coisa.
+fn as_claras(texto: &str) -> String {
+    let mut s = String::with_capacity(texto.len());
+    for c in texto.chars() {
+        let invisivel = matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}');
+        if invisivel || (c.is_control() && c != '\n') {
+            s.extend(c.escape_unicode());
+        } else {
+            s.push(c);
+        }
+    }
+    s
 }
 
 /// Para onde vai o rascunho: o campo de mensagem ou, na janela separada, a conversa que a abriu.
@@ -221,6 +263,19 @@ fn Painel(link: Signal<Link>, en: bool, id: String, rascunho: Rascunho, separada
     let mut cheia = use_signal(|| false);
     let mut pede_cheia = use_signal(|| false);
     let eval = use_signal(|| None::<document::Eval>);
+    let mut pedido = use_signal(|| None::<Escrita>);
+    let id_decisao = id.clone();
+    let decidir = use_callback(move |aprovado: bool| {
+        let Some(e) = pedido.write().take() else { return };
+        let id = id_decisao.clone();
+        spawn(async move {
+            let cliente = link.peek().clone();
+            let r = cliente.call("mcp_app_decidir", json!({"id": id, "aprovacao": e.id, "ferramenta": e.ferramenta, "aprovado": aprovado})).await;
+            if let Some(ev) = *eval.peek() {
+                let _ = ev.send(resposta(&e.rpc, &r));
+            }
+        });
+    });
     let frame = format!("mcpapp-{id}");
     let painel = format!("mcpapp-p-{id}");
     let frame_ponte = frame.clone();
@@ -244,7 +299,7 @@ fn Painel(link: Signal<Link>, en: bool, id: String, rascunho: Rascunho, separada
             return;
         }
         ligada.set(true);
-        let p = Ponte { link, en, rascunho: rascunho.clone(), link_pedido, aviso, cheia, pede_cheia, trocar, eval, separada };
+        let p = Ponte { link, en, rascunho: rascunho.clone(), link_pedido, aviso, cheia, pede_cheia, trocar, eval, pedido, separada };
         spawn(ponte(p, frame_ponte.clone(), id_ponte.clone(), v));
     });
     let estado = dados.read().as_ref().cloned();
@@ -282,6 +337,9 @@ fn Painel(link: Signal<Link>, en: bool, id: String, rascunho: Rascunho, separada
                             }
                         }
                     }
+                    if let Some(e) = pedido.read().clone() {
+                        CartaoEscrita { key: "{e.id}", en, servidor: servidor.clone(), escrita: e, on_decidir: decidir }
+                    }
                     iframe { id: "{frame}", class: "mcpapp-f", "sandbox": "allow-scripts", referrerpolicy: "no-referrer", title: "{titulo}", style: "height: {altura}px" }
                     if negados > 0 {
                         div { class: "mcpapp-nota",
@@ -318,6 +376,26 @@ fn Painel(link: Signal<Link>, en: bool, id: String, rascunho: Rascunho, separada
     }
 }
 
+#[component]
+fn CartaoEscrita(en: bool, servidor: String, escrita: Escrita, on_decidir: Callback<bool>) -> Element {
+    let mut pronto = use_signal(|| false);
+    use_future(move || async move {
+        tokio::time::sleep(ESPERA_DO_CARTAO).await;
+        pronto.set(true);
+    });
+    let titulo = if en { format!("The {servidor} interface wants to run {}", escrita.ferramenta) } else { format!("A interface de {servidor} quer rodar {}", escrita.ferramenta) };
+    rsx! {
+        div { class: "appr mcpapp-escrita", role: "alertdialog", aria_label: "{titulo}",
+            div { class: "at", b { "{titulo}" } small { {tr(en, "Pode alterar dados. Vale só para esta chamada.", "It can change data. Valid for this call only.")} } if !escrita.motivo.is_empty() { small { "{escrita.motivo}" } } }
+            div { class: "ab",
+                button { class: "btn quiet", onclick: move |_| on_decidir.call(false), {tr(en, "Negar", "Deny")} }
+                button { class: "btn primary sm", disabled: !*pronto.read(), onclick: move |_| if *pronto.peek() { on_decidir.call(true) }, {tr(en, "Aprovar", "Approve")} }
+            }
+            pre { class: "mcpapp-args", tabindex: "0", "{escrita.args}" }
+        }
+    }
+}
+
 /// O estado do painel que a ponte lê e muda.
 struct Ponte {
     link: Signal<Link>,
@@ -329,6 +407,7 @@ struct Ponte {
     pede_cheia: Signal<bool>,
     trocar: Callback<bool>,
     eval: Signal<Option<document::Eval>>,
+    pedido: Signal<Option<Escrita>>,
     separada: bool,
 }
 
@@ -343,6 +422,11 @@ async fn ponte(mut p: Ponte, frame: String, id: String, v: Value) {
         let cheia = p.separada || *p.cheia.peek();
         let link = p.link.peek().clone();
         let r = link.call("mcp_app_rpc", json!({"id": id, "method": m["method"], "params": m["params"], "en": p.en, "cheia": cheia})).await;
+        // escrita: a moldura só recebe a resposta depois da sua decisão
+        if let Some(e) = r.as_ref().ok().and_then(|v| escrita(&m["id"], &v["acao"])) {
+            p.pedido.set(Some(e));
+            continue;
+        }
         if ev.send(resposta(&m["id"], &r)).is_err() {
             break;
         }
@@ -398,6 +482,17 @@ mod tests {
         assert_eq!(rx.try_recv().unwrap(), "resuma");
         drop(rx);
         assert!(!r.entregar("resuma"), "conversa fechada: avisa em vez de perder");
+    }
+
+    #[test]
+    fn escrita_espera_a_decisao_e_mostra_os_argumentos_as_claras() {
+        let acao = json!({"tipo": "aprovacao", "id": "a1", "ferramenta": "salvar", "motivo": "", "args": {"titulo": "nota\u{202e}gpj", "n": 2}});
+        let e = escrita(&json!(7), &acao).unwrap();
+        assert_eq!((e.rpc, e.id.as_str(), e.ferramenta.as_str()), (json!(7), "a1", "salvar"));
+        assert!(e.args.contains("nota\\u{202e}gpj") && e.args.contains("\"n\": 2"), "{}", e.args);
+        assert!(escrita(&json!(7), &json!({"tipo": "link", "url": "https://a"})).is_none());
+        assert!(escrita(&json!(7), &Value::Null).is_none());
+        assert_eq!(as_claras("Reunião às 10h\n🙂"), "Reunião às 10h\n🙂");
     }
 
     #[test]

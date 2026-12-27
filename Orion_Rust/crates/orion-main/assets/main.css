@@ -228,7 +228,9 @@ img.av { object-fit: cover; padding: 0; }
 .mcpapp-w { display: flex; flex-direction: column; height: 100vh; }
 .mcpapp.separada { flex: 1; min-height: 0; margin: 0; border: 0; border-radius: 0; background: transparent; display: flex; flex-direction: column; animation: none; outline: none; }
 .mcpapp-nota { padding: 8px 12px; font-size: 11px; color: var(--mute); border-top: 1px solid rgba(255,255,255,.06); }
-.mcpapp-link { margin: 0; border-radius: 0; border-width: 1px 0 0; }
+.appr.mcpapp-escrita { flex: none; flex-wrap: wrap; margin: 0; border-radius: 0; border-width: 0 0 1px; box-shadow: none; } .mcpapp-escrita .at { flex: 1; } .mcpapp-escrita .at b, .mcpapp-escrita .at small { white-space: normal; overflow-wrap: anywhere; } .mcpapp-escrita .at small { font-family: var(--font); font-size: 11px; }
+.mcpapp-args { flex-basis: 100%; min-width: 0; max-height: 220px; margin: 0; padding: 8px 10px; overflow: auto; border: 1px solid rgba(255,255,255,.07); border-radius: 8px; background: rgba(0,0,0,.25); font: 400 11.5px/1.5 var(--mono); color: var(--ink2); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.appr.mcpapp-link { margin: 0; border-radius: 0; border-width: 1px 0 0; }
 .mcpapp-url { white-space: normal; word-break: break-all; color: var(--ink2); }
 
 /* ---- aprovação: cartão com leve tom do acento; Aprovar é o botão principal ---- */

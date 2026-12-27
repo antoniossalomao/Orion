@@ -8,10 +8,14 @@
 //! sai com a conversa.
 //!
 //! A interface roda isolada e sem rede, e o que ela pede passa por [`orion_mcp::apps::interpretar`]
-//! e pela política (REGRAS.md: conteúdo externo é dado, não instrução).
+//! e pela política (REGRAS.md: conteúdo externo é dado, não instrução). Leitura roda direto; escrita só
+//! depois de um cartão no painel da interface, a cada vez ([`avaliar`] e [`decidir`]; REGRAS.md:
+//! interface de MCP App roda isolada, sem rede, e só escreve com o seu cartão).
 
 use orion_mcp::apps::{documento_seguro, extrair_html, resultado_para_app, UiFerramenta, ALTURA_MAX, ALTURA_MIN, ALTURA_PADRAO};
 use orion_mcp::{CallResult, McpClient};
+use orion_policy::approvals::{Approval, Status, SESSAO_DE_INTERFACE};
+use orion_policy::{Action, Context, PolicyEngine, Risk, ToolCall};
 use parking_lot::Mutex;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -203,9 +207,167 @@ pub fn da_chamada(resultado: &str, exposta: &str) -> Option<String> {
     id_no_resultado(resultado).filter(|id| APPS.obter(id).is_some_and(|i| i.exposta == exposta))
 }
 
+/// O que fazer com uma chamada pedida pela interface.
+#[derive(Debug)]
+pub enum Passagem {
+    /// Leitura liberada pela política: roda já.
+    Roda,
+    /// Escrita: só roda depois do seu cartão no painel.
+    Cartao(Box<Approval>),
+}
+
+const CANAL: &str = "painel da interface";
+
+fn contexto(id: &str) -> Context {
+    Context::new(format!("{SESSAO_DE_INTERFACE}{id}"))
+}
+
+/// Nega o que a interface `id` ainda espera: o painel dela foi montado de novo e o cartão antigo sumiu.
+pub fn esquecer_pedidos(p: &PolicyEngine, id: &str) {
+    for a in p.approvals.pending(Some(&contexto(id).session_id), false) {
+        let _ = p.approvals.decide(&a.id, false, CANAL, "sistema");
+    }
+}
+
+/// Chamada da interface `id` à ferramenta `exposta`. Leitura segue a política sem cartão; escrita sempre
+/// pede cartão, mesmo com autorização permanente, e um de cada vez; o resto é recusado e vai pelo chat.
+pub fn avaliar(p: &PolicyEngine, id: &str, exposta: &str, args: &Map<String, Value>) -> Result<Passagem, String> {
+    if !p.tool_enabled(exposta) {
+        return Err("ferramenta desligada".into());
+    }
+    let risco = p.spec(exposta).and_then(|s| s.risk);
+    if !matches!(risco, Some(Risk::Read | Risk::Write)) {
+        return Err("pela interface só rodam ferramentas de leitura e de escrita; peça esta pelo chat".into());
+    }
+    let ctx = contexto(id);
+    if !p.approvals.pending(Some(&ctx.session_id), false).is_empty() {
+        if risco == Some(Risk::Write) {
+            return Err("já há um pedido desta interface esperando a decisão".into());
+        }
+    } else if risco == Some(Risk::Write) && crate::agent::truncado(args) {
+        // REGRAS.md: só se aprova o que se vê inteiro
+        return Err("os argumentos são longos demais para o cartão; peça pelo chat".into());
+    }
+    let d = p.evaluate_opts(&ToolCall::new(exposta, Value::Object(args.clone())), &ctx, false);
+    match (d.action, risco) {
+        (Action::Allow, Some(Risk::Read)) => Ok(Passagem::Roda),
+        (Action::Allow, _) => Ok(Passagem::Cartao(Box::new(p.approvals.request(&ctx.session_id, exposta, args, "", &p.binding(exposta, &ctx))))),
+        (Action::Confirm, Some(Risk::Write)) => {
+            d.approval_id.and_then(|a| p.approvals.get(&a)).map(|a| Passagem::Cartao(Box::new(a))).ok_or_else(|| "aprovação inexistente".into())
+        }
+        (acao, _) => {
+            if let (Action::Confirm, Some(a)) = (acao, d.approval_id.as_ref()) {
+                let _ = p.approvals.decide(a, false, CANAL, "sistema");
+            }
+            Err(format!("negado pela política: {}", d.reason))
+        }
+    }
+}
+
+/// O seu clique no cartão da interface `id`. Aprovado, devolve os argumentos guardados no pedido (nunca os
+/// da janela), para rodar uma única vez; a política é conferida de novo na hora.
+pub fn decidir(p: &PolicyEngine, id: &str, pedido: &str, exposta: &str, aprovado: bool) -> Result<Map<String, Value>, String> {
+    let ctx = contexto(id);
+    let a = p.approvals.get(pedido).filter(|a| a.session_id == ctx.session_id && a.tool == exposta).ok_or("este pedido não é desta interface")?;
+    if a.status == Status::Expired {
+        return Err("o pedido venceu sem decisão; faça de novo".into());
+    }
+    p.approvals.decide(pedido, aprovado, CANAL, "antonio").map_err(|e| e.to_string())?;
+    if !aprovado {
+        return Err("negado por você".into());
+    }
+    let d = p.evaluate_opts(&ToolCall::new(exposta, Value::Object(a.args.clone())), &ctx, true);
+    if d.action == Action::Confirm {
+        if let Some(novo) = d.approval_id.as_ref() {
+            let _ = p.approvals.decide(novo, false, CANAL, "sistema");
+        }
+    }
+    // com autorização permanente a política não gasta a aprovação sozinha
+    let gasta = p.approvals.get(pedido).is_some_and(|x| x.status == Status::Consumed) || p.approvals.consume(&ctx.session_id, exposta, &a.args, &a.binding);
+    if d.action != Action::Allow || !gasta || !p.tool_enabled(exposta) {
+        return Err(format!("negado pela política: {}", if d.reason.is_empty() { "a ferramenta mudou" } else { &d.reason }));
+    }
+    Ok(a.args)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use orion_policy::{PathGuard, ToolSpec};
+
+    fn politica() -> PolicyEngine {
+        let p = PolicyEngine::new(PathGuard::default());
+        for (n, r) in [("x__ler", Risk::Read), ("x__gravar", Risk::Write), ("x__rodar", Risk::Exec), ("x__apagar", Risk::Destructive)] {
+            p.register_tool(ToolSpec::new(n, r), None).unwrap();
+        }
+        p
+    }
+
+    fn args(v: Value) -> Map<String, Value> {
+        v.as_object().unwrap().clone()
+    }
+
+    fn cartao(p: &PolicyEngine, id: &str, a: &Map<String, Value>) -> Approval {
+        match avaliar(p, id, "x__gravar", a).unwrap() {
+            Passagem::Cartao(c) => *c,
+            Passagem::Roda => panic!("escrita sem cartão"),
+        }
+    }
+
+    #[test]
+    fn escrita_pela_interface_sempre_pede_cartao_e_roda_uma_vez() {
+        for permanente in [false, true] {
+            let p = politica();
+            p.configure_access(permanente, Default::default());
+            let a = args(json!({"titulo": "Reunião"}));
+            assert!(matches!(avaliar(&p, "a", "x__ler", &a), Ok(Passagem::Roda)));
+            let c = cartao(&p, "a", &a);
+            assert!(p.approvals.pending(None, false).is_empty(), "fora da lista geral");
+            assert!(avaliar(&p, "a", "x__gravar", &args(json!({"titulo": "outro"}))).is_err(), "um de cada vez");
+            assert_eq!(decidir(&p, "a", &c.id, "x__gravar", true).unwrap(), a);
+            assert_eq!(p.approvals.get(&c.id).unwrap().status, Status::Consumed);
+            assert!(decidir(&p, "a", &c.id, "x__gravar", true).is_err(), "uma única vez");
+            assert_ne!(cartao(&p, "a", &a).id, c.id, "a mesma chamada pede outro cartão");
+        }
+    }
+
+    #[test]
+    fn negar_ou_trocar_o_pedido_nao_roda() {
+        let p = politica();
+        let a = args(json!({"n": 1}));
+        let c = cartao(&p, "a", &a);
+        assert!(decidir(&p, "b", &c.id, "x__gravar", true).is_err(), "cartão de outra interface");
+        assert!(decidir(&p, "a", &c.id, "x__ler", true).is_err(), "outra ferramenta");
+        assert!(decidir(&p, "a", &c.id, "x__gravar", false).unwrap_err().contains("negado por você"));
+        assert!(decidir(&p, "a", &c.id, "x__gravar", true).is_err(), "negado não volta");
+        let c = cartao(&p, "a", &a);
+        esquecer_pedidos(&p, "a");
+        assert!(decidir(&p, "a", &c.id, "x__gravar", true).is_err(), "painel remontado");
+        let c = cartao(&p, "a", &a);
+        p.configure_access(false, ["x__gravar".to_string()].into());
+        assert!(decidir(&p, "a", &c.id, "x__gravar", true).is_err(), "desligada depois do pedido");
+    }
+
+    #[test]
+    fn pedido_vencido_nao_roda() {
+        let agora = Arc::new(Mutex::new(1000.0));
+        let relogio = agora.clone();
+        let p = politica().with_approvals(Arc::new(orion_policy::ApprovalStore::new(600, Arc::new(move || *relogio.lock()))));
+        let c = cartao(&p, "a", &args(json!({})));
+        *agora.lock() = 1601.0;
+        assert!(decidir(&p, "a", &c.id, "x__gravar", true).unwrap_err().contains("venceu"));
+    }
+
+    #[test]
+    fn comando_exclusao_e_argumento_cortado_vao_pelo_chat() {
+        let p = politica();
+        p.configure_access(true, Default::default());
+        for n in ["x__rodar", "x__apagar", "x__nao_existe"] {
+            assert!(avaliar(&p, "a", n, &Map::new()).is_err(), "{n}");
+        }
+        assert!(avaliar(&p, "a", "x__gravar", &args(json!({"t": "x".repeat(2001)}))).unwrap_err().contains("longos demais"));
+        assert!(p.approvals.pending(Some("mcp-app:a"), false).is_empty(), "nenhum cartão nasceu");
+    }
 
     fn inst(id: &str, exposta: &str) -> Instancia {
         Instancia {

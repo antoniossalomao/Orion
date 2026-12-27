@@ -13,7 +13,8 @@
 //!   `term_tamanho {id,cols,rows}`; `term_ler {id}` → `{dados(base64),fim,codigo,motivo}`; `term_fechar {id}`.
 //!   Só a janela fala com ele (REGRAS.md: terminal ao vivo é você digitando; o Orion não escreve nele).
 //! - MCP Apps (F19.04): `mcp_app {id}` → documento isolado, argumentos e resultado; `mcp_app_rpc {id,method,
-//!   params,en}` → `{result}`, `{error}` ou `{result, acao}` (rascunho no campo de mensagem ou link para abrir).
+//!   params,en}` → `{result}`, `{error}` ou `{result, acao}` (rascunho no campo de mensagem, link para abrir
+//!   ou `aprovacao`, sem `result`); `mcp_app_decidir {id,aprovacao,ferramenta,aprovado}` → a resposta da escrita.
 use crate::janela::Janela;
 use serde_json::{json, Value};
 
@@ -56,6 +57,10 @@ impl Janela {
             },
             "mcp_app_rpc" => match id_app(arg) {
                 Ok(id) => self.api.post(&format!("/mcp/apps/{id}/rpc"), json!({"method": s(arg, "method"), "params": arg["params"], "en": arg["en"].as_bool().unwrap_or(false), "cheia": arg["cheia"].as_bool().unwrap_or(false)})).await,
+                Err(e) => Err(e),
+            },
+            "mcp_app_decidir" => match id_app(arg) {
+                Ok(id) => self.api.post(&format!("/mcp/apps/{id}/decidir"), json!({"aprovacao": s(arg, "aprovacao"), "ferramenta": s(arg, "ferramenta"), "aprovado": arg["aprovado"].as_bool().unwrap_or(false)})).await,
                 Err(e) => Err(e),
             },
             "terminal" => self.terminal(s(arg, "cmd"), arg["confirmed"].as_bool().unwrap_or(false)).await,
