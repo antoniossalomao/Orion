@@ -6,7 +6,7 @@ use serde_json::Value;
 /// Largura de cada ombro côncavo que funde a ilha à borda superior da tela (como um notch).
 pub const SHOULDER: f64 = 14.0;
 /// Quanto a ilha demora para mudar de tamanho.
-pub const MORPH_MS: u64 = 240;
+pub const MORPH_MS: u64 = 380;
 /// Sem foco após chamar por som, a ilha recolhe depois disto (o Windows pode negar foco).
 pub const SETTLE_MS: u64 = 6000;
 
@@ -17,6 +17,10 @@ pub enum Mode {
     Expanded,
     /// Verificação do Face ID da janela principal: aparece mesmo antes do login e com o Orion em foco.
     Face(FacePhase),
+    /// F28: sessão do modo ao vivo aberta. A ilha vira a bolinha com a fase e o tempo.
+    Live,
+    /// Modo ao vivo com os controles à mostra (mouse em cima, chamada ou cartão esperando).
+    LiveOpen,
 }
 
 /// Fase do Face ID mostrada na ilha; quem conduz a leitura é a janela principal
@@ -53,6 +57,8 @@ impl Mode {
             Self::Face(FacePhase::Reading) => (344.0, 64.0),
             Self::Face(FacePhase::Success) => (320.0, 64.0),
             Self::Face(FacePhase::Error) => (372.0, 72.0),
+            Self::Live => (300.0, 40.0),
+            Self::LiveOpen => (468.0, 144.0),
         }
     }
 
@@ -66,8 +72,9 @@ impl Mode {
     pub fn bottom_radius(self) -> f64 {
         match self {
             Self::Compact | Self::Face(FacePhase::Standby) => 16.0,
+            Self::Live => 20.0,
             Self::Desktop | Self::Face(_) => 24.0,
-            Self::Expanded => 28.0,
+            Self::Expanded | Self::LiveOpen => 28.0,
         }
     }
 
@@ -80,6 +87,8 @@ impl Mode {
             Self::Face(FacePhase::Reading) => "face reading",
             Self::Face(FacePhase::Success) => "face success",
             Self::Face(FacePhase::Error) => "face error",
+            Self::Live => "live",
+            Self::LiveOpen => "live open",
         }
     }
 
@@ -88,6 +97,8 @@ impl Mode {
             "compact" | "compacta" => Some(Self::Compact),
             "desktop" => Some(Self::Desktop),
             "expanded" | "expandida" => Some(Self::Expanded),
+            "live" | "ao-vivo" => Some(Self::Live),
+            "live-open" | "ao-vivo-aberta" => Some(Self::LiveOpen),
             _ => s.strip_prefix("face-").and_then(FacePhase::parse).map(Self::Face),
         }
     }
@@ -125,6 +136,10 @@ pub enum Event {
     MainFocus(bool),
     /// Ocultada pela pessoa (paleta: "Ocultar a ilha"); o Face ID continua aparecendo.
     Hidden(bool),
+    /// F28: sessão do modo ao vivo aberta (`on`) e se há cartão esperando a sua decisão (`card`).
+    Live { on: bool, card: bool },
+    /// Mouse em cima da ilha no modo ao vivo: mostra os controles.
+    LiveHover(bool),
 }
 
 /// O que a janela precisa fazer depois de um evento.
@@ -151,12 +166,16 @@ pub struct Desk {
     pub face: Option<FacePhase>,
     pub main_focus: bool,
     pub hidden: bool,
+    /// F28: modo ao vivo aberto, cartão esperando e mouse em cima (os três decidem `Live` ou `LiveOpen`).
+    pub live: bool,
+    pub live_card: bool,
+    pub live_hover: bool,
     wake_generation: u64,
 }
 
 impl Default for Desk {
     fn default() -> Self {
-        Self { mode: Mode::Desktop, desktop: true, focused: false, locked: false, logged: false, shown: false, face: None, main_focus: false, hidden: false, wake_generation: 0 }
+        Self { mode: Mode::Desktop, desktop: true, focused: false, locked: false, logged: false, shown: false, face: None, main_focus: false, hidden: false, live: false, live_card: false, live_hover: false, wake_generation: 0 }
     }
 }
 
@@ -170,10 +189,11 @@ impl Desk {
         }
     }
 
-    /// Com a tela bloqueada nunca aparece. Verificando o Face ID, sempre aparece; fora disso, só com
-    /// sessão aberta, o Orion fora de foco e a ilha não ocultada.
+    /// Com a tela bloqueada nunca aparece. Verificando o Face ID, sempre aparece; com o modo ao vivo
+    /// aberto também (é onde ficam Pausar e Encerrar), mesmo com o Orion em foco ou a ilha oculta; fora
+    /// disso, só com sessão aberta, o Orion fora de foco e a ilha não ocultada.
     pub fn visible(&self) -> bool {
-        !self.locked && (self.face.is_some() || self.logged && !self.main_focus && !self.hidden)
+        !self.locked && (self.face.is_some() || self.logged && (self.live || !self.main_focus && !self.hidden))
     }
 
     pub fn apply(&mut self, ev: Event) -> Effect {
@@ -203,6 +223,18 @@ impl Desk {
             Event::Face(f) => self.face = f,
             Event::MainFocus(f) => self.main_focus = f,
             Event::Hidden(h) => self.hidden = h,
+            Event::Live { on, card } => {
+                self.live = on;
+                self.live_card = on && card;
+                if !on {
+                    self.live_hover = false;
+                }
+            }
+            Event::LiveHover(h) => self.live_hover = h && self.live,
+            Event::Wake if self.live && self.logged && !self.locked && self.face.is_none() => {
+                // no modo ao vivo, chamar mostra os controles da sessão em vez do campo de texto
+                self.live_hover = true;
+            }
             Event::Wake => {
                 if self.locked || self.face.is_some() {
                     return fx;
@@ -219,6 +251,7 @@ impl Desk {
             }
             Event::Collapse => {
                 self.focused = false;
+                self.live_hover = false;
                 self.mode = self.rest();
             }
             Event::Settle(g, focused) => {
@@ -231,13 +264,17 @@ impl Desk {
                 }
             }
         }
-        // o Face ID manda no formato; sem ele volta ao repouso
+        // o Face ID manda no formato, depois o modo ao vivo; sem eles volta ao repouso
         match self.face {
             Some(p) => {
                 self.focused = false;
                 self.mode = Mode::Face(p);
             }
-            None if matches!(self.mode, Mode::Face(_)) => self.mode = if self.logged { self.rest() } else { Mode::Compact },
+            None if self.live && self.logged => {
+                self.focused = false;
+                self.mode = if self.live_card || self.live_hover { Mode::LiveOpen } else { Mode::Live };
+            }
+            None if matches!(self.mode, Mode::Face(_) | Mode::Live | Mode::LiveOpen) => self.mode = if self.logged { self.rest() } else { Mode::Compact },
             None => {}
         }
         let show = self.visible();
@@ -597,6 +634,36 @@ mod tests {
         d.apply(Event::Face(None));
         assert!(!d.visible());
         assert_eq!(d.apply(Event::Hidden(false)).visibility, Some(true));
+    }
+
+    #[test]
+    fn modo_ao_vivo_vira_bolinha_e_abre_com_mouse_chamada_ou_cartao() {
+        let mut d = logged();
+        d.apply(Event::MainFocus(true));
+        d.apply(Event::Hidden(true));
+        assert!(!d.visible());
+        let fx = d.apply(Event::Live { on: true, card: false });
+        assert_eq!(d.mode, Mode::Live);
+        // a sessão aparece mesmo com o Orion em foco e a ilha oculta: é onde ficam Pausar e Encerrar
+        assert_eq!(fx.visibility, Some(true));
+        d.apply(Event::LiveHover(true));
+        assert_eq!(d.mode, Mode::LiveOpen);
+        d.apply(Event::LiveHover(false));
+        assert_eq!(d.mode, Mode::Live);
+        let fx = d.apply(Event::Wake);
+        assert_eq!(d.mode, Mode::LiveOpen);
+        assert!(!fx.focus);
+        d.apply(Event::Collapse);
+        d.apply(Event::Live { on: true, card: true });
+        assert_eq!(d.mode, Mode::LiveOpen);
+        // o Face ID tem a vez
+        d.apply(Event::Face(Some(FacePhase::Reading)));
+        assert_eq!(d.mode, Mode::Face(FacePhase::Reading));
+        d.apply(Event::Face(None));
+        assert_eq!(d.mode, Mode::LiveOpen);
+        let fx = d.apply(Event::Live { on: false, card: false });
+        assert!(!matches!(d.mode, Mode::Live | Mode::LiveOpen));
+        assert_eq!(fx.visibility, Some(false));
     }
 
     #[test]

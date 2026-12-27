@@ -181,3 +181,51 @@
 .icap-dots span:nth-child(2) { animation-delay: .15s; } .icap-dots span:nth-child(3) { animation-delay: .3s; }
 @keyframes imk-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .iorb-core, .iorb-halo, .iorb-bar, .icap-step, .imk, .imk *, .imk-txt, .icap p, .icap-dots span { animation: none !important; } }
+
+/* ---- ilha, acabamento (F28.14): troca de formato mais longa e sem sobra, conteúdo entrando junto ---- */
+.isl { transition: width .38s cubic-bezier(.16,1,.3,1), height .38s cubic-bezier(.16,1,.3,1); }
+.isl-body { transition: border-radius .38s cubic-bezier(.16,1,.3,1), border-color .3s ease, background-color .3s ease; box-shadow: inset 0 -1px 0 rgba(255,255,255,.04), inset 0 1px 12px rgba(0,0,0,.6); }
+.isl-row, .isl-live { animation: isl-in .3s cubic-bezier(.16,1,.3,1) both; }
+.isl-hit { transition: background-color .2s ease; border-radius: inherit; }
+.isl-hit:hover .isl-belt { transform: rotate(-8deg); }
+.isl-belt { transition: transform .4s cubic-bezier(.34,1.56,.64,1); }
+.isl-who small { display: flex; align-items: center; gap: 6px; transition: color .25s ease; }
+.isl-dot { width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,.28); flex: none; transition: background .25s ease; }
+.isl-who small.on { color: var(--ok); } .isl-who small.on .isl-dot { background: var(--ok); animation: iorb-breathe 1.4s ease-in-out infinite; }
+.isl-who small.think .isl-dot { background: transparent; border: 1.5px solid rgba(255,255,255,.2); border-top-color: #fff; width: 8px; height: 8px; animation: isl-spin .8s linear infinite; }
+.isl-pv .ans { animation: isl-in .28s ease both; }
+.isl-think { display: inline-flex; gap: 5px; } .isl-think i { width: 5px; height: 5px; border-radius: 50%; background: var(--ink2); animation: isl-wave 1.1s ease-in-out infinite; }
+.isl-think i:nth-child(2) { animation-delay: .14s; } .isl-think i:nth-child(3) { animation-delay: .28s; }
+@keyframes isl-wave { 0%, 60%, 100% { opacity: .25; transform: none; } 30% { opacity: 1; transform: translateY(-3px); } }
+.isl-ib { transition: background .2s, color .2s, transform .12s ease; } .isl-ib:active:not(:disabled) { transform: scale(.92); }
+
+/* ---- modo ao vivo dentro da ilha (F28.14): bolinha, fase, o que acontece, tempo; aberta, controles ---- */
+.isl-live { height: 100%; display: flex; flex-direction: column; padding: 0 10px 0 6px; user-select: none; }
+.isl-live.open { padding: 8px 14px 12px 10px; gap: 6px; }
+.isl-lrow { display: flex; align-items: center; gap: 8px; height: 40px; flex: none; min-width: 0; }
+.isl-live.open .isl-lrow { height: 32px; }
+.isl-orb { width: 30px; height: 30px; cursor: default; }
+.isl-orb .iorb-core { width: 15px; height: 15px; }
+.isl-orb .iorb-halo { inset: 5px; }
+.isl-lst { font: 500 13px var(--font); color: #f4f4f5; white-space: nowrap; animation: isl-fade .25s ease both; }
+.isl-lcap { font: 400 12px var(--font); color: rgba(255,255,255,.5); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; animation: isl-in .3s ease both; }
+.isl-lmodel { font: 500 11px var(--mono, var(--font)); color: rgba(255,255,255,.42); white-space: nowrap; }
+.isl-ltag { padding: 1px 7px; border-radius: 6px; background: rgba(255,255,255,.08); color: rgba(255,255,255,.7); font: 500 10px var(--font); }
+.isl-ltime { font: 500 12px var(--mono, var(--font)); color: rgba(255,255,255,.5); font-variant-numeric: tabular-nums; flex: none; }
+.isl-lsub { margin: 0 0 0 4px; font: 400 15px/1.35 var(--font); color: #f4f4f5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; animation: isl-in .3s cubic-bezier(.16,1,.3,1) both; }
+.isl-lfoot { display: flex; align-items: center; gap: 6px; margin-top: auto; min-width: 0; }
+.isl-lsteps { display: flex; gap: 6px; min-width: 0; overflow: hidden; }
+.isl-lstep { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 9px 0 6px; border-radius: 12px; background: rgba(255,255,255,.06); color: rgba(255,255,255,.5); font: 500 11px var(--font); white-space: nowrap; max-width: 170px; overflow: hidden; text-overflow: ellipsis; flex: none; }
+.isl-lstep .isl-i, .isl-lstep .isl-i svg { width: 12px; height: 12px; }
+.isl-lstep.new { color: #f4f4f5; background: rgba(255,255,255,.1); animation: icap-rise .3s cubic-bezier(.16,1,.3,1) both; } .isl-lstep.new .isl-i { color: var(--ok); }
+.isl-lb { height: 28px; padding: 0 14px; border-radius: 14px; background: rgba(255,255,255,.08); color: #f4f4f5; font: 500 12px var(--font); flex: none; transition: background .2s, transform .12s ease; }
+.isl-lb:hover { background: rgba(255,255,255,.16); } .isl-lb:active { transform: scale(.95); }
+.isl-lb.ok { background: #f4f4f5; color: #0b0c0f; } .isl-lb.ok:hover { background: #fff; }
+.isl-lb.danger { color: #ff8a95; } .isl-lb.danger:hover { background: rgba(255,138,149,.14); }
+.isl.live .isl-body, .isl.live.open .isl-body { border-color: rgba(255,255,255,.1); }
+.isl:has(.isl-live.card) .isl-body { border-color: rgba(255,255,255,.32); }
+.isl:has(.isl-live.err) .isl-body { border-color: rgba(240,124,136,.4); }
+.isl:has(.isl-live[data-st="pausado"]) .isl-body { border-color: rgba(255,255,255,.2); }
+@media (prefers-reduced-motion: reduce) { .isl, .isl-body, .isl-belt { transition: none; } .isl-row, .isl-live, .isl-lst, .isl-lcap, .isl-lsub, .isl-lstep, .isl-think i, .isl-who small .isl-dot, .isl-pv .ans { animation: none !important; } }
+.isl-lyou { display: inline-block; margin-right: 8px; padding: 0 7px; border-radius: 6px; background: rgba(255,255,255,.08); color: rgba(255,255,255,.55); font: 500 11px/18px var(--font); vertical-align: 2px; }
+.isl-lstep { flex: 0 1 auto; min-width: 0; } .isl-lstep span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }

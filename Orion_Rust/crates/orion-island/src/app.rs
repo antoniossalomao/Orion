@@ -1,6 +1,6 @@
 //! Ilha de desktop em Dioxus. Sem `--preview` e com `ORION_ILHA_UI` é o filho do `orion.exe`
 //! (janela transparente no topo da tela, JSON por linha em stdin/stdout, ver [`crate::link`]).
-//! Uso da prévia: `orion-island --screen=desktop|compact|expanded|resposta|luz|luz-compacta|face-standby|face-reading|face-success|face-error|hud-lendo|hud-ok|hud-falha|hud-cadastro|camera|voz [--en]`.
+//! Uso da prévia: `orion-island --screen=desktop|compact|expanded|resposta|pensando|ao-vivo-ouvindo|ao-vivo-pensando|ao-vivo-agindo|ao-vivo-pausado|ao-vivo-aberta|ao-vivo-cartao|luz|luz-compacta|face-standby|face-reading|face-success|face-error|hud-lendo|hud-ok|hud-falha|hud-cadastro|camera|voz [--en]`.
 use dioxus::desktop::{use_window, Config, DesktopContext, LogicalPosition, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
 use crate::link::{self, CameraLight, FaceView, Incoming, State};
@@ -102,6 +102,7 @@ fn Desktop(launch: Launch) -> Element {
     let mut state = use_signal(State::default);
     let mut face = use_signal(|| None::<FaceView>);
     let mut camera = use_signal(CameraLight::default);
+    let mut live = use_signal(|| None::<crate::overlay::LiveState>);
     let (tx, rx_cell) = use_hook(|| {
         let (tx, rx) = unbounded_channel::<Event>();
         (tx, Rc::new(RefCell::new(Some(rx))))
@@ -174,6 +175,18 @@ fn Desktop(launch: Launch) -> Element {
                             let _ = tx.send(Event::Face(f.as_ref().map(|v| v.phase)));
                             face.set(f);
                         }
+                        Incoming::Live(s) => {
+                            // só muda o formato quando abre, fecha ou chega cartão; o resto é só redesenho
+                            let ev = Event::Live { on: s.active, card: s.card.is_some() };
+                            let antes = live.peek().as_ref().map(|a| Event::Live { on: a.active, card: a.card.is_some() });
+                            if antes != Some(ev) {
+                                let _ = tx.send(ev);
+                            }
+                            let novo = s.active.then_some(*s);
+                            if *live.peek() != novo {
+                                live.set(novo);
+                            }
+                        }
                     }
                 }
                 // o principal fechou o canal (saiu ou caiu): a ilha fecha junto em vez de ficar órfã
@@ -181,7 +194,7 @@ fn Desktop(launch: Launch) -> Element {
             }
         });
     }
-    let data = DeskData { mode: mode(), state: state(), face: face(), shortcut: launch_shortcut(), en: use_context::<Launch>().english, camera: camera() };
+    let data = DeskData { mode: mode(), state: state(), face: face(), shortcut: launch_shortcut(), en: use_context::<Launch>().english, camera: camera(), live: live() };
     let esc_tx = tx.clone();
     rsx! {
         div { tabindex: "0", onkeydown: move |e| if e.key() == Key::Escape { let _ = esc_tx.send(Event::Collapse); },
@@ -195,6 +208,9 @@ fn Desktop(launch: Launch) -> Element {
                 DeskAct::LiveMode => link::notify("ao_vivo", json!({})),
                 DeskAct::Stop => link::notify("parar", json!({})),
                 DeskAct::Face => link::notify("face", json!({})),
+                DeskAct::LiveHover(h) => { let _ = tx.send(Event::LiveHover(h)); }
+                DeskAct::LiveCmd(op) => link::notify("vivo", json!({"op": op})),
+                DeskAct::LiveDecide(ok, id) => link::notify("vivo", json!({"op": if ok { "aprovar" } else { "negar" }, "arg": {"id": id}})),
             } }
         }
     }
@@ -227,7 +243,31 @@ fn Preview(scene: String, en: bool, shortcut: String) -> Element {
             if scene == "resposta" {
                 state.answer = Some("Organizei o dia em três blocos: manhã para o Orion, tarde para o vault, fim do dia para revisar a memória.".into());
             }
-            rsx! { div { class: "pv", DeskIsland { data: DeskData { mode, state, face: None, shortcut, en, camera }, on_act: move |_: DeskAct| {} } } }
+            rsx! { div { class: "pv", DeskIsland { data: DeskData { mode, state, face: None, shortcut, en, camera, live: None }, on_act: move |_: DeskAct| {} } } }
+        }
+        "pensando" => {
+            let state = State { status: "Pensando…".into(), streaming: true, ..Default::default() };
+            rsx! { div { class: "pv", DeskIsland { data: DeskData { mode: Mode::Expanded, state, face: None, shortcut, en, camera: CameraLight::default(), live: None }, on_act: move |_: DeskAct| {} } } }
+        }
+        s if s.starts_with("ao-vivo-") => {
+            let fase = s.trim_start_matches("ao-vivo-");
+            let (phase, open) = match fase {
+                "aberta" => ("agindo", true),
+                "cartao" => ("esperando", true),
+                f => (f, false),
+            };
+            let mut v = json!({"ativa": true, "fase": phase, "restante_s": 838, "duracao_s": 1200, "nivel": if phase == "ouvindo" { 0.55 } else { 0.0 },
+                "ouvido": "abre o relatório e salva em PDF", "agente": {"estado": "pronto", "modelo": "gemini-2.5-flash"},
+                "passos": [{"acao": "clicar", "programa": "winword", "texto": "Clicou em Arquivo · winword"}, {"acao": "digitar", "programa": "winword"}]});
+            match phase {
+                "pensando" => v["ouvido"] = json!("organiza esses arquivos por data"),
+                "pausado" => v["motivo_pausa"] = json!("você mexeu no mouse"),
+                "esperando" => v["cartao"] = json!({"id": "a1", "motivo": "Enviar o e-mail para a Marina com o PDF anexado"}),
+                _ => {}
+            }
+            let live = Some(crate::overlay::parse_live(&v));
+            let mode = if open || phase == "esperando" { Mode::LiveOpen } else { Mode::Live };
+            rsx! { div { class: "pv", DeskIsland { data: DeskData { mode, state: State::default(), face: None, shortcut, en, camera: CameraLight::default(), live }, on_act: move |_: DeskAct| {} } } }
         }
         "face-standby" | "face-reading" | "face-success" | "face-error" => {
             let mode = Mode::parse(&scene).unwrap_or(Mode::Face(FacePhase::Standby));
@@ -241,7 +281,7 @@ fn Preview(scene: String, en: bool, shortcut: String) -> Element {
             let face = Some(FaceView { phase, title: title.into(), sub: sub.into() });
             // Face ID lendo: a webcam está ligada, então a luz acende junto
             let camera = CameraLight { on: phase == FacePhase::Reading, video: true };
-            rsx! { div { class: "pv", DeskIsland { data: DeskData { mode, state: State::default(), face, shortcut, en, camera }, on_act: move |_: DeskAct| {} } } }
+            rsx! { div { class: "pv", DeskIsland { data: DeskData { mode, state: State::default(), face, shortcut, en, camera, live: None }, on_act: move |_: DeskAct| {} } } }
         }
         "hud-lendo" => hud(Tone::Acc, Some(0.624), None),
         "hud-ok" => hud(Tone::Ok, Some(0.97), Some("[ANTONIO]")),

@@ -91,6 +91,8 @@ pub enum Incoming {
     State(State),
     Face(Option<FaceView>),
     Camera(CameraLight),
+    /// F28: estado da sessão do modo ao vivo (o mesmo da bolinha avulsa), mostrado na própria ilha.
+    Live(Box<crate::overlay::LiveState>),
 }
 
 pub fn parse_incoming(line: &str) -> Option<Incoming> {
@@ -109,6 +111,7 @@ fn parse_value(v: &Value) -> Option<Incoming> {
         "main_focus" => Incoming::Desk(Event::MainFocus(v["value"].as_bool()?)),
         "hidden" => Incoming::Desk(Event::Hidden(v["value"].as_bool()?)),
         "camera" => Incoming::Camera(CameraLight::from_json(v)),
+        "ao_vivo" => Incoming::Live(Box::new(crate::overlay::parse_live(v))),
         _ => return None,
     })
 }

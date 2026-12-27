@@ -1,6 +1,9 @@
 //! Ilha de desktop como processo filho do `orion.exe` (Windows). O principal manda eventos
-//! (`logged`, `context`, `state`, `face`, `main_focus`, `hidden`, `camera`) e atende os pedidos dela
-//! (`enviar`, `abrir`, `mic`, `live`, `ao_vivo`, `parar`, `face`).
+//! (`logged`, `context`, `state`, `face`, `main_focus`, `hidden`, `camera`, `ao_vivo`) e atende os pedidos dela
+//! (`enviar`, `abrir`, `mic`, `live`, `ao_vivo`, `vivo`, `parar`, `face`).
+//!
+//! F28.14: com a ilha aberta, o modo ao vivo mora nela (bolinha, fase, tempo, Pausar, Encerrar e o cartão);
+//! a bolinha avulsa no topo da tela só abre quando não há ilha (fora do Windows ou com `ORION_ILHA=0`).
 //! Protocolo em `orion_island::link`. A ilha só pede; quem envia ao modelo é o núcleo (REGRAS.md).
 //!
 //! A janela principal conversa com a ilha por aqui ([`com_ilha`]): manda o Face ID que está na tela
@@ -35,6 +38,18 @@ fn avisar(v: Value) {
     if let Some(saida) = ATIVA.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
         mandar(saida, v);
     }
+}
+
+/// A ilha está aberta (o modo ao vivo então aparece nela, não na bolinha avulsa).
+pub fn ativa() -> bool {
+    ATIVA.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+}
+
+/// Estado do modo ao vivo para a ilha, já sem as marcas e os tempos (só o que ela mostra).
+pub fn ao_vivo(estado: &Value) {
+    let mut m = estado.clone();
+    m["ev"] = json!("ao_vivo");
+    avisar(m);
 }
 
 /// A janela principal fechou (fica na bandeja): a ilha volta a aparecer e larga o Face ID.
@@ -184,6 +199,11 @@ pub fn abrir(rt: tokio::runtime::Handle, janela: Arc<Janela>, english: bool, des
                         rt.spawn(async move {
                             let _ = janela.voz_parar().await;
                         });
+                    }
+                    // F28.14: Pausar, Continuar, Encerrar, Aprovar e Negar na ilha (aprovar só por botão)
+                    "vivo" => {
+                        let arg = v["arg"].clone();
+                        rt.spawn(async move { crate::sobreposicoes::pedido_da_pilula(&janela, &arg).await });
                     }
                     // F28: o botão da ilha abre ou encerra o modo ao vivo (gesto seu)
                     "ao_vivo" => {

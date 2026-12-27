@@ -106,6 +106,8 @@ pub struct LiveState {
     pub total_s: u64,
     /// Modelo que está respondendo (agente), se houver.
     pub model: Option<String>,
+    /// Últimos passos já resumidos ("Clicou · notepad"), o mais novo primeiro.
+    pub steps: Vec<String>,
 }
 
 pub fn parse_live(v: &Value) -> LiveState {
@@ -127,6 +129,7 @@ pub fn parse_live(v: &Value) -> LiveState {
         level: v["nivel"].as_f64().filter(|f| f.is_finite()).unwrap_or(0.0).clamp(0.0, 1.0) as f32,
         total_s: v["duracao_s"].as_u64().unwrap_or(0),
         model: v["agente"]["modelo"].as_str().filter(|m| !m.is_empty()).map(|m| crate::model::ellipsize(m, 28)),
+        steps: v["passos"].as_array().map(|a| a.iter().take(3).filter_map(passo_curto).collect()).unwrap_or_default(),
     }
 }
 
@@ -165,6 +168,18 @@ pub enum Incoming {
 }
 
 /// Passo da sessão em frase curta: o do Orion pelo verbo e o programa; o do agente pelo resumo dele.
+fn prog_de(p: &Value) -> &str {
+    p["programa"].as_str().unwrap_or("")
+}
+
+/// Ação que a lista não conhece: a primeira letra maiúscula e os `_` viram espaço.
+fn capitaliza(acao: &str, prog: &str) -> String {
+    let t = acao.replace('_', " ");
+    let mut c = t.chars();
+    let t = c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default();
+    if prog.is_empty() { t } else { format!("{t} · {}", crate::model::ellipsize(prog, 20)) }
+}
+
 pub fn passo_curto(p: &Value) -> Option<String> {
     if let Some(t) = p["texto"].as_str().filter(|t| !t.trim().is_empty()) {
         return Some(crate::model::ellipsize(t, 48));
@@ -181,7 +196,9 @@ pub fn passo_curto(p: &Value) -> Option<String> {
         "maximizar" => "Maximizou",
         "restaurar" => "Restaurou",
         "fechar" => "Fechou",
-        outro => outro,
+        "rolar" => "Rolou",
+        "desenhar" => "Desenhou",
+        outro => return Some(capitaliza(outro, prog_de(p))),
     };
     let prog = p["programa"].as_str().unwrap_or("");
     Some(if prog.is_empty() { verbo.to_string() } else { format!("{verbo} · {}", crate::model::ellipsize(prog, 20)) })
