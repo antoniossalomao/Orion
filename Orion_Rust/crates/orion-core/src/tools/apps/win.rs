@@ -491,5 +491,58 @@ pub fn clicar_posicao(x: i32, y: i32) -> Result<(), String> {
     }
 }
 
+/// Combinação de teclas (F28.02: "salva", "aperta Enter"): aperta na ordem e solta ao contrário. A entrada
+/// sai marcada como injetada, e o freio do modo ao vivo não a conta como sua.
+pub fn teclas(combo: &[u16]) -> Result<(), String> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, VIRTUAL_KEY};
+    if combo.is_empty() || combo.len() > 4 {
+        return Err("combinação de teclas inválida".into());
+    }
+    // setas, Home, End, PgUp, PgDn, Insert e Delete são teclas estendidas
+    let estendida = |vk: u16| matches!(vk, 0x21..=0x28 | 0x2D | 0x2E | 0x5B);
+    let tecla = |vk: u16, solta: bool| {
+        let mut f = KEYBD_EVENT_FLAGS(0);
+        if solta {
+            f = KEYEVENTF_KEYUP;
+        }
+        if estendida(vk) {
+            f = KEYBD_EVENT_FLAGS(f.0 | KEYEVENTF_EXTENDEDKEY.0);
+        }
+        INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk), wScan: 0, dwFlags: f, time: 0, dwExtraInfo: 0 } } }
+    };
+    let mut v: Vec<INPUT> = combo.iter().map(|k| tecla(*k, false)).collect();
+    v.extend(combo.iter().rev().map(|k| tecla(*k, true)));
+    // SAFETY: os INPUT vivem até a volta da chamada.
+    let n = unsafe { SendInput(&v, std::mem::size_of::<INPUT>() as i32) };
+    if n as usize == v.len() {
+        Ok(())
+    } else {
+        Err("o Windows recusou as teclas (janela de administrador em foco?)".into())
+    }
+}
+
+/// Minimizar, maximizar, restaurar ou fechar a janela (fechar é o mesmo pedido do X: o programa pode perguntar).
+pub fn janela_op(j: &Janela, op: &str) -> Result<(), String> {
+    use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, WM_CLOSE};
+    let h = HWND(j.hwnd as *mut _);
+    // SAFETY: chamadas sobre um handle de topo; `reler` confere antes que ele é a mesma janela.
+    unsafe {
+        match op {
+            "minimizar" => {
+                let _ = ShowWindow(h, SW_MINIMIZE);
+            }
+            "maximizar" => {
+                let _ = ShowWindow(h, SW_MAXIMIZE);
+            }
+            "restaurar" => {
+                let _ = ShowWindow(h, SW_RESTORE);
+            }
+            "fechar" => PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)).map_err(|e| format!("não consegui fechar a janela: {e}"))?,
+            _ => return Err(format!("operação de janela desconhecida: {op}")),
+        }
+    }
+    Ok(())
+}
+
 const SEM_PADRAO: &str = "este item não aceita clique por UI Automation: use enviar_teclas com o título da janela";
 const SEM_OPCAO: &str = "essa opção não existe na lista (o nome precisa ser exato)";

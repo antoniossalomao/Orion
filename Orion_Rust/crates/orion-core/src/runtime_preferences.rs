@@ -37,7 +37,7 @@ preferences! {
     clap_enabled: bool, clap_ratio: f64, clap_action: String,
     voice_live_enabled: bool, voice_live_max_min: u32,
     live_mode_enabled: bool, live_mode_minutes: u32, live_mode_programs: String, live_mode_agent: String, live_mode_model: String,
-    live_mode_voice: bool, live_mode_speak: bool, live_mode_partial: bool,
+    live_mode_voice: bool, live_mode_speak: bool, live_mode_partial: bool, live_mode_confirm: bool, live_mode_exclusions: bool, live_mode_agent_full: bool,
     vision_tools: bool, camera: bool, camera_device: u32, camera_watch: bool,
     presence_enabled: bool, presence_bt: String, presence_away_min: u32, presence_lock: bool,
     presence_camera: bool, presence_camera_away_s: u32,

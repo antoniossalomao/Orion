@@ -127,6 +127,9 @@ pub fn ouvir(cfg: ConfigVoz, parar: Arc<AtomicBool>, orion_falando: Arc<AtomicBo
                 Ok(s) => s,
                 Err(e) => return ao_ouvir(Ouvido::Erro(format!("Whisper local indisponível: {e}"))),
             };
+            // aquecimento: a primeira transcrição paga a preparação do modelo; meio segundo de silêncio agora
+            // tira essa espera da sua primeira frase
+            let _ = stt.transcribe_short(&vec![0u8; 16_000]);
             let mut vad: Option<crate::vad_silero::Silero> = cfg.silero.as_deref().and_then(|p| crate::vad_silero::Silero::load(p).ok());
             let mic = match orion_voice::Microphone::open(&cfg.microfone) {
                 Ok(m) => m,

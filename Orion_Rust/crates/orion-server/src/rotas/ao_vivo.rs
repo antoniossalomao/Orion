@@ -23,14 +23,15 @@ fn barrado(st: &Estado) -> Option<(u16, String)> {
     None
 }
 
-/// O agente só com a assinatura dele instalada e sem pasta bloqueada: o agente lê arquivos por conta própria
-/// (como no agente de código do chat), mesmo abrindo numa pasta vazia.
+/// O agente pela assinatura dele. Com acesso total, pasta bloqueada não desliga o agente: os pedidos dele que
+/// tocam nela são recusados. Sem acesso total (só tela, pasta vazia), pasta bloqueada desliga, porque o agente
+/// lê arquivos por conta própria, como no agente de código do chat.
 fn agente_permitido(st: &Estado) -> Result<Option<String>, String> {
     let a = st.settings.live_mode_agent.trim().to_lowercase();
     if a.is_empty() {
         return Ok(None);
     }
-    if !st.policy.path_guard.blocked_roots.is_empty() {
+    if !st.settings.live_mode_agent_full && !st.policy.path_guard.blocked_roots.is_empty() {
         return Err("há pastas bloqueadas: o agente do modo ao vivo fica desligado (os comandos simples valem)".into());
     }
     if st.settings.offline {
@@ -62,6 +63,10 @@ fn config(st: &Estado) -> (Config, Option<String>) {
         parcial: s.live_mode_partial,
         dados: s.data_dir.clone(),
         exe: std::env::current_exe().ok(),
+        cartoes: s.live_mode_confirm,
+        exclusoes: s.live_mode_exclusions,
+        agente_total: s.live_mode_agent_full,
+        bloqueadas: st.policy.path_guard.blocked_roots.clone(),
     };
     (cfg, aviso)
 }
@@ -117,6 +122,7 @@ fn resumo_config(st: &Estado) -> Value {
         "minutos": s.live_mode_minutes,
         "programas": permissoes::lista_de_programas(&s.live_mode_programs),
         "agente": s.live_mode_agent,
+        "acesso_total": !s.live_mode_confirm && !s.live_mode_exclusions && s.live_mode_agent_full,
         "agente_aviso": agente_permitido(st).err(),
         "voz": s.live_mode_voice,
         "modelo_voz": modelo_stt(s).is_some(),

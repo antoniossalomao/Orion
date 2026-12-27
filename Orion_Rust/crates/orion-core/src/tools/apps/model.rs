@@ -154,6 +154,12 @@ pub fn janela_proibida(j: &Janela, meu_pid: u32, excluidos: &[String]) -> Option
     None
 }
 
+/// No modo ao vivo com acesso total (F28), só o próprio Orion fica de fora: a pílula e as marcas não podem
+/// virar o alvo de "clica aqui", e o modelo não aprova os pedidos do chat.
+pub fn fora_do_acesso_total(j: &Janela, meu_pid: u32) -> Option<&'static str> {
+    (j.pid == meu_pid || j.programa.starts_with("orion")).then_some("janela do próprio Orion")
+}
+
 /// Botão de aprovação do Orion visto por outro programa (cartão do Telegram, celular espelhado).
 pub fn botao_de_aprovacao(j: &Janela, item: &Item) -> bool {
     let n = item.nome.to_lowercase();

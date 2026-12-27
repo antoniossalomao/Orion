@@ -9,6 +9,7 @@ Pedido do Antônio: "implemente no Orion um modo ao vivo [...] completa, integra
 - **Núcleo** (`orion-core/src/ao_vivo/`): sessão com prazo, freio por geração, comandos por regra, permissões por sessão e por programa, limites, medição por etapa, voz contínua e o agente ACP com o canal de ferramentas de tela.
 - **Windows:** ganchos de mouse e teclado que ignoram a entrada injetada, aviso de mudança de janela e, no `tools::apps`, retângulo dos itens, foco e clique por posição.
 - **Janela e ilha:** rotas `/ao-vivo/*`, atalho Ctrl+Alt+L na bandeja e nos atalhos, botão na ilha, pílula com Aprovar e Negar e as marcas sobre a tela, página Configurações › Modo ao vivo.
+- **Acesso total (mesmo dia):** a pedido ("acesso a tudo, permissão total, controle total, e baixa latência, e ser mt preciso"), cartões e exclusões viraram opções desligadas, o agente ganhou arquivos e terminal, entraram atalhos e operações de janela por regra, `tela_sequencia`, aquecimento do agente e do Whisper, e a conferência depois de cada ação com uma nova tentativa.
 - **Conferido:** `cargo check` e `cargo clippy -D warnings` no Linux e a checagem de tipos para `x86_64-pc-windows-gnu`; nada rodado de verdade.
 
 ## F25.11: controle de outros programas do Windows — 25/12/2026

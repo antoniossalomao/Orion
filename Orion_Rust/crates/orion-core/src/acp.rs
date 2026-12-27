@@ -120,6 +120,9 @@ pub struct OpenOptions {
     /// Modelo pedido pelo id; vazio escolhe o mais rápido que o agente oferecer quando `fastest`.
     pub model: String,
     pub fastest: bool,
+    /// Modos preferidos, em ordem, no lugar do que pergunta antes de agir. Só o modo ao vivo com acesso total
+    /// pede (o Codex em `auto`, para poder escrever); o chat nunca. Sem nenhum oferecido, vale `safe_mode`.
+    pub modes: Vec<&'static str>,
 }
 
 /// Servidor MCP por stdio no formato do ACP.
@@ -204,6 +207,8 @@ pub struct Session {
     /// Modelos que o agente ofereceu e o que ficou valendo (vazio se o agente não informa).
     pub models: Vec<String>,
     pub model: Option<String>,
+    /// Modo em que a sessão abriu: `safe_mode`, ou um dos `OpenOptions::modes`.
+    pub mode: &'static str,
     tools: HashMap<String, Map<String, Value>>,
 }
 
@@ -298,6 +303,7 @@ impl Session {
             resumed: false,
             models: vec![],
             model: None,
+            mode: agent.safe_mode,
             tools: HashMap::new(),
         };
         // sem `fs` nem `terminal`: o agente usa as próprias ferramentas, que pedem permissão
@@ -345,14 +351,15 @@ impl Session {
             }
         };
         // Fecha em vez de seguir: sem o modo que pergunta, as Aprovações do Orion não valeriam nada.
-        let offers = opened["modes"]["availableModes"].as_array().is_some_and(|m| m.iter().any(|m| m["id"] == agent.safe_mode));
-        if !offers {
+        let offered = |id: &str| opened["modes"]["availableModes"].as_array().is_some_and(|m| m.iter().any(|m| m["id"] == id));
+        s.mode = opts.modes.iter().copied().find(|m| offered(m)).unwrap_or(agent.safe_mode);
+        if !offered(s.mode) {
             return Err(format!("{} não ofereceu o modo que pergunta antes de agir (\"{}\"); não abri a conversa", agent.label, agent.safe_mode));
         }
         let id = s.id.clone();
-        s.request("session/set_mode", json!({"sessionId": id.clone(), "modeId": agent.safe_mode}))
+        s.request("session/set_mode", json!({"sessionId": id.clone(), "modeId": s.mode}))
             .await
-            .map_err(|e| format!("{} não aceitou o modo que pergunta antes de agir: {e}", agent.label))?;
+            .map_err(|e| format!("{} não aceitou o modo {}: {e}", agent.label, s.mode))?;
         // modelo: o pedido ou o mais rápido oferecido. Falhar aqui não fecha a sessão (risco do plano: nem todo
         // agente troca o modelo pelo ACP; fica o da configuração dele)
         s.models = opened["models"]["availableModels"].as_array().map(|m| m.iter().filter_map(|x| x["modelId"].as_str().map(str::to_string)).collect()).unwrap_or_default();
@@ -522,7 +529,7 @@ impl Session {
     }
 
     fn check_mode(&self, mode: &str) -> Result<(), String> {
-        if mode == self.agent.safe_mode {
+        if mode == self.mode {
             return Ok(());
         }
         Err(format!("{} saiu do modo que pergunta antes de agir; encerrei a conversa com ele", self.agent.label))

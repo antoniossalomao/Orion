@@ -231,6 +231,12 @@ pub struct Settings {
     pub live_mode_speak: bool,
     /// Agir antes do fim da frase, só com comando reversível ("para", "onde fica").
     pub live_mode_partial: bool,
+    /// Cartões no modo ao vivo (lista de programas; enviar, apagar, comprar e publicar). Desligado: acesso total.
+    pub live_mode_confirm: bool,
+    /// Exclusões no modo ao vivo (senhas, cartões, janela privada, gerenciadores de senha). Desligadas: tudo.
+    pub live_mode_exclusions: bool,
+    /// O agente do modo ao vivo também com arquivos e terminal, na pasta do usuário.
+    pub live_mode_agent_full: bool,
     /// Estilo das respostas (0 = mais curto/casual, 2 = neutro, 4 = mais detalhado/formal). Vira preferência, nunca política.
     pub tone_directness: u8,
     pub tone_formality: u8,
@@ -715,6 +721,9 @@ impl Settings {
             live_mode_voice: e.b("live_mode_voice", true)?,
             live_mode_speak: e.b("live_mode_speak", true)?,
             live_mode_partial: e.b("live_mode_partial", true)?,
+            live_mode_confirm: e.b("live_mode_confirm", false)?,
+            live_mode_exclusions: e.b("live_mode_exclusions", false)?,
+            live_mode_agent_full: e.b("live_mode_agent_full", true)?,
             tone_directness: e.num("tone_directness", 2u8, Some(0), Some(4))?,
             tone_formality: e.num("tone_formality", 2u8, Some(0), Some(4))?,
             tone_custom: e.s("tone_custom", "").trim().to_string(),

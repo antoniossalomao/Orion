@@ -1,6 +1,7 @@
-//! A tela no modo ao vivo: acha a janela e o item pelo nome dito, aponta, age e relê. Usa as mesmas leituras
-//! e ações de `app_ler`/`app_agir` (UI Automation, sem print), com as mesmas travas: fora de alcance o próprio
-//! Orion, notificações e casca do Windows, gerenciadores de senha, janela privada, campos de senha e cartão.
+//! A tela no modo ao vivo: acha a janela e o item pelo nome dito, aponta, age, relê e confere. Usa as mesmas
+//! leituras e ações de `app_ler`/`app_agir` (UI Automation, sem print). Com o acesso total (padrão), só o
+//! próprio Orion fica de fora; com as exclusões ligadas nas Configurações, valem as travas do chat
+//! (notificações e casca do Windows, gerenciadores de senha, janela privada, campos de senha e cartão).
 //!
 //! Tudo aqui é bloqueante (COM do UI Automation): quem chama roda em `spawn_blocking`.
 
@@ -10,8 +11,16 @@ use serde_json::{json, Value};
 use std::time::Duration;
 
 /// Espera máxima pelo aviso de mudança depois de agir, e o respiro sem aviso que conta como "assentou".
-pub const ESPERA_MAX: Duration = Duration::from_millis(900);
-pub const RESPIRO: Duration = Duration::from_millis(90);
+pub const ESPERA_MAX: Duration = Duration::from_millis(700);
+pub const RESPIRO: Duration = Duration::from_millis(60);
+
+/// O que a sessão pode ver: a lista de programas excluídos e se o acesso é total.
+#[derive(Debug, Clone, Default)]
+pub struct Alcance {
+    pub excluidos: Vec<String>,
+    /// Acesso total (F28, padrão): só o próprio Orion fica de fora.
+    pub livre: bool,
+}
 
 /// Item achado pelo nome.
 #[derive(Debug, Clone)]
@@ -29,15 +38,15 @@ impl Achado {
 }
 
 /// A janela de que o pedido fala: a mais à frente (fora o Orion) ou a que tem `nome` no título ou no programa.
-pub fn janela(nome: Option<&str>, excluidos: &[String]) -> Result<Janela, String> {
+pub fn janela(nome: Option<&str>, al: &Alcance) -> Result<Janela, String> {
     match nome.map(str::trim).filter(|n| !n.is_empty()) {
-        None => acoes::atual(excluidos),
+        None => acoes::atual(&al.excluidos, al.livre),
         Some(n) => {
-            let todas = acoes::permitidas(excluidos);
+            let todas = acoes::permitidas_em(&al.excluidos, al.livre);
             let alvo = sem_acento(n);
             let achadas: Vec<&Janela> = todas.iter().filter(|j| sem_acento(&j.titulo).contains(&alvo) || sem_acento(&j.programa).contains(&alvo) || apelido(&j.programa).is_some_and(|a| a.contains(&alvo))).collect();
             match achadas.as_slice() {
-                [] => acoes::escolher(n, "", excluidos),
+                [] => acoes::escolher_em(n, "", &al.excluidos, al.livre),
                 [j] => Ok((*j).clone()),
                 // a que está mais à frente ganha (a lista vem da frente para trás)
                 [j, ..] => Ok((*j).clone()),
@@ -82,8 +91,7 @@ fn pontos(nome: &str, alvo: &str) -> u8 {
 }
 
 /// Acha o item pelo nome. Prefere os `tipos` dados, o nome inteiro e o que está visível; empate não age.
-pub fn localizar(janela: &Janela, alvo: &str, tipos: &[&str], excluidos: &[String]) -> Result<Achado, String> {
-    let _ = excluidos;
+pub fn localizar(janela: &Janela, alvo: &str, tipos: &[&str]) -> Result<Achado, String> {
     let itens = acoes::itens(janela)?;
     escolher_item(janela, &itens, alvo, tipos)
 }
@@ -134,36 +142,118 @@ pub fn escolher_campo(janela: &Janela, itens: &[Item]) -> Result<Achado, String>
     Ok(Achado { janela: janela.clone(), numero: n + 1, item: itens[n].clone() })
 }
 
-/// Age no item achado e relê a janela, esperando o aviso de mudança do Windows.
-pub fn agir(a: &Achado, acao: &str, texto: Option<String>, acrescentar: bool, excluidos: &[String]) -> Result<Value, String> {
-    let p = Pedido::conferir(acao, a.numero as i64, &a.item.rotulo(), texto, acrescentar)?;
+/// Age no item achado, espera o aviso de mudança do Windows, relê e confere (F28: precisão). O item é
+/// conferido pelo nome na árvore de acessibilidade antes de agir (`agir_com`). Depois, digitar e selecionar
+/// conferem o valor do campo e clicar confere que algo mudou; se não bateu, tenta de novo uma vez. Clique em
+/// item que envia, apaga, compra ou publica nunca é repetido (`repetir_clique` falso), para não mandar duas vezes.
+pub fn agir(a: &Achado, acao: &str, texto: Option<String>, acrescentar: bool, al: &Alcance, repetir_clique: bool) -> Result<Value, String> {
+    let p = Pedido::conferir(acao, a.numero as i64, &a.item.rotulo(), texto.clone(), acrescentar)?;
+    let mut v = agir_uma(a, &p, al)?;
+    let conferido = conferir(a, acao, texto.as_deref(), acrescentar, &v, al);
+    v["conferido"] = json!(conferido.is_none());
+    if let Some(motivo) = conferido {
+        let repete = match acao {
+            "digitar" | "selecionar" => true,
+            _ => repetir_clique,
+        };
+        if repete {
+            // digitar de novo troca o conteúdo; acrescentar de novo duplicaria, então troca pelo esperado
+            let p2 = if acao == "digitar" && acrescentar { None } else { Some(&p) };
+            if let Some(p2) = p2 {
+                if let Ok(mut v2) = agir_uma(a, p2, al) {
+                    let ainda = conferir(a, acao, texto.as_deref(), acrescentar, &v2, al);
+                    v2["conferido"] = json!(ainda.is_none());
+                    v2["tentativas"] = json!(2);
+                    if let Some(m) = ainda {
+                        v2["aviso_conferencia"] = json!(m);
+                    }
+                    return Ok(v2);
+                }
+            }
+        }
+        v["aviso_conferencia"] = json!(motivo);
+    }
+    Ok(v)
+}
+
+fn agir_uma(a: &Achado, p: &Pedido, al: &Alcance) -> Result<Value, String> {
+    let mudou = std::cell::Cell::new(false);
     #[cfg(windows)]
     let antes = super::ganchos_win::marca(a.janela.pid);
     let esperar = |j: &Janela| {
         #[cfg(windows)]
         {
-            super::ganchos_win::esperar_mudanca(j.pid, antes, RESPIRO, ESPERA_MAX);
+            mudou.set(super::ganchos_win::esperar_mudanca(j.pid, antes, RESPIRO, ESPERA_MAX));
         }
         #[cfg(not(windows))]
         {
             let _ = j;
-            std::thread::sleep(Duration::from_millis(400));
+            std::thread::sleep(Duration::from_millis(300));
         }
     };
-    let v = acoes::agir_com(&a.janela.titulo, &a.janela.programa, &p, excluidos, &esperar)?;
+    let mut v = acoes::agir_com(&a.janela.titulo, &a.janela.programa, p, &al.excluidos, al.livre, &esperar)?;
     if v["ok"] == json!(false) {
         return Err(v["erro"].as_str().unwrap_or("a ação não foi feita").to_string());
     }
+    v["mudou"] = json!(mudou.get());
     Ok(v)
 }
 
-/// Lê a janela para o agente ou para "o que tem na tela": itens numerados e texto solto.
-pub fn ler(janela: &Janela, busca: &str, excluidos: &[String]) -> Result<Value, String> {
-    acoes::ler(&janela.titulo, &janela.programa, busca, 1, None, excluidos)
+/// `None` se o resultado bate com o pedido; senão, o motivo.
+fn conferir(a: &Achado, acao: &str, texto: Option<&str>, acrescentar: bool, v: &Value, al: &Alcance) -> Option<String> {
+    match acao {
+        "digitar" | "selecionar" => {
+            let esperado = sem_acento(texto.unwrap_or("").trim());
+            if esperado.is_empty() || a.item.sensivel() {
+                return None;
+            }
+            let lido = acoes::ler_em(&a.janela.titulo, &a.janela.programa, "", 1, Some(a.numero as i64), &al.excluidos, al.livre).ok()?;
+            let valor = sem_acento(lido["conteudo"].as_str()?);
+            let ok = if acrescentar || acao == "selecionar" { valor.contains(&esperado) } else { valor.trim() == esperado || valor.contains(&esperado) };
+            (!ok).then(|| format!("o campo «{}» não ficou com o texto pedido", a.item.rotulo()))
+        }
+        // sem aviso de mudança e a janela igual: o clique provavelmente não pegou
+        _ => (v["mudou"] == json!(false) && v["janelas_novas"].is_null() && v["janela"] == json!(a.janela.titulo)).then(|| "a janela não mudou depois da ação".to_string()),
+    }
 }
 
-pub fn listar(excluidos: &[String]) -> Value {
-    acoes::listar(excluidos)
+/// Teclas na janela: traz para a frente, confere que ficou em foco e aperta.
+pub fn tecla(janela: &Janela, combo: &[u16]) -> Result<(), String> {
+    focar(janela)?;
+    #[cfg(windows)]
+    {
+        let antes = super::ganchos_win::marca(janela.pid);
+        crate::tools::apps::win::teclas(combo)?;
+        super::ganchos_win::esperar_mudanca(janela.pid, antes, RESPIRO, ESPERA_MAX);
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = combo;
+        Err("teclas só funcionam no Windows".into())
+    }
+}
+
+/// Minimizar, maximizar, restaurar ou fechar.
+pub fn janela_op(janela: &Janela, op: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        crate::tools::apps::win::janela_op(janela, op)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (janela, op);
+        Err("mexer na janela só funciona no Windows".into())
+    }
+}
+
+/// Lê a janela para o agente ou para "o que tem na tela": itens numerados e texto solto.
+pub fn ler(janela: &Janela, busca: &str, al: &Alcance) -> Result<Value, String> {
+    acoes::ler_em(&janela.titulo, &janela.programa, busca, 1, None, &al.excluidos, al.livre)
+}
+
+pub fn listar(al: &Alcance) -> Value {
+    acoes::listar_em(&al.excluidos, al.livre)
 }
 
 /// Resumo curto para a voz: título, quantos itens e os primeiros nomes.

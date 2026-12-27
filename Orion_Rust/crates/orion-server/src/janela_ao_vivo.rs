@@ -22,6 +22,9 @@ pub fn patch(key: &str, value: &Value) -> Result<Value, String> {
         "live.voice" => json!({"live_mode_voice": on}),
         "live.speak" => json!({"live_mode_speak": on}),
         "live.partial" => json!({"live_mode_partial": on}),
+        "live.confirm" => json!({"live_mode_confirm": on}),
+        "live.exclusions" => json!({"live_mode_exclusions": on}),
+        "live.agentfull" => json!({"live_mode_agent_full": on}),
         "live.min" => json!({"live_mode_minutes": MINUTOS.get(pick).copied().unwrap_or(20)}),
         "live.agent" => json!({"live_mode_agent": AGENTES.get(pick).copied().unwrap_or("claude")}),
         "live.model" => {
@@ -48,6 +51,9 @@ pub fn valores(saved: &Value, v: &mut serde_json::Map<String, Value>) {
     v.insert("live.voice".into(), b("live_mode_voice", true));
     v.insert("live.speak".into(), b("live_mode_speak", true));
     v.insert("live.partial".into(), b("live_mode_partial", true));
+    v.insert("live.confirm".into(), b("live_mode_confirm", false));
+    v.insert("live.exclusions".into(), b("live_mode_exclusions", false));
+    v.insert("live.agentfull".into(), b("live_mode_agent_full", true));
     let min = saved["live_mode_minutes"].as_u64().unwrap_or(20) as u32;
     v.insert("live.min".into(), json!(MINUTOS.iter().position(|m| *m == min).unwrap_or(1)));
     let agente = saved["live_mode_agent"].as_str().unwrap_or("claude");

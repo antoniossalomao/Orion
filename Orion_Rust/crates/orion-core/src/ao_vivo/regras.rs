@@ -29,6 +29,10 @@ pub enum Comando {
     Ler,
     /// Some com as marcas da tela.
     LimparMarcas,
+    /// Combinação de teclas na janela em uso ("salva", "desfaz", "aperta Enter", "atalho Ctrl+Shift+S").
+    Tecla { combo: Vec<u16>, nome: String },
+    /// Minimizar, maximizar, restaurar ou fechar a janela em uso ou a nomeada.
+    Janela { op: &'static str, nome: Option<String> },
 }
 
 impl Comando {
@@ -53,6 +57,8 @@ impl Comando {
             Comando::Apontar { .. } => "apontar",
             Comando::Ler => "ler",
             Comando::LimparMarcas => "limpar_marcas",
+            Comando::Tecla { .. } => "tecla",
+            Comando::Janela { .. } => "janela",
         }
     }
 }
@@ -122,6 +128,83 @@ fn sem_prefixo<'a>(t: &'a str, s: &str, prefixos: &[&str]) -> Option<&'a str> {
     })
 }
 
+/// Código de tecla virtual do Windows pelo nome falado ou escrito.
+fn vk(nome: &str) -> Option<u16> {
+    Some(match nome {
+        "ctrl" | "control" | "controle" => 0x11,
+        "shift" => 0x10,
+        "alt" => 0x12,
+        "win" | "windows" => 0x5B,
+        "enter" | "entra" | "return" => 0x0D,
+        "esc" | "escape" => 0x1B,
+        "tab" => 0x09,
+        "espaco" | "space" => 0x20,
+        "backspace" => 0x08,
+        "delete" | "del" => 0x2E,
+        "home" | "inicio" => 0x24,
+        "end" | "fim" => 0x23,
+        "pageup" | "pgup" => 0x21,
+        "pagedown" | "pgdn" => 0x22,
+        "cima" | "up" | "seta pra cima" => 0x26,
+        "baixo" | "down" => 0x28,
+        "esquerda" | "left" => 0x25,
+        "direita" | "right" => 0x27,
+        _ => {
+            if let Some(n) = nome.strip_prefix('f').and_then(|n| n.parse::<u16>().ok()).filter(|n| (1..=12).contains(n)) {
+                return Some(0x6F + n);
+            }
+            let mut c = nome.chars();
+            match (c.next(), c.next()) {
+                (Some(ch), None) if ch.is_ascii_alphanumeric() => ch.to_ascii_uppercase() as u16,
+                _ => return None,
+            }
+        }
+    })
+}
+
+/// "ctrl+shift+s", "ctrl s", "alt f4": todas as partes precisam ser teclas, no máximo quatro.
+fn combo(t: &str) -> Option<(Vec<u16>, String)> {
+    let partes: Vec<String> = sem_acento(t).replace(['+', '-'], " ").split_whitespace().map(str::to_string).collect();
+    if partes.is_empty() || partes.len() > 4 {
+        return None;
+    }
+    let vks: Option<Vec<u16>> = partes.iter().map(|p| vk(p)).collect();
+    let nome = partes.iter().map(|p| if p.chars().count() == 1 { p.to_uppercase() } else { let mut c = p.chars(); c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default() }).collect::<Vec<_>>().join("+");
+    vks.map(|v| (v, nome))
+}
+
+/// Para o canal: as mesmas teclas que a regra entende.
+pub fn combo_de(t: &str) -> Option<(Vec<u16>, String)> {
+    combo(t)
+}
+
+/// Atalhos de uso diário por nome, sem passar pelo agente (F28.03: menos latência).
+const ATALHOS: &[(&[&str], &str)] = &[
+    (&["salva", "salvar", "salve", "salva o arquivo", "salva isso"], "ctrl s"),
+    (&["desfaz", "desfazer", "desfaca", "desfaz isso"], "ctrl z"),
+    (&["refaz", "refazer"], "ctrl y"),
+    (&["copia", "copiar", "copie", "copia isso"], "ctrl c"),
+    (&["cola", "colar", "cole", "cola aqui"], "ctrl v"),
+    (&["recorta", "recortar", "recorte"], "ctrl x"),
+    (&["seleciona tudo", "selecionar tudo", "seleciona todo o texto"], "ctrl a"),
+    (&["nova aba", "abre uma aba", "abre uma nova aba"], "ctrl t"),
+    (&["fecha a aba", "fechar aba", "fecha essa aba"], "ctrl w"),
+    (&["proxima aba"], "ctrl tab"),
+    (&["aba anterior"], "ctrl shift tab"),
+    (&["atualiza", "atualizar", "recarrega", "recarrega a pagina", "atualiza a pagina"], "f5"),
+    (&["volta", "voltar", "volta a pagina", "pagina anterior"], "alt left"),
+    (&["avanca", "avancar", "proxima pagina"], "alt right"),
+    (&["rola para baixo", "rola pra baixo", "desce", "desce a pagina", "desce mais"], "pagedown"),
+    (&["rola para cima", "rola pra cima", "sobe", "sobe a pagina", "sobe mais"], "pageup"),
+    (&["vai pro topo", "vai para o topo", "topo da pagina"], "ctrl home"),
+    (&["vai pro fim", "vai para o fim", "fim da pagina", "final da pagina"], "ctrl end"),
+    (&["proximo campo"], "tab"),
+    (&["campo anterior"], "shift tab"),
+    (&["procura", "localiza", "abre a busca"], "ctrl f"),
+    (&["imprime", "imprimir"], "ctrl p"),
+    (&["enter", "da enter", "confirma com enter"], "enter"),
+];
+
 /// Lê a frase. `None` quando não é um comando simples: vai ao agente ou pede para repetir.
 pub fn entender(frase: &str) -> Option<Comando> {
     let t = limpar(frase);
@@ -147,6 +230,31 @@ pub fn entender(frase: &str) -> Option<Comando> {
     }
     if so(&["le a tela", "o que tem na tela", "o que esta na tela", "o que tem aqui", "o que esta escrito", "le pra mim", "le para mim", "o que aparece"]) {
         return Some(Comando::Ler);
+    }
+    if let Some((_, c)) = ATALHOS.iter().find(|(f, _)| f.contains(&s.as_str())) {
+        return combo(c).map(|(combo, nome)| Comando::Tecla { combo, nome });
+    }
+    for (frases, op) in [(&["minimiza", "minimizar", "minimiza a janela", "minimiza isso"][..], "minimizar"), (&["maximiza", "maximizar", "maximiza a janela"][..], "maximizar"), (&["restaura", "restaura a janela"][..], "restaurar"), (&["fecha a janela", "fecha isso", "fecha o programa", "fechar a janela"][..], "fechar")] {
+        if frases.contains(&s.as_str()) {
+            return Some(Comando::Janela { op, nome: None });
+        }
+    }
+    if let Some(r) = sem_prefixo(&t, &s, &["atalho ", "aperta a tecla ", "aperte a tecla ", "tecla ", "aperta as teclas "]) {
+        return combo(r).map(|(combo, nome)| Comando::Tecla { combo, nome });
+    }
+    // "aperta Enter" e "aperta ctrl s" são teclas; "aperta Salvar" é clique
+    if let Some(r) = sem_prefixo(&t, &s, &["aperta ", "aperte ", "pressiona ", "pressione "]) {
+        if let Some((combo, nome)) = combo(r) {
+            return Some(Comando::Tecla { combo, nome });
+        }
+    }
+    for (prefixos, op) in [(&["minimiza o ", "minimiza a ", "minimiza "][..], "minimizar"), (&["maximiza o ", "maximiza a ", "maximiza "][..], "maximizar"), (&["fecha o ", "fecha a ", "fecha "][..], "fechar")] {
+        if let Some(r) = sem_prefixo(&t, &s, prefixos) {
+            let n = r.trim().to_string();
+            if !n.is_empty() {
+                return Some(Comando::Janela { op, nome: Some(n) });
+            }
+        }
     }
     if let Some(r) = sem_prefixo(&t, &s, &["me mostra onde fica ", "me mostra onde esta ", "mostra onde fica ", "mostra onde esta ", "onde fica ", "onde esta ", "cade ", "me ensina onde fica "]) {
         let a = alvo(r);
@@ -237,6 +345,20 @@ mod testes {
         assert_eq!(c("monta uma tabela com as vendas do mês e manda pro João"), None);
         assert_eq!(c(&"clica em ".repeat(60)), None);
         assert_eq!(c(""), None);
+    }
+
+    #[test]
+    fn atalhos_e_janela_sem_agente() {
+        assert_eq!(c("salva"), Some(Comando::Tecla { combo: vec![0x11, 0x53], nome: "Ctrl+S".into() }));
+        assert_eq!(c("seleciona tudo"), Some(Comando::Tecla { combo: vec![0x11, 0x41], nome: "Ctrl+A".into() }));
+        assert_eq!(c("aperta Enter"), Some(Comando::Tecla { combo: vec![0x0D], nome: "Enter".into() }));
+        assert_eq!(c("atalho ctrl+shift+s"), Some(Comando::Tecla { combo: vec![0x11, 0x10, 0x53], nome: "Ctrl+Shift+S".into() }));
+        assert_eq!(c("aperta Salvar"), Some(Comando::Clicar { alvo: "Salvar".into() }), "nome de botão continua clique");
+        assert_eq!(c("rola para baixo"), Some(Comando::Tecla { combo: vec![0x22], nome: "Pagedown".into() }));
+        assert_eq!(c("minimiza"), Some(Comando::Janela { op: "minimizar", nome: None }));
+        assert_eq!(c("fecha o Bloco de Notas"), Some(Comando::Janela { op: "fechar", nome: Some("Bloco de Notas".into()) }));
+        assert_eq!(c("fecha o modo ao vivo"), Some(Comando::Encerrar));
+        assert_eq!(c("atalho ctrl banana"), None);
     }
 
     #[test]

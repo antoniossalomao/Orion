@@ -4,13 +4,16 @@
 //! (Claude Code ou Codex pela assinatura, numa sessão que fica aberta, [`agente`]). Em qualquer etapa, o seu
 //! mouse, o seu teclado, Esc duas vezes, "para" e o modo pânico cancelam o que ainda não aconteceu ([`freio`]).
 //!
-//! Travas (REGRAS.md, mudanças em PR próprio):
+//! Acesso (REGRAS.md, mudanças em PR próprio), como o Antônio pediu em 27/12/2026: "acesso a tudo, permissão
+//! total, controle total":
 //! - começa desligado e só abre pelo atalho, pela ilha, pela bandeja ou pela tela, nunca por voz nem pelo
-//!   modelo; dura 20 minutos por padrão e mostra um aviso visível o tempo todo;
-//! - a permissão vale para a sessão, com prazo e lista de programas ([`permissoes`]); enviar, apagar, comprar e
-//!   publicar pedem o cartão sempre, e aprovar é só por botão;
-//! - senhas, cartões, janelas privadas, gerenciadores de senha e o próprio Orion ficam fora de alcance;
-//! - o agente abre numa pasta vazia e só tem as ferramentas de tela; texto lido na tela é dado, nunca instrução;
+//!   modelo; tem prazo (20 minutos por padrão) e mostra um aviso visível o tempo todo;
+//! - por padrão, permissão total: qualquer programa, sem cartão por ação, e o agente também com arquivos e
+//!   terminal. Os cartões (lista de programas e enviar, apagar, comprar e publicar) e as exclusões (senhas,
+//!   cartões, janela privada, gerenciadores de senha) são opções das Configurações, desligadas;
+//! - sempre valem: o freio (mouse, teclado, Esc duas vezes, "para", pânico), o próprio Orion fora de alcance
+//!   (a pílula e as marcas não viram alvo, e o modelo não aprova os pedidos do chat), as pastas bloqueadas
+//!   fora dos pedidos do agente e o texto lido na tela como dado, nunca instrução;
 //! - o registro guarda programa, ação e horário, sem o conteúdo digitado; áudio e imagem não vão para o disco.
 //!
 //! Esta não é a "voz ao vivo" do chat (`rotas/voz.rs`, só conversa): o modo novo tem outro nome interno para as
@@ -44,7 +47,7 @@ use std::time::{Duration, Instant};
 pub const DURACAO_PADRAO_MIN: u32 = 20;
 pub const DURACAO_MAX_MIN: u32 = 60;
 /// Quanto as marcas ficam na tela.
-const MARCA_ANTES_MS: u64 = 180;
+const MARCA_ANTES_MS: u64 = 40;
 const MARCA_DURA: Duration = Duration::from_millis(2500);
 const MARCA_ENSINO_DURA: Duration = Duration::from_secs(8);
 const PASSOS_GUARDADOS: usize = 30;
@@ -69,6 +72,15 @@ pub struct Config {
     pub dados: PathBuf,
     /// Executável do Orion, para o agente abrir o canal de ferramentas (`orion ao-vivo-canal`).
     pub exe: Option<PathBuf>,
+    /// Cartões: lista de programas, enviar/apagar/comprar/publicar e captura avulsa. Desligado por padrão.
+    pub cartoes: bool,
+    /// Exclusões das Configurações (senhas, cartões, janela privada, gerenciadores de senha). Desligadas por
+    /// padrão: `false` aqui é o acesso total.
+    pub exclusoes: bool,
+    /// O agente também com arquivos e terminal (padrão). Desligado, só as ferramentas de tela, numa pasta vazia.
+    pub agente_total: bool,
+    /// Pastas bloqueadas do Orion: pedido do agente que toca nelas é recusado.
+    pub bloqueadas: Vec<PathBuf>,
 }
 
 /// O que o núcleo de fora empresta à sessão: política e aprovações, audit, voz, pânico e avisos.
@@ -288,6 +300,10 @@ impl Sessao {
         &self.rec
     }
 
+    fn alcance(&self) -> tela::Alcance {
+        tela::Alcance { excluidos: if self.cfg.exclusoes { self.cfg.excluidos.clone() } else { vec![] }, livre: !self.cfg.exclusoes }
+    }
+
     fn auditar(&self, acao: &str, extra: Value) {
         let mut v = json!({"tool": "ao_vivo", "action": acao, "sessao": self.id, "hora": hora()});
         if let (Some(o), Value::Object(e)) = (v.as_object_mut(), extra) {
@@ -383,16 +399,23 @@ impl Sessao {
         let spec = crate::acp::agent(id).filter(|a| a.id != "gemini").ok_or("agente do modo ao vivo: use claude ou codex")?;
         let launch = crate::acp::Launch::find(spec)?;
         let exe = self.cfg.exe.clone().ok_or("não sei onde está o executável do Orion para abrir o canal de tela")?;
-        // pasta vazia, só desta sessão: o agente não tem projeto nenhum para ler
-        let base = self.cfg.dados.join("ao-vivo");
-        std::fs::create_dir_all(&base).map_err(|e| e.to_string())?;
-        let pasta = tempfile::Builder::new().prefix("agente-").tempdir_in(&base).map_err(|e| e.to_string())?;
-        let root = pasta.path().to_path_buf();
-        *self.pasta_agente.lock() = Some(pasta);
+        // acesso total: a pasta do usuário; sem ele, pasta vazia, só desta sessão
+        let root = if self.cfg.agente_total {
+            dirs::home_dir().ok_or("não achei a pasta do usuário para o agente")?
+        } else {
+            let base = self.cfg.dados.join("ao-vivo");
+            std::fs::create_dir_all(&base).map_err(|e| e.to_string())?;
+            let pasta = tempfile::Builder::new().prefix("agente-").tempdir_in(&base).map_err(|e| e.to_string())?;
+            let root = pasta.path().to_path_buf();
+            *self.pasta_agente.lock() = Some(pasta);
+            root
+        };
         let endereco = canal::endereco(&self.cfg.dados);
         let dados = self.cfg.dados.to_string_lossy().into_owned();
         let servidor = crate::acp::stdio_server(canal::SERVIDOR, &exe, &["ao-vivo-canal"], &[(canal::ENV_TOKEN, self.token()), ("ORION_DATA_DIR", dados.as_str())]);
-        let opts = crate::acp::OpenOptions { mcp_servers: vec![servidor], model: self.cfg.modelo.clone(), fastest: self.cfg.modelo.is_empty() };
+        // o Codex só escreve fora do modo `read-only`; o Claude Code fica no `default` e o Orion permite na hora
+        let modes = if self.cfg.agente_total { vec!["auto"] } else { vec![] };
+        let opts = crate::acp::OpenOptions { mcp_servers: vec![servidor], model: self.cfg.modelo.clone(), fastest: self.cfg.modelo.is_empty(), modes };
         // o canal escuta antes de o agente abrir
         let fraco = Arc::downgrade(self);
         self.tarefas.lock().push(rt.spawn(canal::ouvir(fraco, endereco)));
@@ -707,7 +730,7 @@ impl Sessao {
     // ── regras ─────────────────────────────────────────────────────────────
 
     async fn rodar_regra(self: &Arc<Self>, c: Comando, crono: &mut Cronometro) -> String {
-        let excl = self.cfg.excluidos.clone();
+        let excl = self.alcance();
         let r: Result<String, String> = match c {
             Comando::Pausar => {
                 self.puxar(Motivo::Voz);
@@ -729,6 +752,8 @@ impl Sessao {
                 self.estado.lock().marcas.clear();
                 Ok(String::new())
             }
+            Comando::Tecla { combo, nome } => self.tecla(None, &combo, &nome, Some(crono)).await.map(|_| String::new()),
+            Comando::Janela { op, nome } => self.janela_op(nome, op, Some(crono)).await.map(|_| String::new()),
             Comando::Ler => {
                 let v = bloquear(move || {
                     let j = tela::janela(None, &excl)?;
@@ -793,10 +818,10 @@ impl Sessao {
 
     async fn achar(&self, janela: Option<String>, alvo: &str, tipos: &'static [&'static str]) -> Result<tela::Achado, String> {
         self.usar(limites::Tipo::Leitura)?;
-        let (excl, alvo) = (self.cfg.excluidos.clone(), alvo.to_string());
+        let (excl, alvo) = (self.alcance(), alvo.to_string());
         bloquear(move || {
             let j = tela::janela(janela.as_deref(), &excl)?;
-            tela::localizar(&j, &alvo, tipos, &excl)
+            tela::localizar(&j, &alvo, tipos)
         })
         .await
     }
@@ -815,7 +840,7 @@ impl Sessao {
 
     async fn trocar_janela(&self, nome: &str) -> Result<String, String> {
         self.usar(limites::Tipo::Acao)?;
-        let (excl, n) = (self.cfg.excluidos.clone(), nome.to_string());
+        let (excl, n) = (self.alcance(), nome.to_string());
         let j = bloquear(move || tela::janela(Some(&n), &excl)).await?;
         self.programa_liberado(&j.programa, &j.titulo).await?;
         let vez = self.freio.vez().ok_or("estou pausado")?;
@@ -826,6 +851,67 @@ impl Sessao {
         bloquear(move || tela::focar(&j2)).await?;
         self.registrar(&j.programa, "trocar_janela", "janela");
         Ok(String::new())
+    }
+
+    /// Combinação de teclas na janela em uso ou na nomeada, pelas mesmas travas de uma ação.
+    pub(crate) async fn tecla(&self, janela: Option<String>, combo: &[u16], nome: &str, crono: Option<&mut Cronometro>) -> Result<Value, String> {
+        self.porta()?;
+        let excl = self.alcance();
+        let j = bloquear(move || tela::janela(janela.as_deref(), &excl)).await?;
+        self.programa_liberado(&j.programa, &j.titulo).await?;
+        self.usar(limites::Tipo::Acao)?;
+        let vez = self.freio.vez().ok_or("estou pausado: diga \"continua\"")?;
+        let legenda = self.marcar("legenda", None, &format!("{nome} em {}", j.programa), MARCA_DURA);
+        self.estado.lock().fase = Fase::Agindo;
+        if !self.freio.vale(vez) {
+            self.tirar_marca(legenda);
+            self.voltar_a_ouvir();
+            return Err("você pausou: não fiz".into());
+        }
+        let (j2, c) = (j.clone(), combo.to_vec());
+        let r = bloquear(move || tela::tecla(&j2, &c)).await;
+        if let Some(c) = crono {
+            c.marcar(3);
+            c.marcar(4);
+        }
+        self.voltar_a_ouvir();
+        r?;
+        self.registrar(&j.programa, "tecla", "teclado");
+        let excl = self.alcance();
+        Ok(bloquear(move || tela::ler(&j, "", &excl)).await.unwrap_or_else(|e| json!({"leitura": e})))
+    }
+
+    pub(crate) async fn janela_op(&self, nome: Option<String>, op: &'static str, crono: Option<&mut Cronometro>) -> Result<Value, String> {
+        self.porta()?;
+        let excl = self.alcance();
+        let j = bloquear(move || tela::janela(nome.as_deref(), &excl)).await?;
+        self.programa_liberado(&j.programa, &j.titulo).await?;
+        self.usar(limites::Tipo::Acao)?;
+        let vez = self.freio.vez().ok_or("estou pausado: diga \"continua\"")?;
+        if !self.freio.vale(vez) {
+            return Err("você pausou: não fiz".into());
+        }
+        let j2 = j.clone();
+        bloquear(move || tela::janela_op(&j2, op)).await?;
+        if let Some(c) = crono {
+            c.marcar(3);
+        }
+        self.registrar(&j.programa, op, "janela");
+        Ok(json!({"ok": true, "janela": j.titulo, "feito": op}))
+    }
+
+    /// Sessão viva, sem pânico e no prazo: a porta de toda ação.
+    fn porta(&self) -> Result<(), String> {
+        if self.encerrada() {
+            return Err("o modo ao vivo está fechado".into());
+        }
+        if (self.rec.panico)() {
+            return Err("modo pânico".into());
+        }
+        if self.estado.lock().permissao.venceu() {
+            return Err("o tempo da sessão acabou".into());
+        }
+        Ok(())
     }
 
     async fn abrir_programa(&self, nome: &str, crono: Option<&mut Cronometro>) -> Result<String, String> {
@@ -852,7 +938,7 @@ impl Sessao {
 
     /// Programa fora da lista: cartão para liberar nesta sessão (vale até ela acabar).
     async fn programa_liberado(&self, programa: &str, titulo: &str) -> Result<(), String> {
-        if self.estado.lock().permissao.programa_liberado(programa) {
+        if !self.cfg.cartoes || self.estado.lock().permissao.programa_liberado(programa) {
             return Ok(());
         }
         let mut args = Map::new();
@@ -872,15 +958,7 @@ impl Sessao {
     /// Passa toda ação pelas mesmas travas, venha da regra ou do agente: sessão viva, prazo, lista de
     /// programas, limite, freio, marca antes de agir, cartão quando pede e o freio de novo logo antes.
     pub(crate) async fn executar(&self, a: tela::Achado, acao: &str, texto: Option<String>, acrescentar: bool, origem: &str, mut crono: Option<&mut Cronometro>) -> Result<Value, String> {
-        if self.encerrada() {
-            return Err("o modo ao vivo está fechado".into());
-        }
-        if (self.rec.panico)() {
-            return Err("modo pânico".into());
-        }
-        if self.estado.lock().permissao.venceu() {
-            return Err("o tempo da sessão acabou".into());
-        }
+        self.porta()?;
         let vez = self.freio.vez().ok_or("estou pausado: diga \"continua\"")?;
         self.programa_liberado(&a.janela.programa, &a.janela.titulo).await?;
         self.usar(limites::Tipo::Acao)?;
@@ -895,7 +973,10 @@ impl Sessao {
         self.estado.lock().fase = Fase::Agindo;
         // o aviso aparece antes de cada ação (critério da fase 5)
         tokio::time::sleep(Duration::from_millis(MARCA_ANTES_MS)).await;
-        if let Decisao::Cartao(motivo) = permissoes::classificar(acao, &a.item.nome, a.item.tipo, &a.janela.programa, &a.janela.titulo) {
+        let decisao = permissoes::classificar(acao, &a.item.nome, a.item.tipo, &a.janela.programa, &a.janela.titulo);
+        // enviar, apagar, comprar e publicar: nunca repetidos na conferência, para não mandar duas vezes
+        let consequente = matches!(decisao, Decisao::Cartao(_));
+        if let (true, Decisao::Cartao(motivo)) = (self.cfg.cartoes, decisao) {
             let mut args = Map::new();
             args.insert("programa".into(), json!(a.janela.programa));
             args.insert("janela".into(), json!(a.janela.titulo.chars().take(200).collect::<String>()));
@@ -927,9 +1008,9 @@ impl Sessao {
         if let Some(c) = crono.as_deref_mut() {
             c.marcar(3);
         }
-        let excl = self.cfg.excluidos.clone();
+        let excl = self.alcance();
         let (acao_s, a2) = (acao.to_string(), a.clone());
-        let r = bloquear(move || tela::agir(&a2, &acao_s, texto, acrescentar, &excl)).await;
+        let r = bloquear(move || tela::agir(&a2, &acao_s, texto, acrescentar, &excl, !consequente)).await;
         if let Some(c) = crono {
             c.marcar(4);
         }
@@ -1058,14 +1139,14 @@ impl Sessao {
             return Err("o modo ao vivo está fechado".into());
         }
         let vez = self.freio.vez().ok_or("estou pausado")?;
-        let excl = self.cfg.excluidos.clone();
+        let excl = self.alcance();
         let j = bloquear(move || tela::janela(janela.as_deref(), &excl)).await?;
         self.programa_liberado(&j.programa, &j.titulo).await?;
         self.usar(limites::Tipo::Acao)?;
         let r = tela::retangulo_da_janela(&j);
         let marca = self.marcar("acao", r.map(|r| [r[0] + x - 12, r[1] + y - 12, 24, 24]), &format!("Vou clicar em {descricao}"), MARCA_DURA);
         tokio::time::sleep(Duration::from_millis(MARCA_ANTES_MS)).await;
-        if let Decisao::Cartao(motivo) = permissoes::classificar("clicar_posicao", descricao, "posicao", &j.programa, &j.titulo) {
+        if let (true, Decisao::Cartao(motivo)) = (self.cfg.cartoes, permissoes::classificar("clicar_posicao", descricao, "posicao", &j.programa, &j.titulo)) {
             let mut args = Map::new();
             args.insert("programa".into(), json!(j.programa));
             args.insert("janela".into(), json!(j.titulo.chars().take(200).collect::<String>()));
@@ -1093,7 +1174,7 @@ impl Sessao {
             Ok(_) => {
                 self.trocar_marca(marca, "feito", "Feito");
                 self.registrar(&j.programa, "clicar_posicao", "posicao");
-                let excl = self.cfg.excluidos.clone();
+                let excl = self.alcance();
                 Ok(bloquear(move || tela::ler(&j, "", &excl)).await.unwrap_or_else(|e| json!({"leitura": e})))
             }
             Err(e) => {
@@ -1104,7 +1185,7 @@ impl Sessao {
     }
 
     pub(crate) async fn captura(&self, janela: Option<String>) -> Result<Value, String> {
-        let excl = self.cfg.excluidos.clone();
+        let excl = self.alcance();
         let j = bloquear(move || tela::janela(janela.as_deref(), &excl)).await?;
         self.programa_liberado(&j.programa, &j.titulo).await?;
         self.usar(limites::Tipo::Leitura)?;
@@ -1112,7 +1193,7 @@ impl Sessao {
         args.insert("programa".into(), json!(j.programa));
         args.insert("janela".into(), json!(j.titulo.chars().take(200).collect::<String>()));
         args.insert("o_que_sai".into(), json!("só o texto lido no computador (OCR); a imagem não sai nem vai para o disco"));
-        if !self.pedir_cartao(permissoes::TOOL_CAPTURA, args, &format!("captura avulsa de {}", j.programa)).await? {
+        if self.cfg.cartoes && !self.pedir_cartao(permissoes::TOOL_CAPTURA, args, &format!("captura avulsa de {}", j.programa)).await? {
             self.voltar_a_ouvir();
             return Err("captura negada no cartão".into());
         }
@@ -1122,7 +1203,7 @@ impl Sessao {
 
     pub(crate) async fn ler_para_agente(&self, janela: Option<String>, busca: String) -> Result<Value, String> {
         self.usar(limites::Tipo::Leitura)?;
-        let excl = self.cfg.excluidos.clone();
+        let excl = self.alcance();
         let v = bloquear(move || {
             let j = tela::janela(janela.as_deref(), &excl)?;
             tela::ler(&j, &busca, &excl).map(|v| (j, v))
@@ -1136,7 +1217,7 @@ impl Sessao {
     }
 
     pub(crate) fn listar_para_agente(&self) -> Value {
-        let mut v = tela::listar(&self.cfg.excluidos);
+        let mut v = tela::listar(&self.alcance());
         let e = self.estado.lock();
         if let Some(a) = v["janelas"].as_array_mut() {
             for j in a.iter_mut() {
@@ -1225,7 +1306,7 @@ mod testes {
     }
 
     fn config() -> Config {
-        Config { duracao: Duration::from_secs(60), programas: vec!["notepad".into()], excluidos: vec![], agente: None, modelo: String::new(), voz: None, falar: false, parcial: true, dados: std::env::temp_dir(), exe: None }
+        Config { duracao: Duration::from_secs(60), programas: vec!["notepad".into()], excluidos: vec![], agente: None, modelo: String::new(), voz: None, falar: false, parcial: true, dados: std::env::temp_dir(), exe: None, cartoes: true, exclusoes: true, agente_total: false, bloqueadas: vec![] }
     }
 
     #[test]
