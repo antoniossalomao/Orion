@@ -116,7 +116,9 @@ async fn turno(sessao: &Arc<Sessao>, gw: &ChatGateway, ferramentas: &[Value], hi
     for _ in 0..MAX_RODADAS {
         let mut mensagens = vec![json!({"role": "system", "content": INSTRUCOES})];
         mensagens.extend(historico.iter().cloned());
-        let mut stream = gw.stream(mensagens, Some(ferramentas.to_vec()), Some(orion_ai::router::RAPIDO));
+        // o texto da tela é privado: como o vault e o código no chat, não vai a provedor que treina com os dados
+        let excluidos = ChatGateway::TRAINING_PROVIDERS.iter().map(|p| p.to_string()).collect();
+        let mut stream = gw.stream_for_task_excluding(mensagens, Some(ferramentas.to_vec()), Some(orion_ai::router::RAPIDO), orion_store::uuid_hex(), None, excluidos);
         let mut texto = String::new();
         let mut chamadas = vec![];
         let mut mostrado = Instant::now() - Duration::from_secs(1);
