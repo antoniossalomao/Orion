@@ -40,6 +40,8 @@ preferences! {
     live_mode_voice: bool, live_mode_speak: bool, live_mode_partial: bool, live_mode_confirm: bool, live_mode_exclusions: bool, live_mode_agent_full: bool,
     // F28 voz
     live_mode_stt: String, live_mode_parakeet_dir: Option<PathBuf>, live_mode_tts: String, voice_piper_model: Option<PathBuf>,
+    // F28 laço do agente
+    live_mode_bench_log: bool,
     vision_tools: bool, camera: bool, camera_device: u32, camera_watch: bool,
     presence_enabled: bool, presence_bt: String, presence_away_min: u32, presence_lock: bool,
     presence_camera: bool, presence_camera_away_s: u32,

@@ -517,6 +517,8 @@ const VOZ: Page = Page {
 // F28 voz: caminhos dos modelos locais, só com "Mostrar avançado"
 const PASTA_PARAKEET: Item = row("Pasta do Parakeet", "Com encoder-model.int8.onnx, decoder_joint-model.int8.onnx e vocab.txt. O Orion não baixa nada sozinho", Text("live.parakeet", "pasta do Parakeet", false));
 const VOZ_PIPER: Item = row("Voz do Piper", "Arquivo .onnx da voz em português, com o .onnx.json ao lado. O programa piper precisa estar instalado", Text("live.piper", "arquivo .onnx da voz", false));
+// F28 laço do agente
+const TEMPOS_AO_VIVO: Item = row("Gravar os tempos", "Guarda os tempos de cada pedido em ao-vivo/tempos.jsonl, na pasta de dados: só números, nada do que foi dito", Switch("live.benchlog", false));
 
 const AO_VIVO: Page = Page {
     id: "ao_vivo",
@@ -550,6 +552,8 @@ const AO_VIVO: Page = Page {
             Lede("O que os comandos simples não entendem vai ao agente, numa conversa que fica aberta a sessão toda. Automático usa o mais rápido que estiver configurado: os modelos do Orion (API, assinatura ou local, pela camada rápida), depois o Claude Code e o Codex pela assinatura. O texto da janela em uso vai para quem atende."),
             row("Agente", "Sem agente, valem só os comandos simples: clica em, abre, digita, seleciona, vai para, onde fica", Seg("live.agent", &["Automático", "Modelos do Orion", "Claude Code", "Codex", "Nenhum"], 0)),
             row("Modelo do agente", "Só para Claude Code e Codex. Vazio escolhe o mais rápido que o agente oferecer", Text("live.model", "o mais rápido", false)),
+            // F28 laço do agente
+            Adv(&TEMPOS_AO_VIVO),
         ]),
         sec("Sempre vale", &[
             Check("Mexer no mouse, digitar ou apertar Esc duas vezes pausa na hora; o modo pânico encerra"),
