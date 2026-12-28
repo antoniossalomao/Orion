@@ -164,6 +164,67 @@ pub(crate) fn linhas_ordem(ordem: &Value, resumo: &Value) -> Value {
     json!(itens)
 }
 
+fn nome_provedor(id: &str) -> String {
+    orion_ai::provedores::catalogado(id).map_or(id, |c| c.nome).to_string()
+}
+
+/// F03.04: rótulo de cada tipo de pedido na tela.
+pub(crate) const TIPOS: [(&str, &str); 3] = [("rapido", "Rápido"), ("pesado", "Pesado"), ("visao", "Imagem")];
+
+/// "Ordem por tipo de pedido": a fila efetiva de cada tipo (rota `/config/provedores/ordem`).
+pub(crate) fn linhas_ordem_tipos(ordem: &Value) -> Value {
+    let itens: Vec<Value> = TIPOS
+        .iter()
+        .filter_map(|(tipo, rotulo)| {
+            let t = &ordem["por_tipo"][*tipo];
+            let ids: Vec<&str> = arr(&t["ordem"]).iter().filter_map(Value::as_str).collect();
+            if ids.is_empty() {
+                return None;
+            }
+            let propria = t["propria"].as_bool().unwrap_or(false);
+            let fila = ids.iter().map(|id| nome_provedor(id)).collect::<Vec<_>>().join(" → ");
+            Some(json!({"title": *rotulo, "desc": fila, "badge": if propria { "própria" } else { "geral" }, "tone": if propria { "ok" } else { "plain" }}))
+        })
+        .collect();
+    json!(itens)
+}
+
+/// Provedores para pôr na frente de um tipo de pedido (o primeiro atual não entra).
+pub(crate) fn escolha_frente(ordem: &Value, tipo: &str, rotulo: &str) -> Value {
+    let ids: Vec<&str> = arr(&ordem["por_tipo"][tipo]["ordem"]).iter().filter_map(Value::as_str).collect();
+    let itens: Vec<Value> = ids.iter().enumerate().skip(1).map(|(i, id)| json!({"id": id, "title": nome_provedor(id), "desc": format!("Hoje é o {}º", i + 1)})).collect();
+    json!({"title": format!("Pôr na frente nos pedidos: {rotulo}"), "then": format!("ordem.frente.{tipo}"), "items": itens})
+}
+
+/// A fila nova com `id` na frente; o resto na ordem efetiva de hoje.
+pub(crate) fn com_na_frente(ordem: &Value, tipo: &str, id: &str) -> Option<Vec<String>> {
+    let ids: Vec<String> = arr(&ordem["por_tipo"][tipo]["ordem"]).iter().filter_map(Value::as_str).map(String::from).collect();
+    if !ids.iter().any(|x| x == id) {
+        return None;
+    }
+    let mut nova = vec![id.to_string()];
+    nova.extend(ids.into_iter().filter(|x| x != id));
+    Some(nova)
+}
+
+/// Tipos de pedido com ordem própria, para voltar à geral.
+pub(crate) fn escolha_geral(ordem: &Value) -> Value {
+    let itens: Vec<Value> = TIPOS.iter().filter(|(t, _)| ordem["por_tipo"][*t]["propria"].as_bool().unwrap_or(false)).map(|(t, r)| json!({"id": t, "title": r, "desc": "Volta a seguir a ordem geral"})).collect();
+    json!({"title": "Voltar à ordem geral", "then": "ordem.limpar", "items": itens})
+}
+
+/// "Visão sem internet": o modelo e o projetor escolhidos (preferências salvas).
+pub(crate) fn linhas_visao(saved: &Value) -> Value {
+    let nome = |campo: &str| saved[campo].as_str().filter(|p| !p.is_empty()).map(|p| std::path::Path::new(p).file_name().map_or(p.to_string(), |n| n.to_string_lossy().into_owned()));
+    match (nome("local_vision_model"), nome("local_vision_mmproj")) {
+        (Some(m), Some(p)) => {
+            let so = saved["vision_offline"].as_bool().unwrap_or(false);
+            json!([{"title": m, "desc": format!("Projetor de imagem: {p}"), "badge": if so { "só local" } else { "reserva" }, "tone": "ok"}])
+        }
+        _ => json!([]),
+    }
+}
+
 /// "Modelo local": modelos de conversa do catálogo que estão instalados ou baixando (rota `/modelos-locais`).
 pub(crate) fn linhas_locais(lista: &Value) -> Value {
     let itens: Vec<Value> = arr(&lista["modelos"])
@@ -193,6 +254,43 @@ pub(crate) fn linhas_locais(lista: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn ordem_exemplo() -> Value {
+        json!({"ordem": ["gemini", "groq", "cohere"], "fixa": false, "por_tipo": {
+            "rapido": {"ordem": ["gemini", "groq", "cohere"], "propria": false},
+            "pesado": {"ordem": ["cohere", "gemini", "groq"], "propria": true},
+            "visao": {"ordem": [], "propria": false},
+        }})
+    }
+
+    /// F03.04: a tela mostra a fila de cada tipo, a escolha não repete o primeiro e pôr na frente
+    /// mantém o resto na ordem de hoje.
+    #[test]
+    fn ordem_por_tipo_na_tela() {
+        let o = ordem_exemplo();
+        let linhas = linhas_ordem_tipos(&o);
+        assert_eq!(linhas.as_array().unwrap().len(), 2, "tipo sem provedor fica de fora");
+        assert_eq!(linhas[1]["title"], "Pesado");
+        assert_eq!(linhas[1]["badge"], "própria");
+        assert!(linhas[1]["desc"].as_str().unwrap().starts_with("Cohere → Google AI Studio (Gemini)"));
+        let pick = escolha_frente(&o, "pesado", "Pesado");
+        assert_eq!(pick["then"], "ordem.frente.pesado");
+        assert_eq!(pick["items"].as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap()).collect::<Vec<_>>(), ["gemini", "groq"]);
+        assert_eq!(com_na_frente(&o, "pesado", "groq").unwrap(), ["groq", "cohere", "gemini"]);
+        assert!(com_na_frente(&o, "pesado", "zai").is_none());
+        let geral = escolha_geral(&o);
+        assert_eq!(geral["items"].as_array().unwrap().len(), 1);
+        assert_eq!(geral["items"][0]["id"], "pesado");
+    }
+
+    #[test]
+    fn visao_local_na_tela() {
+        assert_eq!(linhas_visao(&json!({})), json!([]));
+        assert_eq!(linhas_visao(&json!({"local_vision_model": "C:/m/moondream2.gguf"})), json!([]), "sem projetor, nada");
+        let l = linhas_visao(&json!({"local_vision_model": "/m/moondream2.gguf", "local_vision_mmproj": "/m/moondream2-mmproj.gguf", "vision_offline": true}));
+        assert_eq!(l[0]["title"], "moondream2.gguf");
+        assert_eq!(l[0]["badge"], "só local");
+    }
 
     #[test]
     fn milhar_como_na_tela() {

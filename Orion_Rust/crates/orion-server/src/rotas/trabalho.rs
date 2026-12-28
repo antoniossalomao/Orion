@@ -1,4 +1,4 @@
-//! Desfazer escritas do Orion (F04.13), a regra do terminal de um comando do painel do chat
+//! Desfazer escritas do Orion (F04.13), pontos de restauração por tarefa (F04.14), a regra do terminal de um comando do painel do chat
 //! (`/terminal/run`) e o terminal ao vivo (`/terminal/vivo`, F11.02).
 //!
 //! O terminal roda só o que você digitou na janela: nada que o modelo escreveu vira comando
@@ -36,6 +36,59 @@ pub async fn desfazer(_: Admin, Path(id): Path<String>) -> ApiResult<Json<Value>
             Ok(Json(json!({"ok": true, "aviso": msg})))
         }
         Err(e) => erro(409, e),
+    }
+}
+
+fn id_valido(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric())
+}
+
+/// Pontos de restauração (F04.14), do mais novo para o mais antigo, sem as cópias.
+pub async fn checkpoints_listar(_: Admin) -> Json<Value> {
+    let l: Vec<Value> = orion_core::checkpoints::listar()
+        .iter()
+        .map(|p| {
+            json!({"id": p.id, "nome": p.nome, "sessao": p.sessao, "criado": p.criado, "fechado": p.fechado,
+                "restaurado": p.restaurado, "aberto": p.aberto(), "mudancas": p.mudancas, "incompleto": p.incompleto,
+                "arquivos": p.arquivos()})
+        })
+        .collect();
+    Json(json!({"pontos": l}))
+}
+
+/// Volta o que a tarefa do ponto mudou; o que mudou depois dela fica e vai no relatório.
+pub async fn checkpoint_restaurar(_: Admin, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    if !id_valido(&id) {
+        return erro(422, "id inválido");
+    }
+    let r = tokio::task::spawn_blocking(move || orion_core::checkpoints::restaurar(&id)).await.map_err(anyhow::Error::from)?;
+    match r {
+        Ok((aviso, rel)) => {
+            tracing::info!(target: "orion.audit", "restaurar_checkpoint");
+            Ok(Json(json!({"ok": true, "aviso": aviso, "parcial": rel.parcial(), "relatorio": rel})))
+        }
+        Err(e) => erro(409, e),
+    }
+}
+
+pub async fn checkpoint_renomear(_: Admin, Path(id): Path<String>, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
+    let nome = b["nome"].as_str().unwrap_or("").trim().to_string();
+    if !id_valido(&id) || nome.is_empty() {
+        return erro(422, "id ou nome inválido");
+    }
+    match tokio::task::spawn_blocking(move || orion_core::checkpoints::renomear(&id, &nome)).await.map_err(anyhow::Error::from)? {
+        Ok(()) => Ok(Json(json!({"ok": true}))),
+        Err(e) => erro(404, e),
+    }
+}
+
+pub async fn checkpoint_apagar(_: Admin, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    if !id_valido(&id) {
+        return erro(422, "id inválido");
+    }
+    match tokio::task::spawn_blocking(move || orion_core::checkpoints::apagar(&id)).await.map_err(anyhow::Error::from)? {
+        Ok(()) => Ok(Json(json!({"ok": true}))),
+        Err(e) => erro(404, e),
     }
 }
 

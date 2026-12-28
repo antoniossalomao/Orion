@@ -1,6 +1,7 @@
 //! Pedidos da janela que faltavam atendente: desfazer, decidir o diff e terminal.
 //!
-//! - `desfazer {id}`: ids `u-…` são escritas do Orion com recibo (F04.13, `orion_core::desfazer`).
+//! - `desfazer {id}`: ids `u-…` são escritas do Orion com recibo (F04.13, `orion_core::desfazer`); ids `c-…`
+//!   são pontos de restauração de uma tarefa (F04.14, `orion_core::checkpoints`) e restauram tudo o que ela mudou.
 //! - `diff_decidir {id,allow,blocks?,base?}`: decide a aprovação pendente mostrada na aba Diff (a mesma de
 //!   `aprovar`). Com `blocks` (F11.03), aceita só esses blocos da prévia de `base`; o núcleo recompõe o arquivo.
 //! - Painel de contexto: árvore da pasta do projeto, alterados pelo `git status` e o branch.
@@ -92,6 +93,10 @@ impl Janela {
     }
 
     async fn desfazer(&self, id: &str) -> Result<Value, String> {
+        if let Some(ponto) = id.strip_prefix("c-") {
+            let v = self.api.post(&format!("/checkpoints/{ponto}/restaurar"), json!({})).await?;
+            return Ok(json!({"aviso":s(&v,"aviso"),"parcial":v["parcial"].as_bool().unwrap_or(false)}));
+        }
         let Some(real) = id.strip_prefix("u-") else { return Err("Esta ação não tem desfazer.".into()) };
         let v = self.api.post(&format!("/desfazer/{real}"), json!({})).await?;
         Ok(json!({"aviso":s(&v,"aviso")}))
@@ -125,7 +130,10 @@ impl Janela {
     /// Escritas do Orion que ainda podem ser desfeitas, no formato da lista de atividade.
     pub(crate) async fn atos_desfazer(&self) -> Vec<Value> {
         let v = self.api.get("/desfazer").await.unwrap_or(Value::Null);
-        map_desfazer(&v)
+        let c = self.api.get("/checkpoints").await.unwrap_or(Value::Null);
+        let mut atos = map_checkpoints(&c);
+        atos.extend(map_desfazer(&v));
+        atos
     }
 
     /// Projeto da conversa: `(nome, pasta)` pelo id que o contexto da sessão traz.
@@ -276,6 +284,35 @@ pub(crate) fn map_desfazer(v: &Value) -> Vec<Value> {
         .collect()
 }
 
+/// Pontos de restauração (F04.14) no formato da lista de atividade. Só entram os de tarefas que mudaram mais
+/// de uma coisa: com uma escrita só, o desfazer dela já basta. Ponto de tarefa ainda rodando não restaura.
+pub(crate) fn map_checkpoints(v: &Value) -> Vec<Value> {
+    v["pontos"]
+        .as_array()
+        .map(|a| a.as_slice())
+        .unwrap_or(&[])
+        .iter()
+        .filter(|p| p["mudancas"].as_u64().unwrap_or(0) >= orion_core::checkpoints::MIN_MUDANCAS_VISIVEL as u64)
+        .take(10)
+        .map(|p| {
+            let quando = p["criado"].as_i64().and_then(|t| chrono::DateTime::from_timestamp(t, 0)).map(|d| d.with_timezone(&chrono::Local).format("%d/%m %H:%M").to_string()).unwrap_or_default();
+            let restaurado = !p["restaurado"].is_null();
+            let aberto = p["aberto"].as_bool().unwrap_or(false);
+            let n = p["arquivos"].as_array().map_or(0, Vec::len);
+            let label = if restaurado {
+                "restaurado"
+            } else if aberto {
+                "em andamento"
+            } else {
+                "ponto de restauração"
+            };
+            json!({"id":format!("c-{}",s(p,"id")),"when":quando,"text":format!("Antes de «{}» · {n} arquivo(s)",s(p,"nome")),
+                "kind": if p["incompleto"].as_bool().unwrap_or(false) { "warn" } else { "ok" },
+                "label":label,"undoable":!aberto,"undone":restaurado})
+        })
+        .collect()
+}
+
 /// `(diff, arquivos, id da aprovação)` da primeira escrita pendente da sessão. O diff vem em blocos (F11.03):
 /// `blocks` com as linhas de cada trecho, `base` (o arquivo que a prévia leu) e `partial` quando dá para aceitar por bloco.
 pub(crate) fn map_diff(v: &Value, sessao: &str) -> (Value, Vec<String>, String) {
@@ -320,6 +357,20 @@ mod tests {
         assert_eq!(l[0]["id"], "u-abc");
         assert_eq!(l[0]["undoable"], true);
         assert_eq!(l[0]["text"], "Criou C:/x.txt");
+    }
+
+    #[test]
+    fn ponto_de_restauracao_vira_atividade_so_com_mais_de_uma_mudanca() {
+        let l = map_checkpoints(&json!({"pontos":[
+            {"id":"p1","nome":"Refatorar pagamentos","criado":0,"restaurado":null,"aberto":false,"mudancas":3,"incompleto":false,"arquivos":["a","b"]},
+            {"id":"p2","nome":"Uma escrita","criado":0,"restaurado":null,"aberto":false,"mudancas":1,"incompleto":false,"arquivos":["a"]},
+            {"id":"p3","nome":"Rodando","criado":0,"restaurado":null,"aberto":true,"mudancas":2,"incompleto":true,"arquivos":["a"]}]}));
+        assert_eq!(l.len(), 2);
+        assert_eq!(l[0]["id"], "c-p1");
+        assert_eq!(l[0]["text"], "Antes de «Refatorar pagamentos» · 2 arquivo(s)");
+        assert_eq!(l[0]["undoable"], true);
+        assert_eq!(l[1]["undoable"], false, "tarefa ainda rodando não restaura");
+        assert_eq!(l[1]["kind"], "warn");
     }
 
     #[test]

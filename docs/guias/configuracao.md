@@ -45,6 +45,12 @@ Configurações › Este computador › Modo ao vivo. `ORION_LIVE_MODE_ENABLED` 
 
 O LLM GGUF roda no `orion-llama.exe`, na GPU, só como reserva e sem ferramentas. Por padrão carrega quando usado e descarrega ao terminar; em Configurações › Modelos › "Manter carregado" ele fica na memória por 5, 15 ou 30 minutos (`ORION_LOCAL_MODEL_KEEP_MIN`), sempre dentro do teto de 30% da RAM. `orion local-test --model "C:\Orion\Modelos\modelo.gguf" --gpu` diagnostica um modelo instalado. A configuração do instalador pode ser substituída por `ORION_LOCAL_MODEL_PATH`, `ORION_LOCAL_MODEL_GPU`, `ORION_LOCAL_STT_MODEL` e `ORION_LOCAL_STT_GPU`.
 
+Visão sem internet (F03.27): Configurações › Modelos › Visão sem internet escolhe a pasta com o modelo de visão em GGUF (Moondream 2 ou MiniCPM-V) e o projetor de imagem dele, o `.gguf` com `mmproj` no nome; o mesmo que `ORION_LOCAL_VISION_MODEL` e `ORION_LOCAL_VISION_MMPROJ`. Ele lê as imagens do chat e das ferramentas de visão quando a nuvem não responde, sem ferramentas e no mesmo teto de 30% da RAM. "Imagens só neste computador" (`ORION_VISION_OFFLINE`) deixa só ele na camada de visão.
+
+## Ordem por tipo de pedido
+
+Configurações › Modelos › Ordem por tipo de pedido põe um provedor na frente dos pedidos rápidos, pesados ou com imagem (F03.04); quem não foi posto na frente segue a ordem geral, e "Voltar à ordem geral" desfaz. Com `ORION_PROVEDORES` no `.env`, vale `ORION_ORDEM_POR_TIPO`, em JSON (`{"pesado":["gemini","groq"]}`). Quando o provedor que responde muda no meio da conversa (F03.06), o próximo recebe antes do histórico um resumo montado sem modelo: os pedidos da conversa e o começo da última resposta, marcado como dado.
+
 ## Orçamento
 
 É uma estimativa em chamadas, com limites por provedor; não representa o uso oficial das assinaturas. Há reserva de 5% e teto de 20% por tarefa, e reiniciar o app não zera o gasto. `ORION_WEEKLY_BUDGETS` aceita um objeto por ID, por exemplo `{"cli:codex":{"weekly_calls":100,"reset_at":1792368000,"five_hour_calls":20}}`. Os IDs das APIs são `gateway:<id do provedor>`; os das CLIs, `cli:claude`, `cli:codex` e `cli:gemini`.

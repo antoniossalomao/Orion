@@ -622,7 +622,12 @@ pub fn files_extra_tools(bloqueadas: Vec<PathBuf>) -> Vec<Tool> {
                     return Ok(json!({"previa": true, "total": plano.len(), "mudancas": lista}));
                 }
                 Ok(match aplicar_renomear(&pasta, &plano) {
-                    Ok(n) => json!({"ok": true, "renomeados": n, "mudancas": lista}),
+                    Ok(n) => {
+                        // F04.14: o lote entra no ponto de restauração da tarefa
+                        let pares: Vec<(PathBuf, PathBuf)> = plano.iter().map(|(de, para)| (pasta.join(de), pasta.join(para))).collect();
+                        crate::checkpoints::moveu(&pares);
+                        json!({"ok": true, "renomeados": n, "mudancas": lista})
+                    }
                     Err(e) => erro(e),
                 })
             },

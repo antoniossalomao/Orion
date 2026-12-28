@@ -20,6 +20,7 @@ use dioxus::prelude::*;
 use orion_inicio::{CartaoBriefing, Fundo, Inicio, Memoria};
 use orion_island::model::{face_telemetry, sample_frame, Frame, Tone};
 use orion_island::ui::{Hud, FACE_HUD};
+use orion_platform::Backdrop;
 use orion_ui::{round_corners, SkyPane, TitleBar};
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -54,23 +55,47 @@ pub struct Launch {
 pub fn run(launch: Launch) {
     let dir = std::env::temp_dir().join("orion-main-webview");
     let icon = Icon::from_rgba(orion_sky::generate_belt_icon_rgba(64), 64, 64).ok();
+    // F01.10: Mica e Acrylic só aparecem numa janela criada transparente; o sólido segue opaco como sempre.
+    let translucida = pedido_de_fundo(&launch.init) != Backdrop::Solid;
     let window = WindowBuilder::new()
         .with_title("Orion")
         .with_decorations(false)
         .with_resizable(true)
+        .with_transparent(translucida)
         .with_inner_size(LogicalSize::new(WINDOW_W, WINDOW_H))
         .with_min_inner_size(LogicalSize::new(1000.0, 640.0))
         .with_window_icon(icon);
     // Base do orion-ui uma só vez, depois o CSS desta janela, o das telas Início/Memória (orion-inicio) e os canvas delas.
-    let head = orion_ui::head_html(&format!("{CSS}{CSS_FUNDO}{}{}{}{}{}{}{}", crate::overlays::CSS, orion_island::CSS, crate::work::CSS, orion_inicio::CSS, orion_settings::ui::CSS, layers::CSS, extras::CSS)) + &format!("<style>{}</style><script>{}{}{}{}</script>", crate::efeitos::CSS, orion_inicio::EFEITOS_JS, orion_inicio::CEU_JS, orion_inicio::MEMORIA_JS, orion_inicio::MEMORIA_GPU_JS);
+    let head = orion_ui::head_html(&format!("{CSS}{CSS_FUNDO}{}{}{}{}{}{}{}{}", crate::overlays::CSS, orion_island::CSS, crate::work::CSS, orion_inicio::CSS, orion_settings::ui::CSS, layers::CSS, extras::CSS, crate::splash::CSS)) + &format!("<style>{}</style><script>{}{}{}{}</script>", crate::efeitos::CSS, orion_inicio::EFEITOS_JS, orion_inicio::CEU_JS, orion_inicio::MEMORIA_JS, orion_inicio::MEMORIA_GPU_JS);
     let cfg = Config::new()
         .with_window(window)
         .with_menu(None)
         .with_disable_context_menu(true)
-        .with_background_color((10, 11, 13, 255))
+        .with_background_color(if translucida { (0, 0, 0, 0) } else { (10, 11, 13, 255) })
         .with_data_directory(dir)
         .with_custom_head(head);
     dioxus::LaunchBuilder::desktop().with_cfg(cfg).with_context(launch).launch(App);
+}
+
+/// Fundo escolhido em Configurações › Geral (`look.backdrop`); ausente ou inválido é o sólido.
+fn pedido_de_fundo(init: &Value) -> Backdrop {
+    Backdrop::from_index(init["look"]["backdrop"].as_u64().unwrap_or(0))
+}
+
+/// Pede ao DWM o Mica ou o Acrylic e devolve o que pegou: recusado (Windows 10 ou 11 antes do 22H2), fica o
+/// sólido de reserva e a página continua opaca.
+#[cfg(windows)]
+fn aplicar_fundo(window: &dioxus::desktop::DesktopContext, pedido: Backdrop) -> Backdrop {
+    use dioxus::desktop::tao::platform::windows::WindowExtWindows;
+    if pedido == Backdrop::Solid {
+        return Backdrop::Solid;
+    }
+    orion_platform::set_backdrop(window.hwnd(), pedido)
+}
+
+#[cfg(not(windows))]
+fn aplicar_fundo(_window: &dioxus::desktop::DesktopContext, _pedido: Backdrop) -> Backdrop {
+    Backdrop::Solid
 }
 
 fn tr<'a>(en: bool, pt: &'a str, english: &'a str) -> &'a str {
@@ -760,6 +785,21 @@ fn App() -> Element {
         let w = window.clone();
         move || round_corners(&w)
     });
+    let fundo = use_hook({
+        let (w, pedido) = (window.clone(), pedido_de_fundo(&launch.init));
+        move || aplicar_fundo(&w, pedido)
+    });
+    // F01.16: o cinturão abre a janela e sai do DOM sozinho; a cena `splash` da prévia o segura para capturar.
+    let mut abertura = use_signal(|| crate::splash::shows(&launch.scene));
+    let segura = crate::splash::holds(&launch.scene);
+    use_hook(move || {
+        if *abertura.peek() && !segura {
+            spawn(async move {
+                tokio::time::sleep(crate::splash::DURATION).await;
+                abertura.set(false);
+            });
+        }
+    });
     let init = &launch.init;
     // Escala escolhida em Configurações (90–150%): vale ao abrir a janela.
     use_hook(|| {
@@ -904,7 +944,7 @@ fn App() -> Element {
     let look = ctx.look.read().class();
     let fx = { let l = ctx.look.read(); crate::efeitos::classes(l.fx, l.glow, *bateria.read()) };
     rsx! {
-        div { class: "app {look} {fx}", tabindex: "0",
+        div { class: "app {look} {fx} {fundo.class()}", tabindex: "0",
             onkeydown: move |e| {
                 if *ctx.screen.peek() == Screen::Main && layers::on_key(ctx, ov, &e) {
                     return;
@@ -922,6 +962,7 @@ fn App() -> Element {
                 }
             }
             if screen == Screen::Main { layers::Layers { ctx, ov } }
+            if *abertura.read() { crate::splash::Splash { hold: segura } }
         }
     }
 }

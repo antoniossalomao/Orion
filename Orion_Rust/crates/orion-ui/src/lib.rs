@@ -214,3 +214,66 @@ pub fn Steps(step: usize, total: usize, all_done: bool) -> Element {
         }
     }
 }
+
+/// Contraste AA (WCAG 2.2, F01.27): texto comum pede 4,5:1 contra o fundo em que aparece.
+#[cfg(test)]
+mod contraste {
+    /// Valor de um token de cor do `:root` de `ui.css` (`#rrggbb`).
+    fn token(nome: &str) -> [f64; 3] {
+        let chave = format!("{nome}: #");
+        let i = super::CSS.find(&chave).unwrap_or_else(|| panic!("token {nome} sumiu do ui.css")) + chave.len();
+        hex(&super::CSS[i..i + 6])
+    }
+
+    fn hex(h: &str) -> [f64; 3] {
+        let c = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).expect("cor em hexadecimal") as f64;
+        [c(0), c(2), c(4)]
+    }
+
+    /// Cor `cima` com opacidade `alfa` sobre `baixo`, como o navegador compõe.
+    fn sobre(cima: [f64; 3], alfa: f64, baixo: [f64; 3]) -> [f64; 3] {
+        [0, 1, 2].map(|i| cima[i] * alfa + baixo[i] * (1.0 - alfa))
+    }
+
+    fn luminancia(c: [f64; 3]) -> f64 {
+        let l = |v: f64| {
+            let v = v / 255.0;
+            if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * l(c[0]) + 0.7152 * l(c[1]) + 0.0722 * l(c[2])
+    }
+
+    fn razao(a: [f64; 3], b: [f64; 3]) -> f64 {
+        let (x, y) = (luminancia(a), luminancia(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    #[test]
+    fn textos_dos_tokens_passam_no_aa_em_todas_as_superficies() {
+        let superficies = ["--bg", "--surf", "--raise"];
+        for texto in ["--ink", "--ink2", "--mute", "--acc", "--ok", "--warn", "--danger"] {
+            for fundo in superficies {
+                let r = razao(token(texto), token(fundo));
+                assert!(r >= 4.5, "{texto} sobre {fundo}: {r:.2}:1, abaixo de 4,5:1");
+            }
+        }
+    }
+
+    #[test]
+    fn texto_apagado_aguenta_hover_e_vidro() {
+        // linha de lista em hover (branco 6% sobre o painel) e campo de busca da Memória
+        let hover = sobre([255.0; 3], 0.06, token("--surf"));
+        assert!(razao(token("--mute"), hover) >= 4.5);
+        assert!(razao(token("--mute"), hex("1a1d20")) >= 4.5);
+        // F01.10: a camada do Mica e do Acrylic (.76) sobre um cinza médio do sistema
+        let vidro = sobre(hex("0d0f12"), 0.76, hex("5a5a5a"));
+        assert!(razao(token("--mute"), vidro) >= 4.5);
+    }
+
+    #[test]
+    fn acento_como_fundo_e_como_texto() {
+        assert!(razao(token("--acc-ink"), token("--acc")) >= 4.5, "texto do botão principal");
+        let chip = sobre(token("--acc"), 0.12, token("--raise"));
+        assert!(razao(token("--acc-text"), chip) >= 4.5, "texto de acento no fundo do acento");
+    }
+}

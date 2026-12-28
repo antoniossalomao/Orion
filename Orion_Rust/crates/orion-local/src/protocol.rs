@@ -4,6 +4,16 @@ use std::path::PathBuf;
 
 pub const MAX_REQUEST: u64 = 256 * 1024;
 pub const MAX_RESPONSE: usize = 64 * 1024;
+/// F03.27: imagens por pedido ao modelo de visão local.
+pub const MAX_IMAGES: usize = 2;
+/// Bytes de uma imagem, antes do base64 (o mesmo teto da visão pela nuvem).
+pub const MAX_IMAGE_BYTES: usize = 6 * 1024 * 1024;
+/// Pedido com imagens: o texto continua no teto de `MAX_REQUEST`; as imagens vão em base64.
+pub const MAX_VISION_REQUEST: u64 = MAX_REQUEST + (MAX_IMAGES * (MAX_IMAGE_BYTES / 3 + 1) * 4) as u64;
+/// Lugar de cada imagem no texto, na ordem de `images` (o marcador padrão do llama.cpp).
+pub const MEDIA_MARKER: &str = "<__media__>";
+/// Contexto do modelo de visão: a imagem sozinha ocupa centenas de tokens.
+pub const MAX_VISION_CONTEXT: u32 = 8192;
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -26,11 +36,31 @@ pub struct Request {
     /// Tokens por rascunho de repetição (L1); 0 desliga. O texto final não muda.
     #[serde(default)]
     pub draft_len: u32,
+    /// Projetor de imagem do modelo de visão (o `mmproj` em GGUF), F03.27.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mmproj: Option<PathBuf>,
+    /// Imagens em base64 (JPEG, PNG, WebP ou GIF), uma para cada `MEDIA_MARKER` no texto.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<String>,
 }
 impl Request {
     pub fn validate(&self) -> anyhow::Result<()> {
         anyhow::ensure!(self.model.is_absolute() && self.model.is_file(), "modelo local ausente");
-        anyhow::ensure!((256..=4096).contains(&self.context), "contexto fora do teto");
+        if let Some(mmproj) = &self.mmproj {
+            anyhow::ensure!(mmproj.is_absolute() && mmproj.is_file(), "projetor de imagem ausente");
+        }
+        anyhow::ensure!(self.images.is_empty() || self.mmproj.is_some(), "imagem sem projetor de imagem");
+        anyhow::ensure!(self.images.len() <= MAX_IMAGES, "imagens demais para o modelo local");
+        for image in &self.images {
+            anyhow::ensure!(
+                !image.is_empty() && image.len() <= (MAX_IMAGE_BYTES / 3 + 1) * 4 && image.bytes().all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b)),
+                "imagem inválida"
+            );
+        }
+        let markers: usize = self.messages.iter().map(|m| m.content.matches(MEDIA_MARKER).count()).sum();
+        anyhow::ensure!(markers == self.images.len(), "marcadores e imagens não batem");
+        let teto = if self.mmproj.is_some() { MAX_VISION_CONTEXT } else { 4096 };
+        anyhow::ensure!((256..=teto).contains(&self.context), "contexto fora do teto");
         anyhow::ensure!(
             self.max_tokens > 0 && self.max_tokens <= 1024 && self.max_tokens < self.context,
             "limite de resposta inválido"
@@ -69,7 +99,48 @@ mod tests {
             max_tokens: 256,
             kv_q8: false,
             draft_len: 0,
+            mmproj: None,
+            images: vec![],
         }
+    }
+
+    /// F03.27: imagem exige projetor, marcador para cada imagem e base64 dentro do teto.
+    #[test]
+    fn pedido_com_imagem_exige_projetor_e_marcadores() {
+        let d = tempfile::tempdir().unwrap();
+        let modelo = d.path().join("m.gguf");
+        let projetor = d.path().join("mmproj.gguf");
+        std::fs::write(&modelo, b"x").unwrap();
+        std::fs::write(&projetor, b"x").unwrap();
+        let mut r = pedido(modelo.clone());
+        r.messages[0].content = format!("{MEDIA_MARKER}\no que é?");
+        r.images = vec!["iVBORw0KGgo=".into()];
+        assert!(r.validate().is_err(), "sem projetor");
+        r.mmproj = Some(projetor.clone());
+        assert!(r.validate().is_ok());
+        r.context = MAX_VISION_CONTEXT;
+        assert!(r.validate().is_ok(), "visão aceita contexto maior");
+        r.context = MAX_VISION_CONTEXT + 1;
+        assert!(r.validate().is_err());
+        r.context = 2048;
+        r.messages[0].content = "o que é?".into();
+        assert!(r.validate().is_err(), "imagem sem marcador");
+        r.messages[0].content = format!("{MEDIA_MARKER}{MEDIA_MARKER}");
+        assert!(r.validate().is_err(), "marcador sem imagem");
+        r.messages[0].content = MEDIA_MARKER.into();
+        r.images = vec!["não é base64".into()];
+        assert!(r.validate().is_err());
+        r.images = vec!["QQ==".into(); MAX_IMAGES + 1];
+        r.messages[0].content = MEDIA_MARKER.repeat(MAX_IMAGES + 1);
+        assert!(r.validate().is_err(), "imagens demais");
+        r.mmproj = Some(PathBuf::from("mmproj.gguf"));
+        r.images = vec!["QQ==".into()];
+        r.messages[0].content = MEDIA_MARKER.into();
+        assert!(r.validate().is_err(), "projetor com caminho relativo");
+        let mut texto = pedido(modelo);
+        texto.mmproj = Some(projetor);
+        assert!(texto.validate().is_ok(), "modelo de visão também responde só texto");
+        const { assert!(MAX_VISION_REQUEST > MAX_REQUEST) };
     }
 
     #[test]

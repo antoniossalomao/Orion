@@ -837,12 +837,24 @@ fn ordem_atual(st: &Estado) -> ApiResult<Json<Value>> {
     if !s.providers_explicit { s.provedores.clear(); }
     crate::estado::load_providers(&mut s, &st.memory)?;
     let ids: Vec<String> = s.provedores.iter().map(|p| p.id.clone()).collect();
-    Ok(Json(json!({"ordem": ids, "fixa": s.providers_explicit})))
+    // F03.04: a ordem efetiva de cada tipo de pedido (a escolhida primeiro, depois o resto na ordem geral)
+    let mut por_tipo = serde_json::Map::new();
+    for tipo in orion_core::config::TIPOS_COM_ORDEM {
+        let escolhida: Vec<String> = s.ordem_por_tipo.get(tipo).map(|v| v.iter().filter(|id| ids.contains(id)).cloned().collect()).unwrap_or_default();
+        let mut efetiva = escolhida.clone();
+        efetiva.extend(ids.iter().filter(|id| !escolhida.contains(id)).cloned());
+        por_tipo.insert(tipo.into(), json!({"ordem": efetiva, "propria": !escolhida.is_empty()}));
+    }
+    Ok(Json(json!({"ordem": ids, "fixa": s.providers_explicit, "por_tipo": por_tipo})))
 }
 
 #[derive(Deserialize)]
 pub struct OrdemEntrada {
     ordem: Vec<String>,
+    /// F03.04: `rapido`, `pesado` ou `visao` guarda a ordem só daquele tipo de pedido; lista vazia
+    /// volta à ordem geral.
+    #[serde(default)]
+    tipo: Option<String>,
 }
 
 /// Guarda a nova ordem e refaz o gateway entre turnos. Só ids do catálogo, sem repetir.
@@ -850,6 +862,9 @@ pub struct OrdemEntrada {
 pub async fn provedores_ordem_salvar(_: Admin, State(st): State<Estado>, Json(b): Json<OrdemEntrada>) -> ApiResult<Json<Value>> {
     if st.settings.providers_explicit {
         return Err(ApiError::new(409, "a ordem vem de ORION_PROVEDORES no .env"));
+    }
+    if let Some(tipo) = &b.tipo {
+        return ordem_por_tipo_salvar(&st, tipo, &b.ordem).await;
     }
     if b.ordem.is_empty() || b.ordem.len() > 32 {
         return Err(ApiError::new(422, "lista de provedores inválida"));
@@ -866,6 +881,33 @@ pub async fn provedores_ordem_salvar(_: Admin, State(st): State<Estado>, Json(b)
     ordem_atual(&st)
 }
 
+/// F03.04: guarda a ordem de um tipo de pedido e refaz o gateway entre turnos. Só ids do catálogo,
+/// sem repetir; lista vazia volta à ordem geral.
+async fn ordem_por_tipo_salvar(st: &Estado, tipo: &str, ordem: &[String]) -> ApiResult<Json<Value>> {
+    if !orion_core::config::TIPOS_COM_ORDEM.contains(&tipo) {
+        return Err(ApiError::new(422, "tipo de pedido desconhecido (use rapido, pesado ou visao)"));
+    }
+    if ordem.len() > 32 {
+        return Err(ApiError::new(422, "lista de provedores inválida"));
+    }
+    let mut vistos = std::collections::HashSet::new();
+    for id in ordem {
+        if orion_ai::provedores::CATALOGO.iter().all(|(c, _)| c != id) || !vistos.insert(id.clone()) {
+            return Err(ApiError::new(422, "provedor desconhecido ou repetido"));
+        }
+    }
+    let mut por_tipo = st.memory.meta_get(crate::estado::ORDEM_POR_TIPO_META).and_then(|v| orion_core::config::ordem_por_tipo(&v).ok()).unwrap_or_default();
+    if ordem.is_empty() {
+        por_tipo.remove(tipo);
+    } else {
+        por_tipo.insert(tipo.to_string(), ordem.to_vec());
+    }
+    st.memory.meta_set(crate::estado::ORDEM_POR_TIPO_META, Some(&serde_json::to_string(&por_tipo).map_err(anyhow::Error::from)?)).map_err(anyhow::Error::from)?;
+    let atual = st.live.current.lock().clone().unwrap_or_else(|| st.settings.clone());
+    recarregar_gateway(st, atual).await?;
+    ordem_atual(st)
+}
+
 /// Refaz os provedores e os endpoints do gateway entre turnos, com as chaves do cofre e o catálogo do banco.
 async fn recarregar_gateway(st: &Estado, mut settings: orion_core::config::Settings) -> ApiResult<()> {
     if !settings.providers_explicit { settings.provedores.clear(); }
@@ -877,7 +919,10 @@ async fn recarregar_gateway(st: &Estado, mut settings: orion_core::config::Setti
             endpoints = configured.endpoint_snapshot();
         }
         let quotas = orion_ai::costs::cotas_de(&settings.quotas(), &settings.provedores);
-        gateway.configure_with(endpoints, || st.custos.configure(quotas)).await;
+        gateway.configure_with(endpoints, || {
+            st.custos.configure(quotas);
+            crate::estado::configurar_ordem_e_visao(gateway, &settings);
+        }).await;
     }
     Ok(())
 }

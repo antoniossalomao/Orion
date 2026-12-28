@@ -59,6 +59,7 @@ preferences! {
     gateway_model_fast: String, gateway_model_heavy: String, vision_model: String,
     hotkeys: String, telegram_events: String, telegram_enabled: bool, water_every_min: u32, bedtime_at: String, wake_pc: bool,
     local_model_keep_min: u32,
+    local_vision_model: Option<PathBuf>, local_vision_mmproj: Option<PathBuf>, vision_offline: bool,
 }
 
 impl RuntimePreferences {

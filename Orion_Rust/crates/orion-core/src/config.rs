@@ -353,6 +353,16 @@ pub struct Settings {
     pub local_model_gpu: bool,
     /// F03.14: minutos que o modelo local fica carregado depois da resposta (0 = descarrega na hora).
     pub local_model_keep_min: u32,
+    /// F03.27: ORION_LOCAL_VISION_MODEL e ORION_LOCAL_VISION_MMPROJ, o modelo de visão deste computador
+    /// (Moondream 2 ou MiniCPM-V em GGUF) e o projetor de imagem dele. Só vale com os dois.
+    pub local_vision_model: Option<PathBuf>,
+    pub local_vision_mmproj: Option<PathBuf>,
+    /// ORION_VISION_OFFLINE: imagens nunca saem do computador; só o modelo de visão local responde.
+    pub vision_offline: bool,
+    /// ORION_ORDEM_POR_TIPO (F03.04): ordem dos provedores por tipo de pedido, em JSON, por exemplo
+    /// `{"pesado":["gemini","groq"]}`. Tipos: `rapido`, `pesado` e `visao`. Sem `ORION_PROVEDORES`
+    /// no `.env`, a ordem escolhida em Configurações (guardada no banco) vale por cima desta.
+    pub ordem_por_tipo: std::collections::BTreeMap<String, Vec<String>>,
     pub local_url: String,
     pub compact_at: usize,
     pub ocr_max_pages: u32,
@@ -481,6 +491,39 @@ impl Env {
             Some(t) => Ok(t.split(sep).map(str::trim).filter(|x| !x.is_empty()).map(String::from).collect()),
         }
     }
+}
+
+/// Tipos de pedido que aceitam ordem própria de provedores (F03.04).
+pub const TIPOS_COM_ORDEM: [&str; 3] = ["rapido", "pesado", "visao"];
+
+/// `ORION_ORDEM_POR_TIPO`: só tipos conhecidos e ids de provedor válidos, sem repetir.
+pub fn ordem_por_tipo(texto: &str) -> R<std::collections::BTreeMap<String, Vec<String>>> {
+    let bruto: std::collections::BTreeMap<String, Vec<String>> = serde_json::from_str(texto).map_err(|e| ConfigError(format!("ORION_ORDEM_POR_TIPO: {e}")))?;
+    let mut out = std::collections::BTreeMap::new();
+    for (tipo, ids) in bruto {
+        if !TIPOS_COM_ORDEM.contains(&tipo.as_str()) {
+            return erro(format!("ORION_ORDEM_POR_TIPO: tipo desconhecido {tipo:?} (use rapido, pesado ou visao)"));
+        }
+        let mut lista: Vec<String> = vec![];
+        for id in ids {
+            let id = id.trim().to_lowercase();
+            if id.is_empty() || id.len() > 24 || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+                return erro("ORION_ORDEM_POR_TIPO: id de provedor inválido");
+            }
+            if !lista.contains(&id) {
+                lista.push(id);
+            }
+        }
+        if !lista.is_empty() {
+            out.insert(tipo, lista);
+        }
+    }
+    Ok(out)
+}
+
+/// O modelo de visão local só existe com o modelo e o projetor (F03.27).
+pub fn visao_local(s: &Settings) -> Option<(PathBuf, PathBuf)> {
+    Some((s.local_vision_model.clone()?, s.local_vision_mmproj.clone()?))
 }
 
 fn hora(nome: &str, v: String, msg: &str) -> R<String> {
@@ -808,6 +851,13 @@ impl Settings {
             local_model_path: e.path_opt("local_model_path"),
             local_model_gpu: e.b("local_model_gpu", false)?,
             local_model_keep_min: e.num("local_model_keep_min", 0u32, Some(0), Some(60))?,
+            local_vision_model: e.path_opt("local_vision_model"),
+            local_vision_mmproj: e.path_opt("local_vision_mmproj"),
+            vision_offline: e.b("vision_offline", false)?,
+            ordem_por_tipo: match e.raw("ordem_por_tipo").map(str::trim).filter(|v| !v.is_empty()) {
+                None => Default::default(),
+                Some(t) => ordem_por_tipo(t)?,
+            },
             local_url,
             compact_at: e.num("compact_at", 40usize, Some(0), Some(1000))?,
             ocr_max_pages: e.num("ocr_max_pages", 50u32, Some(0), Some(200))?,
@@ -941,6 +991,28 @@ mod tests {
         assert_eq!((s.automelhoria_agente.as_str(), s.automelhoria_max_prs), ("claude", 3));
         assert_eq!(s.host, "127.0.0.1");
         assert!(crate::visao_cli::ordem(&s.vision_order).contains(&"vision".to_string()));
+    }
+
+    /// F03.04 e F03.27: ordem por tipo e visão local começam vazias; a ordem só aceita tipo e id válidos.
+    #[test]
+    fn ordem_por_tipo_e_visao_local() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = || HashMap::from([("ORION_DATA_DIR".to_string(), dir.path().to_string_lossy().into_owned())]);
+        let s = Settings::from_env(&Env(base())).unwrap();
+        assert!(s.ordem_por_tipo.is_empty() && !s.vision_offline && visao_local(&s).is_none());
+        let mut v = base();
+        v.insert("ORION_ORDEM_POR_TIPO".into(), r#"{"pesado":["Gemini","groq","gemini"],"visao":[]}"#.into());
+        v.insert("ORION_LOCAL_VISION_MODEL".into(), "/m/moondream2.gguf".into());
+        let s = Settings::from_env(&Env(v.clone())).unwrap();
+        assert_eq!(s.ordem_por_tipo.len(), 1, "lista vazia não fica");
+        assert_eq!(s.ordem_por_tipo["pesado"], ["gemini", "groq"]);
+        assert!(visao_local(&s).is_none(), "sem projetor, sem visão local");
+        v.insert("ORION_LOCAL_VISION_MMPROJ".into(), "/m/moondream2-mmproj.gguf".into());
+        assert!(visao_local(&Settings::from_env(&Env(v.clone())).unwrap()).is_some());
+        for ruim in [r#"{"lento":["groq"]}"#, r#"{"pesado":["../x"]}"#, r#"["groq"]"#] {
+            v.insert("ORION_ORDEM_POR_TIPO".into(), ruim.into());
+            assert!(Settings::from_env(&Env(v.clone())).is_err(), "{ruim}");
+        }
     }
 
     /// F27.02: o modo offline desliga tudo que sai do computador, também o que as Configurações ligam.

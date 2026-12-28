@@ -536,11 +536,11 @@ impl Janela {
 
     // ---------- Configurações ----------
 
-    /// Fonte, tamanho, largura, movimento, efeitos visuais e brilho (F17) guardados: a janela aplica no início
+    /// Fonte, tamanho, largura, movimento, efeitos visuais, brilho (F17) e fundo da janela (F01.10) guardados: a janela aplica no início
     /// (Configurações › Geral).
     fn aparencia(&self) -> Value {
         let m = self.cfg_ler();
-        Value::Object(["font", "size", "width", "motion", "fx", "glow"].iter().filter_map(|k| m.get(*k).filter(|v| v.is_u64()).map(|v| ((*k).to_string(), v.clone()))).collect())
+        Value::Object(["font", "size", "width", "motion", "fx", "glow", "backdrop"].iter().filter_map(|k| m.get(*k).filter(|v| v.is_u64()).map(|v| ((*k).to_string(), v.clone()))).collect())
     }
 
     fn cfg_path(&self) -> PathBuf {
@@ -633,6 +633,7 @@ impl Janela {
         }
         if let Ok(o) = self.api.get("/config/provedores/ordem").await {
             v.insert("modelos.ordem".into(), crate::janela_uso::linhas_ordem(&o, cota.as_ref().unwrap_or(&Value::Null)));
+            v.insert("modelos.ordem.tipos".into(), crate::janela_uso::linhas_ordem_tipos(&o));
         }
         if let Ok(m) = self.api.get("/modelos-locais").await {
             v.insert("modelos.locais".into(), crate::janela_uso::linhas_locais(&m));
