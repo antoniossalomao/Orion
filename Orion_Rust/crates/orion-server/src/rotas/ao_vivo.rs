@@ -90,6 +90,7 @@ fn config(st: &Estado) -> (Config, Option<String>) {
         exclusoes: s.live_mode_exclusions,
         agente_total: s.live_mode_agent_full,
         bloqueadas: st.policy.path_guard.blocked_roots.clone(),
+        tela: ao_vivo::vigia_tela::Opcoes { cache: s.live_mode_frame_cache, vigia: s.live_mode_watch, retomar_sozinho: s.live_mode_auto_resume },
     };
     (cfg, aviso)
 }

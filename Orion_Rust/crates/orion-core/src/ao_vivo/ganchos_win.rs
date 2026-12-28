@@ -236,3 +236,23 @@ pub fn esperar_mudanca(pid: u32, antes: u64, respiro: Duration, max: Duration) -
         MUDANCAS.sinal.wait_for(&mut m, ate.saturating_duration_since(agora).max(Duration::from_millis(5)));
     }
 }
+
+/// Como [`esperar_mudanca`], mas desiste em `ate`, para quem olha a tela entre uma espera e outra (F28: assentar
+/// pela assinatura do quadro). Devolve (houve aviso depois de `antes`, o aviso já ficou `respiro` sem mudar).
+pub fn esperar_aviso(pid: u32, antes: u64, respiro: Duration, ate: Duration) -> (bool, bool) {
+    let limite = Instant::now() + ate;
+    let mut m = MUDANCAS.por_pid.lock();
+    loop {
+        let (n, ultimo) = m.get(&pid).copied().unwrap_or((0, Instant::now()));
+        let viu = n > antes;
+        if viu && ultimo.elapsed() >= respiro {
+            return (true, true);
+        }
+        let agora = Instant::now();
+        if agora >= limite {
+            return (viu, false);
+        }
+        let ate = if viu { (ultimo + respiro).min(limite) } else { limite };
+        MUDANCAS.sinal.wait_for(&mut m, ate.saturating_duration_since(agora).max(Duration::from_millis(2)));
+    }
+}

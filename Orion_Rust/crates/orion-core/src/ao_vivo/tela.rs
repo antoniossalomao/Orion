@@ -13,6 +13,9 @@ use std::time::Duration;
 /// Espera máxima pelo aviso de mudança depois de agir, e o respiro sem aviso que conta como "assentou".
 pub const ESPERA_MAX: Duration = Duration::from_millis(700);
 pub const RESPIRO: Duration = Duration::from_millis(60);
+/// Com a assinatura do quadro ligada, de quanto em quanto tempo a janela é olhada enquanto assenta. Duas
+/// amostras iguais depois de a tela mudar encerram a espera antes do prazo, mesmo sem aviso do Windows.
+pub const AMOSTRA: Duration = Duration::from_millis(40);
 
 /// O que a sessão pode ver: a lista de programas excluídos e se o acesso é total.
 #[derive(Debug, Clone, Default)]
@@ -20,6 +23,8 @@ pub struct Alcance {
     pub excluidos: Vec<String>,
     /// Acesso total (F28, padrão): só o próprio Orion fica de fora.
     pub livre: bool,
+    /// Assentar pela assinatura do quadro depois de agir (F28: reler só quando a tela muda).
+    pub quadro: bool,
 }
 
 /// Item achado pelo nome.
@@ -323,10 +328,12 @@ fn agir_uma(a: &Achado, p: &Pedido, al: &Alcance) -> Result<Value, String> {
     let mudou = std::cell::Cell::new(false);
     #[cfg(windows)]
     let antes = super::ganchos_win::marca(a.janela.pid);
+    #[cfg(windows)]
+    let antes_q = if al.quadro { super::quadro_win::assinatura_da_janela(a.janela.hwnd) } else { None };
     let esperar = |j: &Janela| {
         #[cfg(windows)]
         {
-            mudou.set(super::ganchos_win::esperar_mudanca(j.pid, antes, RESPIRO, ESPERA_MAX));
+            mudou.set(esperar_reacao(j, antes, antes_q.clone()));
         }
         #[cfg(not(windows))]
         {
@@ -364,19 +371,46 @@ fn conferir(a: &Achado, acao: &str, texto: Option<&str>, acrescentar: bool, v: &
     }
 }
 
-/// Teclas na janela: traz para a frente, confere que ficou em foco e aperta. Devolve se o programa avisou
-/// mudança.
-pub fn tecla(janela: &Janela, combo: &[u16]) -> Result<bool, String> {
+/// Espera a janela reagir depois de agir: o aviso do Windows e um respiro, como sempre; com a assinatura do
+/// quadro ligada, também duas amostras iguais da janela depois de ela mudar, o que encerra a espera cedo em
+/// programa que não avisa ou que avisa sem parar (animação, barra de progresso). `true` se algo mudou.
+#[cfg(windows)]
+fn esperar_reacao(j: &Janela, antes: u64, antes_q: Option<super::quadro::Assinatura>) -> bool {
+    if antes_q.is_none() {
+        return super::ganchos_win::esperar_mudanca(j.pid, antes, RESPIRO, ESPERA_MAX);
+    }
+    let limite = std::time::Instant::now() + ESPERA_MAX;
+    let mut assentar = super::quadro::Assentar::novo(antes_q);
+    loop {
+        let falta = limite.saturating_duration_since(std::time::Instant::now());
+        let (viu, assentou) = super::ganchos_win::esperar_aviso(j.pid, antes, RESPIRO, AMOSTRA.min(falta));
+        if assentou {
+            return true;
+        }
+        if let Some(q) = super::quadro_win::assinatura_da_janela(j.hwnd) {
+            if assentar.amostra(q) {
+                return true;
+            }
+        }
+        if std::time::Instant::now() >= limite {
+            return viu || assentar.mudou();
+        }
+    }
+}
+
+/// Teclas na janela: traz para a frente, confere que ficou em foco e aperta. Devolve se a janela mudou.
+pub fn tecla(janela: &Janela, combo: &[u16], al: &Alcance) -> Result<bool, String> {
     focar(janela)?;
     #[cfg(windows)]
     {
         let antes = super::ganchos_win::marca(janela.pid);
+        let antes_q = if al.quadro { super::quadro_win::assinatura_da_janela(janela.hwnd) } else { None };
         crate::tools::apps::win::teclas(combo)?;
-        Ok(super::ganchos_win::esperar_mudanca(janela.pid, antes, RESPIRO, ESPERA_MAX))
+        Ok(esperar_reacao(janela, antes, antes_q))
     }
     #[cfg(not(windows))]
     {
-        let _ = combo;
+        let _ = (combo, al);
         Err("teclas só funcionam no Windows".into())
     }
 }
@@ -509,6 +543,176 @@ pub fn clicar_posicao(janela: &Janela, x: i32, y: i32) -> Result<(i32, i32), Str
     }
 }
 
+/// Algo com nome e lugar na tela, para conferir um clique por posição: um item do UI Automation ou uma linha
+/// lida pelo OCR em `tela_capturar`. Retângulo em pixels da tela.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Candidato {
+    pub nome: String,
+    pub retangulo: [i32; 4],
+    /// Botão, link, item, menu, aba, campo ou linha de texto: algo em que se clica de propósito.
+    pub clicavel: bool,
+}
+
+impl Candidato {
+    fn contem(&self, p: (i32, i32)) -> bool {
+        let r = self.retangulo;
+        p.0 >= r[0] && p.0 < r[0] + r[2] && p.1 >= r[1] && p.1 < r[1] + r[3]
+    }
+
+    pub fn centro(&self) -> (i32, i32) {
+        let r = self.retangulo;
+        (r[0] + r[2] / 2, r[1] + r[3] / 2)
+    }
+
+    fn distancia(&self, p: (i32, i32)) -> i32 {
+        if self.contem(p) {
+            return 0;
+        }
+        let c = self.centro();
+        f64::from(c.0 - p.0).hypot(f64::from(c.1 - p.1)).round() as i32
+    }
+
+    /// Item da árvore de acessibilidade com nome e posição. Campo de senha entra só pelo tipo, nunca pelo valor.
+    pub fn de_item(i: &Item) -> Option<Self> {
+        let r = i.retangulo.filter(|r| r[2] >= 4 && r[3] >= 4)?;
+        let nome = i.nome.trim();
+        if nome.is_empty() {
+            return None;
+        }
+        let clicavel = !i.desativado && matches!(i.tipo, "botao" | "link" | "item" | "menu" | "opcao" | "aba" | "caixa" | "campo" | "lista" | "coluna");
+        Some(Self { nome: nome.chars().take(200).collect(), retangulo: r, clicavel })
+    }
+}
+
+/// O que a conferência do ponto achou (F28: clique por posição conferido pelo nome, ideia dos "checked
+/// clicks" do open-skydive, MIT/Apache-2.0; o código é nosso).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Conferencia {
+    /// Sem nome dito, ou nada com nome no ponto nem perto (tela sem acessibilidade e sem OCR): clica onde
+    /// foi pedido, e o resultado diz que não deu para conferir.
+    SemConferir,
+    /// O que está no ponto tem o nome dito.
+    Certo { nome: String },
+    /// O ponto estava um pouco fora: o clique vai para o centro do item com o nome dito.
+    Ajustado { nome: String, para: (i32, i32), sob: Option<String> },
+    /// No ponto há outra coisa, e nada com o nome dito perto: recusa uma vez.
+    Errado { sob: String },
+}
+
+impl Conferencia {
+    pub fn json(&self) -> Value {
+        match self {
+            Conferencia::SemConferir => json!({"resultado": "sem_conferir", "aviso": "não deu para conferir o que está no ponto"}),
+            Conferencia::Certo { nome } => json!({"resultado": "certo", "no_ponto": nome}),
+            Conferencia::Ajustado { nome, para, sob } => json!({"resultado": "ajustado", "clicou_em": nome, "ponto_na_tela": [para.0, para.1], "no_ponto_pedido": sob}),
+            Conferencia::Errado { sob } => json!({"resultado": "errado", "no_ponto": sob, "aviso": "o mesmo clique veio de novo: cliquei onde foi pedido"}),
+        }
+    }
+}
+
+/// Até onde o clique pode ser ajustado para o item com o nome dito (pixels físicos).
+pub const RAIO_AJUSTE: i32 = 160;
+/// Para fechar, apagar, sair e afins, só um deslize pequeno é corrigido: muitos desses botões têm o mesmo
+/// nome ("Fechar" em cada aba), e ir para o errado não se desfaz.
+pub const RAIO_ARRISCADO: i32 = 24;
+
+fn arriscado(alvo: &str) -> bool {
+    const PALAVRAS: &[&str] = &[
+        "fechar", "excluir", "apagar", "remover", "descartar", "sair", "deletar", "lixeira", "desinstalar", "encerrar", "close", "delete", "remove", "discard", "quit", "exit", "logout", "trash", "uninstall",
+    ];
+    alvo.split(|c: char| !c.is_alphanumeric()).any(|p| PALAVRAS.contains(&p))
+}
+
+/// Quanto `nome` parece o `alvo` (já sem acento): os pontos de [`pontos`], ou 1 quando o nome inteiro (3 letras
+/// ou mais) está dentro do alvo ("botão Salvar" para o item "Salvar").
+fn parecido(nome: &str, alvo: &str) -> u8 {
+    match pontos(nome, alvo) {
+        0 => {
+            let n = sem_acento(nome.trim());
+            u8::from(n.chars().count() >= 3 && alvo.contains(n.as_str()))
+        }
+        p => p,
+    }
+}
+
+/// Parte pura da conferência do clique por posição: `p` é o ponto pedido (pixels da tela), `sob` o item que o
+/// UI Automation diz estar nele e `perto` os itens e linhas de OCR da janela.
+pub fn conferir_ponto(p: (i32, i32), alvo: &str, sob: Option<&Candidato>, perto: &[Candidato]) -> Conferencia {
+    let a = sem_acento(alvo.trim());
+    if a.is_empty() {
+        return Conferencia::SemConferir;
+    }
+    if let Some(s) = sob.filter(|s| parecido(&s.nome, &a) > 0) {
+        return Conferencia::Certo { nome: s.nome.clone() };
+    }
+    if let Some(c) = perto.iter().filter(|c| c.contem(p) && parecido(&c.nome, &a) > 0).max_by_key(|c| parecido(&c.nome, &a)) {
+        return Conferencia::Certo { nome: c.nome.clone() };
+    }
+    let raio = if arriscado(&a) { RAIO_ARRISCADO } else { RAIO_AJUSTE };
+    let sob_nome = sob.map(|s| s.nome.clone());
+    // perto do ponto: o melhor nome e, no empate, o mais próximo
+    let perto_do_ponto = perto
+        .iter()
+        .filter(|c| c.clicavel)
+        .map(|c| (parecido(&c.nome, &a), c.distancia(p), c))
+        .filter(|(n, d, _)| *n > 0 && *d <= raio)
+        .max_by(|x, y| x.0.cmp(&y.0).then(y.1.cmp(&x.1)));
+    if let Some((_, _, c)) = perto_do_ponto {
+        return Conferencia::Ajustado { nome: c.nome.clone(), para: c.centro(), sob: sob_nome };
+    }
+    // longe: só o único item da janela com o nome exato, e nunca para fechar, apagar ou sair
+    if raio == RAIO_AJUSTE {
+        let mut exatos = perto.iter().filter(|c| c.clicavel && parecido(&c.nome, &a) >= 3);
+        if let (Some(c), None) = (exatos.next(), exatos.next()) {
+            return Conferencia::Ajustado { nome: c.nome.clone(), para: c.centro(), sob: sob_nome };
+        }
+    }
+    // o que de fato está no ponto: o item sob ele ou a menor linha que o contém
+    let no_ponto = sob.filter(|s| s.clicavel).map(|s| s.nome.clone()).or_else(|| perto.iter().filter(|c| c.clicavel && c.contem(p)).min_by_key(|c| c.retangulo[2] * c.retangulo[3]).map(|c| c.nome.clone()));
+    match no_ponto {
+        Some(sob) => Conferencia::Errado { sob },
+        None => Conferencia::SemConferir,
+    }
+}
+
+/// Confere o ponto `(ax, ay)` (pixels da tela) contra o nome dito, antes de mover o mouse: primeiro o item do UI
+/// Automation sob o ponto (barato); se não bater, os itens da janela e as linhas do último OCR dela.
+pub fn conferir_clique(janela: &Janela, ax: i32, ay: i32, alvo: &str, ocr: &[Candidato]) -> Conferencia {
+    if sem_acento(alvo.trim()).is_empty() {
+        return Conferencia::SemConferir;
+    }
+    #[cfg(windows)]
+    let sob = crate::tools::apps::win::item_no_ponto(ax, ay).and_then(|i| Candidato::de_item(&i));
+    #[cfg(not(windows))]
+    let sob: Option<Candidato> = None;
+    let primeira = conferir_ponto((ax, ay), alvo, sob.as_ref(), ocr);
+    if matches!(primeira, Conferencia::Certo { .. }) {
+        return primeira;
+    }
+    let mut perto = ocr.to_vec();
+    if let Ok(itens) = acoes::itens(janela) {
+        perto.extend(itens.iter().filter_map(Candidato::de_item).take(2000));
+    }
+    conferir_ponto((ax, ay), alvo, sob.as_ref(), &perto)
+}
+
+/// Linhas de [`captura_ocr`] como candidatos, em pixels da tela (as posições dela são relativas à janela).
+pub fn candidatos_do_ocr(v: &Value, janela: [i32; 4]) -> Vec<Candidato> {
+    v["linhas"]
+        .as_array()
+        .map(|ls| {
+            ls.iter()
+                .filter_map(|l| {
+                    let t = l["texto"].as_str()?.trim();
+                    let n = |k: &str| l[k].as_i64().map(|v| v as i32);
+                    (!t.is_empty()).then(|| Candidato { nome: t.chars().take(200).collect(), retangulo: [janela[0] + n("x").unwrap_or(0), janela[1] + n("y").unwrap_or(0), n("largura").unwrap_or(0), n("altura").unwrap_or(0)], clicavel: true })
+                })
+                .take(200)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// Captura avulsa (F28.11), para programa sem texto acessível: fotografa só a janela, lê o texto no próprio
 /// computador (OCR do Windows) e devolve linhas com a posição. A imagem não sai daqui nem vai para o disco.
 pub fn captura_ocr(janela: &Janela) -> Result<Value, String> {
@@ -574,6 +778,63 @@ mod testes {
         assert_eq!(escolher_campo(&j(), &itens).unwrap().item.nome, "Usuário", "senha nunca é o campo padrão");
         let itens = [it("campo", "De"), it("campo", "Para")];
         assert!(escolher_campo(&j(), &itens).is_err());
+    }
+
+    fn cand(nome: &str, r: [i32; 4]) -> Candidato {
+        Candidato { nome: nome.into(), retangulo: r, clicavel: true }
+    }
+
+    #[test]
+    fn clique_no_ponto_certo_vai() {
+        let salvar = cand("Salvar", [100, 100, 80, 30]);
+        assert_eq!(conferir_ponto((120, 110), "Salvar", Some(&salvar), &[]), Conferencia::Certo { nome: "Salvar".into() });
+        // o nome pode vir com acento ou dentro de uma frase
+        assert!(matches!(conferir_ponto((120, 110), "o botão salvar", Some(&salvar), &[]), Conferencia::Certo { .. }));
+        // sem UIA no ponto, a linha do OCR que contém o ponto vale
+        let linha = cand("Enviar agora", [300, 300, 120, 20]);
+        assert!(matches!(conferir_ponto((310, 305), "enviar", None, &[linha]), Conferencia::Certo { .. }));
+    }
+
+    #[test]
+    fn clique_um_pouco_fora_e_ajustado_para_o_item_com_o_nome() {
+        let cancelar = cand("Cancelar", [100, 100, 80, 30]);
+        let salvar = cand("Salvar", [200, 100, 80, 30]);
+        let c = conferir_ponto((150, 140), "Salvar", Some(&cancelar), &[cancelar.clone(), salvar.clone()]);
+        assert_eq!(c, Conferencia::Ajustado { nome: "Salvar".into(), para: (240, 115), sob: Some("Cancelar".into()) });
+        // dois parecidos perto: o de nome melhor ganha, depois o mais perto
+        let salvar_como = cand("Salvar como", [150, 150, 80, 30]);
+        assert!(matches!(conferir_ponto((150, 140), "salvar", None, &[salvar_como, salvar]), Conferencia::Ajustado { ref nome, .. } if nome == "Salvar"));
+    }
+
+    #[test]
+    fn clique_em_outra_coisa_e_recusado_e_longe_so_com_nome_exato_unico() {
+        let cancelar = cand("Cancelar", [100, 100, 80, 30]);
+        let longe = cand("Salvar", [900, 700, 80, 30]);
+        // longe, mas o único "Salvar" da janela: vai para ele
+        assert!(matches!(conferir_ponto((120, 110), "Salvar", Some(&cancelar), std::slice::from_ref(&longe)), Conferencia::Ajustado { .. }));
+        // dois "Salvar" longe: não adivinha, e o ponto tem outra coisa
+        let outro = cand("Salvar", [10, 700, 80, 30]);
+        assert_eq!(conferir_ponto((120, 110), "Salvar", Some(&cancelar), &[longe, outro]), Conferencia::Errado { sob: "Cancelar".into() });
+        // nada com nome no ponto nem perto: não dá para conferir, clica como antes
+        assert_eq!(conferir_ponto((120, 110), "Salvar", None, &[]), Conferencia::SemConferir);
+        assert_eq!(conferir_ponto((120, 110), "", Some(&cancelar), &[]), Conferencia::SemConferir);
+    }
+
+    #[test]
+    fn fechar_e_apagar_so_corrigem_deslize_pequeno() {
+        let aba1 = cand("Fechar", [100, 100, 20, 20]);
+        let aba2 = cand("Fechar", [200, 100, 20, 20]);
+        // a 60 px do botão: para "fechar" não ajusta (outra aba tem o mesmo nome)
+        let c = conferir_ponto((170, 110), "fechar", None, &[aba1.clone(), aba2.clone()]);
+        assert_eq!(c, Conferencia::SemConferir, "{c:?}");
+        assert!(matches!(conferir_ponto((125, 110), "fechar", None, &[aba1, aba2]), Conferencia::Ajustado { para: (110, 110), .. }));
+    }
+
+    #[test]
+    fn linhas_do_ocr_viram_candidatos_na_tela() {
+        let v = json!({"linhas": [{"texto": "Entrar", "x": 10, "y": 20, "largura": 50, "altura": 12}, {"texto": "  "}]});
+        let c = candidatos_do_ocr(&v, [1000, 500, 800, 600]);
+        assert_eq!(c, vec![cand("Entrar", [1010, 520, 50, 12])]);
     }
 
     #[test]

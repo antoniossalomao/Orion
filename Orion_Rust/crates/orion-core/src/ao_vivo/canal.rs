@@ -122,8 +122,14 @@ pub fn ferramentas() -> Vec<Value> {
         ),
         ferramenta(
             "tela_clicar_posicao",
-            "Último recurso, depois de tela_capturar: clica num ponto da janela (x, y a partir do canto de cima à esquerda). Descreva o que é o ponto.",
-            json!({"janela": janela, "x": {"type": "integer"}, "y": {"type": "integer"}, "descricao": {"type": "string", "description": "o texto ou o nome do que está nesse ponto"}}),
+            "Último recurso, depois de tela_capturar: clica num ponto da janela (x, y a partir do canto de cima à esquerda). Mande também o alvo, o nome do que você quer clicar como aparece na tela: o Orion confere antes de mover o mouse. Se o nome está no ponto, clica; se está um pouco ao lado (até 160 px), clica no centro dele e diz onde clicou; se no ponto há outra coisa, não clica e diz o que há ali (mande o mesmo clique de novo só se tiver certeza). Veja \"conferencia\" e \"clicou_em\" no resultado.",
+            json!({
+                "janela": janela,
+                "x": {"type": "integer"},
+                "y": {"type": "integer"},
+                "alvo": {"type": "string", "description": "o nome exato do que você quer clicar: o texto do botão ou da linha de tela_capturar"},
+                "descricao": {"type": "string", "description": "o que é esse ponto, em poucas palavras"},
+            }),
             &["x", "y", "descricao"],
             false,
         ),
@@ -274,7 +280,7 @@ pub async fn executar_ferramenta(s: &Sessao, nome: &str, a: Value) -> Result<Val
             }
             "tela_clicar_posicao" => {
                 let (x, y) = (a["x"].as_i64().ok_or("informe x")? as i32, a["y"].as_i64().ok_or("informe y")? as i32);
-                s.clicar_posicao(opcional(&a, "janela"), x, y, &texto(&a, "descricao")).await
+                s.clicar_posicao(opcional(&a, "janela"), x, y, &texto(&a, "descricao"), opcional(&a, "alvo")).await
             }
             _ => Err(format!("ferramenta desconhecida: {nome}")),
         }
