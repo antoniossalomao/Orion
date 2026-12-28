@@ -1,7 +1,7 @@
 //! Telas do primeiro uso em Dioxus, no desenho do instalador: céu à esquerda, etapa à direita, barra de
 //! etapas discreta, linhas simples, botão vazado com seta e entrada escalonada dos elementos.
 //! O estado e a validação ficam em [`crate::form`]; o que precisa do núcleo vai por [`crate::ipc::Link`].
-use crate::form::{Field, Form, PROVIDERS, STEPS};
+use crate::form::{Field, FolderList, Form, PROVIDERS, STEPS};
 use crate::ipc::Link;
 use dioxus::desktop::use_window;
 use dioxus::prelude::*;
@@ -253,6 +253,28 @@ fn choose(mut st: Signal<Form>, field: Field, key: &'static str) {
         };
         if let Some(handle) = picked {
             st.write().input(field, handle.path().display().to_string());
+        }
+    });
+}
+
+/// F10.23: escolhe uma pasta no seletor nativo e põe na lista; o motivo de recusa vira o aviso da etapa.
+fn choose_into(mut st: Signal<Form>, list: FolderList) {
+    if !idle(&st.read()) {
+        return;
+    }
+    let window = dioxus::desktop::window();
+    spawn(async move {
+        let en = st.read().language == "en";
+        let title = match list {
+            FolderList::Trusted => tr(en, "Escolha uma pasta confiável", "Choose a trusted folder"),
+            FolderList::Blocked => tr(en, "Escolha uma pasta para bloquear", "Choose a folder to block"),
+        };
+        let picked = rfd::AsyncFileDialog::new().set_title(title).set_parent(&*window.window).pick_folder().await;
+        if let Some(handle) = picked {
+            let mut f = st.write();
+            if let Err(e) = f.add_folder(list, &handle.path().display().to_string()) {
+                f.error = e;
+            }
         }
     });
 }
@@ -542,7 +564,7 @@ fn StepNotes(st: Signal<Form>, link: Link) -> Element {
     let off = !idle(&f);
     let l3 = link.clone();
     rsx! {
-        Head { n: 3, topic: tr(en, "Notas", "Notes"), title: tr(en, "Notas e projetos", "Notes and projects"), lead: tr(en, "Tudo opcional.", "All optional.") }
+        Head { n: 3, topic: tr(en, "Notas", "Notes"), title: tr(en, "Notas, projetos e pastas", "Notes, projects and folders"), lead: tr(en, "Tudo opcional.", "All optional.") }
         PathField { label: tr(en, "Vault (segundo cérebro)", "Vault (second brain)"), value: f.vault.clone(), placeholder: tr(en, "Pasta do vault", "Vault folder"), note: "", disabled: off,
             choose_label: tr(en, "Escolher", "Choose"),
             on_input: move |v| st.write().input(Field::Vault, v), on_choose: move |_| choose(st, Field::Vault, "vault") }
@@ -556,6 +578,49 @@ fn StepNotes(st: Signal<Form>, link: Link) -> Element {
                     oninput: move |e| st.write().input(Field::Secret("ORION_GITHUB_TOKEN"), e.value()),
                     onkeydown: move |e| e.stop_propagation() }
                 button { class: "btn ghost", onclick: move |_| open_link(l3.clone(), "https://github.com/settings/tokens"), {tr(en, "Criar token ↗", "Create token ↗")} }
+            }
+        }
+        FolderPicker { label: tr(en, "Pastas confiáveis", "Trusted folders"),
+            note: tr(en, "O Orion grava nelas sem pedir confirmação. Documentos, Downloads, Área de trabalho e a pasta dos projetos já entram.", "Orion writes to them without asking. Documents, Downloads, Desktop and the projects folder are already in."),
+            empty: tr(en, "Só as padrão.", "Only the defaults."), items: f.trusted.clone(), disabled: off, en,
+            on_add: move |_| choose_into(st, FolderList::Trusted), on_remove: move |p: String| st.write().remove_folder(FolderList::Trusted, &p) }
+        FolderPicker { label: tr(en, "Pastas bloqueadas", "Blocked folders"),
+            note: tr(en, "Nada é lido nem gravado nelas, com ou sem autorização, e as notas do vault dentro delas saem da busca.", "Nothing is read or written there, with or without approval, and vault notes inside them leave search."),
+            empty: tr(en, "Nenhuma.", "None."), items: f.blocked.clone(), disabled: off, en,
+            on_add: move |_| choose_into(st, FolderList::Blocked), on_remove: move |p: String| st.write().remove_folder(FolderList::Blocked, &p) }
+    }
+}
+
+/// F10.23: lista de pastas da etapa de notas, com Adicionar e um x por pasta. Mudar depois fica em
+/// Configurações › Permissões › Pastas.
+#[component]
+fn FolderPicker(label: String, note: String, empty: String, items: Vec<String>, disabled: bool, en: bool, on_add: EventHandler<()>, on_remove: EventHandler<String>) -> Element {
+    let remove = tr(en, "Tirar da lista", "Remove from the list");
+    rsx! {
+        div { class: "fld folders",
+            div { class: "fh",
+                label { class: "label", "{label}" }
+                button { class: "btn ghost sm", disabled, onclick: move |_| on_add.call(()), {tr(en, "Adicionar", "Add")} }
+            }
+            p { class: "note", "{note}" }
+            if items.is_empty() {
+                p { class: "fempty", "{empty}" }
+            } else {
+                ul { class: "flist",
+                    for p in items {
+                        {
+                            let path = p.clone();
+                            rsx! {
+                                li { key: "{p}",
+                                    span { class: "fp", title: "{p}", "{p}" }
+                                    button { class: "fx", title: "{remove}", aria_label: "{remove}", disabled, onclick: move |_| on_remove.call(path.clone()),
+                                        svg { view_box: "0 0 12 12", path { d: "M3 3l6 6M9 3l-6 6" } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

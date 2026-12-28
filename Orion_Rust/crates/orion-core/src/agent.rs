@@ -1048,6 +1048,10 @@ impl Agent {
                     "args": redact(&Value::Object(c.arguments.clone()), 2000),
                     "args_truncated": truncado(&c.arguments),
                 });
+                // F06.25: o plano de reorganização do vault aparece inteiro no cartão, com o tamanho de cada item
+                if let Some(plano) = crate::tools::vault_reorg::cartao_da_aprovacao(&c.name, &Value::Object(c.arguments.clone())) {
+                    cartao["plan"] = plano;
+                }
                 if let (Some(r), Some(id)) = (revisao.as_ref().filter(|r| r.veredito() != "vazio"), d.approval_id.as_ref()) {
                     let v = r.json(false);
                     let mut mapa = self.revisoes.lock();

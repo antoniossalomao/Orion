@@ -1048,6 +1048,11 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
                 let m = modos.clone();
                 o.desktop.extend(system_extra::system_extra_tools(Arc::new(move || m.panico())));
             }
+            // F06.25: reorganizar o vault só com o plano aprovado no cartão (a classe pede aprovação sempre)
+            for (spec, limite) in vault_reorg::specs() {
+                let _ = policy.register_tool(spec, Some(limite));
+            }
+            o.desktop.extend(vault_reorg::ferramentas(vault_das_ferramentas.clone(), settings.blocked_roots.iter().map(|p| std::path::PathBuf::from(orion_policy::paths::norm(&p.to_string_lossy()))).collect()));
             o.desktop.extend(documents::document_tools(vault_das_ferramentas));
             o.desktop.extend(media_extra::media_extra_tools());
             o.desktop.extend(media::media_tools(15.0));

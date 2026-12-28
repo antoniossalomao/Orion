@@ -1099,12 +1099,20 @@ fn cartao_revisao(r: &Value) -> Value {
 
 /// `/approvals` → cartão da página Aprovações (args já vêm redigidos pelo núcleo).
 fn map_aprovacao(a: &Value) -> Value {
-    let mut fields: Vec<Value> = a["args"].as_object().map(|o| o.iter().map(|(k, v)| json!({"k":k,"v":if k == "detalhe" { detalhe(&a["args"]) } else { v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string()) }})).collect()).unwrap_or_default();
+    let mut fields: Vec<Value> = a["args"].as_object().map(|o| o.iter().map(|(k, v)| json!({"k":k,"v":if k == "detalhe" { detalhe(&a["args"]) } else if k == "movimentos" { movimentos(v) } else { v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string()) }})).collect()).unwrap_or_default();
     if a["review"].is_object() {
         fields.push(json!({"k":"revisão","v":s(&a["review"],"resumo")}));
     }
     json!({"id":s(a,"id"),"head":s(a,"tool"),"time":"","text":s(a,"reason"),"scope":s(a,"risk"),
         "tool":s(a,"tool"),"fields":fields,"conv":s(a,"session_id"),"conv_title":""})
+}
+
+/// F06.25: `[{de, para}]` do plano do vault, uma linha por item, na página de Aprovações.
+fn movimentos(v: &Value) -> String {
+    match v.as_array() {
+        Some(itens) => itens.iter().map(|m| format!("{} → {}", s(m, "de"), s(m, "para"))).collect::<Vec<_>>().join("\n"),
+        None => v.to_string(),
+    }
 }
 
 fn map_projetos(v: &Value) -> Value {
@@ -1236,7 +1244,7 @@ async fn consumir(api: &Api, path: &str, body: Value, registro: futures::future:
                 ferramenta(&v);
                 r.tool(&v);
             }
-            Chat::Approval { id, tool, reason, args, review, truncated, .. } => {
+            Chat::Approval { id, tool, reason, args, review, truncated, plan, .. } => {
                 r.aprovacao(&tool, &reason, &args);
                 if let Some(a) = r.approval.as_mut() {
                     a["id"] = json!(id);
@@ -1245,6 +1253,9 @@ async fn consumir(api: &Api, path: &str, body: Value, registro: futures::future:
                     }
                     if review.is_object() {
                         a["review"] = cartao_revisao(&review);
+                    }
+                    if plan.is_object() {
+                        a["code"] = cartao_plano(&plan, truncated);
                     }
                 }
             }
@@ -1274,6 +1285,13 @@ fn cartao_agente(tool: &str, args: &Value, cortado: bool) -> Value {
     json!({"agent": s(args, "agente"), "kind": kind, "target": target, "full": full, "truncated": cortado})
 }
 
+/// F06.25: plano de reorganização do vault no cartão: o resumo no alto e cada `origem → destino (tamanho)`
+/// numa linha (REGRAS.md: só se aprova o que se vê inteiro).
+fn cartao_plano(plan: &Value, cortado: bool) -> Value {
+    let linhas: Vec<&str> = arr(plan, "lines").iter().filter_map(Value::as_str).collect();
+    json!({"agent": "Orion", "kind": "vault", "target": s(plan, "summary"), "full": linhas.join("\n"), "truncated": cortado})
+}
+
 /// O detalhe viaja em pedaços (cada um cabe no limite do cartão); juntos são o texto original.
 fn detalhe(args: &Value) -> String {
     arr(args, "detalhe").iter().filter_map(Value::as_str).collect()
@@ -1298,6 +1316,14 @@ fn abrir_pasta(dir: &std::path::Path) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn cartao_do_plano_do_vault_mostra_cada_item() {
+        let c = cartao_plano(&json!({"lines": ["a.md → Notas/a.md  (7 B)", "b.png → Anexos/b.png  (2,0 KB)"], "summary": "2 arquivos · 2,0 KB", "ok": true}), false);
+        assert_eq!((c["kind"].as_str(), c["target"].as_str()), (Some("vault"), Some("2 arquivos · 2,0 KB")));
+        assert_eq!(c["full"].as_str().unwrap().lines().count(), 2);
+        let pagina = map_aprovacao(&json!({"id":"x","tool":"reorganizar_vault","args":{"movimentos":[{"de":"a.md","para":"Notas/a.md"}]}}));
+        assert_eq!(pagina["fields"][0]["v"], "a.md → Notas/a.md");
+    }
     #[test]
     fn cartao_do_agente_mostra_a_mudanca_inteira() {
         let longo = "linha\n".repeat(600);

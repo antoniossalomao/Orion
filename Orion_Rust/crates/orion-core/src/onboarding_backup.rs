@@ -167,6 +167,8 @@ mod tests {
             telegram_2fa: false,
             drive_backup: false,
             hello: false,
+            trusted: vec![],
+            blocked: vec![],
         };
         std::fs::write(data.join(crate::onboarding::FILE), serde_json::to_vec(&profile).unwrap()).unwrap();
         let store = orion_store::Store::open(data.join("orion.db")).unwrap();
