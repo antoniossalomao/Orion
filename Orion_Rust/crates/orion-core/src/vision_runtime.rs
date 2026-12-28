@@ -70,11 +70,16 @@ pub fn verify_model(path: &Path) -> Result<(), String> {
 /// DirectML/CoreML quando a sessão aceita o modelo; CPU como alternativa. Reusa o ambiente e
 /// mantém a sessão pronta entre quadros (REGRAS.md: portabilidade; rosto é local).
 pub fn session(path: &Path) -> Result<(ort::session::Session, Accel), String> {
-    load_session(path, false)
+    load_session(path, false, 2)
 }
 
 pub fn cpu_session(path: &Path) -> Result<ort::session::Session, String> {
-    load_session(path, true).map(|(s, _)| s)
+    load_session(path, true, 2).map(|(s, _)| s)
+}
+
+/// F28 voz: sessão com mais threads para um modelo grande (o reconhecedor Parakeet); `cpu_only` como acima.
+pub fn sessao_com_threads(path: &Path, cpu_only: bool, threads: usize) -> Result<ort::session::Session, String> {
+    load_session(path, cpu_only, threads.clamp(1, 8)).map(|(s, _)| s)
 }
 
 fn warm(session: &mut ort::session::Session, path: &Path) -> Result<(), String> {
@@ -91,7 +96,7 @@ fn warm(session: &mut ort::session::Session, path: &Path) -> Result<(), String> 
     Ok(())
 }
 
-fn load_session(path: &Path, cpu_only: bool) -> Result<(ort::session::Session, Accel), String> {
+fn load_session(path: &Path, cpu_only: bool, threads: usize) -> Result<(ort::session::Session, Accel), String> {
     verify_model(path)?;
     let dir = path.parent().filter(|d| d.join(ORT_LIB).is_file()).map(Path::to_path_buf)
         .or_else(runtime_dir).ok_or("pasta do motor de visão indisponível")?;
@@ -112,7 +117,7 @@ fn load_session(path: &Path, cpu_only: bool) -> Result<(ort::session::Session, A
     };
     let builder = || -> Result<ort::session::builder::SessionBuilder, String> {
         ort::session::Session::builder(env).map_err(|e| e.to_string())?
-            .with_intra_threads(2).map_err(|e| e.to_string())
+            .with_intra_threads(threads).map_err(|e| e.to_string())
     };
     // o erro grande é o `ort::Error<SessionBuilder>` da biblioteca, convertido em texto logo abaixo
     #[cfg(windows)]

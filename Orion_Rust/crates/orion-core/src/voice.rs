@@ -136,6 +136,138 @@ impl Speaker for EdgeSpeaker {
     }
 }
 
+/// Teto do áudio que o Piper pode devolver por síntese (~3 min a 22 kHz): acima disso o processo é cortado.
+pub const PIPER_MAX_BYTES: usize = 8 * 1024 * 1024;
+
+/// F28 voz: voz neural local pelo Piper (rhasspy/piper, MIT; roda na CPU). O usuário instala o executável
+/// `piper` e baixa uma voz `.onnx` (com o `.onnx.json` ao lado); o Orion só chama o executável, sem rede, e
+/// o texto não sai do computador. Um processo por trecho, encerrado no fim (nada fica aberto à toa); o áudio
+/// volta pela saída padrão e vira WAV na memória, sem arquivo temporário.
+pub struct PiperSpeaker {
+    pub modelo: std::path::PathBuf,
+    pub timeout_s: f64,
+}
+
+impl PiperSpeaker {
+    /// `None` se faltar o executável, o modelo `.onnx` ou o `.onnx.json` dele.
+    pub fn novo(modelo: &std::path::Path, timeout_s: f64) -> Option<Self> {
+        (piper_modelo_valido(modelo) && which("piper").is_some()).then(|| Self { modelo: modelo.to_path_buf(), timeout_s })
+    }
+
+    /// Taxa da voz, do `.onnx.json` (`audio.sample_rate`); 22050 se não disser.
+    pub fn taxa(&self) -> u32 {
+        piper_taxa(&self.modelo)
+    }
+}
+
+/// O caminho é uma voz do Piper: arquivo `.onnx` com o `.onnx.json` ao lado.
+pub fn piper_modelo_valido(modelo: &std::path::Path) -> bool {
+    modelo.is_absolute() && modelo.extension().is_some_and(|e| e.eq_ignore_ascii_case("onnx")) && modelo.is_file() && piper_json(modelo).is_file()
+}
+
+fn piper_json(modelo: &std::path::Path) -> std::path::PathBuf {
+    let mut j = modelo.as_os_str().to_owned();
+    j.push(".json");
+    std::path::PathBuf::from(j)
+}
+
+fn piper_taxa(modelo: &std::path::Path) -> u32 {
+    std::fs::read(piper_json(modelo))
+        .ok()
+        .filter(|b| b.len() < 1 << 20)
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .and_then(|v| v["audio"]["sample_rate"].as_u64())
+        .map(|t| t as u32)
+        .filter(|t| (8_000..=48_000).contains(t))
+        .unwrap_or(22_050)
+}
+
+/// PCM int16 mono numa WAV em memória.
+pub fn wav_de_pcm(pcm: &[u8], taxa: u32) -> Vec<u8> {
+    let n = (pcm.len() / 2 * 2) as u32;
+    let mut w = Vec::with_capacity(44 + n as usize);
+    w.extend_from_slice(b"RIFF");
+    w.extend_from_slice(&(36 + n).to_le_bytes());
+    w.extend_from_slice(b"WAVEfmt ");
+    w.extend_from_slice(&16u32.to_le_bytes());
+    w.extend_from_slice(&1u16.to_le_bytes());
+    w.extend_from_slice(&1u16.to_le_bytes());
+    w.extend_from_slice(&taxa.to_le_bytes());
+    w.extend_from_slice(&(taxa * 2).to_le_bytes());
+    w.extend_from_slice(&2u16.to_le_bytes());
+    w.extend_from_slice(&16u16.to_le_bytes());
+    w.extend_from_slice(b"data");
+    w.extend_from_slice(&n.to_le_bytes());
+    w.extend_from_slice(&pcm[..n as usize]);
+    w
+}
+
+/// Roda o Piper com o texto na entrada padrão e lê o áudio cru da saída, com tempo-limite e teto de bytes.
+fn rodar_piper(exe: &std::path::Path, modelo: &std::path::Path, texto: &str, timeout: Duration) -> Result<Vec<u8>, SpeakError> {
+    use std::io::{Read, Write};
+    use std::process::{Command, Stdio};
+    use wait_timeout::ChildExt;
+    let mut cmd = Command::new(exe);
+    cmd.arg("--model").arg(modelo).arg("--output_raw").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+    cmd.env_clear().envs(env_limpo());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let mut filho = cmd.spawn().map_err(|_| SpeakError("o Piper não abriu".into()))?;
+    let mut entrada = filho.stdin.take();
+    let linha = format!("{}\n", texto.replace(['\r', '\n'], " "));
+    let escreve = std::thread::spawn(move || {
+        if let Some(e) = entrada.as_mut() {
+            let _ = e.write_all(linha.as_bytes());
+        }
+        // fecha a entrada: o Piper fala a linha e termina
+        drop(entrada);
+    });
+    let mut saida = filho.stdout.take();
+    let le = std::thread::spawn(move || {
+        let mut b = Vec::new();
+        if let Some(o) = saida.as_mut() {
+            let _ = o.take(PIPER_MAX_BYTES as u64 + 1).read_to_end(&mut b);
+        }
+        b
+    });
+    let fim = filho.wait_timeout(timeout).map_err(|_| SpeakError("o Piper parou".into()))?;
+    if fim.is_none() {
+        let _ = filho.kill();
+        let _ = filho.wait();
+    }
+    let _ = escreve.join();
+    let pcm = le.join().unwrap_or_default();
+    match fim {
+        None => Err(SpeakError("o Piper demorou demais".into())),
+        Some(st) if !st.success() => Err(SpeakError("o Piper falhou ao sintetizar".into())),
+        Some(_) if pcm.len() > PIPER_MAX_BYTES => Err(SpeakError("fala longa demais para o Piper".into())),
+        Some(_) if pcm.len() < 2 => Err(SpeakError("o Piper não devolveu áudio".into())),
+        Some(_) => Ok(pcm),
+    }
+}
+
+impl Speaker for PiperSpeaker {
+    fn synthesize<'a>(&'a self, text: &'a str) -> BoxFuture<'a, Result<Vec<u8>, SpeakError>> {
+        Box::pin(async move {
+            let limpo = falavel(text, MAX_TTS_CHARS);
+            if limpo.is_empty() {
+                return Err(SpeakError("texto vazio para síntese".into()));
+            }
+            let (modelo, taxa, timeout) = (self.modelo.clone(), self.taxa(), Duration::from_secs_f64(self.timeout_s));
+            tokio::task::spawn_blocking(move || {
+                let exe = which("piper").ok_or_else(|| SpeakError("piper não está instalado".into()))?;
+                let pcm = rodar_piper(&exe, &modelo, &limpo, timeout)?;
+                Ok(wav_de_pcm(&pcm, taxa))
+            })
+            .await
+            .map_err(|e| SpeakError(e.to_string()))?
+        })
+    }
+}
+
 /// Detecta `(nome_arquivo, mime)` pelos primeiros bytes; `None` se não for áudio conhecido.
 pub fn tipo_do_audio(cabecalho: &[u8]) -> Option<(&'static str, &'static str)> {
     if cabecalho.len() >= 12 && &cabecalho[..4] == b"RIFF" && &cabecalho[8..12] == b"WAVE" {
@@ -414,6 +546,44 @@ mod tests {
         assert!(!limpo.contains("https://"));
         assert!(!limpo.contains("**"));
         assert!(falavel(&"palavra ".repeat(400), 80).chars().count() <= 81);
+    }
+
+    #[test]
+    fn piper_wav_em_memoria_e_modelo_conferido() {
+        let w = wav_de_pcm(&[1, 0, 2, 0, 3], 22_050);
+        assert_eq!(tipo_do_audio(&w[..16]), Some(("voz.wav", "audio/wav")));
+        assert_eq!(w.len(), 44 + 4, "amostra incompleta fica de fora");
+        assert_eq!(u32::from_le_bytes([w[24], w[25], w[26], w[27]]), 22_050);
+        let d = tempfile::tempdir().unwrap();
+        let m = d.path().join("pt_BR-faber-medium.onnx");
+        std::fs::write(&m, b"x").unwrap();
+        assert!(!piper_modelo_valido(&m), "sem o .onnx.json ao lado");
+        std::fs::write(d.path().join("pt_BR-faber-medium.onnx.json"), br#"{"audio":{"sample_rate":16000}}"#).unwrap();
+        assert!(piper_modelo_valido(&m));
+        assert_eq!(piper_taxa(&m), 16_000);
+        assert!(!piper_modelo_valido(std::path::Path::new("relativo.onnx")));
+        let txt = d.path().join("voz.txt");
+        std::fs::write(&txt, b"x").unwrap();
+        assert!(!piper_modelo_valido(&txt));
+    }
+
+    /// Com um `piper` falso (script que devolve bytes fixos), o Speaker monta a WAV e o tempo-limite vale.
+    #[cfg(unix)]
+    #[test]
+    fn piper_falso_devolve_wav_e_respeita_tempo() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let exe = d.path().join("piper");
+        std::fs::write(&exe, "#!/bin/sh\ncat > /dev/null\nprintf 'abcd'\n").unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let pcm = rodar_piper(&exe, std::path::Path::new("/x.onnx"), "olá", Duration::from_secs(10)).unwrap();
+        assert_eq!(pcm, b"abcd");
+        let lento = d.path().join("lento");
+        std::fs::write(&lento, "#!/bin/sh\nexec sleep 5\n").unwrap();
+        std::fs::set_permissions(&lento, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let t0 = std::time::Instant::now();
+        assert!(rodar_piper(&lento, std::path::Path::new("/x.onnx"), "olá", Duration::from_millis(300)).is_err());
+        assert!(t0.elapsed() < Duration::from_secs(3));
     }
 
     #[tokio::test]

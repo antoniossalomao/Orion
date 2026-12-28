@@ -38,6 +38,8 @@ preferences! {
     voice_live_enabled: bool, voice_live_max_min: u32,
     live_mode_enabled: bool, live_mode_minutes: u32, live_mode_programs: String, live_mode_agent: String, live_mode_model: String,
     live_mode_voice: bool, live_mode_speak: bool, live_mode_partial: bool, live_mode_confirm: bool, live_mode_exclusions: bool, live_mode_agent_full: bool,
+    // F28 voz
+    live_mode_stt: String, live_mode_parakeet_dir: Option<PathBuf>, live_mode_tts: String, voice_piper_model: Option<PathBuf>,
     vision_tools: bool, camera: bool, camera_device: u32, camera_watch: bool,
     presence_enabled: bool, presence_bt: String, presence_away_min: u32, presence_lock: bool,
     presence_camera: bool, presence_camera_away_s: u32,
@@ -113,6 +115,9 @@ impl RuntimePreferences {
             }
         }
         anyhow::ensure!(["", "auto", "orion", "claude", "codex"].contains(&self.live_mode_agent.as_str()), "live_mode_agent: use auto, orion, claude, codex ou vazio");
+        // F28 voz
+        anyhow::ensure!(["whisper", "parakeet"].contains(&self.live_mode_stt.as_str()), "live_mode_stt: use whisper ou parakeet");
+        anyhow::ensure!(["piper", "orion"].contains(&self.live_mode_tts.as_str()), "live_mode_tts: use piper ou orion");
         for (value, min, max, name) in [
             (self.wake_threshold, 0.0001, 0.9999, "wake_threshold"),
             (self.wake_max_s, 3.0, 60.0, "wake_max_s"),

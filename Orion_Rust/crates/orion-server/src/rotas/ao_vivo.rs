@@ -71,6 +71,9 @@ fn config(st: &Estado) -> (Config, Option<String>) {
         silero: modelo_vad(s),
         gpu: s.local_stt_gpu,
         microfone: s.wake_device.clone(),
+        // F28 voz: Whisper (padrão) ou Parakeet, um só carregado por sessão
+        motor: orion_core::ao_vivo::stt::Motor::de_texto(&s.live_mode_stt),
+        parakeet: s.live_mode_parakeet_dir.clone(),
     });
     let cfg = Config {
         duracao: Duration::from_secs(u64::from(s.live_mode_minutes.clamp(1, ao_vivo::DURACAO_MAX_MIN)) * 60),
@@ -79,7 +82,7 @@ fn config(st: &Estado) -> (Config, Option<String>) {
         agente,
         modelo: s.live_mode_model.trim().to_string(),
         voz,
-        falar: s.live_mode_speak && st.speaker.is_some(),
+        falar: s.live_mode_speak && crate::estado::speaker_ao_vivo(s, st.speaker.clone()).is_some(),
         parcial: s.live_mode_partial,
         dados: s.data_dir.clone(),
         exe: std::env::current_exe().ok(),
@@ -100,6 +103,14 @@ fn modelo_stt(s: &orion_core::config::Settings) -> Option<std::path::PathBuf> {
     s.local_stt_model.clone()
 }
 
+/// O modelo do reconhecedor escolhido está no lugar (Whisper, ou a pasta do Parakeet com os três arquivos).
+fn modelo_voz_pronto(s: &orion_core::config::Settings) -> bool {
+    match orion_core::ao_vivo::stt::Motor::de_texto(&s.live_mode_stt) {
+        orion_core::ao_vivo::stt::Motor::Whisper => modelo_stt(s).is_some(),
+        orion_core::ao_vivo::stt::Motor::Parakeet => s.live_mode_parakeet_dir.as_deref().is_some_and(|d| orion_core::ao_vivo::parakeet::Arquivos::achar(d).is_ok()),
+    }
+}
+
 #[cfg(windows)]
 fn modelo_vad(s: &orion_core::config::Settings) -> Option<std::path::PathBuf> {
     crate::estado::discover_model(s, "vad")
@@ -118,7 +129,7 @@ fn recursos(st: &Estado) -> Recursos {
                 tracing::warn!("audit do modo ao vivo falhou: {e}");
             }
         }),
-        speaker: st.speaker.clone(),
+        speaker: crate::estado::speaker_ao_vivo(&st.settings, st.speaker.clone()),
         panico: Arc::new(move || modos.panico()),
         suspender_escuta: Arc::new(move |on| {
             if let Some(w) = &escuta {
@@ -146,7 +157,10 @@ fn resumo_config(st: &Estado) -> Value {
         "acesso_total": !s.live_mode_confirm && !s.live_mode_exclusions && s.live_mode_agent_full,
         "agente_aviso": agente_permitido(st).err(),
         "voz": s.live_mode_voice,
-        "modelo_voz": modelo_stt(s).is_some(),
+        "modelo_voz": modelo_voz_pronto(s),
+        // F28 voz: reconhecedor escolhido e se a voz local do Piper está pronta
+        "stt": s.live_mode_stt,
+        "piper": s.live_mode_tts == "piper" && crate::estado::piper_speaker(s).is_some(),
         "atalho": orion_client::keys::effective("g_aovivo"),
     })
 }
