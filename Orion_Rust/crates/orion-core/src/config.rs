@@ -424,6 +424,9 @@ impl Env {
                 if let Some(path) = path { values.push((key, path.to_string_lossy().into_owned())); }
             }
             if let Some(path) = p.projects { values.push(("ORION_REPOS", serde_json::to_string(&vec![path]).unwrap())); }
+            // F10.23: JSON (o `str_list` aceita) para que vírgula num nome de pasta não parta o caminho
+            if !p.trusted.is_empty() { values.push(("ORION_EXTRA_SAFE_ROOTS", serde_json::to_string(&p.trusted).unwrap())); }
+            if !p.blocked.is_empty() { values.push(("ORION_BLOCKED_ROOTS", serde_json::to_string(&p.blocked).unwrap())); }
             for (key, value) in values { m.entry(key.into()).or_insert(value); }
         }
         Env(m)

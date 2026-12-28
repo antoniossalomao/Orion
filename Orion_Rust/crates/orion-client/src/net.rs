@@ -255,7 +255,7 @@ pub enum Chat {
     Model(String),
     Tool(Value),
     /// `review`: revisão antes do commit (F11.06) quando o pedido é um `git commit`; `Null` nos outros.
-    Approval { id: String, tool: String, risk: String, reason: String, args: Value, truncated: bool, review: Value },
+    Approval { id: String, tool: String, risk: String, reason: String, args: Value, truncated: bool, review: Value, plan: Box<Value> },
     Error(String),
     Done { message_id: Option<i64>, session_id: Option<String> },
 }
@@ -761,6 +761,8 @@ pub fn parse_bloco(bloco: &str) -> Vec<Chat> {
             args: a.get("args").cloned().unwrap_or(Value::Null),
             truncated: a.get("args_truncated").and_then(Value::as_bool).unwrap_or(false),
             review: a.get("review").filter(|r| r.is_object()).cloned().unwrap_or(Value::Null),
+            // F06.25: plano de reorganização do vault, linha por linha
+            plan: Box::new(a.get("plan").filter(|p| p.is_object()).cloned().unwrap_or(Value::Null)),
         }];
     }
     if let Some(e) = v.get("error").and_then(Value::as_str) {

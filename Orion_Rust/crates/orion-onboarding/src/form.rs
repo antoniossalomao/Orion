@@ -85,6 +85,10 @@ pub struct Form {
     pub import_source: String,
     pub import_project: String,
     pub imports: Vec<Value>,
+    /// F10.23: pastas em que o Orion grava sem pedir confirmação (vão para `extra_safe_roots`).
+    pub trusted: Vec<String>,
+    /// F10.23: pastas em que nada é lido nem gravado (vão para `blocked_roots`).
+    pub blocked: Vec<String>,
     pub detected: Vec<Value>,
     pub encrypted: bool,
     pub hello: bool,
@@ -137,6 +141,7 @@ impl Form {
             "authorize_tools": self.authorize_tools, "drive_client": self.drive_client,
             "import_path": self.import_path, "import_kind": self.import_kind, "import_source": self.import_source,
             "import_project": self.import_project, "imports": self.imports,
+            "trusted": self.trusted, "blocked": self.blocked,
         });
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
@@ -163,6 +168,11 @@ impl Form {
         if let Some(list) = v["imports"].as_array() {
             self.imports = list.clone();
         }
+        for (k, slot) in [("trusted", &mut self.trusted), ("blocked", &mut self.blocked)] {
+            if let Some(list) = v[k].as_array() {
+                *slot = list.iter().filter_map(Value::as_str).map(str::to_string).take(MAX_FOLDERS).collect();
+            }
+        }
         let step = v["step"].as_u64().unwrap_or(0) as usize;
         self.step = step.min(1);
         if step > 1 {
@@ -179,6 +189,7 @@ impl Form {
 
     pub fn new(v: Value) -> Self {
         let text = |k: &str| v[k].as_str().unwrap_or("").to_string();
+        let list = |k: &str| v[k].as_array().map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).take(MAX_FOLDERS).collect()).unwrap_or_default();
         Self {
             authorize_tools: false,
             step: 0,
@@ -202,6 +213,8 @@ impl Form {
             import_source: "Claude".into(),
             import_project: "Orion".into(),
             imports: vec![],
+            trusted: list("trusted"),
+            blocked: list("blocked"),
             detected: v["detected"].as_array().cloned().unwrap_or_default(),
             encrypted: true,
             hello: false,
@@ -278,7 +291,7 @@ impl Form {
             1 if self.encrypted && !self.cipher_available => {
                 Err("Esta versão não inclui cifra do banco. Instale o pacote completo ou desmarque a opção explicitamente.".into())
             }
-            2 => check_folder(Folder::Vault, &self.vault).and_then(|()| check_folder(Folder::Projects, &self.projects)),
+            2 => check_folder(Folder::Vault, &self.vault).and_then(|()| check_folder(Folder::Projects, &self.projects)).and_then(|()| self.check_lists()),
             4 if check_folder(Folder::Backup, &self.backup).is_err() => check_folder(Folder::Backup, &self.backup),
             4 if self.telegram_2fa
                 && (self.telegram_users.trim().is_empty() || self.get(Field::Secret("ORION_TELEGRAM_TOKEN")).is_empty()) =>
@@ -288,13 +301,97 @@ impl Form {
             _ => Ok(()),
         }
     }
+    /// F10.23: põe a pasta escolhida na lista. A mesma pasta não fica nas duas listas nem duas vezes na
+    /// mesma; o núcleo confere de novo no envio (pasta do sistema, pasta de dados, pasta pessoal inteira).
+    pub fn add_folder(&mut self, list: FolderList, path: &str) -> Result<(), String> {
+        self.error.clear();
+        let path = path.trim().trim_end_matches(['/', '\\']).to_string();
+        let path = if path.is_empty() || (cfg!(windows) && path.len() == 2 && path.ends_with(':')) { format!("{path}{}", std::path::MAIN_SEPARATOR) } else { path };
+        check_list_item(&path)?;
+        if self.trusted.iter().chain(self.blocked.iter()).any(|p| same_folder(p, &path)) {
+            return Err(match list {
+                FolderList::Trusted if self.blocked.iter().any(|p| same_folder(p, &path)) => "Essa pasta está na lista das bloqueadas. Tire de lá antes de confiar nela.",
+                FolderList::Blocked if self.trusted.iter().any(|p| same_folder(p, &path)) => "Essa pasta está na lista das confiáveis. Tire de lá antes de bloquear.",
+                _ => "Essa pasta já está na lista.",
+            }
+            .into());
+        }
+        let slot = match list {
+            FolderList::Trusted => &mut self.trusted,
+            FolderList::Blocked => &mut self.blocked,
+        };
+        if slot.len() >= MAX_FOLDERS {
+            return Err("A lista chegou ao limite de 50 pastas.".into());
+        }
+        slot.push(path);
+        Ok(())
+    }
+
+    pub fn remove_folder(&mut self, list: FolderList, path: &str) {
+        self.error.clear();
+        match list {
+            FolderList::Trusted => self.trusted.retain(|p| p != path),
+            FolderList::Blocked => self.blocked.retain(|p| p != path),
+        }
+    }
+
+    fn check_lists(&self) -> Result<(), String> {
+        for p in self.trusted.iter().chain(self.blocked.iter()) {
+            check_list_item(p)?;
+        }
+        if self.trusted.iter().any(|t| self.blocked.iter().any(|b| same_folder(t, b))) {
+            return Err("Uma pasta não pode ser confiável e bloqueada ao mesmo tempo.".into());
+        }
+        Ok(())
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         (0..STEPS).try_for_each(|s| self.validate_step(s))
     }
     pub fn take_request(&mut self) -> Value {
         // Preserva o rascunho em memória se a gravação falhar. Drop limpa os segredos após concluir/cancelar.
-        json!({"user":self.user,"name":self.name,"language":self.language,"password":self.password,"confirmation":self.confirmation,"encrypted":self.encrypted,"hello":self.hello,"recovery":self.recovery,"vault":self.vault,"projects":self.projects,"backup":self.backup,"telegram_users":self.telegram_users,"telegram_2fa":self.telegram_2fa,"drive_backup":self.drive_connected,"secrets":self.secrets,"imports":self.imports,"authorize_tools":self.authorize_tools})
+        json!({"user":self.user,"name":self.name,"language":self.language,"password":self.password,"confirmation":self.confirmation,"encrypted":self.encrypted,"hello":self.hello,"recovery":self.recovery,"vault":self.vault,"projects":self.projects,"backup":self.backup,"telegram_users":self.telegram_users,"telegram_2fa":self.telegram_2fa,"drive_backup":self.drive_connected,"secrets":self.secrets,"imports":self.imports,"trusted":self.trusted,"blocked":self.blocked,"authorize_tools":self.authorize_tools})
     }
+}
+
+/// F10.23: lista que o botão muda.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FolderList {
+    Trusted,
+    Blocked,
+}
+
+/// Teto de cada lista, o mesmo das Configurações.
+pub const MAX_FOLDERS: usize = 50;
+
+fn same_folder(a: &str, b: &str) -> bool {
+    let n = |s: &str| {
+        let t = s.trim().trim_end_matches(['/', '\\']).to_string();
+        if cfg!(windows) {
+            t.replace('/', "\\").to_lowercase()
+        } else {
+            t
+        }
+    };
+    n(a) == n(b)
+}
+
+/// Pasta de uma das listas: caminho completo, já criada, e não a raiz de um disco.
+fn check_list_item(path: &str) -> Result<(), String> {
+    let p = std::path::Path::new(path);
+    if !p.is_absolute() {
+        return Err("Escolha a pasta com o caminho completo.".into());
+    }
+    if p.parent().is_none() {
+        return Err("Escolha uma pasta, não a raiz de um disco.".into());
+    }
+    if path.chars().any(char::is_control) {
+        return Err("O caminho da pasta tem caracteres inválidos.".into());
+    }
+    if !p.is_dir() {
+        return Err(format!("A pasta {path} não existe neste computador."));
+    }
+    Ok(())
 }
 
 /// A9: pasta opcional do onboarding. Vazia passa; preenchida precisa de caminho completo, sem
@@ -383,6 +480,29 @@ mod tests {
         assert!(f.validate().is_ok());
         f.telegram_2fa = true;
         assert!(f.validate_step(4).is_err());
+    }
+    #[test]
+    fn pastas_nao_ficam_nas_duas_listas_e_vao_no_pedido() {
+        let d = tempfile::tempdir().unwrap();
+        let (a, b) = (d.path().join("a"), d.path().join("b"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        let (a, b) = (a.to_string_lossy().to_string(), b.to_string_lossy().to_string());
+        let mut f = Form::new(json!({}));
+        f.add_folder(FolderList::Trusted, &a).unwrap();
+        assert!(f.add_folder(FolderList::Trusted, &a).is_err());
+        assert!(f.add_folder(FolderList::Blocked, &format!("{a}{}", std::path::MAIN_SEPARATOR)).is_err());
+        f.add_folder(FolderList::Blocked, &b).unwrap();
+        assert!(f.add_folder(FolderList::Trusted, &d.path().join("nao-existe").to_string_lossy()).is_err());
+        assert!(f.add_folder(FolderList::Trusted, "relativa").is_err());
+        assert!(f.validate_step(2).is_ok());
+        let v = f.take_request();
+        assert_eq!(v["trusted"], json!([a]));
+        assert_eq!(v["blocked"], json!([b]));
+        f.remove_folder(FolderList::Trusted, &a);
+        assert!(f.trusted.is_empty());
+        f.trusted.push(b.clone());
+        assert!(f.validate_step(2).is_err());
     }
     #[test]
     fn debug_nunca_mostra_chave() {

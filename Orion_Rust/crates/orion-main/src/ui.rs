@@ -811,7 +811,7 @@ fn App() -> Element {
         convs: use_signal(|| convs_from(&init["convs"])),
         active: use_signal(|| chat_scene.then(|| "c1".to_string())),
         title: use_signal(|| if chat_scene { "Janela principal em Dioxus".to_string() } else { String::new() }),
-        msgs: use_signal(|| if scene == "chat-agente" { sample_agent() } else if chat_scene { sample_chat() } else { vec![] }),
+        msgs: use_signal(|| if scene == "chat-agente" { sample_agent() } else if scene == "chat-vault" { sample_vault() } else if chat_scene { sample_chat() } else { vec![] }),
         busy: use_signal(|| false),
         turn: use_signal(|| None),
         live: use_signal(String::new),
@@ -976,6 +976,18 @@ fn sample_agent() -> Vec<Message> {
             "tools":[{"name":"Abrir","detail":"Claude Code em C:\\Projetos\\leitor"},{"name":"Buscar","detail":"fn parse"},{"name":"Ler","detail":"src/parser.rs"},{"name":"Editar","detail":"src/parser.rs"}],
             "approval":{"id":"ap-1","title":"","detail":"","code":{"agent":"Claude Code","kind":"edit","target":"C:\\Projetos\\leitor\\src\\parser.rs","truncated":false,
                 "full":"*** src/parser.rs\n@@ -12,5 +12,7 @@\n pub fn parse(text: &str) -> Vec<Row> {\n-    let head = text.lines().next().unwrap();\n+    let Some(head) = text.lines().next() else {\n+        return vec![];\n+    };\n     let cols = head.split(',').count();\n     text.lines().skip(1).map(|l| row(l, cols)).collect()\n"}}})),
+    ]
+}
+
+/// Plano de reorganização do vault esperando aprovação (`--screen=chat-vault`, F06.25).
+fn sample_vault() -> Vec<Message> {
+    let reply = |v: Value| Message::from_reply(&v, "");
+    vec![
+        Message::user("Arruma a Inbox do vault: o que é do Orion vai para Projetos e as imagens para Anexos."),
+        reply(json!({"text":"Separei 4 arquivos da `00 Inbox`. Os nomes não mudam, então os links das notas continuam valendo. Nada foi movido ainda.","model":"Claude Opus 5.5",
+            "tools":[{"name":"Listar arquivos","detail":"00 Inbox"},{"name":"Propor reorganização vault","detail":"4 arquivos · 1,3 MB"}],
+            "approval":{"id":"ap-1","title":"","detail":"","code":{"agent":"Orion","kind":"vault","target":"4 arquivos · 1,3 MB","truncated":false,
+                "full":"00 Inbox/Orion F28 modo ao vivo.md → 01 Projetos/Orion/Orion F28 modo ao vivo.md  (6,2 KB)\n00 Inbox/Orion roadmap pós-V1.md → 01 Projetos/Orion/Orion roadmap pós-V1.md  (11,8 KB)\n00 Inbox/print ilha.png → Anexos/print ilha.png  (842,1 KB)\n00 Inbox/esfera.png → Anexos/esfera.png  (468,0 KB)"}}})),
     ]
 }
 

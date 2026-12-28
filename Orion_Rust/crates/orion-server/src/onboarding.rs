@@ -76,6 +76,11 @@ pub struct Setup {
     pub imports: Vec<Value>,
     #[serde(default)]
     pub secrets: BTreeMap<String, String>,
+    /// F10.23: pastas confiáveis e bloqueadas escolhidas na etapa de notas.
+    #[serde(default)]
+    pub trusted: Vec<String>,
+    #[serde(default)]
+    pub blocked: Vec<String>,
 }
 impl Drop for Setup {
     fn drop(&mut self) {
@@ -138,6 +143,23 @@ impl Setup {
     fn recovery_file(&self) -> Option<PathBuf> {
         optional(&self.recovery)
     }
+    /// F10.23: as mesmas regras de Configurações › Permissões › Pastas (`janela_cfg::validar_pasta`):
+    /// nada de raiz de disco, da pasta pessoal inteira, de pasta do sistema ou da pasta de dados como
+    /// confiável, e confiável dentro de bloqueada é recusada. Bloqueadas primeiro, que é o lado seguro.
+    fn folders(&self, data: &Path) -> anyhow::Result<(Vec<PathBuf>, Vec<PathBuf>)> {
+        use crate::janela_cfg::{validar_pasta, Lista};
+        anyhow::ensure!(self.trusted.len() <= 50 && self.blocked.len() <= 50, "cada lista de pastas aceita até 50 pastas");
+        let home = orion_core::downloads::dirs_home();
+        let mut saved = json!({"extra_safe_roots": [], "blocked_roots": []});
+        for (lista, campo, itens) in [(Lista::Bloqueadas, "blocked_roots", &self.blocked), (Lista::Confiaveis, "extra_safe_roots", &self.trusted)] {
+            for pasta in itens {
+                let ok = validar_pasta(pasta, lista, &saved, &home, data).map_err(|e| anyhow::anyhow!("{pasta}: {e}"))?;
+                saved[campo].as_array_mut().expect("lista").push(json!(ok));
+            }
+        }
+        let lista = |campo: &str| saved[campo].as_array().map(|a| a.iter().filter_map(Value::as_str).map(PathBuf::from).collect()).unwrap_or_default();
+        Ok((lista("extra_safe_roots"), lista("blocked_roots")))
+    }
     fn profile(&self, data: &Path) -> anyhow::Result<Profile> {
         anyhow::ensure!(self.password == self.confirmation, "as senhas não coincidem");
         anyhow::ensure!(
@@ -163,6 +185,7 @@ impl Setup {
                 "chave de integração inválida"
             );
         }
+        let (trusted, blocked) = self.folders(data)?;
         let ids: Result<Vec<i64>, _> = self.telegram_users.split([',', ';', ' ']).filter(|s| !s.is_empty()).map(str::parse).collect();
         let p = Profile {
             version: 1,
@@ -176,6 +199,8 @@ impl Setup {
             telegram_2fa: self.telegram_2fa,
             drive_backup: self.drive_backup,
             hello: self.hello,
+            trusted,
+            blocked,
         };
         p.validate()?;
         // A recuperação nunca fica ao lado do que ela protege (dados, chave, backups, vault e projetos).
@@ -504,6 +529,32 @@ mod tests {
         assert!(!s.db_path().exists());
         assert!(!s.auth_db_path().exists());
         assert!(!recovery.exists());
+    }
+    #[test]
+    fn pastas_do_primeiro_uso_vao_para_o_perfil_com_as_regras_das_configuracoes() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Settings::load().unwrap();
+        s.data_dir = dir.path().join("dados");
+        std::fs::create_dir(&s.data_dir).unwrap();
+        let (trabalho, fiscal) = (dir.path().join("trabalho"), dir.path().join("fiscal"));
+        std::fs::create_dir_all(fiscal.join("dentro")).unwrap();
+        std::fs::create_dir(&trabalho).unwrap();
+        let base = |trusted: Vec<String>, blocked: Vec<String>| json!({"user":"novo","name":"Antônio","language":"pt-BR","password":"senha-de-teste-123","confirmation":"senha-de-teste-123","encrypted":false,"vault":"","projects":"","backup":"","secrets":{},"imports":[],"trusted":trusted,"blocked":blocked});
+        let txt = |p: &Path| p.to_string_lossy().to_string();
+        // confiável dentro de bloqueada e a pasta de dados nunca entram (e nada é criado)
+        assert!(finish(&s, base(vec![txt(&fiscal.join("dentro"))], vec![txt(&fiscal)])).is_err());
+        assert!(finish(&s, base(vec![txt(&s.data_dir)], vec![])).is_err());
+        assert!(!s.auth_db_path().exists());
+        finish(&s, base(vec![txt(&trabalho)], vec![txt(&fiscal)])).unwrap();
+        let p = Profile::load(&s.data_dir).unwrap().unwrap();
+        assert_eq!(p.trusted.len(), 1);
+        assert_eq!(p.blocked.len(), 1);
+        let mut t = Settings::load().unwrap();
+        t.extra_safe_roots = vec![];
+        t.blocked_roots = vec![];
+        p.apply(&mut t);
+        assert_eq!(t.extra_safe_roots, p.trusted);
+        assert_eq!(t.blocked_roots, p.blocked);
     }
     #[tokio::test]
     async fn teste_recusa_provedor_arbitrario_sem_enviar_segredo() {

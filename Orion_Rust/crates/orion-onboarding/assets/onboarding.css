@@ -57,3 +57,16 @@
 
 /* painel direito menor: tudo a ~86% para sobrar ar entre os elementos */
 .pane .stage, .pane .foot, .pane .errline { zoom: .86; }
+/* F10.23: pastas confiáveis e bloqueadas na etapa de notas */
+.folders .fh { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.folders .fh .label { margin-bottom: 0; }
+.folders .note { margin-top: 4px; }
+.fempty { margin-top: 6px; font-size: 11px; color: var(--mute); }
+.flist { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.flist li { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border: 1px solid var(--field-line); border-radius: 10px; }
+.flist .fp { flex: 1; min-width: 0; font: 400 11px var(--mono); color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.flist .fx { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; color: var(--mute); transition: color .2s, background .2s; }
+.flist .fx:hover:not(:disabled) { color: var(--ink); background: rgba(255,255,255,.06); }
+.flist .fx:focus-visible { outline: 1px solid var(--acc-line); }
+.flist .fx:disabled { opacity: .4; cursor: default; }
+.flist .fx svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }

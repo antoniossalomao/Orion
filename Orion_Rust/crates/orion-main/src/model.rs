@@ -259,7 +259,7 @@ pub struct Approval {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CodeAsk {
     pub agent: String,
-    /// `command`, `edit` ou `other`.
+    /// `command`, `edit`, `vault` (plano de reorganização do vault, F06.25) ou `other`.
     pub kind: String,
     /// Pasta do comando, arquivo da edição ou descrição do pedido.
     pub target: String,
@@ -280,6 +280,8 @@ impl CodeAsk {
             ("command", true) => format!("{} wants to run a command", self.agent),
             ("edit", false) => format!("{} quer mudar um arquivo", self.agent),
             ("edit", true) => format!("{} wants to change a file", self.agent),
+            ("vault", false) => "Reorganizar o vault".to_string(),
+            ("vault", true) => "Reorganize the vault".to_string(),
             (_, false) => format!("{} pede permissão", self.agent),
             (_, true) => format!("{} asks for permission", self.agent),
         }

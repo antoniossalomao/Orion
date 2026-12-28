@@ -20,6 +20,12 @@ pub struct Profile {
     pub drive_backup: bool,
     #[serde(default)]
     pub hello: bool,
+    /// F10.23: pastas confiáveis escolhidas no primeiro uso (viram `extra_safe_roots`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trusted: Vec<PathBuf>,
+    /// F10.23: pastas bloqueadas escolhidas no primeiro uso (viram `blocked_roots`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blocked: Vec<PathBuf>,
 }
 
 impl Profile {
@@ -53,6 +59,11 @@ impl Profile {
         if let Some(path) = &self.backup {
             anyhow::ensure!(path.is_absolute(), "escolha um caminho completo para o backup");
         }
+        anyhow::ensure!(self.trusted.len() <= 50 && self.blocked.len() <= 50, "cada lista de pastas aceita até 50 pastas");
+        for path in self.trusted.iter().chain(self.blocked.iter()) {
+            anyhow::ensure!(path.is_absolute() && path.parent().is_some() && path.to_string_lossy().len() <= 4096, "escolha pastas com caminho completo, sem ser a raiz de um disco");
+        }
+        anyhow::ensure!(!self.trusted.iter().any(|t| self.blocked.contains(t)), "uma pasta não pode ser confiável e bloqueada ao mesmo tempo");
         anyhow::ensure!(self.telegram_users.iter().all(|id| *id > 0), "informe apenas IDs pessoais positivos do Telegram");
         anyhow::ensure!(
             !self.telegram_2fa || !self.telegram_users.is_empty(),
@@ -71,6 +82,13 @@ impl Profile {
         s.vault_dir = self.vault.clone();
         if let Some(p) = &self.projects {
             s.repos = vec![p.clone()];
+        }
+        // F10.23: as listas do primeiro uso só entram se nada (ambiente ou Configurações) já definiu outra
+        if s.extra_safe_roots.is_empty() {
+            s.extra_safe_roots = self.trusted.clone();
+        }
+        if s.blocked_roots.is_empty() {
+            s.blocked_roots = self.blocked.clone();
         }
         // O serviço do primeiro uso gera arquivo autenticado mesmo com banco em claro.
         s.backup_dir = None;
@@ -212,7 +230,26 @@ mod tests {
             telegram_2fa: false,
             drive_backup: false,
             hello: false,
+            trusted: vec![],
+            blocked: vec![],
         }
+    }
+    #[test]
+    fn pastas_do_primeiro_uso_entram_sem_passar_por_cima_das_configuracoes() {
+        let mut p = profile();
+        p.trusted = vec![PathBuf::from(if cfg!(windows) { r"C:\Trabalho" } else { "/srv/trabalho" })];
+        p.blocked = vec![PathBuf::from(if cfg!(windows) { r"C:\Fiscal" } else { "/srv/fiscal" })];
+        assert!(p.validate().is_ok());
+        let mut s = crate::config::Settings::load().unwrap();
+        s.extra_safe_roots = vec![];
+        s.blocked_roots = vec![PathBuf::from("/ja/bloqueada")];
+        p.apply(&mut s);
+        assert_eq!(s.extra_safe_roots, p.trusted);
+        assert_eq!(s.blocked_roots, vec![PathBuf::from("/ja/bloqueada")]);
+        p.blocked = p.trusted.clone();
+        assert!(p.validate().is_err());
+        let v = serde_json::to_value(profile()).unwrap();
+        assert!(v.get("trusted").is_none(), "perfil antigo continua igual quando não há listas");
     }
     #[test]
     fn valida_perfil_e_dependencias_sem_ligar_captura() {
