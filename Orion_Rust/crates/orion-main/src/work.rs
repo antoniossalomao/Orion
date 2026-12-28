@@ -349,6 +349,10 @@ fn act_label(en: bool, label: &str) -> String {
         "concluído" | "concluída" => "done",
         "automático" | "automática" => "automatic",
         "desfeito" => "undone",
+        "ponto de restauração" => "restore point",
+        "restaurado" => "restored",
+        "restaurado em parte" => "partly restored",
+        "em andamento" => "in progress",
         _ => return label.to_string(),
     };
     tr(en, label, t).to_string()
@@ -457,15 +461,20 @@ pub fn Approvals(link: Link, en: bool, on_open_conv: EventHandler<(String, Strin
                                             span { class: if plain { "wk-chip" } else { "wk-chip {tone}" }, {act_label(en, &a.label)} }
                                             if a.undoable && !a.undone {
                                                 button { class: "wk-btn wk-ghost sm", onclick: move |_| {
-                                                    for x in acts.write().iter_mut() { if x.id == id { x.undone = true; x.label = "desfeito".into(); } }
+                                                    // F04.14: `c-…` é um ponto de restauração; volta tudo o que a tarefa mudou
+                                                    let ponto = id.starts_with("c-");
+                                                    for x in acts.write().iter_mut() { if x.id == id { x.undone = true; x.label = if ponto { "restaurado" } else { "desfeito" }.into(); } }
                                                     let (l, id) = (link.clone(), id.clone());
                                                     spawn(async move {
                                                         // o núcleo recusa quando o arquivo mudou depois: a linha volta e mostra o motivo
-                                                        if let Err(e) = l.call("desfazer", json!({"id":id})).await {
-                                                            for x in acts.write().iter_mut() { if x.id == id { x.undone = false; x.kind = "err".into(); x.label = e.chars().take(80).collect(); } }
+                                                        match l.call("desfazer", json!({"id":id})).await {
+                                                            Err(e) => for x in acts.write().iter_mut() { if x.id == id { x.undone = false; x.kind = "err".into(); x.label = e.chars().take(80).collect(); } },
+                                                            // restaurou só parte: o que mudou depois da tarefa ficou como estava
+                                                            Ok(v) if v["parcial"].as_bool().unwrap_or(false) => for x in acts.write().iter_mut() { if x.id == id { x.kind = "warn".into(); x.label = "restaurado em parte".into(); } },
+                                                            Ok(_) => {}
                                                         }
                                                     });
-                                                }, {wk_icon("undo")} {tr(en, "Desfazer", "Undo")} }
+                                                }, {wk_icon("undo")} {if a.id.starts_with("c-") { tr(en, "Restaurar", "Restore") } else { tr(en, "Desfazer", "Undo") }} }
                                             }
                                         }
                                     }

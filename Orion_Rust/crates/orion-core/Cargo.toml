@@ -41,6 +41,20 @@ uuid.workspace = true
 unicode-normalization.workspace = true
 serde_yaml.workspace = true
 toml = "0.8"
+# F04.26: conferência de sintaxe do código gravado (local; nada do arquivo é executado)
+syn = { version = "2", default-features = false, features = ["full", "parsing"] }
+proc-macro2 = { version = "1", default-features = false, features = ["span-locations"] }
+tree-sitter = "0.25"
+tree-sitter-python = "0.25"
+tree-sitter-javascript = "0.25"
+tree-sitter-typescript = "0.23"
+tree-sitter-go = "0.25"
+tree-sitter-java = "0.23"
+tree-sitter-c = "0.24"
+tree-sitter-cpp = "0.23"
+tree-sitter-c-sharp = "0.25"
+tree-sitter-bash = "0.25"
+tree-sitter-css = "0.25"
 image.workspace = true
 html-escape.workspace = true
 jsonschema.workspace = true

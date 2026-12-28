@@ -12,33 +12,6 @@ use std::path::{Path, PathBuf};
 /// Bytes por chamada.
 pub const MAX_ESCRITA: usize = 5 * 1024 * 1024;
 
-/// F04.26: se o arquivo gravado é JSON, YAML ou TOML e não é válido, devolve o erro (com linha e coluna
-/// quando o formato informa). O arquivo já foi gravado como o modelo pediu; o aviso volta ao modelo para ele
-/// corrigir regravando, o que passa pela política como qualquer escrita, e o Diff mostra o que mudou.
-/// Só JSON, YAML e TOML são conferidos; os outros formatos nem são lidos de volta.
-fn confere_sintaxe(path: &Path) -> bool {
-    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    matches!(ext.as_str(), "json" | "yaml" | "yml" | "toml")
-}
-
-pub(crate) fn erro_de_sintaxe(path: &Path, texto: &str) -> Option<String> {
-    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    match ext.as_str() {
-        "json" => serde_json::from_str::<Value>(texto).err().map(|e| format!("JSON inválido: {e}")),
-        "yaml" | "yml" => {
-            use serde::Deserialize;
-            // vários documentos separados por `---` são válidos
-            for doc in serde_yaml::Deserializer::from_str(texto) {
-                if let Err(e) = serde_yaml::Value::deserialize(doc) {
-                    return Some(format!("YAML inválido: {e}"));
-                }
-            }
-            None
-        }
-        "toml" => toml::from_str::<toml::Table>(texto).err().map(|e| format!("TOML inválido: {e}")),
-        _ => None,
-    }
-}
 pub const CRITERIOS: [&str; 3] = ["tipo", "data", "tamanho"];
 
 fn tipo(ext: &str) -> &'static str {
@@ -108,13 +81,18 @@ pub fn fs_tools(vault: Option<PathBuf>) -> Vec<Tool> {
                 let existia = alvo.exists();
                 // recibo com desfazer (F04.13): o estado anterior fica guardado antes de gravar
                 let preparo = crate::desfazer::preparar(&alvo);
+                // ponto de restauração da tarefa em curso (F04.14): o estado de antes da tarefa, na primeira mudança
+                let ponto = crate::checkpoints::preparar(&alvo);
                 let mut f = std::fs::OpenOptions::new().create(true).write(true).append(modo == "a").truncate(modo == "w").open(&alvo)?;
                 f.write_all(&dados)?;
                 drop(f);
                 let desfazer_id = preparo.and_then(|p| crate::desfazer::registrar(p, modo == "a"));
+                if let Some(p) = ponto {
+                    crate::checkpoints::registrar(p);
+                }
                 // o que vale é o arquivo inteiro: em 'a' (acrescentar) lê de volta
                 // (só se o formato é conferido e o arquivo cabe no mesmo teto da escrita: nunca lê um log enorme)
-                let texto = if !confere_sintaxe(&alvo) {
+                let texto = if !crate::sintaxe::confere(&alvo) {
                     None
                 } else if modo == "w" {
                     String::from_utf8(dados.clone()).ok()
@@ -127,9 +105,14 @@ pub fn fs_tools(vault: Option<PathBuf>) -> Vec<Tool> {
                 if desfazer_id.is_some() {
                     resposta["desfazer"] = json!("pode ser desfeito em Aprovações › Histórico de atividade");
                 }
-                if let Some(erro) = texto.as_deref().and_then(|t| erro_de_sintaxe(&alvo, t)) {
+                if let Some(erro) = texto.as_deref().and_then(|t| crate::sintaxe::erro_de_sintaxe(&alvo, t)) {
                     resposta["aviso_sintaxe"] = json!(erro);
-                    resposta["corrija"] = json!("O arquivo foi gravado, mas tem erro de sintaxe. Corrija o conteúdo e grave de novo; o que mudou aparece no Diff.");
+                    // F04.26: o laço do agente pede a correção se o turno terminar com o arquivo ainda assim
+                    resposta["corrija"] = json!(if crate::sintaxe::exata(&alvo) {
+                        "O arquivo foi gravado, mas tem erro de sintaxe. Corrija o conteúdo e grave de novo; o que mudou aparece no Diff."
+                    } else {
+                        "O arquivo foi gravado, mas o verificador achou erro de sintaxe. Corrija o conteúdo e grave de novo; se o código está certo e o aviso é engano do verificador, não regrave."
+                    });
                 }
                 Ok(resposta)
             },
@@ -151,6 +134,7 @@ pub fn fs_tools(vault: Option<PathBuf>) -> Vec<Tool> {
                 let mut arquivos: Vec<std::path::PathBuf> = std::fs::read_dir(&pasta)?.flatten().map(|e| e.path()).collect();
                 arquivos.sort();
                 let mut movidos: Vec<Value> = vec![];
+                let mut pares: Vec<(std::path::PathBuf, std::path::PathBuf)> = vec![];
                 for arq in arquivos {
                     let nome = arq.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                     let link = std::fs::symlink_metadata(&arq).map(|m| m.file_type().is_symlink()).unwrap_or(true);
@@ -175,13 +159,18 @@ pub fn fs_tools(vault: Option<PathBuf>) -> Vec<Tool> {
                     if !simular {
                         std::fs::create_dir_all(pasta.join(&sub))?;
                         if std::fs::rename(&arq, &alvo).is_err() {
-                            std::fs::copy(&arq, &alvo)?;
-                            std::fs::remove_file(&arq)?;
+                            if let Err(e) = std::fs::copy(&arq, &alvo).and_then(|_| std::fs::remove_file(&arq)) {
+                                crate::checkpoints::moveu(&pares);
+                                return Err(e.into());
+                            }
                         }
+                        pares.push((arq.clone(), alvo.clone()));
                     }
                     let final_ = alvo.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                     movidos.push(json!({"de": nome, "para": format!("{sub}/{final_}")}));
                 }
+                // F04.14: os movimentos entram no ponto de restauração da tarefa
+                crate::checkpoints::moveu(&pares);
                 Ok(json!({"ok": true, "criterio": criterio, "simulado": simular, "movidos": movidos.len(), "detalhes": movidos}))
             },
         ),
