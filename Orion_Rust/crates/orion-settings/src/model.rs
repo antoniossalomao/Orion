@@ -514,10 +514,14 @@ const VOZ: Page = Page {
     ],
 };
 
+// F28 voz: caminhos dos modelos locais, só com "Mostrar avançado"
+const PASTA_PARAKEET: Item = row("Pasta do Parakeet", "Com encoder-model.int8.onnx, decoder_joint-model.int8.onnx e vocab.txt. O Orion não baixa nada sozinho", Text("live.parakeet", "pasta do Parakeet", false));
+const VOZ_PIPER: Item = row("Voz do Piper", "Arquivo .onnx da voz em português, com o .onnx.json ao lado. O programa piper precisa estar instalado", Text("live.piper", "arquivo .onnx da voz", false));
+
 const AO_VIVO: Page = Page {
     id: "ao_vivo",
     label: "Modo ao vivo",
-    keywords: "ao vivo skydive tela mouse teclado operar programas windows clicar abrir digitar selecionar janela agente claude code codex pausar esc anotações seta círculo me ensina ctrl alt l",
+    keywords: "ao vivo skydive tela mouse teclado operar programas windows clicar abrir digitar selecionar janela agente claude code codex pausar esc anotações seta círculo me ensina ctrl alt l whisper parakeet piper reconhecedor voz local",
     sections: &[
         sec("Modo ao vivo", &[
             Lede("Você fala ou escreve e o Orion vê e usa os programas do Windows na hora. Começa desligado: Ctrl+Alt+L, a ilha ou a bandeja abrem e encerram a sessão."),
@@ -530,6 +534,11 @@ const AO_VIVO: Page = Page {
             row("Voz contínua", "Whisper deste computador, com o detector de fala; nada é gravado nem enviado", Switch("live.voice", true)),
             row("Responder falando", "Além da legenda na tela. Fale por cima para interromper", Switch("live.speak", true)),
             row("Agir antes do fim da frase", "Só com comando que se desfaz sozinho: para, continua, onde fica", Switch("live.partial", true)),
+            // F28 voz
+            row("Reconhecedor", "Whisper é o padrão. Parakeet (NVIDIA, cerca de 670 MB) também entende português; compare os dois na sua voz antes de trocar", Seg("live.stt", &["Whisper", "Parakeet"], 0)),
+            Adv(&PASTA_PARAKEET),
+            row("Voz da sessão", "Piper fala neste computador, sem mandar o texto para fora. Sem ele configurado, vale a voz do Orion", Seg("live.tts", &["Piper", "Voz do Orion"], 0)),
+            Adv(&VOZ_PIPER),
         ]),
         sec("Acesso", &[
             Lede("Por padrão o acesso é total: qualquer programa, sem cartão por ação, e o agente também com arquivos e terminal. O freio vale sempre."),

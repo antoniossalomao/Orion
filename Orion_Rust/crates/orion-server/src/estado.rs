@@ -596,6 +596,17 @@ pub fn speaker_from_settings(settings: &Settings) -> Option<Arc<dyn orion_core::
             None => eleven,
         });
     }
+    // F28 voz: Piper, voz neural deste computador; sem o executável ou a voz, fica a voz local de sempre
+    if settings.voice_tts_engine == "piper" {
+        if let Some(piper) = piper_speaker(settings) {
+            return Some(match voz_local(settings) {
+                Some(reserva) => Arc::new(SpeakerComReserva { primario: piper, reserva }),
+                None => piper,
+            });
+        }
+        tracing::warn!("voz Piper escolhida, mas falta o executável piper ou a voz .onnx: usando a voz local");
+        return voz_local(settings);
+    }
     if settings.voice_tts_engine == "gemini" {
         return Some(match voz_local(settings) {
             Some(reserva) => Arc::new(SpeakerComReserva { primario: gemini_voice(settings), reserva }),
@@ -618,6 +629,25 @@ fn voz_local(settings: &Settings) -> Option<Arc<dyn orion_core::voice::Speaker>>
     }
     #[cfg(not(windows))]
     Some(Arc::new(orion_core::voice::EdgeSpeaker::new(&settings.voice_tts_voice, 30.0)))
+}
+
+/// F28 voz: a voz do Piper configurada, se o executável e a voz `.onnx` (com o `.onnx.json`) existirem.
+pub fn piper_speaker(settings: &Settings) -> Option<Arc<dyn orion_core::voice::Speaker>> {
+    let modelo = settings.voice_piper_model.as_deref()?;
+    orion_core::voice::PiperSpeaker::novo(modelo, 30.0).map(|p| Arc::new(p) as Arc<dyn orion_core::voice::Speaker>)
+}
+
+/// F28 voz: a voz do modo ao vivo. Com `live_mode_tts = piper` (padrão) e o Piper configurado, ele fala
+/// primeiro (local, o texto não sai do computador) e a voz do Orion fica de reserva; senão, a voz do Orion.
+pub fn speaker_ao_vivo(settings: &Settings, do_orion: Option<Arc<dyn orion_core::voice::Speaker>>) -> Option<Arc<dyn orion_core::voice::Speaker>> {
+    if settings.live_mode_tts != "piper" {
+        return do_orion;
+    }
+    match (piper_speaker(settings), do_orion) {
+        (Some(piper), Some(reserva)) => Some(Arc::new(SpeakerComReserva { primario: piper, reserva })),
+        (Some(piper), None) => Some(piper),
+        (None, outro) => outro,
+    }
 }
 
 /// Voz primária primeiro; se falhar (sem chave, crédito, rede), cai na reserva para a resposta

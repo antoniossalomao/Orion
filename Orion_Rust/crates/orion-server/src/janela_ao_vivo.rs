@@ -6,6 +6,21 @@ use serde_json::{json, Value};
 pub const MINUTOS: [u32; 4] = [10, 20, 30, 60];
 /// Agente da escolha "Agente", na ordem da tela.
 pub const AGENTES: [&str; 5] = ["auto", "orion", "claude", "codex", ""];
+/// F28 voz: reconhecedor e voz da sessão, na ordem da tela.
+pub const RECONHECEDORES: [&str; 2] = ["whisper", "parakeet"];
+pub const VOZES: [&str; 2] = ["piper", "orion"];
+
+/// Caminho escolhido na tela: vazio limpa; senão, absoluto e sem nada que não seja caminho.
+fn caminho(texto: &str, o_que: &str) -> Result<Value, String> {
+    if texto.is_empty() {
+        return Ok(Value::Null);
+    }
+    let p = std::path::Path::new(texto);
+    if texto.chars().count() > 400 || texto.contains('\0') || !p.is_absolute() {
+        return Err(format!("{o_que}: use o caminho completo (ex.: C:\\Modelos\\...)"));
+    }
+    Ok(json!(texto))
+}
 
 /// A chave é desta página?
 pub fn eh_dela(key: &str) -> bool {
@@ -25,6 +40,16 @@ pub fn patch(key: &str, value: &Value) -> Result<Value, String> {
         "live.confirm" => json!({"live_mode_confirm": on}),
         "live.exclusions" => json!({"live_mode_exclusions": on}),
         "live.agentfull" => json!({"live_mode_agent_full": on}),
+        // F28 voz
+        "live.stt" => json!({"live_mode_stt": RECONHECEDORES.get(pick).copied().unwrap_or("whisper")}),
+        "live.tts" => json!({"live_mode_tts": VOZES.get(pick).copied().unwrap_or("piper")}),
+        "live.parakeet" => json!({"live_mode_parakeet_dir": caminho(&texto, "pasta do Parakeet")?}),
+        "live.piper" => {
+            if !texto.is_empty() && !texto.to_lowercase().ends_with(".onnx") {
+                return Err("voz do Piper: escolha o arquivo .onnx da voz (o .onnx.json fica ao lado)".into());
+            }
+            json!({"voice_piper_model": caminho(&texto, "voz do Piper")?})
+        }
         "live.min" => json!({"live_mode_minutes": MINUTOS.get(pick).copied().unwrap_or(20)}),
         "live.agent" => json!({"live_mode_agent": AGENTES.get(pick).copied().unwrap_or("auto")}),
         "live.model" => {
@@ -60,6 +85,13 @@ pub fn valores(saved: &Value, v: &mut serde_json::Map<String, Value>) {
     v.insert("live.agent".into(), json!(AGENTES.iter().position(|a| *a == agente).unwrap_or(0)));
     v.insert("live.model".into(), json!(saved["live_mode_model"].as_str().unwrap_or("")));
     v.insert("live.apps".into(), json!(saved["live_mode_programs"].as_str().unwrap_or(orion_core::ao_vivo::permissoes::PROGRAMAS_PADRAO)));
+    // F28 voz
+    let stt = saved["live_mode_stt"].as_str().unwrap_or("whisper");
+    v.insert("live.stt".into(), json!(RECONHECEDORES.iter().position(|a| *a == stt).unwrap_or(0)));
+    let tts = saved["live_mode_tts"].as_str().unwrap_or("piper");
+    v.insert("live.tts".into(), json!(VOZES.iter().position(|a| *a == tts).unwrap_or(0)));
+    v.insert("live.parakeet".into(), json!(saved["live_mode_parakeet_dir"].as_str().unwrap_or("")));
+    v.insert("live.piper".into(), json!(saved["voice_piper_model"].as_str().unwrap_or("")));
 }
 
 /// Linhas de estado: sessão aberta ou fechada, aviso do agente e os últimos tempos medidos.
@@ -79,7 +111,15 @@ pub fn linhas_estado(e: &Value) -> Value {
         linhas.push(json!({"title": "Agente", "desc": err, "badge": "erro", "tone": "warn"}));
     }
     if e["config"]["voz"] == true && e["config"]["modelo_voz"] == false {
-        linhas.push(json!({"title": "Voz contínua", "desc": "Falta o modelo Whisper: baixe na tela Modelos. O texto continua valendo", "badge": "sem modelo", "tone": "warn"}));
+        let desc = if e["config"]["stt"] == "parakeet" {
+            "Falta a pasta do Parakeet com encoder, decoder_joint e vocab.txt. O texto continua valendo"
+        } else {
+            "Falta o modelo Whisper: baixe na tela Modelos. O texto continua valendo"
+        };
+        linhas.push(json!({"title": "Voz contínua", "desc": desc, "badge": "sem modelo", "tone": "warn"}));
+    }
+    if e["config"]["piper"] == true {
+        linhas.push(json!({"title": "Voz da sessão", "desc": "Piper, neste computador: o texto falado não sai do PC", "badge": "local", "tone": "ok"}));
     }
     let tempos = &e["tempos_medianos"]["regra"];
     if let Some(acao) = tempos["acao"].as_u64() {
@@ -100,9 +140,18 @@ mod tests {
         assert_eq!(patch("live.apps", &json!("Notepad.exe; excel")).unwrap(), json!({"live_mode_programs": "excel, notepad"}));
         assert!(patch("live.apps", &json!("C:\\x\\y.exe")).is_err());
         assert!(patch("live.model", &json!("rm -rf")).is_err());
+        // F28 voz
+        assert_eq!(patch("live.stt", &json!(1)).unwrap(), json!({"live_mode_stt": "parakeet"}));
+        assert_eq!(patch("live.tts", &json!(1)).unwrap(), json!({"live_mode_tts": "orion"}));
+        assert_eq!(patch("live.piper", &json!("")).unwrap(), json!({"voice_piper_model": null}));
+        assert!(patch("live.piper", &json!("voz.onnx")).is_err(), "caminho relativo");
+        assert!(patch("live.piper", &json!("/opt/piper/voz.txt")).is_err(), "não é .onnx");
+        #[cfg(unix)]
+        assert_eq!(patch("live.parakeet", &json!("/modelos/parakeet")).unwrap(), json!({"live_mode_parakeet_dir": "/modelos/parakeet"}));
         let mut v = serde_json::Map::new();
         valores(&json!({"live_mode_minutes": 30, "live_mode_agent": "codex"}), &mut v);
         assert_eq!((v["live.min"].clone(), v["live.agent"].clone(), v["live.on"].clone()), (json!(2), json!(3), json!(false)));
+        assert_eq!((v["live.stt"].clone(), v["live.tts"].clone()), (json!(0), json!(0)), "Whisper e Piper quando configurado");
     }
 
     #[test]

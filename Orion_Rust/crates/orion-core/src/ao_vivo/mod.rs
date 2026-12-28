@@ -27,8 +27,10 @@ pub mod ganchos_win;
 pub mod limites;
 pub mod medicao;
 pub mod modelo;
+pub mod parakeet;
 pub mod permissoes;
 pub mod regras;
+pub mod stt;
 pub mod tela;
 pub mod voz;
 
@@ -170,6 +172,8 @@ pub struct Sessao {
     estado: Mutex<Estado>,
     fim: AtomicBool,
     pub(crate) orion_falando: Arc<AtomicBool>,
+    /// F28 voz: o último texto falado, para a escuta descartar a voz do Orion que volta pelo microfone.
+    eco: Arc<voz::Eco>,
     fala_abort: Arc<AtomicBool>,
     voz_parar: Arc<AtomicBool>,
     agente_tx: Mutex<Option<tokio::sync::mpsc::UnboundedSender<agente::Ordem>>>,
@@ -279,6 +283,7 @@ impl Sessao {
             cfg,
             fim: AtomicBool::new(false),
             orion_falando: Arc::new(AtomicBool::new(false)),
+            eco: Arc::new(voz::Eco::default()),
             fala_abort: Arc::new(AtomicBool::new(false)),
             voz_parar: Arc::new(AtomicBool::new(false)),
             agente_tx: Mutex::new(None),
@@ -376,6 +381,7 @@ impl Sessao {
                 vc,
                 self.voz_parar.clone(),
                 self.orion_falando.clone(),
+                self.eco.clone(),
                 self.nivel.clone(),
                 Arc::new(move || {
                     abort.store(true, Ordering::SeqCst);
@@ -731,7 +737,8 @@ impl Sessao {
         }
     }
 
-    /// Fala (se ligado) e mostra a legenda.
+    /// Fala (se ligado) e mostra a legenda. Fala por trechos: a primeira frase toca enquanto a próxima é
+    /// sintetizada (F28 voz: menos espera até a primeira palavra; no máximo um trecho adiantado).
     async fn responder(&self, texto: &str) {
         self.estado.lock().resposta = texto.to_string();
         self.legenda(texto, Duration::from_secs(6));
@@ -739,20 +746,52 @@ impl Sessao {
             return;
         }
         let Some(sp) = self.rec.speaker.clone() else { return };
-        let Ok(mp3) = sp.synthesize(texto).await else { return };
+        let trechos = crate::voice::speech_chunks(&crate::voice::falavel(texto, crate::voice::MAX_TTS_CHARS), 400);
+        if trechos.is_empty() {
+            return;
+        }
+        let sintetizar = |t: String| {
+            let sp = sp.clone();
+            tokio::spawn(async move { sp.synthesize(&t).await })
+        };
+        let mut fila = trechos.into_iter();
+        let mut proximo = fila.next().map(&sintetizar);
         self.fala_abort.store(false, Ordering::SeqCst);
-        let (falando, abort) = (self.orion_falando.clone(), self.fala_abort.clone());
         let antes = self.estado.lock().fase;
-        self.estado.lock().fase = Fase::Falando;
-        let _ = tokio::task::spawn_blocking(move || {
-            falando.store(true, Ordering::SeqCst);
-            #[cfg(windows)]
-            let _ = orion_voice::play_audio(&mp3, &|| abort.load(Ordering::SeqCst));
-            #[cfg(not(windows))]
-            let _ = (mp3, abort);
-            falando.store(false, Ordering::SeqCst);
-        })
-        .await;
+        let mut comecou = false;
+        while let Some(tarefa) = proximo.take() {
+            let Ok(Ok(audio)) = tarefa.await else { break };
+            if self.fala_abort.load(Ordering::SeqCst) || self.encerrada() {
+                break;
+            }
+            proximo = fila.next().map(&sintetizar);
+            if !comecou {
+                comecou = true;
+                // a escuta compara o que ouvir com isto (eco) e segura o microfone na cauda da fala
+                self.eco.falou(texto);
+                self.orion_falando.store(true, Ordering::SeqCst);
+                self.estado.lock().fase = Fase::Falando;
+            }
+            let abort = self.fala_abort.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                #[cfg(windows)]
+                let _ = orion_voice::play_audio(&audio, &|| abort.load(Ordering::SeqCst));
+                #[cfg(not(windows))]
+                let _ = (audio, abort);
+            })
+            .await;
+            if self.fala_abort.load(Ordering::SeqCst) {
+                break;
+            }
+        }
+        if let Some(t) = proximo.take() {
+            t.abort();
+        }
+        if !comecou {
+            return;
+        }
+        self.orion_falando.store(false, Ordering::SeqCst);
+        self.eco.terminou(Instant::now());
         let mut e = self.estado.lock();
         if e.fase == Fase::Falando {
             e.fase = if self.freio.pausado() { Fase::Pausado } else { antes.max_ouvindo() };

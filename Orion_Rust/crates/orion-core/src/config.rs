@@ -191,7 +191,8 @@ pub struct Settings {
     pub telegram_2fa: bool,
     pub voice_speak: bool,
     pub voice_tts_voice: String,
-    /// `gemini` (Charon calmo, com a voz local de reserva) ou `edge` (só a voz local).
+    /// `gemini` (Charon calmo, com a voz local de reserva), `elevenlabs`, `piper` (voz neural local, F28 voz) ou
+    /// `edge` (só a voz local).
     pub voice_tts_engine: String,
     /// Teto mensal da voz Gemini em dólares; acima dele a voz fica indisponível até o mês virar.
     pub voice_tts_budget_usd: f64,
@@ -237,6 +238,16 @@ pub struct Settings {
     pub live_mode_exclusions: bool,
     /// O agente do modo ao vivo também com arquivos e terminal, na pasta do usuário.
     pub live_mode_agent_full: bool,
+    // F28 voz
+    /// Reconhecedor da voz contínua do modo ao vivo: `whisper` (padrão) ou `parakeet`.
+    pub live_mode_stt: String,
+    /// Pasta do Parakeet TDT 0.6B v3 em ONNX (encoder, decoder_joint e vocab.txt).
+    pub live_mode_parakeet_dir: Option<PathBuf>,
+    /// Voz do modo ao vivo: `piper` (padrão: a voz local do Piper quando configurada, senão a do Orion) ou
+    /// `orion` (sempre a voz do Orion).
+    pub live_mode_tts: String,
+    /// Voz do Piper (`.onnx` com o `.onnx.json` ao lado); o executável `piper` vem do PATH.
+    pub voice_piper_model: Option<PathBuf>,
     /// Estilo das respostas (0 = mais curto/casual, 2 = neutro, 4 = mais detalhado/formal). Vira preferência, nunca política.
     pub tone_directness: u8,
     pub tone_formality: u8,
@@ -736,7 +747,9 @@ impl Settings {
                 "edge" => "edge".into(),
                 "gemini" => "gemini".into(),
                 "elevenlabs" => "elevenlabs".into(),
-                _ => return erro("ORION_VOICE_TTS_ENGINE: use gemini, elevenlabs ou edge".to_string()),
+                // F28 voz: Piper, voz neural deste computador (precisa de ORION_VOICE_PIPER_MODEL)
+                "piper" => "piper".into(),
+                _ => return erro("ORION_VOICE_TTS_ENGINE: use gemini, elevenlabs, piper ou edge".to_string()),
             },
             voice_tts_budget_usd: e.num("voice_tts_budget_usd", 10.0f64, Some(0.0), Some(1000.0))?,
             wake_enabled: e.b("wake_enabled", false)?,
@@ -770,6 +783,17 @@ impl Settings {
             live_mode_confirm: e.b("live_mode_confirm", false)?,
             live_mode_exclusions: e.b("live_mode_exclusions", false)?,
             live_mode_agent_full: e.b("live_mode_agent_full", true)?,
+            // F28 voz
+            live_mode_stt: match e.s("live_mode_stt", "whisper").trim().to_lowercase().as_str() {
+                m @ ("whisper" | "parakeet") => m.into(),
+                _ => return erro("ORION_LIVE_MODE_STT: use whisper ou parakeet".to_string()),
+            },
+            live_mode_parakeet_dir: e.path_opt("live_mode_parakeet_dir"),
+            live_mode_tts: match e.s("live_mode_tts", "piper").trim().to_lowercase().as_str() {
+                m @ ("piper" | "orion") => m.into(),
+                _ => return erro("ORION_LIVE_MODE_TTS: use piper ou orion".to_string()),
+            },
+            voice_piper_model: e.path_opt("voice_piper_model"),
             tone_directness: e.num("tone_directness", 2u8, Some(0), Some(4))?,
             tone_formality: e.num("tone_formality", 2u8, Some(0), Some(4))?,
             tone_custom: e.s("tone_custom", "").trim().to_string(),

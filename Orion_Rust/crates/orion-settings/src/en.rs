@@ -6,6 +6,20 @@ use std::sync::LazyLock;
 
 /// `(português, inglês)`.
 const PAIRS: &[(&str, &str)] = &[
+    // F28 voz (modo ao vivo)
+    ("Reconhecedor", "Recognizer"),
+    ("Whisper é o padrão. Parakeet (NVIDIA, cerca de 670 MB) também entende português; compare os dois na sua voz antes de trocar", "Whisper is the default. Parakeet (NVIDIA, about 670 MB) also understands Portuguese; compare both with your voice before switching"),
+    ("Pasta do Parakeet", "Parakeet folder"),
+    ("Com encoder-model.int8.onnx, decoder_joint-model.int8.onnx e vocab.txt. O Orion não baixa nada sozinho", "With encoder-model.int8.onnx, decoder_joint-model.int8.onnx and vocab.txt. Orion downloads nothing on its own"),
+    ("pasta do Parakeet", "Parakeet folder"),
+    ("Piper fala neste computador, sem mandar o texto para fora. Sem ele configurado, vale a voz do Orion", "Piper speaks on this computer, without sending the text out. Without it set up, Orion's voice is used"),
+    ("Piper", "Piper"),
+    ("Whisper", "Whisper"),
+    ("Parakeet", "Parakeet"),
+    ("Voz do Orion", "Orion's voice"),
+    ("Voz do Piper", "Piper voice"),
+    ("Arquivo .onnx da voz em português, com o .onnx.json ao lado. O programa piper precisa estar instalado", "The voice's .onnx file, with the .onnx.json next to it. The piper program must be installed"),
+    ("arquivo .onnx da voz", "voice .onnx file"),
     // janela e diálogos
     ("Configurações", "Settings"),
     ("Buscar", "Search"),
