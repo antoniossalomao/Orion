@@ -702,6 +702,8 @@ impl Agent {
             if allowed {
                 let _ = me.memory.counter_set(&format!("treino_permitido:{}", session.id), 0);
             }
+            // F04.26: arquivos gravados com erro de sintaxe neste turno; o turno não termina sem tentar corrigir
+            let mut sintaxe = crate::sintaxe::Pendencias::default();
             for _ in 0..limite {
                 let mut texto = String::new();
                 let mut chamadas = vec![];
@@ -743,6 +745,25 @@ impl Agent {
                     return;
                 }
 
+                if chamadas.is_empty() && !read_only {
+                    if let Some(pedido) = sintaxe.pedido_de_correcao() {
+                        // F04.26: mais uma rodada para corrigir; a regravação passa pela política como qualquer escrita
+                        let passo = json!({
+                            "name": "correcao_sintaxe",
+                            "call_id": format!("correcao_sintaxe_{}", activity.len()),
+                            "label": "Correção de sintaxe",
+                            "state": "completed",
+                            "summary": format!("Erro de sintaxe em {}; pedindo a correção", sintaxe.arquivos().join(", ")),
+                        });
+                        activity.push(passo.clone());
+                        yield AgentEvent::new("tool", passo);
+                        if !texto.is_empty() {
+                            mensagens.push(json!({"role": "assistant", "content": texto.clone()}));
+                        }
+                        mensagens.push(json!({"role": "user", "content": pedido}));
+                        continue;
+                    }
+                }
                 if chamadas.is_empty() {
                     let mut prov = json!({
                         "persona": PERSONA_VERSION,
@@ -759,6 +780,7 @@ impl Agent {
                     if !usou.is_empty() { prov["usou"] = json!(usou); }
                     if !fontes.is_empty() { prov["fontes"] = json!(fontes.iter().take(MAX_FONTES).collect::<Vec<_>>()); }
                     if let Some(r) = &rota { prov["roteamento"] = json!({"camada": r.camada, "motivo": r.motivo}); }
+                    if !sintaxe.vazia() { prov["sintaxe_pendente"] = json!(sintaxe.arquivos()); }
                     let msg = me.memory.add_message(&session.id, "assistant", texto.trim(), Some(&prov), None);
                     me.contar_uso(destino.as_ref().map(|d| d.0.as_str()).unwrap_or("?"));
                     yield AgentEvent::new("done", json!({"provenance": prov, "message_id": msg.map(|m| m.id).ok(), "session_id": session.id}));
@@ -782,6 +804,7 @@ impl Agent {
                     let unreviewable = eventos.iter().any(|e|e.kind=="approval" && e.data["args_truncated"]==json!(true));
                     activity.extend(eventos.iter().filter(|e| e.kind == "tool").map(|e| e.data.clone()));
                     me.anotar_uso(c, &conteudo, &eventos, &mut usou, &mut fontes);
+                    sintaxe.anotar(&c.name, &conteudo);
                     if me.revelar(c, &eventos, &session.id) {
                         // o esquema entra na rodada seguinte
                         esquemas = me.ocultar(esquemas_cheios.clone(), &session.id);
@@ -1454,6 +1477,74 @@ mod tests {
         let (r, _) = agente.processar_chamada(&chamar("executar_comando", "cmd", "echo commit"), &ctx, None, false).await;
         assert!(!r.contains("aguardando_aprovacao"), "{r}");
         assert_eq!(rodou.load(Ordering::SeqCst), 1, "{r}");
+    }
+}
+
+#[cfg(test)]
+mod sintaxe_tests {
+    use super::*;
+    use orion_testkit::http::{servidor, sse, texto, Resp};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    fn chamada(id: &str, conteudo: &str) -> Value {
+        let args = json!({"path": "/tmp/orion-sintaxe/a.py", "conteudo": conteudo}).to_string();
+        json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": id, "type": "function", "function": {"name": "escrever_arquivo", "arguments": args}}]}, "finish_reason": "tool_calls"}]})
+    }
+
+    /// F04.26: o modelo grava Python com erro e tenta encerrar; o laço pede a correção, o modelo regrava
+    /// e só então o turno termina.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn turno_nao_termina_com_arquivo_quebrado_sem_pedir_correcao() {
+        let srv = servidor(|r| {
+            let corpo = r.json();
+            let ultima = corpo["messages"].as_array().and_then(|m| m.last()).cloned().unwrap_or_default();
+            let pediu_correcao = ultima["role"] == "user" && ultima["content"].as_str().unwrap_or("").contains("correção automática");
+            let n_tool = corpo["messages"].as_array().map_or(0, |m| m.iter().filter(|x| x["role"] == "tool").count());
+            Resp::sse(sse(&if pediu_correcao {
+                vec![chamada("c2", "def f():\n    return 1\n"), json!("[DONE]")]
+            } else if n_tool == 0 {
+                vec![chamada("c1", "def f()\n    return 1\n"), json!("[DONE]")]
+            } else if n_tool == 1 {
+                vec![texto("Pronto.", Some("stop")), json!("[DONE]")]
+            } else {
+                vec![texto("Corrigi os dois-pontos.", Some("stop")), json!("[DONE]")]
+            }))
+        });
+        let memory = Arc::new(Store::open(":memory:").unwrap());
+        let policy = Arc::new(PolicyEngine::new(orion_policy::PathGuard::default()));
+        policy.configure_access(true, HashSet::new());
+        let gateway = Arc::new(ChatGateway::new(vec![orion_ai::Endpoint::new("fake", &srv.url("/v1"), "fake")]).unwrap());
+        let gravou = Arc::new(AtomicUsize::new(0));
+        let g = gravou.clone();
+        let escrever = crate::tools::registry::Tool::sync(
+            "escrever_arquivo",
+            "teste",
+            json!({"type": "object", "properties": {"path": {"type": "string"}, "conteudo": {"type": "string"}}}),
+            move |a| {
+                g.fetch_add(1, Ordering::SeqCst);
+                let path = a.s("path")?;
+                let mut r = json!({"ok": true, "path": path});
+                if let Some(e) = crate::sintaxe::erro_de_sintaxe(std::path::Path::new(&path), &a.s("conteudo")?) {
+                    r["aviso_sintaxe"] = json!(e);
+                }
+                Ok(r)
+            },
+        );
+        let agente = Arc::new(Agent::new(gateway, ToolRegistry::new(vec![escrever]).unwrap(), policy, memory, AgentConfig::default()));
+        let mut ev = agente.run(TurnRequest { channel: "web".into(), text: "grava a.py".into(), ..Default::default() });
+        let mut kinds = vec![];
+        let mut fim = None;
+        while let Some(e) = ev.next().await {
+            if e.kind == "done" {
+                fim = Some(e.data.clone());
+            }
+            kinds.push((e.kind, e.data));
+        }
+        let fim = fim.unwrap_or_else(|| panic!("o turno terminou: {kinds:?}"));
+        assert_eq!(gravou.load(Ordering::SeqCst), 2, "{kinds:?}");
+        assert!(kinds.iter().any(|(k, d)| *k == "tool" && d["name"] == "correcao_sintaxe"), "{kinds:?}");
+        assert!(fim["provenance"].get("sintaxe_pendente").is_none(), "{fim}");
+        assert_eq!(srv.n(), 4);
     }
 }
 
