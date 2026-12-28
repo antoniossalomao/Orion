@@ -305,6 +305,8 @@ pub fn document_tools(vault: Option<PathBuf>) -> Vec<Tool> {
                 if let Some(p) = alvo.parent() {
                     std::fs::create_dir_all(p)?;
                 }
+                // F04.14: o estado de antes entra no ponto de restauração da tarefa em curso
+                let ponto = crate::checkpoints::preparar(&alvo);
                 let r: anyhow::Result<()> = match tipo.as_str() {
                     "txt" | "md" => std::fs::write(&alvo, &conteudo).map_err(Into::into),
                     "csv" => (|| {
@@ -331,6 +333,9 @@ pub fn document_tools(vault: Option<PathBuf>) -> Vec<Tool> {
                     "pptx" => super::pptx::gerar(&alvo, &conteudo, &titulo),
                     _ => gerar_pdf(&alvo, &conteudo, &titulo),
                 };
+                if let Some(p) = ponto.filter(|_| alvo.exists()) {
+                    crate::checkpoints::registrar(p);
+                }
                 if let Err(e) = r {
                     return Ok(json!({"erro": format!("não consegui gravar: {e}")}));
                 }

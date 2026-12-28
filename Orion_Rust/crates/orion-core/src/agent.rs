@@ -335,7 +335,8 @@ impl Agent {
             let mut req = req;
             let mut passos_anteriores: Vec<Value> = vec![];
             let mut pedido_registrado = req.text.clone();
-            if req.text.trim() == crate::progresso::COMANDO {
+            let retomada = req.text.trim() == crate::progresso::COMANDO;
+            if retomada {
                 match crate::progresso::obter(&me.memory, &session.id) {
                     Some(i) => {
                         req.text = crate::progresso::texto_de_retomada(&i);
@@ -403,6 +404,8 @@ impl Agent {
             // turnos de só leitura (segundo plano, subagentes) não entram: ninguém para retomar
             if !req.read_only {
                 crate::progresso::iniciar(&me.memory, &session.id, &pedido_registrado, &passos_anteriores);
+                // F04.14: ponto de restauração com o nome do pedido, antes de a tarefa mudar qualquer arquivo
+                crate::checkpoints::abrir(&session.id, &pedido_registrado, retomada);
             }
             let mut turno = me.turn(session.clone(), Some(req.text.clone()), vec![], external, req.selection.clone(), vec![], req.images.clone(), req.read_only, req.skill_forcada.clone(), None);
             let mut aguardando = false;
@@ -416,6 +419,8 @@ impl Agent {
                 crate::progresso::aguardar(&me.memory, &session.id);
             } else {
                 crate::progresso::fechar(&me.memory, &session.id);
+                // parado numa aprovação o ponto segue aberto: o que a aprovação fizer ainda é desta tarefa
+                crate::checkpoints::fechar(&session.id);
             }
             // depois da resposta, em segundo plano (REGRAS.md: resumo da conversa nunca substitui o registro)
             if let Some(c) = &me.compactor {
@@ -561,6 +566,7 @@ impl Agent {
                 crate::progresso::aguardar(&me.memory, &sid);
             } else {
                 crate::progresso::fechar(&me.memory, &sid);
+                crate::checkpoints::fechar(&sid);
             }
             // A resposta depois de uma aprovação também entra no diário do vault.
             if let Some(f) = &me.after_turn {
