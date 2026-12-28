@@ -21,19 +21,19 @@ pub const CSS: &str = ".ovl-voice{position:absolute;z-index:30;top:10px;left:50%
 .ovl-luz{position:absolute;z-index:31;top:12px;right:16px;display:flex;align-items:center;gap:8px;padding:4px 4px 4px 11px;border-radius:99px;\
 background:rgba(8,9,11,.92);border:1px solid rgba(255,255,255,.08);font-size:11.5px;color:var(--ink2,#aab0b8);animation:ovl-luz-in .18s ease-out both}\
 .ovl-luz i{width:6px;height:6px;border-radius:50%;background:var(--danger,#f07c88);flex:none}\
-.ovl-luz button{border:0;background:transparent;color:var(--mute,#7d838c);font:inherit;padding:3px 9px;border-radius:99px;cursor:pointer}\
+.ovl-luz button{border:0;background:transparent;color:var(--mute,#858b94);font:inherit;padding:3px 9px;border-radius:99px;cursor:pointer}\
 .ovl-luz button:hover,.ovl-luz button:focus-visible{color:var(--ink,#e8eaed);background:rgba(255,255,255,.06);outline:none}\
 @keyframes ovl-luz-in{from{opacity:0}to{opacity:1}}@media (prefers-reduced-motion:reduce){.ovl-luz,.ovl-meet{animation:none}}\
 .ovl-rec{position:absolute;z-index:31;top:12px;left:16px;display:flex;align-items:center;gap:8px;padding:4px 4px 4px 11px;border-radius:99px;\
 background:rgba(8,9,11,.92);border:1px solid rgba(255,255,255,.08);font-size:11.5px;color:var(--ink2,#aab0b8);font-variant-numeric:tabular-nums}\
-.ovl-rec i{width:7px;height:7px;border-radius:50%;background:var(--danger,#f07c88);flex:none}.ovl-rec .dim{color:var(--mute,#7d838c)}\
+.ovl-rec i{width:7px;height:7px;border-radius:50%;background:var(--danger,#f07c88);flex:none}.ovl-rec .dim{color:var(--mute,#858b94)}\
 .ovl-rec button,.ovl-meet button{border:0;background:transparent;color:var(--ink2,#aab0b8);font:inherit;padding:4px 10px;border-radius:99px;cursor:pointer}\
 .ovl-rec button:hover,.ovl-rec button:focus-visible,.ovl-meet button:hover,.ovl-meet button:focus-visible{color:var(--ink,#e8eaed);background:rgba(255,255,255,.07);outline:none}\
 .ovl-meet{position:absolute;z-index:31;left:16px;bottom:16px;width:min(340px,calc(100vw - 32px));padding:14px 14px 10px;border-radius:14px;\
 background:rgba(8,9,11,.96);border:1px solid rgba(255,255,255,.09);box-shadow:0 18px 50px -14px #000;font-size:12.5px;color:var(--ink2,#aab0b8);animation:ovl-luz-in .18s ease-out both}\
 .ovl-meet b{display:block;font-weight:500;font-size:13.5px;color:var(--ink,#e8eaed);margin-bottom:4px}.ovl-meet p{margin:0 0 10px;line-height:1.5}\
 .ovl-meet .row{display:flex;flex-wrap:wrap;gap:4px;margin:0 -4px}.ovl-meet button.main{color:var(--ink,#e8eaed);background:rgba(255,255,255,.08)}\
-.ovl-meet .err{color:#f0a3a3}.ovl-meet .dim{color:var(--mute,#7d838c)}";
+.ovl-meet .err{color:#f0a3a3}.ovl-meet .dim{color:var(--mute,#858b94)}";
 
 #[derive(Clone, PartialEq)]
 struct Voice {

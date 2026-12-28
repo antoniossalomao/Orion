@@ -105,6 +105,9 @@ const PAIRS: &[(&str, &str)] = &[
     ("Automático", "Automatic"),
     ("Sempre", "Always"),
     ("Desligados", "Off"),
+    ("Fundo da janela", "Window background"),
+    ("Mica e Acrylic pedem o Windows 11 22H2; sem eles fica sólido. Vale quando você abrir o Orion de novo", "Mica and Acrylic need Windows 11 22H2; without it the background stays solid. Applies the next time you open Orion"),
+    ("Sólido", "Solid"),
     ("Brilho no grafo", "Graph glow"),
     ("Halo discreto na cor de cada nó da Memória", "Subtle halo in the color of each Memory node"),
     ("Desligado", "Off"),
@@ -471,7 +474,7 @@ const PAIRS: &[(&str, &str)] = &[
 const SAME: &[&str] = &[
     "Client ID", "Slack", "Notion",
     "Plugins", "Português", "English", "Geist", "Normal", "Telegram", "Auto", "Claude", "Codex", "Orion", "Gemini", "Groq", "Cohere", "Web", "GitHub", "Linear", "PostgreSQL", "Skills", "Skill ID", "Tailscale",
-    "Home Assistant", "Alexa", "Phone Link", "Maestro",
+    "Home Assistant", "Alexa", "Phone Link", "Maestro", "Mica", "Acrylic",
 ];
 
 static EN: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| PAIRS.iter().copied().collect());
