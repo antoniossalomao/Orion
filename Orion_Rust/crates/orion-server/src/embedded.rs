@@ -24,29 +24,81 @@ fn failure(message: &str) -> GatewayError {
 }
 
 pub fn generator(model: PathBuf, gpu: bool, keep_min: u32) -> LocalGenerator {
+    gerador(model, None, gpu, keep_min)
+}
+
+/// F03.27: o modelo de visão deste computador (o GGUF do modelo e o `mmproj` dele). As imagens da
+/// última mensagem que tem imagem vão ao worker; nada sai do computador.
+pub fn vision_generator(model: PathBuf, mmproj: PathBuf, gpu: bool, keep_min: u32) -> LocalGenerator {
+    gerador(model, Some(mmproj), gpu, keep_min)
+}
+
+/// Texto e imagens das mensagens no formato do worker. Só a última mensagem com imagem leva as
+/// imagens (até `MAX_IMAGES`, as últimas); nas outras, a imagem vira a palavra "[imagem]". Marcador de
+/// imagem escrito no texto sai, para ninguém forjar uma imagem.
+#[cfg_attr(not(windows), allow(dead_code))] // só o worker do Windows usa; os testes rodam em todo sistema
+pub fn mensagens_do_worker(messages: &[serde_json::Value], com_imagem: bool) -> (Vec<orion_local::protocol::Message>, Vec<String>) {
+    use orion_local::protocol::{Message, MAX_IMAGES, MEDIA_MARKER};
+    let partes_de_imagem = |m: &serde_json::Value| -> Vec<String> {
+        m["content"].as_array().map(|p| p.iter().filter(|x| x["type"] == "image_url").filter_map(|x| x["image_url"]["url"].as_str()).filter_map(|u| u.split_once(";base64,").filter(|(cab, _)| cab.starts_with("data:image/")).map(|(_, b)| b.to_string())).collect()).unwrap_or_default()
+    };
+    let alvo = if com_imagem { messages.iter().rposition(|m| !partes_de_imagem(m).is_empty()) } else { None };
+    let mut chat = Vec::new();
+    let mut imagens = Vec::new();
+    for (i, message) in messages.iter().enumerate() {
+        let role = message["role"].as_str().unwrap_or("");
+        if !["system", "assistant", "user"].contains(&role) { continue; }
+        let texto = match &message["content"] {
+            serde_json::Value::String(t) => t.replace(MEDIA_MARKER, ""),
+            serde_json::Value::Array(partes) => {
+                let mut linhas: Vec<String> = vec![];
+                if Some(i) == alvo {
+                    let todas = partes_de_imagem(message);
+                    let escolhidas: Vec<String> = todas.iter().skip(todas.len().saturating_sub(MAX_IMAGES)).cloned().collect();
+                    for _ in &escolhidas { linhas.push(MEDIA_MARKER.into()); }
+                    imagens.extend(escolhidas);
+                }
+                for p in partes {
+                    match p["type"].as_str() {
+                        Some("text") => linhas.push(p["text"].as_str().unwrap_or("").replace(MEDIA_MARKER, "")),
+                        Some("image_url") if Some(i) != alvo => linhas.push("[imagem]".into()),
+                        _ => {}
+                    }
+                }
+                linhas.join("\n")
+            }
+            _ => continue,
+        };
+        chat.push(Message { role: role.into(), content: texto });
+    }
+    (chat, imagens)
+}
+
+fn gerador(model: PathBuf, mmproj: Option<PathBuf>, gpu: bool, keep_min: u32) -> LocalGenerator {
     KEEP_SECS.store(u64::from(keep_min.min(KEEP_MAX_MIN)) * 60, Ordering::SeqCst);
     Arc::new(move |messages| {
-        let (model, messages) = (model.clone(), messages);
+        let (model, mmproj, messages) = (model.clone(), mmproj.clone(), messages);
         Box::pin(async_stream::stream! {
             #[cfg(windows)]
             {
-                use orion_local::protocol::{Message, Request, Response, MAX_REQUEST, MAX_RESPONSE};
+                use orion_local::protocol::{Request, Response, MAX_REQUEST, MAX_RESPONSE, MAX_VISION_REQUEST};
                 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
                 // Um modelo por vez: o lugar do worker fica reservado durante toda a resposta.
                 let mut slot = resident::acquire().await;
-                let mut chat = Vec::new();
-                for message in messages {
-                    let role = message["role"].as_str().unwrap_or("");
-                    if !["system", "assistant", "user"].contains(&role) { continue; }
-                    let Some(content) = message["content"].as_str() else { continue; };
-                    chat.push(Message { role: role.into(), content: content.into() });
-                }
-                let request = Request { model: model.clone(), messages: chat, gpu, context: 2048, max_tokens: 512, kv_q8: true, draft_len: 8 };
+                let (chat, images) = mensagens_do_worker(&messages, mmproj.is_some());
+                let visao = mmproj.is_some();
+                let teto = if images.is_empty() { MAX_REQUEST } else { MAX_VISION_REQUEST };
+                let request = Request {
+                    model: model.clone(), messages: chat, gpu,
+                    // a imagem sozinha ocupa centenas de tokens; o rascunho de repetição não vale na visão
+                    context: if visao { 4096 } else { 2048 }, max_tokens: 512, kv_q8: !visao, draft_len: if visao { 0 } else { 8 },
+                    mmproj: mmproj.clone(), images,
+                };
                 if request.validate().is_err() {
                     yield Err(failure("pedido local inválido")); return;
                 }
                 let mut input = serde_json::to_vec(&request).unwrap_or_default();
-                if input.is_empty() || input.len() as u64 > MAX_REQUEST {
+                if input.is_empty() || input.len() as u64 > teto {
                     yield Err(failure("conversa grande demais para o modelo local")); return;
                 }
                 // O JSON não tem quebra de linha (o texto vai escapado): a linha é o pedido inteiro.
@@ -57,7 +109,8 @@ pub fn generator(model: PathBuf, gpu: bool, keep_min: u32) -> LocalGenerator {
                     Some(w) if w.serves(&model, gpu) => w,
                     other => {
                         if let Some(old) = other { old.close().await; }
-                        match resident::spawn(&model, gpu).await {
+                        let extra = mmproj.as_ref().and_then(|p| p.metadata().ok()).map_or(0, |m| m.len());
+                        match resident::spawn(&model, gpu, extra).await {
                             Ok(w) => w,
                             Err(message) => { yield Err(failure(message)); return; }
                         }
@@ -111,7 +164,7 @@ pub fn generator(model: PathBuf, gpu: bool, keep_min: u32) -> LocalGenerator {
             }
             #[cfg(not(windows))]
             {
-                let _ = (model, messages, gpu);
+                let _ = (model, mmproj, messages, gpu);
                 yield Err(failure("inferência embarcada disponível no Windows"));
             }
         }) as EventStream<'static>
@@ -225,10 +278,11 @@ mod resident {
     }
 
     /// Sobe o worker sem segredos e o prende ao teto de 30% da RAM antes de qualquer pedido.
-    pub async fn spawn(model: &Path, gpu: bool) -> Result<Worker, &'static str> {
+    /// `extra`: bytes que entram além dos pesos (o projetor de imagem do modelo de visão).
+    pub async fn spawn(model: &Path, gpu: bool, extra: u64) -> Result<Worker, &'static str> {
         let mut system = sysinfo::System::new();
         system.refresh_memory();
-        let bytes = model.metadata().map(|m| m.len()).unwrap_or(u64::MAX);
+        let bytes = model.metadata().map(|m| m.len()).unwrap_or(u64::MAX).saturating_add(extra);
         if !orion_local::admitted(bytes, system.total_memory(), system.available_memory()) {
             return Err("modelo não cabe no teto de 30% da RAM ou na memória disponível");
         }
@@ -257,5 +311,47 @@ mod resident {
             return Err("worker local indisponível");
         };
         Ok(Worker { child, stdin, stdout: BufReader::new(stdout), job, model: model.to_path_buf(), gpu })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use orion_local::protocol::{MAX_IMAGES, MEDIA_MARKER};
+    use serde_json::json;
+
+    fn imagem(b: &str) -> serde_json::Value {
+        json!({"type": "image_url", "image_url": {"url": format!("data:image/png;base64,{b}")}})
+    }
+
+    /// F03.27: só a última mensagem com imagem leva imagens; marcador escrito à mão some.
+    #[test]
+    fn mensagens_do_worker_levam_so_a_ultima_imagem() {
+        let msgs = vec![
+            json!({"role": "system", "content": format!("persona {MEDIA_MARKER}")}),
+            json!({"role": "user", "content": [{"type": "text", "text": "antes"}, imagem("QUFB")]}),
+            json!({"role": "assistant", "content": "vi"}),
+            json!({"role": "tool", "content": "ignorado"}),
+            json!({"role": "user", "content": [{"type": "text", "text": "e esta?"}, imagem("QkJC"), imagem("Q0ND"), imagem("RERE")]}),
+        ];
+        let (chat, imagens) = mensagens_do_worker(&msgs, true);
+        assert_eq!(chat.len(), 4, "papel fora da lista sai");
+        assert_eq!(chat[0].content, "persona ");
+        assert_eq!(chat[1].content, "antes\n[imagem]");
+        assert_eq!(imagens.len(), MAX_IMAGES);
+        assert_eq!(imagens, ["Q0ND", "RERE"], "ficam as últimas");
+        assert_eq!(chat[3].content.matches(MEDIA_MARKER).count(), MAX_IMAGES);
+        assert!(chat[3].content.ends_with("e esta?"));
+        let (texto, nenhuma) = mensagens_do_worker(&msgs, false);
+        assert!(nenhuma.is_empty());
+        assert!(texto.iter().all(|m| !m.content.contains(MEDIA_MARKER)), "o modelo de texto não recebe marcador");
+    }
+
+    #[test]
+    fn so_data_url_de_imagem_vira_imagem() {
+        let msgs = vec![json!({"role": "user", "content": [{"type": "text", "text": "x"}, {"type": "image_url", "image_url": {"url": "https://exemplo.invalid/a.png"}}, {"type": "image_url", "image_url": {"url": "data:text/plain;base64,QQ=="}}]})];
+        let (chat, imagens) = mensagens_do_worker(&msgs, true);
+        assert!(imagens.is_empty(), "endereço de fora ou outro tipo não vira imagem");
+        assert_eq!(chat[0].content, "x\n[imagem]\n[imagem]");
     }
 }

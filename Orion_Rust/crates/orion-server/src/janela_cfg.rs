@@ -68,7 +68,7 @@ pub fn so_texto(agente: &str) -> String {
 
 /// Interruptores que viram uma mudança nas preferências de recursos (`/config/runtime`).
 pub fn e_recurso(key: &str) -> bool {
-    matches!(key, "auto.briefing" | "auto.weather" | "auto.briefing_audio" | "auto.research" | "auto.telegram" | "cam.presence" | "cam.objects" | "cam.desk" | "deps.auto")
+    matches!(key, "auto.briefing" | "auto.weather" | "auto.briefing_audio" | "auto.research" | "auto.telegram" | "cam.presence" | "cam.objects" | "cam.desk" | "deps.auto" | "visao.offline")
 }
 
 /// Mudança nas preferências salvas para o interruptor `key`. A câmera só fica ligada enquanto algo a usa
@@ -109,6 +109,10 @@ pub fn patch_recurso(key: &str, on: bool, saved: &Value) -> Option<Map<String, V
         }
         "auto.telegram" => {
             p.insert("telegram_enabled".into(), json!(on));
+        }
+        "visao.offline" => {
+            // F03.27: imagens só neste computador (o modelo de visão local é o único)
+            p.insert("vision_offline".into(), json!(on));
         }
         "cam.presence" | "cam.objects" | "cam.desk" => {
             // F18.05: presença na mesa liga junto a presença; desligar a presença desliga a da mesa
@@ -159,6 +163,7 @@ pub fn valores_recurso(saved: &Value, v: &mut Map<String, Value>) {
     v.insert("cam.presence".into(), json!(saved["presence_enabled"].as_bool().unwrap_or(false)));
     v.insert("cam.desk".into(), json!(saved["presence_enabled"].as_bool().unwrap_or(false) && saved["camera"].as_bool().unwrap_or(false) && saved["presence_camera"].as_bool().unwrap_or(false)));
     v.insert("cam.objects".into(), json!(saved["camera"].as_bool().unwrap_or(false) && saved["camera_watch"].as_bool().unwrap_or(false)));
+    v.insert("visao.offline".into(), json!(saved["vision_offline"].as_bool().unwrap_or(false)));
 }
 
 /// Listas lidas do núcleo para as Configurações.
@@ -201,6 +206,7 @@ pub async fn valores(api: &Api, dados: &Path, saved: &Value, v: &mut Map<String,
     let baixada = app.as_deref().and_then(orion_updater::staged_version);
     v.insert("sys.atualizacao".into(), json!([linha_atualizacao(env!("CARGO_PKG_VERSION"), baixada.as_deref())]));
     if saved.is_object() {
+        v.insert("modelos.visao".into(), crate::janela_uso::linhas_visao(saved));
         v.insert("pastas.confiaveis".into(), linhas_confiaveis(saved));
         v.insert("pastas.bloqueadas".into(), linhas_bloqueadas(saved));
     }
@@ -358,6 +364,9 @@ pub async fn acao(api: &Api, dados: &Path, name: &str, arg: &Value) -> Option<Re
     if name.starts_with("ctx.") {
         return crate::context_tools::action(api, name, arg).await;
     }
+    if name.starts_with("ordem.") {
+        return Some(acao_ordem(api, name, s(arg, "id")).await);
+    }
     Some(match name {
         // F02.17: o modo autônomo liga pelas Configurações só com a senha confirmada no diálogo
         "liberar.auto" => {
@@ -388,12 +397,102 @@ pub async fn acao(api: &Api, dados: &Path, name: &str, arg: &Value) -> Option<Re
         "aprendizado.rodar" => rodar_aprendizado(api).await,
         "aprendizado.versoes" => api.get("/aprendizado").await.map(|a| json!({"pick": escolha_versoes(&a)})),
         "aprendizado.voltar" => voltar_aprendizado(api, s(arg, "id")).await,
+        "visao.pasta" => escolher_visao(api).await,
+        "visao.tirar" => tirar_visao(api).await,
         "pastas.confiar" => adicionar_pasta(api, dados, Lista::Confiaveis).await,
         "pastas.bloquear" => adicionar_pasta(api, dados, Lista::Bloqueadas).await,
         "pastas.desconfiar" => remover_pasta(api, Lista::Confiaveis, s(arg, "id")).await,
         "pastas.desbloquear" => remover_pasta(api, Lista::Bloqueadas, s(arg, "id")).await,
         _ => return None,
     })
+}
+
+// ── ordem por tipo de pedido (F03.04) ──────────────────────────────────
+
+/// `ordem.<tipo>` abre a escolha do provedor; `ordem.frente.<tipo>` põe o escolhido na frente;
+/// `ordem.geral` lista os tipos com ordem própria e `ordem.limpar` volta um deles à ordem geral.
+async fn acao_ordem(api: &Api, name: &str, id: &str) -> Result<Value, String> {
+    let ordem = api.get("/config/provedores/ordem").await?;
+    if ordem["fixa"].as_bool().unwrap_or(false) {
+        return Err("A ordem vem de ORION_PROVEDORES no .env e não muda por aqui.".into());
+    }
+    let rotulo = |t: &str| crate::janela_uso::TIPOS.iter().find(|(x, _)| *x == t).map(|(_, r)| *r);
+    let salvar = |tipo: String, nova: Vec<String>| async move {
+        let r = api.post("/config/provedores/ordem", json!({"tipo": tipo, "ordem": nova})).await?;
+        Ok::<Value, String>(json!({"modelos.ordem.tipos": crate::janela_uso::linhas_ordem_tipos(&r)}))
+    };
+    if let Some(tipo) = name.strip_prefix("ordem.frente.") {
+        let r = rotulo(tipo).ok_or("Tipo de pedido inválido.")?;
+        let nova = crate::janela_uso::com_na_frente(&ordem, tipo, id).ok_or("Esse provedor não está mais na lista.")?;
+        let values = salvar(tipo.to_string(), nova).await?;
+        let nome = orion_ai::provedores::catalogado(id).map_or(id, |c| c.nome);
+        return Ok(json!({"toast": format!("{nome} vem primeiro nos pedidos: {r}."), "values": values}));
+    }
+    if name == "ordem.limpar" {
+        let r = rotulo(id).ok_or("Tipo de pedido inválido.")?;
+        let values = salvar(id.to_string(), vec![]).await?;
+        return Ok(json!({"toast": format!("Pedidos: {r} voltaram à ordem geral."), "values": values}));
+    }
+    if name == "ordem.geral" {
+        let pick = crate::janela_uso::escolha_geral(&ordem);
+        if pick["items"].as_array().is_none_or(Vec::is_empty) {
+            return Ok(json!("Nenhum tipo de pedido tem ordem própria."));
+        }
+        return Ok(json!({"pick": pick}));
+    }
+    let tipo = name.strip_prefix("ordem.").unwrap_or("");
+    let r = rotulo(tipo).ok_or("Ação desconhecida.")?;
+    let pick = crate::janela_uso::escolha_frente(&ordem, tipo, r);
+    if pick["items"].as_array().is_none_or(Vec::is_empty) {
+        return Ok(json!("Só há um provedor com chave: não há o que reordenar."));
+    }
+    Ok(json!({"pick": pick}))
+}
+
+// ── visão sem internet (F03.27) ─────────────────────────────────────────
+
+/// Na pasta escolhida, o projetor é o GGUF com `mmproj` no nome e o modelo é o maior dos outros.
+pub fn arquivos_de_visao(pasta: &Path) -> Result<(PathBuf, PathBuf), String> {
+    let ggufs: Vec<(PathBuf, u64)> = std::fs::read_dir(pasta)
+        .map_err(|_| "Não consegui ler essa pasta.".to_string())?
+        .flatten()
+        .filter_map(|e| {
+            let p = e.path();
+            let meta = e.metadata().ok().filter(|m| m.is_file())?;
+            p.extension().is_some_and(|x| x.eq_ignore_ascii_case("gguf")).then_some((p, meta.len()))
+        })
+        .collect();
+    let e_projetor = |p: &Path| p.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase().contains("mmproj"));
+    let projetores: Vec<&PathBuf> = ggufs.iter().map(|(p, _)| p).filter(|p| e_projetor(p)).collect();
+    let projetor = match projetores.as_slice() {
+        [p] => (*p).clone(),
+        [] => return Err("Não achei o projetor de imagem (um .gguf com mmproj no nome) nessa pasta.".into()),
+        _ => return Err("Há mais de um projetor de imagem nessa pasta; deixe só o do modelo.".into()),
+    };
+    let modelo = ggufs.iter().filter(|(p, _)| !e_projetor(p)).max_by_key(|(_, n)| *n).map(|(p, _)| p.clone()).ok_or("Não achei o modelo (.gguf) nessa pasta.")?;
+    Ok((modelo, projetor))
+}
+
+async fn escolher_visao(api: &Api) -> Result<Value, String> {
+    let escolhida = tokio::task::spawn_blocking(|| orion_client::onboarding::choose(orion_client::onboarding::Field::Vault)).await.map_err(|e| e.to_string())??;
+    let Some(escolhida) = escolhida else { return Ok(Value::Null) };
+    let (modelo, projetor) = arquivos_de_visao(Path::new(&escolhida))?;
+    let r = api.put("/config/runtime", json!({"local_vision_model": modelo, "local_vision_mmproj": projetor})).await?;
+    let nome = modelo.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let toast = match api.reconfigure().await {
+        Ok(_) => format!("Modelo de visão: {nome}. Imagens sem nuvem passam por ele."),
+        Err(e) => format!("Modelo de visão: {nome}. Ainda não valeu: {e}"),
+    };
+    Ok(json!({"toast": toast, "values": {"modelos.visao": crate::janela_uso::linhas_visao(&r["saved"])}}))
+}
+
+async fn tirar_visao(api: &Api) -> Result<Value, String> {
+    let r = api.put("/config/runtime", json!({"local_vision_model": null, "local_vision_mmproj": null, "vision_offline": false})).await?;
+    let toast = match api.reconfigure().await {
+        Ok(_) => "Modelo de visão tirado. Os arquivos continuam na pasta.".to_string(),
+        Err(e) => format!("Modelo de visão tirado. Ainda não valeu: {e}"),
+    };
+    Ok(json!({"toast": toast, "values": {"modelos.visao": crate::janela_uso::linhas_visao(&r["saved"]), "visao.offline": false}}))
 }
 
 // ── automelhoria de inteligência (F26.05) ──────────────────────────────
@@ -522,7 +621,7 @@ async fn guardar_chave(api: &Api, segredo: &str, rotulo: &str, valor: &str, senh
     let mut out = json!({"toast": toast});
     if let Ok(o) = api.get("/config/provedores/ordem").await {
         let cota = api.get("/config/cota").await.unwrap_or(Value::Null);
-        out["values"] = json!({"modelos.ordem": crate::janela_uso::linhas_ordem(&o, &cota)});
+        out["values"] = json!({"modelos.ordem": crate::janela_uso::linhas_ordem(&o, &cota), "modelos.ordem.tipos": crate::janela_uso::linhas_ordem_tipos(&o)});
     }
     Ok(out)
 }
@@ -1082,6 +1181,33 @@ pub fn linha_backup(pasta: &Path, drive: bool, ultimo: Option<std::time::SystemT
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// F03.27: na pasta, o projetor é o GGUF com mmproj no nome e o modelo é o maior dos outros.
+    #[test]
+    fn arquivos_de_visao_acha_modelo_e_projetor() {
+        let d = tempfile::tempdir().unwrap();
+        assert!(arquivos_de_visao(d.path()).is_err(), "pasta vazia");
+        std::fs::write(d.path().join("moondream2-text-model-f16.gguf"), vec![0u8; 30]).unwrap();
+        std::fs::write(d.path().join("leia-me.txt"), vec![0u8; 90]).unwrap();
+        assert!(arquivos_de_visao(d.path()).unwrap_err().contains("projetor"));
+        std::fs::write(d.path().join("moondream2-MMPROJ-f16.gguf"), vec![0u8; 50]).unwrap();
+        std::fs::write(d.path().join("menor.gguf"), vec![0u8; 10]).unwrap();
+        let (m, p) = arquivos_de_visao(d.path()).unwrap();
+        assert!(m.ends_with("moondream2-text-model-f16.gguf"));
+        assert!(p.ends_with("moondream2-MMPROJ-f16.gguf"));
+        std::fs::write(d.path().join("outro-mmproj.gguf"), b"x").unwrap();
+        assert!(arquivos_de_visao(d.path()).unwrap_err().contains("mais de um"));
+    }
+
+    #[test]
+    fn imagens_so_neste_computador_e_preferencia() {
+        assert!(e_recurso("visao.offline"));
+        let p = patch_recurso("visao.offline", true, &serde_json::json!({})).unwrap();
+        assert_eq!(p["vision_offline"], true);
+        let mut v = Map::new();
+        valores_recurso(&serde_json::json!({"vision_offline": true}), &mut v);
+        assert_eq!(v["visao.offline"], true);
+    }
 
     #[test]
     fn dependencias_na_tela() {

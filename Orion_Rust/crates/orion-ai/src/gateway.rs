@@ -22,6 +22,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub const CAMADA_LOCAL: &str = "local";
+/// Endereço do modelo de visão deste computador (F03.27): mesmo worker do llama.cpp, com o projetor de imagem.
+pub const URL_LOCAL_VISAO: &str = "embedded://llama.cpp/visao";
 pub const AVISO_RESERVA: &str = "Modo reserva: sem ferramentas. Responda só com texto; não prometa executar ações.";
 /// Falhas seguidas (sem ser 429) que pausam o modelo.
 pub const FALHAS_PARA_PAUSA: u32 = 3;
@@ -62,7 +64,7 @@ impl Endpoint {
     /// Nome no registro de saída: `gateway:<provedor>`, `gateway:<camada>` ou `ollama`.
     pub fn provider(&self) -> String {
         if self.tier == CAMADA_LOCAL {
-            return if self.base_url == "embedded://llama.cpp" { "local" } else { "ollama" }.into();
+            return if self.base_url.starts_with("embedded://") { "local" } else { "ollama" }.into();
         }
         let n = if !self.provedor.is_empty() {
             &self.provedor
@@ -76,6 +78,23 @@ impl Endpoint {
 
     /// Roda neste computador: o modelo embutido ou um servidor em `localhost`/loopback. Ollama em
     /// outra máquina da rede não conta (F27.01: no pânico, só o que não sai do PC).
+    /// Chave do provedor que atende, para saber quando a conversa mudou de mãos (F03.06): o id do
+    /// provedor, `local` para o que roda neste computador ou o endereço do gateway avulso.
+    pub fn chave_do_provedor(&self) -> String {
+        if !self.provedor.is_empty() {
+            self.provedor.clone()
+        } else if self.tier == CAMADA_LOCAL {
+            CAMADA_LOCAL.into()
+        } else {
+            self.base_url.trim_end_matches('/').to_string()
+        }
+    }
+
+    /// O modelo de visão deste computador (F03.27): só entra na fila da camada de visão.
+    pub fn e_visao_local(&self) -> bool {
+        self.tier == CAMADA_LOCAL && self.base_url == URL_LOCAL_VISAO
+    }
+
     pub fn roda_aqui(&self) -> bool {
         if self.base_url.starts_with("embedded://") {
             return true;
@@ -174,6 +193,34 @@ pub type Orcamento = Arc<dyn Fn(&Endpoint) -> bool + Send + Sync>;
 /// `true` enquanto só o modelo deste computador pode responder (o modo pânico).
 pub type SoLocal = Arc<dyn Fn() -> bool + Send + Sync>;
 
+/// Troca de provedor no meio da conversa (F03.06): quem respondeu por último e o resumo que o próximo
+/// provedor recebe se for outro. O resumo é montado sem modelo, com o que já está no registro
+/// (REGRAS.md: resumo da conversa nunca substitui o registro).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Troca {
+    /// `Endpoint::chave_do_provedor` de quem respondeu por último.
+    pub anterior: String,
+    pub resumo: String,
+}
+
+impl Troca {
+    /// As mensagens com o resumo logo depois das de sistema, se `ep` é de outro provedor; senão, `None`.
+    pub fn mensagens_para(&self, ep: &Endpoint, messages: &[Value]) -> Option<Vec<Value>> {
+        if self.resumo.trim().is_empty() || ep.chave_do_provedor() == self.anterior {
+            return None;
+        }
+        let corte = messages.iter().take_while(|m| m["role"] == "system").count();
+        let mut out = Vec::with_capacity(messages.len() + 1);
+        out.extend(messages[..corte].iter().cloned());
+        out.push(json!({"role": "user", "content": self.resumo}));
+        out.extend(messages[corte..].iter().cloned());
+        Some(out)
+    }
+}
+
+/// Camadas que aceitam ordem própria de provedores (F03.04).
+pub const CAMADAS_COM_ORDEM: [&str; 3] = [crate::router::RAPIDO, crate::router::PESADO, crate::router::VISAO];
+
 /// Erro de quando o pânico tirou todos os modelos da fila.
 pub const SEM_MODELO_NO_PANICO: &str = "modo pânico: só o modelo local responde, e nenhum respondeu (saia do pânico para voltar à nuvem)";
 
@@ -196,6 +243,13 @@ pub struct ChatGateway {
     pub so_local: Mutex<Option<SoLocal>>,
     pub weekly_budget: Mutex<Option<Arc<crate::budget::Budget>>>,
     pub embedded_local: Mutex<Option<LocalGenerator>>,
+    /// Modelo de visão deste computador (F03.27): recebe as imagens da conversa no lugar da nuvem.
+    pub embedded_vision: Mutex<Option<LocalGenerator>>,
+    /// Imagens não saem do computador: na camada de visão só o modelo local é tentado (F03.27).
+    visao_offline: std::sync::atomic::AtomicBool,
+    /// Ordem dos provedores por tipo de pedido, escolhida por você (F03.04). Quem não está na lista
+    /// segue a ordem geral, depois.
+    ordem_por_tipo: parking_lot::RwLock<HashMap<String, Vec<String>>>,
     /// Respostas de `complete_tier` (sem ferramentas) para o mesmo pedido, por 24 h (F03.07).
     /// Só em memória: o texto não vai para disco e some quando o Orion fecha.
     cache: Mutex<HashMap<String, (Instant, String)>>,
@@ -238,7 +292,7 @@ impl ChatGateway {
         for ep in &endpoints {
             estado.stats.insert(ep.name.clone(), EndpointStats::default());
         }
-        Ok(ChatGateway { endpoints: parking_lot::RwLock::new(endpoints), configuration: tokio::sync::RwLock::new(()), client, cooldown_s, estado: Mutex::new(estado), weekly_budget: Mutex::new(None), orcamento: Mutex::new(None), so_local: Mutex::new(None), embedded_local: Mutex::new(None), cache: Mutex::new(HashMap::new()) })
+        Ok(ChatGateway { endpoints: parking_lot::RwLock::new(endpoints), configuration: tokio::sync::RwLock::new(()), client, cooldown_s, estado: Mutex::new(estado), weekly_budget: Mutex::new(None), orcamento: Mutex::new(None), so_local: Mutex::new(None), embedded_local: Mutex::new(None), embedded_vision: Mutex::new(None), visao_offline: std::sync::atomic::AtomicBool::new(false), ordem_por_tipo: parking_lot::RwLock::new(HashMap::new()), cache: Mutex::new(HashMap::new()) })
     }
 
     pub fn unconfigured() -> anyhow::Result<Self> {
@@ -249,6 +303,40 @@ impl ChatGateway {
     }
 
     pub fn endpoint_snapshot(&self) -> Vec<Endpoint> { self.endpoints.read().clone() }
+
+    /// Troca a ordem por tipo de pedido (F03.04). Só camadas conhecidas e ids sem repetição ficam.
+    pub fn definir_ordem_por_tipo(&self, ordem: &std::collections::BTreeMap<String, Vec<String>>) {
+        let mut limpa = HashMap::new();
+        for (camada, ids) in ordem {
+            if !CAMADAS_COM_ORDEM.contains(&camada.as_str()) {
+                continue;
+            }
+            let mut vistos: Vec<String> = vec![];
+            for id in ids {
+                if !id.is_empty() && !vistos.contains(id) {
+                    vistos.push(id.clone());
+                }
+            }
+            if !vistos.is_empty() {
+                limpa.insert(camada.clone(), vistos);
+            }
+        }
+        *self.ordem_por_tipo.write() = limpa;
+    }
+
+    pub fn ordem_por_tipo(&self) -> HashMap<String, Vec<String>> { self.ordem_por_tipo.read().clone() }
+
+    /// Liga ou desliga o "imagens só neste computador" (F03.27).
+    pub fn definir_visao_offline(&self, ligado: bool) {
+        self.visao_offline.store(ligado, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    pub fn visao_offline(&self) -> bool { self.visao_offline.load(std::sync::atomic::Ordering::SeqCst) }
+
+    /// A chave do provedor de um endpoint pelo nome que volta em `Event::Finish` (F03.06).
+    pub fn chave_do_endpoint(&self, nome: &str) -> Option<String> {
+        self.endpoints.read().iter().find(|e| e.name == nome).map(Endpoint::chave_do_provedor)
+    }
 
     pub fn configured(&self) -> bool { !self.endpoints.read().is_empty() }
 
@@ -308,15 +396,32 @@ impl ChatGateway {
     /// Quem tentar, em ordem: os da camada pedida, depois os padrão (reserva). Sem camada, só os
     /// padrão; se não houver padrão, todos. Na camada rápida, se todos falharem, sobe para a pesada
     /// antes do local (F03.19: escala de nível quando a resposta falha). O local sempre por último.
+    /// A ordem que você escolheu para o tipo de pedido (F03.04) reordena os provedores remotos; quem
+    /// não está nela segue a ordem geral, depois. Na camada de visão, o modelo de visão deste
+    /// computador entra no lugar do local de texto, que não veria a imagem (F03.27); com "imagens só
+    /// neste computador", ele é o único.
     fn ordem(&self, tier: Option<&str>) -> Vec<Endpoint> {
         let endpoints = self.endpoints.read();
-        let locais: Vec<&Endpoint> = endpoints.iter().filter(|e| e.tier == CAMADA_LOCAL).collect();
+        let visao = tier == Some(crate::router::VISAO);
+        let visao_local: Vec<&Endpoint> = endpoints.iter().filter(|e| e.e_visao_local()).collect();
+        if visao && !visao_local.is_empty() && self.visao_offline() {
+            return visao_local.into_iter().cloned().collect();
+        }
+        let locais: Vec<&Endpoint> = if visao && !visao_local.is_empty() {
+            visao_local
+        } else {
+            endpoints.iter().filter(|e| e.tier == CAMADA_LOCAL && !e.e_visao_local()).collect()
+        };
         let remotos: Vec<&Endpoint> = endpoints.iter().filter(|e| e.tier != CAMADA_LOCAL).collect();
         let padrao: Vec<&Endpoint> = remotos.iter().copied().filter(|e| e.tier.is_empty()).collect();
         let proprios: Vec<&Endpoint> = remotos.iter().copied().filter(|e| tier.is_some_and(|t| !t.is_empty() && e.tier == t)).collect();
         let mut base: Vec<&Endpoint> = proprios.into_iter().chain(padrao).collect();
         if base.is_empty() {
             base = remotos.clone();
+        }
+        if let Some(preferida) = tier.and_then(|t| self.ordem_por_tipo.read().get(t).cloned()) {
+            // estável: dentro do mesmo provedor, o modelo da camada continua antes do padrão
+            base.sort_by_key(|e| preferida.iter().position(|id| !e.provedor.is_empty() && *id == e.provedor).unwrap_or(usize::MAX));
         }
         if tier == Some(crate::router::RAPIDO) {
             let pesados = remotos.iter().copied().filter(|e| e.tier == crate::router::PESADO);
@@ -367,6 +472,13 @@ impl ChatGateway {
 
     /// Como `stream_for_task_preferred`, mas nunca usa os provedores em `excluded` (F02.26).
     pub fn stream_for_task_excluding<'a>(&'a self, messages: Vec<Value>, tools: Option<Vec<Value>>, tier: Option<&'a str>, task_id: String, preferred: Option<&'a str>, excluded: Vec<String>) -> EventStream<'a> {
+        self.stream_for_task_handoff(messages, tools, tier, task_id, preferred, excluded, None)
+    }
+
+    /// Como `stream_for_task_excluding`; com `troca`, o provedor que não é o da última resposta
+    /// recebe o resumo da conversa antes do histórico (F03.06).
+    #[allow(clippy::too_many_arguments)]
+    pub fn stream_for_task_handoff<'a>(&'a self, messages: Vec<Value>, tools: Option<Vec<Value>>, tier: Option<&'a str>, task_id: String, preferred: Option<&'a str>, excluded: Vec<String>, troca: Option<Troca>) -> EventStream<'a> {
         Box::pin(async_stream::stream! {
             let mut tentativas: Vec<(String, String)> = vec![];
             let mut ordem = vec![];
@@ -427,8 +539,9 @@ impl ChatGateway {
                 let mut tokens: Option<(u64, u64)> = None;
                 let mut comecou = false;
                 let mut falha: Option<Falha> = None;
+                let com_resumo = troca.as_ref().and_then(|t| t.mensagens_para(&ep, &messages));
                 {
-                    let mut s = self.run(&ep, &messages, tools.as_deref(), &mut bytes_out, &mut bytes_in, &mut tokens);
+                    let mut s = self.run(&ep, com_resumo.as_deref().unwrap_or(&messages), tools.as_deref(), &mut bytes_out, &mut bytes_in, &mut tokens);
                     while let Some(r) = s.next().await {
                         match r {
                             Ok(ev) => {
@@ -533,8 +646,8 @@ impl ChatGateway {
                 msgs.push(json!({"role": "system", "content": AVISO_RESERVA}));
             }
             msgs.extend(messages.iter().cloned());
-            if ep.tier == CAMADA_LOCAL && ep.base_url == "embedded://llama.cpp" {
-                let generator = self.embedded_local.lock().clone();
+            if ep.tier == CAMADA_LOCAL && (ep.base_url == "embedded://llama.cpp" || ep.e_visao_local()) {
+                let generator = if ep.e_visao_local() { self.embedded_vision.lock().clone() } else { self.embedded_local.lock().clone() };
                 let Some(generator) = generator else {
                     yield Err(Falha::Antes("backend embarcado não disponível nesta compilação".into()));
                     return;
@@ -768,6 +881,123 @@ mod embedded_tests {
         assert_eq!(nomes(Some("rapido")), ["r", "d", "p", "loc"]);
         assert_eq!(nomes(Some("pesado")), ["p", "d", "loc"]);
         assert_eq!(nomes(Some("visao")), ["d", "loc"]);
+    }
+
+    fn remoto(nome: &str, provedor: &str, tier: &str) -> Endpoint {
+        let mut e = Endpoint::new(nome, "https://exemplo.invalid/v1", "m");
+        e.provedor = provedor.into();
+        e.tier = tier.into();
+        e
+    }
+
+    /// F03.04: a ordem do tipo de pedido manda nos remotos; quem não está nela vem depois, na ordem
+    /// geral, e o local continua por último.
+    #[test]
+    fn ordem_por_tipo_reordena_so_a_camada_pedida() {
+        let mut local = Endpoint::new("loc", "embedded://llama.cpp", "m.gguf");
+        local.tier = CAMADA_LOCAL.into();
+        let g = ChatGateway::new(vec![
+            remoto("gemini", "gemini", ""),
+            remoto("groq:pesado", "groq", "pesado"),
+            remoto("groq", "groq", ""),
+            remoto("cohere", "cohere", ""),
+            local,
+        ])
+        .unwrap();
+        let nomes = |t: Option<&str>| g.ordem(t).into_iter().map(|e| e.name).collect::<Vec<_>>();
+        assert_eq!(nomes(Some("pesado")), ["groq:pesado", "gemini", "groq", "cohere", "loc"]);
+        let mut ordem = std::collections::BTreeMap::new();
+        ordem.insert("pesado".to_string(), vec!["cohere".to_string(), "gemini".to_string(), "cohere".to_string()]);
+        ordem.insert("inventada".to_string(), vec!["groq".to_string()]);
+        g.definir_ordem_por_tipo(&ordem);
+        assert_eq!(g.ordem_por_tipo().len(), 1, "camada desconhecida fica de fora");
+        assert_eq!(g.ordem_por_tipo()["pesado"], ["cohere", "gemini"], "repetido sai");
+        assert_eq!(nomes(Some("pesado")), ["cohere", "gemini", "groq:pesado", "groq", "loc"]);
+        assert_eq!(nomes(Some("rapido")), ["gemini", "groq", "cohere", "groq:pesado", "loc"], "a rápida segue a ordem geral");
+        g.definir_ordem_por_tipo(&std::collections::BTreeMap::new());
+        assert_eq!(nomes(Some("pesado")), ["groq:pesado", "gemini", "groq", "cohere", "loc"]);
+    }
+
+    /// F03.27: na camada de visão, o modelo de visão local entra no lugar do local de texto; fora dela,
+    /// nunca aparece. Com "imagens só neste computador", é o único.
+    #[test]
+    fn visao_local_so_na_camada_de_visao() {
+        let mut texto = Endpoint::new("local", "embedded://llama.cpp", "q.gguf");
+        texto.tier = CAMADA_LOCAL.into();
+        let mut visao = Endpoint::new("local-visao", URL_LOCAL_VISAO, "moondream.gguf");
+        visao.tier = CAMADA_LOCAL.into();
+        visao.tools = false;
+        let g = ChatGateway::new(vec![remoto("gemini:visao", "gemini", "visao"), remoto("gemini", "gemini", ""), texto, visao]).unwrap();
+        let nomes = |t: Option<&str>| g.ordem(t).into_iter().map(|e| e.name).collect::<Vec<_>>();
+        assert_eq!(nomes(Some("visao")), ["gemini:visao", "gemini", "local-visao"]);
+        assert_eq!(nomes(Some("rapido")), ["gemini", "local"]);
+        assert_eq!(nomes(None), ["gemini", "local"]);
+        g.definir_visao_offline(true);
+        assert_eq!(nomes(Some("visao")), ["local-visao"]);
+        assert_eq!(nomes(Some("pesado")), ["gemini", "local"], "o resto não muda");
+        assert_eq!(Endpoint::new("x", URL_LOCAL_VISAO, "m").provider(), "gateway:padrão");
+        let mut v = Endpoint::new("x", URL_LOCAL_VISAO, "m");
+        v.tier = CAMADA_LOCAL.into();
+        assert_eq!(v.provider(), "local");
+        assert!(v.roda_aqui());
+    }
+
+    #[tokio::test]
+    async fn imagem_vai_ao_gerador_de_visao_local() {
+        let mut visao = Endpoint::new("local-visao", URL_LOCAL_VISAO, "moondream.gguf");
+        visao.tier = CAMADA_LOCAL.into();
+        visao.tools = false;
+        let g = ChatGateway::new(vec![visao]).unwrap();
+        *g.embedded_local.lock() = Some(Arc::new(|_| panic!("o local de texto não vê imagem")));
+        *g.embedded_vision.lock() = Some(Arc::new(|messages| {
+            assert!(messages.iter().any(|m| m["content"].as_array().is_some_and(|p| p.iter().any(|x| x["type"] == "image_url"))));
+            Box::pin(futures::stream::iter([
+                Ok(Event::TextDelta("um gato".into())),
+                Ok(Event::Finish { reason: "stop".into(), endpoint: "local-visao".into(), model: "moondream.gguf".into() }),
+            ]))
+        }));
+        let imagem = json!({"role":"user","content":[{"type":"text","text":"o que é?"},{"type":"image_url","image_url":{"url":"data:image/png;base64,AA=="}}]});
+        let events: Vec<_> = g.stream(vec![imagem], None, Some("visao")).collect().await;
+        assert_eq!(events[0].as_ref().unwrap(), &Event::TextDelta("um gato".into()));
+    }
+
+    /// F03.06: o resumo vai só ao provedor que não respondeu da última vez, logo depois do sistema.
+    #[test]
+    fn resumo_da_troca_so_para_outro_provedor() {
+        let troca = Troca { anterior: "gemini".into(), resumo: "[RESUMO] x".into() };
+        let msgs = vec![json!({"role":"system","content":"s"}), json!({"role":"user","content":"oi"})];
+        assert!(troca.mensagens_para(&remoto("gemini:pesado", "gemini", "pesado"), &msgs).is_none());
+        let com = troca.mensagens_para(&remoto("groq", "groq", ""), &msgs).unwrap();
+        assert_eq!(com.len(), 3);
+        assert_eq!(com[0]["role"], "system");
+        assert_eq!(com[1]["content"], "[RESUMO] x");
+        assert_eq!(com[2]["content"], "oi");
+        let mut local = Endpoint::new("local", "embedded://llama.cpp", "q.gguf");
+        local.tier = CAMADA_LOCAL.into();
+        assert_eq!(local.chave_do_provedor(), "local");
+        assert!(Troca { anterior: "local".into(), resumo: "r".into() }.mensagens_para(&local, &msgs).is_none());
+        assert!(Troca { anterior: "groq".into(), resumo: "  ".into() }.mensagens_para(&local, &msgs).is_none(), "resumo vazio não entra");
+        assert_eq!(Endpoint::new("gw", "https://gw.exemplo/v1/", "m").chave_do_provedor(), "https://gw.exemplo/v1");
+    }
+
+    #[tokio::test]
+    async fn stream_com_troca_entrega_o_resumo_ao_novo_provedor() {
+        let mut local = Endpoint::new("local", "embedded://llama.cpp", "q.gguf");
+        local.tier = CAMADA_LOCAL.into();
+        local.tools = false;
+        let g = ChatGateway::new(vec![local]).unwrap();
+        *g.embedded_local.lock() = Some(Arc::new(|messages| {
+            assert!(messages.iter().any(|m| m["content"] == "[RESUMO] antes"));
+            Box::pin(futures::stream::iter([
+                Ok(Event::TextDelta("ok".into())),
+                Ok(Event::Finish { reason: "stop".into(), endpoint: "local".into(), model: "q.gguf".into() }),
+            ]))
+        }));
+        let troca = Troca { anterior: "gemini".into(), resumo: "[RESUMO] antes".into() };
+        let events: Vec<_> = g.stream_for_task_handoff(vec![json!({"role":"user","content":"e aí?"})], None, None, "t".into(), None, vec![], Some(troca)).collect().await;
+        assert!(events.iter().all(Result::is_ok));
+        assert_eq!(g.chave_do_endpoint("local").as_deref(), Some("local"));
+        assert!(g.chave_do_endpoint("nenhum").is_none());
     }
 
     #[tokio::test]

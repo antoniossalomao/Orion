@@ -355,7 +355,7 @@ const PRIVACIDADE: Page = Page {
 const MODELOS: Page = Page {
     id: "modelos",
     label: "Modelos",
-    keywords: "auto claude codex gemini groq cohere openrouter nvidia orion provedores ordem chaves llama.cpp qwen fallback baixar locais gpu manter carregado memória ram minutos automelhoria inteligência aprender roteador avaliação versão",
+    keywords: "auto claude codex gemini groq cohere openrouter nvidia orion provedores ordem chaves llama.cpp qwen fallback baixar locais gpu manter carregado memória ram minutos automelhoria inteligência aprender roteador avaliação versão tipo pedido rápido pesado imagem visão moondream minicpm mmproj offline",
     sections: &[
         sec("Seletor do chat", &[
             Lede("Claude e Codex usam as assinaturas pelas CLIs oficiais e aceitam só texto. Auto e Orion usam as APIs gratuitas e o modelo local."),
@@ -364,6 +364,12 @@ const MODELOS: Page = Page {
         sec("Ordem das APIs gratuitas", &[
             Lede("Quando uma cota acaba, passa para a próxima. Se todas acabarem ou não houver internet, usa o modelo local."),
             Status("modelos.ordem", "Nenhuma API gratuita com chave. Sem chave, o Orion usa o modelo local."),
+        ]),
+        sec("Ordem por tipo de pedido", &[
+            Lede("Pedidos rápidos, pesados e com imagem podem seguir uma ordem própria. Quem você não puser na frente segue a ordem geral. Se o provedor muda no meio da conversa, o próximo recebe um resumo do que já foi dito."),
+            Status("modelos.ordem.tipos", "Nenhuma API gratuita com chave."),
+            row("Pôr um provedor na frente", "Escolha o tipo de pedido e depois o provedor", Btns(&[("ordem.rapido", "Rápido", Normal), ("ordem.pesado", "Pesado", Normal), ("ordem.visao", "Imagem", Normal)])),
+            row("Voltar à ordem geral", "Desfaz a ordem própria de um tipo de pedido", Btns(&[("ordem.geral", "Escolher", Normal)])),
         ]),
         sec("Chaves de API", &[
             Lede("Guardadas no cofre do sistema (Credential Manager). Não aparecem na tela nem em log."),
@@ -376,6 +382,12 @@ const MODELOS: Page = Page {
             Status("modelos.locais", "Nenhum modelo local instalado."),
             row("Manter carregado", "Depois de responder, o modelo fica na memória por este tempo e a próxima resposta começa mais rápido", Seg("local.keep", &["Não", "5 min", "15 min", "30 min"], 0)),
             row("Baixar outro modelo", "Mostra só os que cabem na sua placa de vídeo", Btns(&[("local.list", "Escolher", Normal)])),
+        ]),
+        sec("Visão sem internet", &[
+            Lede("Lê imagens com um modelo deste computador, como Moondream 2 ou MiniCPM-V em GGUF. Escolha a pasta com o modelo e o projetor de imagem dele (o arquivo com mmproj no nome)."),
+            Status("modelos.visao", "Nenhum modelo de visão local."),
+            row("Modelo de visão", "Entra quando a nuvem não responde ou não há internet", Btns(&[("visao.pasta", "Escolher", Normal), ("visao.tirar", "Tirar", Normal)])),
+            row("Imagens só neste computador", "Nenhuma imagem vai para a nuvem; só o modelo de visão local responde", Switch("visao.offline", false)),
         ]),
         sec("Automelhoria de inteligência", &[
             Lede("Com o seu uso (respostas aprovadas ou não, pedidos refeitos e #pesado ou #rapido), o Orion ajusta qual modelo atende cada tipo de pedido e a ordem da memória. Só fica com o ajuste que melhora a avaliação local sem piorar nenhum caso. Nada sai do computador."),

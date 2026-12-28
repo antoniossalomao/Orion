@@ -1,6 +1,8 @@
 //! llama.cpp estático no worker; pesos/contexto são liberados quando ele termina.
 //! F03.14: o worker atende um pedido por linha e mantém o modelo carregado entre eles; quem decide
 //! quando ele termina é o Orion, fechando a entrada depois do prazo sem uso.
+//! F03.27: com o projetor de imagem (`mmproj`), o mesmo worker lê imagens (Moondream 2, MiniCPM-V)
+//! pelo `mtmd` do llama.cpp. A imagem chega pela entrada e nunca sai do processo.
 use anyhow::ensure;
 use llama_cpp_2::{
     context::params::{KvCacheType, LlamaContextParams},
@@ -9,9 +11,11 @@ use llama_cpp_2::{
     llama_backend::LlamaBackend,
     llama_batch::LlamaBatch,
     model::{params::LlamaModelParams, LlamaChatMessage, LlamaModel},
+    mtmd::{MtmdBitmap, MtmdContext, MtmdContextParams, MtmdInputText},
     sampling::LlamaSampler,
 };
-use orion_local::protocol::{Request, Response, MAX_REQUEST};
+use base64::Engine as _;
+use orion_local::protocol::{Request, Response, MAX_IMAGE_BYTES, MAX_REQUEST, MAX_VISION_REQUEST, MEDIA_MARKER};
 use std::io::{BufRead, Read, Write};
 use std::num::NonZeroU32;
 use std::path::PathBuf;
@@ -25,9 +29,11 @@ fn emit(event: Response) -> anyhow::Result<()> {
 }
 
 /// Pesos carregados e com que escolha de GPU; outro modelo ou outra escolha recarrega.
+/// O projetor de imagem vem antes dos pesos: é descartado primeiro, porque aponta para eles.
 struct Loaded {
     path: PathBuf,
     gpu: bool,
+    projector: Option<(PathBuf, MtmdContext)>,
     model: LlamaModel,
 }
 
@@ -58,7 +64,8 @@ pub fn worker() -> anyhow::Result<()> {
 /// pedido só, o formato antigo). `None` quando a entrada acabou.
 fn next_request(input: &mut impl BufRead) -> anyhow::Result<Option<Request>> {
     let mut line = Vec::new();
-    if input.take(MAX_REQUEST + 2).read_until(b'\n', &mut line)? == 0 {
+    // Pedido com imagem pode ser maior; sem imagem, o teto de texto vale depois de ler.
+    if input.take(MAX_VISION_REQUEST + 2).read_until(b'\n', &mut line)? == 0 {
         return Ok(None);
     }
     if line.last() == Some(&b'\n') {
@@ -70,8 +77,9 @@ fn next_request(input: &mut impl BufRead) -> anyhow::Result<Option<Request>> {
     if line.is_empty() {
         return Ok(None);
     }
-    ensure!(line.len() as u64 <= MAX_REQUEST, "pedido local grande demais");
+    ensure!(line.len() as u64 <= MAX_VISION_REQUEST, "pedido local grande demais");
     let request: Request = serde_json::from_slice(&line)?;
+    ensure!(!request.images.is_empty() || line.len() as u64 <= MAX_REQUEST, "pedido local grande demais");
     request.validate()?;
     Ok(Some(request))
 }
@@ -99,13 +107,131 @@ fn serve(backend: &mut Option<LlamaBackend>, loaded: &mut Option<Loaded>, r: &Re
         *loaded = Some(Loaded {
             path: r.model.clone(),
             gpu,
+            projector: None,
             model,
         });
     }
-    let Some(current) = loaded.as_ref() else {
+    let Some(current) = loaded.as_mut() else {
         anyhow::bail!("modelo local não carregado");
     };
-    generate(backend, &current.model, r)
+    let Some(mmproj) = r.mmproj.as_ref() else {
+        return generate(backend, &current.model, r);
+    };
+    if !current.projector.as_ref().is_some_and(|(p, _)| p == mmproj) {
+        current.projector = None;
+        let params = MtmdContextParams {
+            use_gpu: gpu,
+            print_timings: false,
+            n_threads: threads(),
+            media_marker: std::ffi::CString::new(MEDIA_MARKER)?,
+            image_min_tokens: -1,
+            image_max_tokens: -1,
+        };
+        let path = mmproj.to_str().ok_or_else(|| anyhow::anyhow!("caminho do projetor inválido"))?;
+        let projector = MtmdContext::init_from_file(path, &current.model, &params)?;
+        ensure!(projector.support_vision(), "o projetor não lê imagens");
+        current.projector = Some((mmproj.clone(), projector));
+    }
+    let Some((_, projector)) = current.projector.as_mut() else {
+        anyhow::bail!("projetor de imagem não carregado");
+    };
+    generate_vision(backend, &current.model, projector, r)
+}
+
+fn threads() -> i32 {
+    std::thread::available_parallelism().map(|v| v.get().min(8) as i32).unwrap_or(2)
+}
+
+/// Maior lado da imagem entregue ao projetor; acima disso ela é reduzida (memória dentro do teto).
+const MAX_SIDE: u32 = 2048;
+
+/// Decodifica a imagem para RGB (JPEG, PNG e WebP pelo `image`; o resto pelo leitor do llama.cpp).
+fn bitmap(projector: &MtmdContext, b64: &str) -> anyhow::Result<MtmdBitmap> {
+    let bytes = base64::engine::general_purpose::STANDARD.decode(b64)?;
+    ensure!(!bytes.is_empty() && bytes.len() <= MAX_IMAGE_BYTES, "imagem fora do teto");
+    match image::load_from_memory(&bytes) {
+        Ok(img) => {
+            let img = if img.width() > MAX_SIDE || img.height() > MAX_SIDE { img.thumbnail(MAX_SIDE, MAX_SIDE) } else { img };
+            let rgb = img.to_rgb8();
+            Ok(MtmdBitmap::from_image_data(rgb.width(), rgb.height(), rgb.as_raw())?)
+        }
+        Err(_) => Ok(MtmdBitmap::from_buffer(projector, &bytes, false)?),
+    }
+}
+
+/// O texto do pedido no formato do modelo. Sem modelo de conversa no GGUF (o Moondream 2 não traz),
+/// vai no formato de pergunta e resposta que ele aprendeu.
+fn vision_prompt(model: &LlamaModel, r: &Request) -> anyhow::Result<String> {
+    let messages = r.messages.iter().map(|m| LlamaChatMessage::new(m.role.clone(), m.content.clone())).collect::<Result<Vec<_>, _>>()?;
+    if let Ok(template) = model.chat_template(None) {
+        if let Ok(prompt) = model.apply_chat_template(&template, &messages, true) {
+            return Ok(prompt);
+        }
+    }
+    let mut prompt = String::new();
+    for m in &r.messages {
+        match m.role.as_str() {
+            "system" => prompt.push_str(&format!("{}\n\n", m.content)),
+            "assistant" => prompt.push_str(&format!(" {}\n\n", m.content)),
+            _ => {
+                let (midia, pergunta): (Vec<&str>, Vec<&str>) = m.content.split('\n').partition(|l| l.trim() == MEDIA_MARKER);
+                for marcador in midia {
+                    prompt.push_str(marcador);
+                    prompt.push_str("\n\n");
+                }
+                prompt.push_str(&format!("Question: {}\n\nAnswer:", pergunta.join("\n").trim()));
+            }
+        }
+    }
+    Ok(prompt)
+}
+
+/// Uma resposta sobre imagens: texto e imagens passam pelo projetor, depois a geração segue como
+/// no texto (gulosa, sem rascunho). O contexto é desta resposta só.
+fn generate_vision(backend: &LlamaBackend, model: &LlamaModel, projector: &mut MtmdContext, r: &Request) -> anyhow::Result<()> {
+    let prompt = vision_prompt(model, r)?;
+    let bitmaps = r.images.iter().map(|b| bitmap(projector, b)).collect::<anyhow::Result<Vec<_>>>()?;
+    let refs: Vec<&MtmdBitmap> = bitmaps.iter().collect();
+    let chunks = projector.tokenize(MtmdInputText { text: prompt, add_special: true, parse_special: true }, &refs)?;
+    ensure!(
+        chunks.total_tokens() + r.max_tokens as usize <= r.context as usize,
+        "imagem e conversa excedem o contexto local; reduza-as antes de reenviar"
+    );
+    let threads = threads();
+    // A imagem entra num lote só: alguns projetores pedem atenção não causal sobre ela inteira.
+    let n_batch = r.context.min(2048);
+    let params = LlamaContextParams::default()
+        .with_n_ctx(NonZeroU32::new(r.context))
+        .with_n_batch(n_batch)
+        .with_n_ubatch(n_batch)
+        .with_n_threads(threads)
+        .with_n_threads_batch(threads);
+    let mut context = model.new_context(backend, params)?;
+    let mut n_past = chunks.eval_chunks(projector, &mut context, 0, 0, n_batch as i32, true)?;
+    let vocab = model.vocab();
+    let mut sampler = LlamaSampler::greedy();
+    let mut batch = LlamaBatch::new(1, 1);
+    let mut pending = Vec::new();
+    let mut produced = 0u32;
+    let mut next_token = sampler.sample(&context, -1);
+    while produced < r.max_tokens && !vocab.is_eog(next_token) {
+        emit_piece(&vocab.token_to_piece(next_token, false, None), &mut pending)?;
+        produced += 1;
+        if produced >= r.max_tokens {
+            break;
+        }
+        batch.clear();
+        batch.add(next_token, n_past, &[0], true)?;
+        n_past += 1;
+        context.decode(&mut batch)?;
+        next_token = sampler.sample(&context, -1);
+    }
+    if !pending.is_empty() {
+        emit(Response::Text {
+            text: String::from_utf8_lossy(&pending).into_owned(),
+        })?;
+    }
+    emit(Response::Done)
 }
 
 /// Uma resposta com o modelo já carregado. O contexto (cache de atenção) é desta resposta só e sai
@@ -124,7 +250,7 @@ fn generate(backend: &LlamaBackend, model: &LlamaModel, r: &Request) -> anyhow::
         !tokens.is_empty() && tokens.len() + r.max_tokens as usize <= r.context as usize,
         "conversa excede o contexto local; reduza-a antes de reenviar"
     );
-    let threads = std::thread::available_parallelism().map(|v| v.get().min(8) as i32).unwrap_or(2);
+    let threads = threads();
     let base = LlamaContextParams::default()
         .with_n_ctx(NonZeroU32::new(r.context))
         .with_n_batch(256)
