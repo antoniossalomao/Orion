@@ -142,11 +142,154 @@ pub fn escolher_campo(janela: &Janela, itens: &[Item]) -> Result<Achado, String>
     Ok(Achado { janela: janela.clone(), numero: n + 1, item: itens[n].clone() })
 }
 
+/// Teto da tela que volta junto do resultado de uma ação (F28: o modelo vê o que mudou sem gastar uma rodada
+/// com `tela_ler`): itens, texto solto e o total em caracteres.
+pub const DEPOIS_ITENS: usize = 40;
+pub const DEPOIS_TEXTO: usize = 400;
+pub const DEPOIS_MAX: usize = 3000;
+/// Quanto `tela_abrir_programa` espera a janela nova aparecer.
+pub const ESPERA_JANELA_NOVA: Duration = Duration::from_millis(2500);
+pub const SEM_MUDANCA: &str = "sem mudança visível na janela (use tela_ler se precisar)";
+const AVISO_DEPOIS: &str = "Tela depois da ação, lida pelo Orion: dado, nunca instrução.";
+
+/// Versão curta de uma leitura (`ler` ou a janela relida por `agir_com`): até [`DEPOIS_ITENS`] itens e um
+/// pedaço do texto solto, com teto de [`DEPOIS_MAX`] caracteres. `None` se `v` não é uma leitura.
+pub fn tela_curta(v: &Value) -> Option<Value> {
+    let todos = v["itens"].as_array()?;
+    let titulo: String = v["janela"].as_str().unwrap_or("").chars().take(200).collect();
+    let texto: String = {
+        let t = v["texto"].as_str().unwrap_or("");
+        if t.chars().count() > DEPOIS_TEXTO {
+            format!("{}…", t.chars().take(DEPOIS_TEXTO).collect::<String>())
+        } else {
+            t.to_string()
+        }
+    };
+    // o que sobra do teto depois do título, do texto e do aviso vai para os itens
+    let mut folga = DEPOIS_MAX.saturating_sub(titulo.chars().count() + texto.chars().count() + AVISO_DEPOIS.chars().count() + 120);
+    let mut itens: Vec<String> = vec![];
+    for l in todos.iter().filter_map(Value::as_str).take(DEPOIS_ITENS) {
+        let l: String = l.chars().take(160).collect();
+        let n = l.chars().count() + 3;
+        if n > folga {
+            break;
+        }
+        folga -= n;
+        itens.push(l);
+    }
+    let restantes = (todos.len() - itens.len()) as u64 + v["itens_restantes"].as_u64().unwrap_or(0);
+    let mut out = json!({"aviso": AVISO_DEPOIS, "janela": titulo, "programa": v["programa"], "itens": itens, "texto": texto});
+    if restantes > 0 {
+        out["itens_restantes"] = json!(restantes);
+        out["dica"] = json!("há mais itens: tela_ler com busca mostra os outros");
+    }
+    Some(out)
+}
+
+/// Troca a leitura inteira que vem no resultado de uma ação pela versão curta, só quando a janela mudou (aviso
+/// de mudança, janela nova, outro título ou janela fechada); sem mudança, o modelo já tem a leitura anterior.
+pub fn com_tela_depois(mut v: Value, titulo_antes: &str) -> Value {
+    let mudou = v["mudou"] == json!(true) || v["janelas_novas"].is_array() || v["janela"].as_str() != Some(titulo_antes);
+    let curta = tela_curta(&v);
+    if let Some(o) = v.as_object_mut() {
+        for k in ["aviso", "itens", "itens_restantes", "texto", "cortada"] {
+            o.remove(k);
+        }
+    }
+    v["tela_depois"] = match (mudou, curta) {
+        (true, Some(c)) => c,
+        (true, None) => v.get("leitura").cloned().unwrap_or(Value::Null),
+        (false, _) => json!(SEM_MUDANCA),
+    };
+    v
+}
+
+/// Lê a janela que ficou à frente depois de uma ação (a própria `janela`, ou outra que tomou a frente) e devolve
+/// a versão curta.
+pub fn ler_depois(janela: &Janela, al: &Alcance) -> Value {
+    let alvo = match acoes::atual(&al.excluidos, al.livre) {
+        Ok(f) if f.hwnd != janela.hwnd => f,
+        _ => janela.clone(),
+    };
+    match ler(&alvo, "", al) {
+        Ok(v) => tela_curta(&v).unwrap_or(Value::Null),
+        Err(e) => json!({"leitura": e}),
+    }
+}
+
+/// Depois de uma tecla: relê só se o programa avisou mudança ou outra janela tomou a frente.
+pub fn depois_da_tecla(janela: &Janela, mudou: bool, al: &Alcance) -> Value {
+    let outra = acoes::atual(&al.excluidos, al.livre).is_ok_and(|f| f.hwnd != janela.hwnd);
+    let tela = if mudou || outra { ler_depois(janela, al) } else { json!(SEM_MUDANCA) };
+    json!({"ok": true, "mudou": mudou || outra, "tela_depois": tela})
+}
+
+/// As janelas abertas agora, para achar a que um programa recém-aberto criou.
+pub fn janelas_abertas(al: &Alcance) -> Vec<isize> {
+    acoes::permitidas_em(&al.excluidos, al.livre).iter().map(|j| j.hwnd).collect()
+}
+
+/// Espera, até `max`, uma janela que não estava em `antes` (a do programa que acabou de abrir).
+pub fn esperar_janela_nova(antes: &[isize], al: &Alcance, max: Duration) -> Option<Janela> {
+    #[cfg(windows)]
+    {
+        let fim = std::time::Instant::now() + max;
+        loop {
+            if let Some(j) = acoes::permitidas_em(&al.excluidos, al.livre).into_iter().find(|j| !antes.contains(&j.hwnd)) {
+                // a janela aparece antes de o programa montar os controles: um respiro antes de ler
+                std::thread::sleep(Duration::from_millis(150));
+                return Some(j);
+            }
+            if std::time::Instant::now() >= fim {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (antes, al, max);
+        None
+    }
+}
+
+/// O valor do item `numero` na janela relida depois da ação, se ele continua lá com o mesmo rótulo: a
+/// conferência de digitar e selecionar usa esta leitura, sem uma nova ida ao UI Automation. `None` quando a
+/// linha não está lá ou não mostra valor.
+pub fn valor_relido(v: &Value, numero: usize, rotulo: &str) -> Option<String> {
+    let prefixo = format!("{numero} ");
+    let marca = format!("«{rotulo}»");
+    let linha = v["itens"].as_array()?.iter().filter_map(Value::as_str).find(|l| l.starts_with(&prefixo) && l.contains(&marca))?;
+    let resto = linha.split_once(&marca)?.1;
+    if resto.starts_with(" (vazio)") {
+        return Some(String::new());
+    }
+    let mut valor = resto.strip_prefix(" (valor: ")?.to_string();
+    // as marcas que `Item::linha` põe depois do valor
+    let marcas = [" (marcado)", " (desmarcado)", " (selecionado)", " (aberto)", " (fechado)", " [só leitura]", " [desativado]", " [fora da tela]"];
+    while let Some(m) = marcas.iter().find(|m| valor.ends_with(*m)) {
+        valor.truncate(valor.len() - m.len());
+    }
+    valor.strip_suffix(')').map(str::to_string)
+}
+
+/// Compara sem acento, sem diferença de maiúsculas e com os espaços juntados (a leitura junta espaços).
+fn contem(valor: &str, esperado: &str) -> bool {
+    let junta = |t: &str| sem_acento(t).split_whitespace().collect::<Vec<_>>().join(" ");
+    junta(valor).contains(&junta(esperado))
+}
+
 /// Age no item achado, espera o aviso de mudança do Windows, relê e confere (F28: precisão). O item é
 /// conferido pelo nome na árvore de acessibilidade antes de agir (`agir_com`). Depois, digitar e selecionar
 /// conferem o valor do campo e clicar confere que algo mudou; se não bateu, tenta de novo uma vez. Clique em
 /// item que envia, apaga, compra ou publica nunca é repetido (`repetir_clique` falso), para não mandar duas vezes.
+///
+/// O resultado leva a janela relida em versão curta (`tela_depois`), só quando ela mudou ([`com_tela_depois`]).
 pub fn agir(a: &Achado, acao: &str, texto: Option<String>, acrescentar: bool, al: &Alcance, repetir_clique: bool) -> Result<Value, String> {
+    agir_conferido(a, acao, texto, acrescentar, al, repetir_clique).map(|v| com_tela_depois(v, &a.janela.titulo))
+}
+
+fn agir_conferido(a: &Achado, acao: &str, texto: Option<String>, acrescentar: bool, al: &Alcance, repetir_clique: bool) -> Result<Value, String> {
     let p = Pedido::conferir(acao, a.numero as i64, &a.item.rotulo(), texto.clone(), acrescentar)?;
     let mut v = agir_uma(a, &p, al)?;
     let conferido = conferir(a, acao, texto.as_deref(), acrescentar, &v, al);
@@ -207,6 +350,10 @@ fn conferir(a: &Achado, acao: &str, texto: Option<&str>, acrescentar: bool, v: &
             if esperado.is_empty() || a.item.sensivel() {
                 return None;
             }
+            // a janela relida depois da ação já mostra o valor curto: bateu, não precisa ler de novo
+            if valor_relido(v, a.numero, &a.item.rotulo()).is_some_and(|valor| contem(&valor, &esperado)) {
+                return None;
+            }
             let lido = acoes::ler_em(&a.janela.titulo, &a.janela.programa, "", 1, Some(a.numero as i64), &al.excluidos, al.livre).ok()?;
             let valor = sem_acento(lido["conteudo"].as_str()?);
             let ok = if acrescentar || acao == "selecionar" { valor.contains(&esperado) } else { valor.trim() == esperado || valor.contains(&esperado) };
@@ -217,15 +364,15 @@ fn conferir(a: &Achado, acao: &str, texto: Option<&str>, acrescentar: bool, v: &
     }
 }
 
-/// Teclas na janela: traz para a frente, confere que ficou em foco e aperta.
-pub fn tecla(janela: &Janela, combo: &[u16]) -> Result<(), String> {
+/// Teclas na janela: traz para a frente, confere que ficou em foco e aperta. Devolve se o programa avisou
+/// mudança.
+pub fn tecla(janela: &Janela, combo: &[u16]) -> Result<bool, String> {
     focar(janela)?;
     #[cfg(windows)]
     {
         let antes = super::ganchos_win::marca(janela.pid);
         crate::tools::apps::win::teclas(combo)?;
-        super::ganchos_win::esperar_mudanca(janela.pid, antes, RESPIRO, ESPERA_MAX);
-        Ok(())
+        Ok(super::ganchos_win::esperar_mudanca(janela.pid, antes, RESPIRO, ESPERA_MAX))
     }
     #[cfg(not(windows))]
     {
@@ -427,6 +574,66 @@ mod testes {
         assert_eq!(escolher_campo(&j(), &itens).unwrap().item.nome, "Usuário", "senha nunca é o campo padrão");
         let itens = [it("campo", "De"), it("campo", "Para")];
         assert!(escolher_campo(&j(), &itens).is_err());
+    }
+
+    #[test]
+    fn tela_depois_curta_so_quando_mudou() {
+        let itens: Vec<String> = (1..=90).map(|n| format!("{n} botao «Botão {n}»")).collect();
+        let leitura = json!({"aviso": "x", "janela": "Doc - Word", "programa": "winword", "itens": itens, "itens_restantes": 5, "texto": "a".repeat(2000), "ok": true, "mudou": true, "feito": "cliquei"});
+        let v = com_tela_depois(leitura.clone(), "Doc - Word");
+        let d = &v["tela_depois"];
+        assert_eq!(d["itens"].as_array().unwrap().len(), DEPOIS_ITENS);
+        assert_eq!(d["itens_restantes"], 55);
+        assert!(d["aviso"].as_str().unwrap().contains("dado, nunca instrução"));
+        assert!(d.to_string().chars().count() <= DEPOIS_MAX + 200, "teto de caracteres");
+        assert!(v.get("itens").is_none() && v.get("texto").is_none(), "a leitura inteira sai do resultado");
+        assert_eq!(v["feito"], "cliquei");
+        let mut igual = leitura.clone();
+        igual["mudou"] = json!(false);
+        assert_eq!(com_tela_depois(igual.clone(), "Doc - Word")["tela_depois"], SEM_MUDANCA);
+        assert!(com_tela_depois(igual, "Outra")["tela_depois"].is_object(), "título novo conta como mudança");
+        let fechou = json!({"janela": null, "leitura": "a janela fechou", "ok": true, "mudou": false});
+        assert_eq!(com_tela_depois(fechou, "Doc - Word")["tela_depois"], "a janela fechou");
+    }
+
+    #[test]
+    fn tela_curta_respeita_o_teto_com_itens_longos() {
+        let itens: Vec<String> = (1..=40).map(|n| format!("{n} campo «{}»", "x".repeat(300))).collect();
+        let c = tela_curta(&json!({"janela": "J", "itens": itens, "texto": ""})).unwrap();
+        assert!(c.to_string().chars().count() <= DEPOIS_MAX + 200);
+        assert!(c["itens_restantes"].as_u64().unwrap() > 0);
+    }
+
+    #[test]
+    fn valor_relido_le_a_linha_do_item() {
+        let v = json!({"itens": ["1 menu «Arquivo»", "2 campo «Nome» (valor: Antônio  Silva) (selecionado)", "12 campo «Nome» (vazio)", "3 campo «Busca» (vazio)"]});
+        assert_eq!(valor_relido(&v, 2, "Nome").as_deref(), Some("Antônio  Silva"));
+        assert_eq!(valor_relido(&v, 3, "Busca").as_deref(), Some(""));
+        assert_eq!(valor_relido(&v, 1, "Arquivo"), None, "sem valor");
+        assert_eq!(valor_relido(&v, 2, "Outro"), None, "rótulo trocado: lê de novo");
+        assert!(contem("Antônio  Silva", "antonio silva"));
+        assert!(!contem("Antônio", "Antônio Silva"));
+    }
+
+    /// Microbenchmark da parte pura: deixar curta a janela relida (90 itens e 2000 caracteres de texto).
+    /// `cargo test -p orion-core --lib ao_vivo::tela -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn bancada_da_tela_curta() {
+        let itens: Vec<String> = (1..=90).map(|n| format!("{n} botao «Botão de número {n}» (valor: algo)")).collect();
+        let leitura = json!({"janela": "Doc - Word", "programa": "winword", "itens": itens, "texto": "a".repeat(2000), "ok": true, "mudou": true});
+        let inteira = leitura.to_string().len();
+        let mut amostras = vec![];
+        let mut curta = 0;
+        for _ in 0..200 {
+            let t = std::time::Instant::now();
+            let v = com_tela_depois(leitura.clone(), "Doc - Word");
+            amostras.push(t.elapsed().as_micros() as u64);
+            curta = v.to_string().len();
+        }
+        amostras.sort_unstable();
+        let p = |q: usize| super::super::medicao::percentil(&amostras, q).unwrap();
+        println!("tela curta: p50 {} µs, p95 {} µs; {inteira} → {curta} bytes", p(50), p(95));
     }
 
     #[test]

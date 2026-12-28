@@ -54,6 +54,11 @@ const MARCA_ANTES_MS: u64 = 40;
 const MARCA_DURA: Duration = Duration::from_millis(2500);
 const MARCA_ENSINO_DURA: Duration = Duration::from_secs(8);
 const PASSOS_GUARDADOS: usize = 30;
+/// A leitura da janela feita enquanto você ainda fala vale para o pedido por este tempo, se a janela é a
+/// mesma e o Orion não agiu no meio (F28: o pedido ao agente não espera a leitura).
+const PREVIA_VALE: Duration = Duration::from_secs(2);
+/// Intervalo mínimo entre duas leituras antecipadas (o trecho parcial chega a cada 700 ms).
+const PREVIA_INTERVALO: Duration = Duration::from_millis(600);
 
 /// O que a sessão recebe ao abrir (das Configurações, lidas na hora).
 #[derive(Debug, Clone)]
@@ -190,15 +195,31 @@ pub struct Sessao {
     mouse: Mutex<freio::MouseVigia>,
     #[cfg(windows)]
     esc: Mutex<freio::EscDuplo>,
+    /// Leitura antecipada da janela em uso (uma só, até ~15 KB), feita enquanto você fala.
+    previa: Mutex<Option<Previa>>,
+    lendo_previa: AtomicBool,
+    /// Conta as ações feitas: uma leitura antecipada de antes de uma ação não vale.
+    acoes_feitas: AtomicU64,
+}
+
+/// Leitura antecipada: quando, de qual janela e depois de quantas ações.
+struct Previa {
+    quando: Instant,
+    hwnd: isize,
+    titulo: String,
+    acoes: u64,
+    leitura: Value,
 }
 
 /// Uma sessão por processo.
 pub struct AoVivo {
     atual: Mutex<Option<Arc<Sessao>>>,
     ultimo_fim: Mutex<Option<String>>,
+    /// A bancada de tempos da última sessão (só números), para a rota depois de ela fechar.
+    ultima_bancada: Mutex<Option<Value>>,
 }
 
-static GLOBAL: LazyLock<AoVivo> = LazyLock::new(|| AoVivo { atual: Mutex::new(None), ultimo_fim: Mutex::new(None) });
+static GLOBAL: LazyLock<AoVivo> = LazyLock::new(|| AoVivo { atual: Mutex::new(None), ultimo_fim: Mutex::new(None), ultima_bancada: Mutex::new(None) });
 
 pub fn global() -> &'static AoVivo {
     &GLOBAL
@@ -237,9 +258,18 @@ impl AoVivo {
             Some(s) if !s.encerrada() => {
                 s.encerrar(motivo);
                 *self.ultimo_fim.lock() = Some(motivo.to_string());
+                *self.ultima_bancada.lock() = Some(s.bancada());
                 true
             }
             _ => false,
+        }
+    }
+
+    /// Bancada de tempos (p50 e p95 por etapa e caminho) da sessão aberta ou da última.
+    pub fn bancada(&self) -> Value {
+        match self.atual() {
+            Some(s) => json!({"ativa": true, "bancada": s.bancada(), "gravando": medicao::registro_ligado()}),
+            None => json!({"ativa": false, "bancada": *self.ultima_bancada.lock(), "gravando": medicao::registro_ligado()}),
         }
     }
 
@@ -298,6 +328,9 @@ impl Sessao {
             mouse: Mutex::new(freio::MouseVigia::default()),
             #[cfg(windows)]
             esc: Mutex::new(freio::EscDuplo::default()),
+            previa: Mutex::new(None),
+            lendo_previa: AtomicBool::new(false),
+            acoes_feitas: AtomicU64::new(0),
         }
     }
 
@@ -590,6 +623,7 @@ impl Sessao {
                     e.ouvido = t.clone();
                     e.ouvido_parcial = true;
                 }
+                self.antecipar_leitura();
                 if self.cfg.parcial {
                     if let Some(c) = regras::entender_parcial(&t) {
                         if self.estado.lock().ja_feito.as_ref() != Some(&c) {
@@ -643,6 +677,7 @@ impl Sessao {
             }
         };
         self.estado.lock().medicoes.guardar(&crono);
+        gravar_tempos(crono.json());
         if !resposta.is_empty() {
             self.responder(&resposta).await;
         }
@@ -711,9 +746,15 @@ impl Sessao {
     /// rodada de leitura (F28.13: menos latência). Vazio se não der para ler a tempo.
     async fn contexto_da_tela(&self) -> String {
         let excl = self.alcance();
+        // a leitura feita enquanto você falava vale se a janela é a mesma e o Orion não agiu desde então
+        let acoes = self.acoes_feitas.load(Ordering::SeqCst);
+        let previa = self.previa.lock().take().filter(|p| p.quando.elapsed() <= PREVIA_VALE && p.acoes == acoes);
         let leitura = tokio::time::timeout(Duration::from_millis(700), bloquear(move || {
             let j = tela::janela(None, &excl)?;
-            tela::ler(&j, "", &excl)
+            match previa {
+                Some(p) if p.hwnd == j.hwnd && p.titulo == j.titulo => Ok(p.leitura),
+                _ => tela::ler(&j, "", &excl),
+            }
         }))
         .await;
         let Ok(Ok(v)) = leitura else { return String::new() };
@@ -726,6 +767,43 @@ impl Sessao {
             itens.join("\n"),
             texto
         )
+    }
+
+    /// Lê a janela em uso enquanto você ainda fala (no trecho parcial), para o pedido ao agente não esperar a
+    /// leitura depois da transcrição. Só com agente, com o Orion parado, uma leitura por vez e no máximo a
+    /// cada [`PREVIA_INTERVALO`].
+    fn antecipar_leitura(self: &Arc<Self>) {
+        if self.cfg.agente.is_none() || self.freio.pausado() || !matches!(self.estado.lock().fase, Fase::Ouvindo | Fase::Falando) {
+            return;
+        }
+        if self.previa.lock().as_ref().is_some_and(|p| p.quando.elapsed() < PREVIA_INTERVALO) || self.lendo_previa.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let (s, excl, acoes) = (self.clone(), self.alcance(), self.acoes_feitas.load(Ordering::SeqCst));
+        tokio::spawn(async move {
+            let r = bloquear(move || {
+                let j = tela::janela(None, &excl)?;
+                tela::ler(&j, "", &excl).map(|v| (j, v))
+            })
+            .await;
+            if let Ok((j, leitura)) = r {
+                if !s.encerrada() {
+                    *s.previa.lock() = Some(Previa { quando: Instant::now(), hwnd: j.hwnd, titulo: j.titulo, acoes, leitura });
+                }
+            }
+            s.lendo_previa.store(false, Ordering::SeqCst);
+        });
+    }
+
+    /// Tempos de um pedido dentro do agente com os modelos do Orion (só números).
+    pub(crate) fn guardar_tempos_modelo(&self, t: &medicao::TemposModelo) {
+        self.estado.lock().medicoes.guardar_modelo(t);
+        gravar_tempos(t.json());
+    }
+
+    /// Bancada de tempos desta sessão.
+    pub fn bancada(&self) -> Value {
+        self.estado.lock().medicoes.bancada()
     }
 
     pub(crate) fn passo_do_agente(&self, v: &Value) {
@@ -981,10 +1059,13 @@ impl Sessao {
             c.marcar(4);
         }
         self.voltar_a_ouvir();
-        r?;
+        let mudou = r?;
         self.registrar(&j.programa, "tecla", "teclado");
+        // a tela depois da tecla vai junto, curta, só se mudou (sem leitura quando nada mudou)
         let excl = self.alcance();
-        Ok(bloquear(move || tela::ler(&j, "", &excl)).await.unwrap_or_else(|e| json!({"leitura": e})))
+        let mut v = bloquear(move || Ok(tela::depois_da_tecla(&j, mudou, &excl))).await.unwrap_or_else(|e| json!({"ok": true, "leitura": e}));
+        self.filtrar_tela_depois(&mut v);
+        Ok(v)
     }
 
     pub(crate) async fn janela_op(&self, nome: Option<String>, op: &'static str, crono: Option<&mut Cronometro>) -> Result<Value, String> {
@@ -1150,6 +1231,7 @@ impl Sessao {
     /// Registro da sessão: programa, ação, tipo do item e horário. Nada do que foi digitado nem o nome do
     /// item (pode ser o assunto de um e-mail).
     fn registrar(&self, programa: &str, acao: &str, tipo: &str) {
+        self.acoes_feitas.fetch_add(1, Ordering::SeqCst);
         let mut e = self.estado.lock();
         e.passos.push_back(json!({"hora": hora(), "origem": "orion", "programa": programa, "acao": acao, "tipo": tipo}));
         while e.passos.len() > PASSOS_GUARDADOS {
@@ -1264,12 +1346,43 @@ impl Sessao {
         Ok(json!({"ok": true, "desenhado": tipo, "some_em_s": dura.as_secs()}))
     }
 
-    pub(crate) async fn abrir_programa_do_agente(&self, nome: &str) -> Result<String, String> {
-        self.abrir_programa(nome, None).await
+    /// Abre o programa e espera a janela nova (até [`tela::ESPERA_JANELA_NOVA`]) para devolver a tela dela: o
+    /// agente não gasta uma rodada com `tela_janelas` e `tela_ler`.
+    pub(crate) async fn abrir_programa_do_agente(&self, nome: &str) -> Result<Value, String> {
+        let excl = self.alcance();
+        let antes = bloquear(move || Ok(tela::janelas_abertas(&excl))).await.unwrap_or_default();
+        self.abrir_programa(nome, None).await?;
+        let excl = self.alcance();
+        let nova = bloquear(move || Ok(tela::esperar_janela_nova(&antes, &excl, tela::ESPERA_JANELA_NOVA).map(|j| (j.titulo.clone(), tela::ler_depois(&j, &excl))))).await.ok().flatten();
+        let mut v = match nova {
+            Some((titulo, tela)) => json!({"ok": true, "janela_nova": titulo, "tela_depois": tela}),
+            None => json!({"ok": true, "dica": "a janela ainda não apareceu: espere um instante e use tela_janelas"}),
+        };
+        self.filtrar_tela_depois(&mut v);
+        Ok(v)
     }
 
-    pub(crate) async fn trocar_janela_do_agente(&self, nome: &str) -> Result<String, String> {
-        self.trocar_janela(nome).await
+    /// Traz a janela para a frente e devolve a tela dela, curta.
+    pub(crate) async fn trocar_janela_do_agente(&self, nome: &str) -> Result<Value, String> {
+        self.trocar_janela(nome).await?;
+        let excl = self.alcance();
+        let tela = bloquear(move || tela::janela(None, &excl).map(|j| tela::ler_depois(&j, &excl))).await.unwrap_or_else(|e| json!({"leitura": e}));
+        let mut v = json!({"ok": true, "tela_depois": tela});
+        self.filtrar_tela_depois(&mut v);
+        Ok(v)
+    }
+
+    /// Com os cartões ligados, a tela de um programa fora da lista não vai ao agente junto do resultado (ler
+    /// esse programa pede o cartão, por `tela_ler`).
+    pub(crate) fn filtrar_tela_depois(&self, v: &mut Value) {
+        if !self.cfg.cartoes {
+            return;
+        }
+        let Some(alvo) = v.get_mut("tela_depois") else { return };
+        let Some(p) = alvo["programa"].as_str().map(str::to_string) else { return };
+        if !self.estado.lock().permissao.programa_liberado(&p) {
+            *alvo = json!(format!("{p} está fora da lista do modo ao vivo: use tela_ler (pede o cartão)"));
+        }
     }
 
     /// O agente nomeia o item como `tela_ler` mostrou; vale o nome (o número só desempata na leitura).
@@ -1321,7 +1434,10 @@ impl Sessao {
                 self.trocar_marca(marca, "feito", "Feito");
                 self.registrar(&j.programa, "clicar_posicao", "posicao");
                 let excl = self.alcance();
-                Ok(bloquear(move || tela::ler(&j, "", &excl)).await.unwrap_or_else(|e| json!({"leitura": e})))
+                let tela = bloquear(move || Ok(tela::ler_depois(&j, &excl))).await.unwrap_or_else(|e| json!({"leitura": e}));
+                let mut v = json!({"ok": true, "tela_depois": tela});
+                self.filtrar_tela_depois(&mut v);
+                Ok(v)
             }
             Err(e) => {
                 self.tirar_marca(marca);
@@ -1445,6 +1561,15 @@ pub struct Desenho {
     pub pontos: Vec<[i32; 2]>,
     pub texto: String,
     pub segundos: u64,
+}
+
+/// Grava a medição no arquivo de tempos, se a gravação está ligada (fora do runtime: é disco).
+fn gravar_tempos(v: Value) {
+    if medicao::registro_ligado() {
+        if let Ok(rt) = tokio::runtime::Handle::try_current() {
+            rt.spawn_blocking(move || medicao::gravar(&v));
+        }
+    }
 }
 
 /// Roda o trabalho bloqueante (UI Automation, COM) fora do runtime.

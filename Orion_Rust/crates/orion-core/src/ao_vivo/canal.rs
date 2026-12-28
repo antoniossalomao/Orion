@@ -61,7 +61,7 @@ pub fn ferramentas() -> Vec<Value> {
         ),
         ferramenta(
             "tela_agir",
-            "Age num item pelo nome, como apareceu entre « » em tela_ler: clicar, abrir (duplo clique), digitar {texto} (troca o conteúdo do campo; acrescentar=true põe no fim) ou selecionar {texto} numa lista. O Orion confere o item na árvore de acessibilidade antes, mostra onde vai agir, relê a janela e confere o resultado (\"conferido\"; se não bateu, já tentou de novo uma vez). Devolve a janela relida.",
+            "Age num item pelo nome, como apareceu entre « » em tela_ler: clicar, abrir (duplo clique), digitar {texto} (troca o conteúdo do campo; acrescentar=true põe no fim) ou selecionar {texto} numa lista. O Orion confere o item na árvore de acessibilidade antes, mostra onde vai agir, relê a janela e confere o resultado (\"conferido\"; se não bateu, já tentou de novo uma vez). Quando a janela muda, devolve a tela depois da ação, curta (\"tela_depois\": até 40 itens e um pedaço do texto).",
             json!({
                 "janela": janela,
                 "acao": {"type": "string", "enum": ["clicar", "abrir", "digitar", "selecionar"]},
@@ -74,7 +74,7 @@ pub fn ferramentas() -> Vec<Value> {
         ),
         ferramenta(
             "tela_sequencia",
-            "Vários passos seguidos, numa chamada só (mais rápido): cada passo é {acao: clicar|abrir|digitar|selecionar, item, texto?, acrescentar?} ou {acao: tecla, teclas: \"ctrl+s\"} ou {acao: janela, op: minimizar|maximizar|restaurar|fechar}, com janela opcional. Para no primeiro que falhar e diz qual. Até 12 passos.",
+            "Vários passos seguidos, numa chamada só (mais rápido): cada passo é {acao: clicar|abrir|digitar|selecionar, item, texto?, acrescentar?} ou {acao: tecla, teclas: \"ctrl+s\"} ou {acao: janela, op: minimizar|maximizar|restaurar|fechar}, com janela opcional. Para no primeiro que falhar e diz qual. Até 12 passos. Devolve a tela depois do último passo que mudou algo (\"janela_depois\").",
             json!({
                 "janela": janela,
                 "passos": {"type": "array", "maxItems": 12, "items": {"type": "object", "properties": {
@@ -86,10 +86,10 @@ pub fn ferramentas() -> Vec<Value> {
             &["passos"],
             false,
         ),
-        ferramenta("tela_tecla", "Aperta uma combinação de teclas na janela (ex.: \"ctrl+s\", \"enter\", \"alt+f4\", \"ctrl+shift+tab\", \"pagedown\").", json!({"janela": janela, "teclas": {"type": "string"}}), &["teclas"], false),
+        ferramenta("tela_tecla", "Aperta uma combinação de teclas na janela (ex.: \"ctrl+s\", \"enter\", \"alt+f4\", \"ctrl+shift+tab\", \"pagedown\"). Se a tela mudou, devolve a tela depois (\"tela_depois\").", json!({"janela": janela, "teclas": {"type": "string"}}), &["teclas"], false),
         ferramenta("tela_janela", "Minimiza, maximiza, restaura ou fecha uma janela.", json!({"janela": janela, "op": {"type": "string", "enum": ["minimizar", "maximizar", "restaurar", "fechar"]}}), &["op"], false),
-        ferramenta("tela_trocar_janela", "Traz uma janela para a frente.", json!({"janela": janela}), &["janela"], false),
-        ferramenta("tela_abrir_programa", "Abre um programa pelo nome (ex.: bloco de notas, excel, calculadora).", json!({"nome": {"type": "string"}}), &["nome"], false),
+        ferramenta("tela_trocar_janela", "Traz uma janela para a frente e devolve a tela dela (\"tela_depois\").", json!({"janela": janela}), &["janela"], false),
+        ferramenta("tela_abrir_programa", "Abre um programa pelo nome (ex.: bloco de notas, excel, calculadora). Espera a janela nova aparecer (até 2,5 s) e devolve a tela dela (\"tela_depois\").", json!({"nome": {"type": "string"}}), &["nome"], false),
         ferramenta(
             "tela_apontar",
             "Mostra ao Antônio onde fica um item, com um círculo e uma legenda, sem clicar (modo \"me ensina\").",
@@ -215,29 +215,36 @@ pub async fn executar_ferramenta(s: &Sessao, nome: &str, a: Value) -> Result<Val
                 }
                 let geral = opcional(&a, "janela");
                 let mut feitos = vec![];
-                let mut ultimo = Value::Null;
+                // a tela depois do último passo que mudou algo é a tela de agora (os seguintes não mudaram)
+                let mut tela = json!(super::tela::SEM_MUDANCA);
                 for (n, p) in passos.iter().enumerate() {
                     if n > 0 {
                         s.passo_de_ferramenta()?;
                     }
                     let j = opcional(p, "janela").or_else(|| geral.clone());
                     match passo(s, j, p).await {
-                        Ok(v) => {
-                            feitos.push(json!({"passo": n + 1, "acao": texto(p, "acao"), "feito": v.get("feito").cloned().unwrap_or(json!(true)), "conferido": v.get("conferido").cloned().unwrap_or(json!(true))}));
-                            ultimo = v;
+                        Ok(mut v) => {
+                            let mut f = json!({"passo": n + 1, "acao": texto(p, "acao"), "feito": v.get("feito").cloned().unwrap_or(json!(true)), "conferido": v.get("conferido").cloned().unwrap_or(json!(true))});
+                            if let Some(m) = v.get("aviso_conferencia") {
+                                f["aviso_conferencia"] = m.clone();
+                            }
+                            feitos.push(f);
+                            if let Some(t) = v.get_mut("tela_depois").filter(|t| !t.is_string() || tela.is_string()) {
+                                tela = t.take();
+                            }
                         }
-                        Err(e) => return Ok(json!({"ok": false, "feitos": feitos, "parou_no_passo": n + 1, "erro": e, "janela_depois": ultimo})),
+                        Err(e) => return Ok(json!({"ok": false, "feitos": feitos, "parou_no_passo": n + 1, "erro": e, "janela_depois": tela})),
                     }
                 }
-                Ok(json!({"ok": true, "feitos": feitos, "janela_depois": ultimo}))
+                Ok(json!({"ok": true, "feitos": feitos, "janela_depois": tela}))
             }
             "tela_tecla" => {
                 let (combo, nome) = super::regras::combo_de(&texto(&a, "teclas")).ok_or("teclas: use nomes como ctrl+s, enter, tab, alt+f4")?;
                 s.tecla(opcional(&a, "janela"), &combo, &nome, None).await
             }
             "tela_janela" => s.janela_op(opcional(&a, "janela"), op_de(&texto(&a, "op"))?, None).await,
-            "tela_trocar_janela" => s.trocar_janela_do_agente(&texto(&a, "janela")).await.map(|_| json!({"ok": true})),
-            "tela_abrir_programa" => s.abrir_programa_do_agente(&texto(&a, "nome")).await.map(|_| json!({"ok": true, "dica": "espere um instante e use tela_janelas para achar a janela nova"})),
+            "tela_trocar_janela" => s.trocar_janela_do_agente(&texto(&a, "janela")).await,
+            "tela_abrir_programa" => s.abrir_programa_do_agente(&texto(&a, "nome")).await,
             "tela_apontar" => {
                 let legenda = opcional(&a, "legenda");
                 s.apontar(opcional(&a, "janela"), &texto(&a, "item"), legenda.as_deref()).await.map(|x| json!({"ok": true, "apontado": x.json()}))
