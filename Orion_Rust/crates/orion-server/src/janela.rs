@@ -633,6 +633,7 @@ impl Janela {
         }
         if let Ok(o) = self.api.get("/config/provedores/ordem").await {
             v.insert("modelos.ordem".into(), crate::janela_uso::linhas_ordem(&o, cota.as_ref().unwrap_or(&Value::Null)));
+            v.insert("modelos.ordem.tipos".into(), crate::janela_uso::linhas_ordem_tipos(&o));
         }
         if let Ok(m) = self.api.get("/modelos-locais").await {
             v.insert("modelos.locais".into(), crate::janela_uso::linhas_locais(&m));

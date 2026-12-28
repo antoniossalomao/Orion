@@ -6101,6 +6101,8 @@ name = "orion-llama"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
+ "image",
  "llama-cpp-2",
  "orion-local",
  "serde_json",

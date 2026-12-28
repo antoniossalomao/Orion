@@ -17,4 +17,7 @@ serde_json.workspace = true
 sysinfo.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-llama-cpp-2 = { version = "=0.1.161", default-features = false }
+# mtmd: leitura de imagem pelo modelo de visão local (F03.27)
+llama-cpp-2 = { version = "=0.1.161", default-features = false, features = ["mtmd"] }
+base64.workspace = true
+image.workspace = true

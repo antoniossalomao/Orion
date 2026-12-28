@@ -335,10 +335,45 @@ pub fn gateway_from_settings(settings: &Settings) -> Option<ChatGateway> {
         // REGRAS.md: o modelo deste computador entra por último e nunca recebe ferramentas
         eps.push(local(settings, 180.0));
     }
+    if let Some(ep) = local_vision_endpoint(settings) {
+        eps.push(ep);
+    }
     if eps.is_empty() {
         return None;
     }
-    ChatGateway::new(eps).ok().map(|g| install_local_backend(g, settings))
+    ChatGateway::new(eps).ok().map(|g| {
+        configurar_ordem_e_visao(&g, settings);
+        install_local_backend(g, settings)
+    })
+}
+
+/// F03.27: o modelo de visão deste computador como endpoint da camada de visão, sem ferramentas.
+pub fn local_vision_endpoint(settings: &Settings) -> Option<Endpoint> {
+    let (modelo, _) = orion_core::config::visao_local(settings)?;
+    let mut ep = Endpoint::new("local-visao", orion_ai::gateway::URL_LOCAL_VISAO, &modelo.file_name()?.to_string_lossy());
+    ep.tier = orion_ai::gateway::CAMADA_LOCAL.into();
+    ep.tools = false;
+    ep.timeout_s = 180.0;
+    Some(ep)
+}
+
+/// O gerador do modelo de visão local, se os dois arquivos existem (F03.27).
+pub fn local_vision_generator(settings: &Settings) -> Option<orion_ai::gateway::LocalGenerator> {
+    let (modelo, projetor) = orion_core::config::visao_local(settings)?;
+    if !modelo.is_file() || !projetor.is_file() {
+        tracing::warn!("modelo de visão local ausente: confira o modelo e o projetor de imagem em Configurações › Modelos");
+        return None;
+    }
+    Some(crate::embedded::vision_generator(modelo, projetor, settings.local_model_gpu, settings.local_model_keep_min))
+}
+
+/// Ordem por tipo de pedido (F03.04), "imagens só neste computador" e o gerador de visão (F03.27).
+/// Vale também para a troca de configuração com o gateway já de pé.
+pub fn configurar_ordem_e_visao(g: &ChatGateway, settings: &Settings) {
+    g.definir_ordem_por_tipo(&settings.ordem_por_tipo);
+    let gerador = local_vision_generator(settings);
+    g.definir_visao_offline(settings.vision_offline && gerador.is_some());
+    *g.embedded_vision.lock() = gerador;
 }
 
 /// Auto-compact só com o modelo local, num gateway próprio: o texto da conversa nunca sai do
@@ -353,17 +388,29 @@ pub fn compactor_from_settings(settings: &Settings, memory: Arc<Store>) -> Optio
 
 /// O roteamento só liga se alguma camada tem modelo próprio.
 pub fn roteamento_ligado(settings: &Settings) -> bool {
-    !settings.gateway_model_fast.is_empty()
+    !settings.ordem_por_tipo.is_empty()
+        || orion_core::config::visao_local(settings).is_some()
+        || !settings.gateway_model_fast.is_empty()
         || !settings.gateway_model_heavy.is_empty()
         || !settings.vision_model.is_empty()
         || settings.provedores.iter().any(|p| !p.rapido.is_empty() || !p.pesado.is_empty() || !p.visao.is_empty())
 }
 
-/// Visão só com `ORION_VISION_TOOLS` e gateway configurado.
+/// Visão só com `ORION_VISION_TOOLS` e gateway configurado, ou com o modelo de visão deste computador
+/// (F03.27), que entra por último; com `ORION_VISION_OFFLINE`, só ele.
 pub fn vision_from_settings(settings: &Settings) -> Option<orion_ai::vision::Vision> {
     if !settings.vision_tools {
         return None;
     }
+    let nuvem = vision_cloud_endpoints(settings);
+    let local = local_vision_generator(settings).zip(tokio::runtime::Handle::try_current().ok()).map(|(gerador, runtime)| orion_ai::vision::VisaoLocal { gerador, runtime });
+    match local {
+        Some(local) => Some(orion_ai::vision::Vision::com_local(nuvem, local, settings.vision_offline)),
+        None => orion_ai::vision::Vision::new(nuvem).ok(),
+    }
+}
+
+fn vision_cloud_endpoints(settings: &Settings) -> Vec<Endpoint> {
     let mut eps = endpoints_dos_provedores(settings, Some(&["visao"]));
     let com_visao: Vec<String> = eps.iter().map(|e| e.provedor.clone()).collect();
     eps.extend(endpoints_dos_provedores(settings, Some(&[""])).into_iter().filter(|e| !com_visao.contains(&e.provedor)));
@@ -374,7 +421,7 @@ pub fn vision_from_settings(settings: &Settings) -> Option<orion_ai::vision::Vis
         ep.timeout_s = 90.0;
         eps.push(ep);
     }
-    orion_ai::vision::Vision::new(eps).ok()
+    eps
 }
 
 pub fn transcriber_from_settings(settings: &Settings) -> Option<orion_ai::transcribe::Transcriber> {
@@ -1770,6 +1817,9 @@ fn listen_from_settings(
 
 /// Persiste só a lista/modelos: as chaves continuam no cofre do SO
 /// (REGRAS.md: segredos nunca em log, audit ou processo filho).
+/// Onde fica a ordem por tipo de pedido escolhida em Configurações (F03.04).
+pub const ORDEM_POR_TIPO_META: &str = "providers:order_by_type";
+
 pub fn load_providers(settings: &mut Settings, memory: &Store) -> anyhow::Result<()> {
     if settings.providers_explicit { return Ok(()); }
     let mut providers = match memory.meta_get("providers:configuration") {
@@ -1793,6 +1843,10 @@ pub fn load_providers(settings: &mut Settings, memory: &Store) -> anyhow::Result
     // Ordem escolhida em Configurações (prioridade do fallback). Quem não está na lista segue a ordem do catálogo, depois.
     if let Some(ordem) = memory.meta_get("providers:order").and_then(|v| serde_json::from_str::<Vec<String>>(&v).ok()) {
         providers.sort_by_key(|p| ordem.iter().position(|id| *id == p.id).unwrap_or(usize::MAX));
+    }
+    // F03.04: a ordem por tipo de pedido escolhida em Configurações vale por cima da do `.env`.
+    if let Some(por_tipo) = memory.meta_get(ORDEM_POR_TIPO_META).and_then(|v| orion_core::config::ordem_por_tipo(&v).ok()) {
+        settings.ordem_por_tipo = por_tipo;
     }
     memory.meta_set("providers:configuration", Some(&serde_json::to_string(&providers)?))?;
     settings.provedores = providers;
