@@ -581,6 +581,8 @@ fn place_top(w: &DesktopContext, size: (f64, f64), gap: f64) {
     {
         use dioxus::desktop::tao::platform::windows::WindowExtWindows;
         orion_platform::style_overlay_window(w.hwnd(), false);
+        // F28: a bolinha fica fora da foto que o Orion tira da tela
+        orion_platform::exclude_from_capture(w.hwnd(), true);
     }
 }
 
@@ -949,6 +951,8 @@ fn MarksOverlay(launch: Launch) -> Element {
                                 {
                                     use dioxus::desktop::tao::platform::windows::WindowExtWindows;
                                     orion_platform::style_overlay_window(window.hwnd(), true);
+                                    // F28: marcas, desenhos e a legenda do meio ficam fora da foto da tela
+                                    orion_platform::exclude_from_capture(window.hwnd(), true);
                                 }
                             }
                         }

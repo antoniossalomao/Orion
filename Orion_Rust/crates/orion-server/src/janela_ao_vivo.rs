@@ -52,6 +52,10 @@ pub fn patch(key: &str, value: &Value) -> Result<Value, String> {
         }
         // F28 laço do agente
         "live.benchlog" => json!({"live_mode_bench_log": on}),
+        // F28 tela
+        "live.framecache" => json!({"live_mode_frame_cache": on}),
+        "live.watch" => json!({"live_mode_watch": on}),
+        "live.autoresume" => json!({"live_mode_auto_resume": on}),
         "live.min" => json!({"live_mode_minutes": MINUTOS.get(pick).copied().unwrap_or(20)}),
         "live.agent" => json!({"live_mode_agent": AGENTES.get(pick).copied().unwrap_or("auto")}),
         "live.model" => {
@@ -83,6 +87,10 @@ pub fn valores(saved: &Value, v: &mut serde_json::Map<String, Value>) {
     v.insert("live.agentfull".into(), b("live_mode_agent_full", true));
     // F28 laço do agente
     v.insert("live.benchlog".into(), b("live_mode_bench_log", false));
+    // F28 tela
+    v.insert("live.framecache".into(), b("live_mode_frame_cache", true));
+    v.insert("live.watch".into(), b("live_mode_watch", false));
+    v.insert("live.autoresume".into(), b("live_mode_auto_resume", false));
     let min = saved["live_mode_minutes"].as_u64().unwrap_or(20) as u32;
     v.insert("live.min".into(), json!(MINUTOS.iter().position(|m| *m == min).unwrap_or(1)));
     let agente = saved["live_mode_agent"].as_str().unwrap_or("auto");
@@ -156,6 +164,9 @@ mod tests {
         valores(&json!({"live_mode_minutes": 30, "live_mode_agent": "codex"}), &mut v);
         assert_eq!((v["live.min"].clone(), v["live.agent"].clone(), v["live.on"].clone()), (json!(2), json!(3), json!(false)));
         assert_eq!((v["live.stt"].clone(), v["live.tts"].clone()), (json!(0), json!(0)), "Whisper e Piper quando configurado");
+        // F28 tela: o cache vem ligado, o vigia e a volta sozinha desligados
+        assert_eq!((v["live.framecache"].clone(), v["live.watch"].clone(), v["live.autoresume"].clone()), (json!(true), json!(false), json!(false)));
+        assert_eq!(patch("live.autoresume", &json!(true)).unwrap(), json!({"live_mode_auto_resume": true}));
     }
 
     #[test]

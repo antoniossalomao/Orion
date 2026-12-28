@@ -359,6 +359,14 @@ const PAIRS: &[(&str, &str)] = &[
     // F28 laço do agente
     ("Gravar os tempos", "Record the timings"),
     ("Guarda os tempos de cada pedido em ao-vivo/tempos.jsonl, na pasta de dados: só números, nada do que foi dito", "Keeps the timings of each request in ao-vivo/tempos.jsonl, in the data folder: numbers only, nothing that was said"),
+    // F28 tela
+    ("Tela", "Screen"),
+    ("Reler só quando a tela muda", "Reread only when the screen changes"),
+    ("Compara uma miniatura da janela, na memória, e reaproveita a última leitura por até 4 segundos; responde mais rápido", "Compares a small thumbnail of the window, in memory, and reuses the last reading for up to 4 seconds; answers faster"),
+    ("Vigiar a janela em uso", "Watch the window in use"),
+    ("Avisa na legenda quando aparece uma janela ou diálogo novo e deixa a leitura pronta. Não age sozinho", "Says in the caption when a new window or dialog appears and keeps the reading ready. Never acts on its own"),
+    ("Voltar sozinho", "Resume on its own"),
+    ("Depois de pausar porque você mexeu no mouse ou no teclado, continua 1,5 s depois que você larga. Esc duas vezes e \"para\" nunca voltam", "After pausing because you used the mouse or keyboard, carries on 1.5 s after you let go. Esc twice and \"stop\" never resume"),
     ("notepad, excel, chrome", "notepad, excel, chrome"),
     ("Sessão fechada.", "Session closed."),
     ("Voz da sessão", "Session voice"),

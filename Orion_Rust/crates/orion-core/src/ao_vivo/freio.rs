@@ -152,6 +152,84 @@ impl MouseVigia {
     }
 }
 
+/// Quanto tempo sem a sua mão no mouse e no teclado até o Orion voltar sozinho (opção desligada por padrão;
+/// ideia do `RESUME_AFTER` do opensky, MIT).
+pub const RETOMAR_APOS: Duration = Duration::from_millis(1500);
+/// Voltas sozinhas por tarefa: passou disso, fica pausado até você dizer "continua".
+pub const RETOMADAS_MAX: u32 = 3;
+
+/// Só a pausa pela sua mão volta sozinha; Esc duas vezes, "para", o botão Pausar, o pânico, o prazo e a tela
+/// bloqueada nunca.
+pub fn retomavel(m: Motivo) -> bool {
+    matches!(m, Motivo::Mouse | Motivo::Teclado)
+}
+
+/// O que fazer agora com a pausa pela sua mão.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Volta {
+    Nada,
+    /// Soltar o freio e, se havia tarefa, continuar a mesma.
+    Retomar { tarefa: Option<String> },
+    /// Já voltou [`RETOMADAS_MAX`] vezes nesta tarefa: fica pausado e avisa.
+    Esgotou,
+}
+
+/// Volta sozinha depois que você larga o mouse e o teclado (F28: opção das Configurações, desligada por padrão).
+#[derive(Debug, Default)]
+pub struct Retomada {
+    ultima_entrada: Option<Instant>,
+    /// A pausa pela mão espera a volta.
+    pendente: bool,
+    tarefa: Option<String>,
+    vezes: u32,
+}
+
+impl Retomada {
+    /// Entrada sua (mouse ou teclado), mesmo com o freio puxado: adia a volta.
+    pub fn entrada(&mut self, agora: Instant) {
+        self.ultima_entrada = Some(agora);
+    }
+
+    /// O freio puxou pela sua mão, com esta tarefa rodando (ou nenhuma).
+    pub fn pausou_pela_mao(&mut self, tarefa: Option<String>, agora: Instant) {
+        self.ultima_entrada = Some(agora);
+        if tarefa.is_none() || tarefa != self.tarefa {
+            self.vezes = 0;
+        }
+        self.tarefa = tarefa;
+        self.pendente = true;
+    }
+
+    /// Qualquer outro freio (Esc duas vezes, "para", Pausar, pânico, prazo) ou "cancela": nada volta sozinho.
+    pub fn esquecer(&mut self) {
+        self.pendente = false;
+        self.tarefa = None;
+    }
+
+    /// Chamado a cada volta do vigia da sessão.
+    pub fn decidir(&mut self, ligado: bool, pausado: bool, motivo: Option<Motivo>, agora: Instant) -> Volta {
+        if !self.pendente {
+            return Volta::Nada;
+        }
+        // você disse "continua" antes, ou a pausa mudou de motivo: não é mais esta volta
+        if !ligado || !pausado || !motivo.is_some_and(retomavel) {
+            self.pendente = false;
+            return Volta::Nada;
+        }
+        if self.ultima_entrada.is_some_and(|t| agora.saturating_duration_since(t) < RETOMAR_APOS) {
+            return Volta::Nada;
+        }
+        self.pendente = false;
+        if self.tarefa.is_some() {
+            if self.vezes >= RETOMADAS_MAX {
+                return Volta::Esgotou;
+            }
+            self.vezes += 1;
+        }
+        Volta::Retomar { tarefa: self.tarefa.clone() }
+    }
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
@@ -183,6 +261,51 @@ mod testes {
         assert!(e.esc(t + Duration::from_millis(300)));
         assert!(!e.esc(t + Duration::from_millis(400)), "o par se desfaz depois de valer");
         assert!(!e.esc(t + Duration::from_millis(2000)));
+    }
+
+    #[test]
+    fn volta_sozinho_so_depois_de_largar_e_so_pela_mao() {
+        let t = Instant::now();
+        let ms = |n: u64| t + Duration::from_millis(n);
+        let mut r = Retomada::default();
+        assert_eq!(r.decidir(true, true, Some(Motivo::Mouse), ms(5000)), Volta::Nada, "sem pausa pela mão, nada");
+        r.pausou_pela_mao(Some("arruma a planilha".into()), t);
+        assert_eq!(r.decidir(true, true, Some(Motivo::Mouse), ms(1000)), Volta::Nada, "ainda mexendo");
+        r.entrada(ms(1200));
+        assert_eq!(r.decidir(true, true, Some(Motivo::Mouse), ms(2000)), Volta::Nada, "a entrada nova adia");
+        assert_eq!(r.decidir(true, true, Some(Motivo::Mouse), ms(2700)), Volta::Retomar { tarefa: Some("arruma a planilha".into()) });
+        assert_eq!(r.decidir(true, true, Some(Motivo::Mouse), ms(9000)), Volta::Nada, "volta uma vez por pausa");
+        // desligada, nunca
+        r.pausou_pela_mao(None, ms(10_000));
+        assert_eq!(r.decidir(false, true, Some(Motivo::Teclado), ms(20_000)), Volta::Nada);
+        // Esc duas vezes depois do mouse: o motivo guardado ainda é o mouse, mas a volta foi esquecida
+        r.pausou_pela_mao(None, ms(30_000));
+        r.esquecer();
+        assert_eq!(r.decidir(true, true, Some(Motivo::Mouse), ms(40_000)), Volta::Nada);
+        // nunca para voz, pânico, prazo
+        for m in [Motivo::Voz, Motivo::Panico, Motivo::Prazo, Motivo::EscDuasVezes, Motivo::Botao, Motivo::TelaBloqueada] {
+            r.pausou_pela_mao(None, ms(50_000));
+            assert_eq!(r.decidir(true, true, Some(m), ms(60_000)), Volta::Nada, "{m:?}");
+        }
+        // "continua" antes da volta: nada a fazer
+        r.pausou_pela_mao(None, ms(70_000));
+        assert_eq!(r.decidir(true, false, None, ms(80_000)), Volta::Nada);
+    }
+
+    #[test]
+    fn mesma_tarefa_volta_no_maximo_tres_vezes() {
+        let t = Instant::now();
+        let mut r = Retomada::default();
+        for n in 0..RETOMADAS_MAX {
+            let base = t + Duration::from_secs(u64::from(n) * 10);
+            r.pausou_pela_mao(Some("x".into()), base);
+            assert!(matches!(r.decidir(true, true, Some(Motivo::Mouse), base + Duration::from_secs(2)), Volta::Retomar { .. }));
+        }
+        r.pausou_pela_mao(Some("x".into()), t + Duration::from_secs(100));
+        assert_eq!(r.decidir(true, true, Some(Motivo::Mouse), t + Duration::from_secs(102)), Volta::Esgotou);
+        // tarefa nova zera a conta
+        r.pausou_pela_mao(Some("y".into()), t + Duration::from_secs(200));
+        assert!(matches!(r.decidir(true, true, Some(Motivo::Mouse), t + Duration::from_secs(202)), Volta::Retomar { .. }));
     }
 
     #[test]

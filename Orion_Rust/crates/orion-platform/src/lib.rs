@@ -21,7 +21,7 @@ pub use tray_art::CameraLight;
 #[cfg(windows)]
 mod janela;
 #[cfg(windows)]
-pub use janela::{allow_foreground, main_window, set_backdrop, set_main_window, set_mica, style_main_window, style_island_window, style_overlay_window, overlay_keyboard, desktop_focused, window_focused, Estilo};
+pub use janela::{allow_foreground, exclude_from_capture, main_window, set_backdrop, set_main_window, set_mica, style_main_window, style_island_window, style_overlay_window, overlay_keyboard, desktop_focused, window_focused, Estilo};
 #[cfg(windows)]
 pub mod som;
 #[cfg(windows)]

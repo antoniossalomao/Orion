@@ -177,6 +177,24 @@ impl Uia {
     }
 }
 
+/// O elemento sob um ponto da tela (pixels físicos), com nome, tipo e retângulo (F28: clique por posição
+/// conferido pelo nome). Uma ida só ao programa, sem ler a árvore inteira. `None` sem UI Automation no ponto.
+pub fn item_no_ponto(x: i32, y: i32) -> Option<Item> {
+    use windows::Win32::Foundation::POINT;
+    let uia = Uia::novo().ok()?;
+    // SAFETY: interfaces COM criadas aqui e usadas na mesma thread.
+    unsafe {
+        let cache = uia.0.CreateCacheRequest().ok()?;
+        for p in [UIA_ControlTypePropertyId, UIA_NamePropertyId, UIA_HelpTextPropertyId, UIA_AutomationIdPropertyId, UIA_IsEnabledPropertyId, UIA_IsPasswordPropertyId, UIA_IsOffscreenPropertyId, UIA_BoundingRectanglePropertyId] {
+            cache.AddProperty(p).ok()?;
+        }
+        let e = uia.0.ElementFromPointBuildCache(POINT { x, y }, &cache).ok()?;
+        let tipo = e.CachedControlType().map(|t| t.0).unwrap_or(0);
+        let nome = e.CachedName().map(|s| s.to_string()).unwrap_or_default();
+        Some(item(&e, tipo_do_controle(tipo).unwrap_or("texto"), nome))
+    }
+}
+
 /// Propriedade em cache; `None` quando o controle não a tem.
 fn prop(e: &IUIAutomationElement, id: UIA_PROPERTY_ID) -> Option<VARIANT> {
     // SAFETY: a propriedade foi pedida no cache; sem suporte vem VT_UNKNOWN, e quem chama confere o tipo.

@@ -42,6 +42,8 @@ preferences! {
     live_mode_stt: String, live_mode_parakeet_dir: Option<PathBuf>, live_mode_tts: String, voice_piper_model: Option<PathBuf>,
     // F28 laço do agente
     live_mode_bench_log: bool,
+    // F28 tela
+    live_mode_frame_cache: bool, live_mode_watch: bool, live_mode_auto_resume: bool,
     vision_tools: bool, camera: bool, camera_device: u32, camera_watch: bool,
     presence_enabled: bool, presence_bt: String, presence_away_min: u32, presence_lock: bool,
     presence_camera: bool, presence_camera_away_s: u32,

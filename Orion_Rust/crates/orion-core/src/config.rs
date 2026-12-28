@@ -251,6 +251,14 @@ pub struct Settings {
     // F28 laço do agente
     /// Grava os tempos de cada pedido do modo ao vivo em `ao-vivo/tempos.jsonl` (só números). Desligado.
     pub live_mode_bench_log: bool,
+    // F28 tela
+    /// Reler a janela só quando a tela muda (assinatura do quadro) e assentar mais cedo depois de agir. Ligado:
+    /// só acelera, a leitura velha nunca passa de 4 s nem sobrevive a uma ação do Orion.
+    pub live_mode_frame_cache: bool,
+    /// Vigia da janela em uso durante a sessão: avisa janela nova e deixa a leitura pronta. Desligado.
+    pub live_mode_watch: bool,
+    /// Voltar sozinho 1,5 s depois que você larga o mouse e o teclado (só a pausa pela mão). Desligado.
+    pub live_mode_auto_resume: bool,
     /// Estilo das respostas (0 = mais curto/casual, 2 = neutro, 4 = mais detalhado/formal). Vira preferência, nunca política.
     pub tone_directness: u8,
     pub tone_formality: u8,
@@ -798,6 +806,9 @@ impl Settings {
             },
             voice_piper_model: e.path_opt("voice_piper_model"),
             live_mode_bench_log: e.b("live_mode_bench_log", false)?,
+            live_mode_frame_cache: e.b("live_mode_frame_cache", true)?,
+            live_mode_watch: e.b("live_mode_watch", false)?,
+            live_mode_auto_resume: e.b("live_mode_auto_resume", false)?,
             tone_directness: e.num("tone_directness", 2u8, Some(0), Some(4))?,
             tone_formality: e.num("tone_formality", 2u8, Some(0), Some(4))?,
             tone_custom: e.s("tone_custom", "").trim().to_string(),

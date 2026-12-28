@@ -548,6 +548,12 @@ const AO_VIVO: Page = Page {
             row("Exclusões", "Senhas, cartões, janelas privadas e gerenciadores de senha ficam fora de alcance", Switch("live.exclusions", false)),
             row("Agente com arquivos e terminal", "Na sua pasta de usuário, sem pedir licença; pastas bloqueadas ficam de fora", Switch("live.agentfull", true)),
         ]),
+        // F28 tela
+        sec("Tela", &[
+            row("Reler só quando a tela muda", "Compara uma miniatura da janela, na memória, e reaproveita a última leitura por até 4 segundos; responde mais rápido", Switch("live.framecache", true)),
+            row("Vigiar a janela em uso", "Avisa na legenda quando aparece uma janela ou diálogo novo e deixa a leitura pronta. Não age sozinho", Switch("live.watch", false)),
+            row("Voltar sozinho", "Depois de pausar porque você mexeu no mouse ou no teclado, continua 1,5 s depois que você larga. Esc duas vezes e \"para\" nunca voltam", Switch("live.autoresume", false)),
+        ]),
         sec("Agente", &[
             Lede("O que os comandos simples não entendem vai ao agente, numa conversa que fica aberta a sessão toda. Automático usa o mais rápido que estiver configurado: os modelos do Orion (API, assinatura ou local, pela camada rápida), depois o Claude Code e o Codex pela assinatura. O texto da janela em uso vai para quem atende."),
             row("Agente", "Sem agente, valem só os comandos simples: clica em, abre, digita, seleciona, vai para, onde fica", Seg("live.agent", &["Automático", "Modelos do Orion", "Claude Code", "Codex", "Nenhum"], 0)),

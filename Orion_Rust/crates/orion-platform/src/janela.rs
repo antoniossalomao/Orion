@@ -24,6 +24,7 @@ extern "system" {
     fn GetWindowLongPtrW(hwnd: isize, index: i32) -> isize;
     fn SetWindowLongPtrW(hwnd: isize, index: i32, value: isize) -> isize;
     fn SetForegroundWindow(hwnd: isize) -> i32;
+    fn SetWindowDisplayAffinity(hwnd: isize, affinity: u32) -> i32;
 }
 #[link(name = "gdi32")]
 extern "system" {
@@ -137,6 +138,18 @@ pub fn style_overlay_window(hwnd: isize, click_through: bool) {
             SetWindowPos(hwnd, 0, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
         }
     }
+}
+
+/// `WDA_EXCLUDEFROMCAPTURE` (Windows 10 2004 ou mais novo) e `WDA_NONE`.
+const WDA_EXCLUDEFROMCAPTURE: u32 = 0x11;
+const WDA_NONE: u32 = 0;
+
+/// Tira a janela de qualquer captura de tela (F28: a bolinha, as marcas, a legenda e a ilha do modo ao vivo não
+/// entram na foto que o próprio Orion tira, nem em print ou compartilhamento de tela) ou devolve ao normal.
+/// Só vale para janela deste processo. `false` se o Windows não aceitou (versão antiga): aí o Orion mascara
+/// essas janelas na leitura da tela (`orion_core::ao_vivo::quadro_win`).
+pub fn exclude_from_capture(hwnd: isize, on: bool) -> bool {
+    unsafe { SetWindowDisplayAffinity(hwnd, if on { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE }) != 0 }
 }
 
 /// Deixa uma sobreposição receber teclado (F28.14: o campo do pedido na bolinha) ou volta a não roubar o foco.
