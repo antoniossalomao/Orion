@@ -156,6 +156,38 @@ async fn tool_calls_acumulam_fragmentos_e_parseiam_json() {
     assert_eq!(ev[2], Event::Finish { reason: "tool_calls".into(), endpoint: "a".into(), model: "modelo-a".into() });
 }
 
+/// F28: no modo ao vivo cada chamada sai assim que fica completa, antes do texto que vem depois dela.
+#[tokio::test]
+async fn stream_live_entrega_cada_chamada_assim_que_fecha() {
+    use futures::StreamExt;
+    let _g = trava();
+    let corpo = || {
+        Resp::sse(sse(&[
+            tc(0, Some("c1"), "tela_", "{\"item\": ", None),
+            tc(0, None, "agir", "\"OK\"}", None),
+            texto("pronto", None),
+            tc(1, Some("c2"), "tela_janelas", "", Some("tool_calls")),
+            json!("[DONE]"),
+        ]))
+    };
+    let (gw, _) = gw_com(move |_, _| corpo(), &["a"]);
+    let tools = Some(vec![json!({"type": "function"})]);
+    let ev: Vec<Event> = ok(gw.stream_live(vec![json!({"role": "user", "content": "oi"})], tools.clone(), None, "t".into(), vec![]).collect().await);
+    let nomes: Vec<String> = ev
+        .iter()
+        .map(|e| match e {
+            Event::ToolCall(c) => format!("call:{}", c.name),
+            Event::TextDelta(t) => format!("texto:{t}"),
+            Event::Finish { .. } => "fim".into(),
+        })
+        .collect();
+    assert_eq!(nomes, ["call:tela_agir", "texto:pronto", "call:tela_janelas", "fim"]);
+    // o stream normal continua igual: chamadas só no fim
+    let normal = ok(coletar(&gw, tools, None).await);
+    assert!(matches!(normal[0], Event::TextDelta(_)));
+    assert_eq!(normal[1..3], ev.iter().filter(|e| matches!(e, Event::ToolCall(_))).cloned().collect::<Vec<_>>()[..]);
+}
+
 #[tokio::test]
 async fn argumentos_invalidos_viram_erro_sem_derrubar() {
     let _g = trava();
