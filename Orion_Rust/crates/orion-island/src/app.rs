@@ -83,6 +83,8 @@ fn layout(w: &DesktopContext, mode: Mode) {
         use dioxus::desktop::tao::platform::windows::WindowExtWindows;
         // aberta (painel ou modo ao vivo com o campo do pedido), a ilha recebe teclado
         orion_platform::style_island_window(w.hwnd(), mode.bottom_radius().round() as i32, crate::model::SHOULDER as i32, matches!(mode, Mode::Expanded | Mode::LiveOpen));
+        // F28: no modo ao vivo a ilha vira a bolinha e sai da foto da tela; fora dele, volta a aparecer em prints
+        orion_platform::exclude_from_capture(w.hwnd(), matches!(mode, Mode::Live | Mode::LiveOpen));
     }
 }
 
