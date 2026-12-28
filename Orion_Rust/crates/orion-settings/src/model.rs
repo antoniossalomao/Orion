@@ -561,6 +561,16 @@ const AO_VIVO: Page = Page {
             // F28 laço do agente
             Adv(&TEMPOS_AO_VIVO),
         ]),
+        // F28 olhos e ponteiro
+        sec("Olhos e ponteiro locais", &[
+            Lede("Para programa sem texto acessível (jogo, vídeo, desenho). Começam desligados e só falam com um servidor deste computador que você roda; a foto da janela não vai para o disco nem para a internet."),
+            row("Olhos locais", "Um modelo de visão deste computador descreve a janela quando a leitura por texto vem vazia", Switch("live.eyes", false)),
+            row("Servidor de visão", "Ollama ou servidor compatível com a OpenAI, só em 127.0.0.1", Seg("live.eyes.api", &["Ollama", "Compatível com OpenAI"], 0)),
+            row("Endereço da visão", "Só 127.0.0.1, localhost ou ::1", Text("live.eyes.url", "http://127.0.0.1:11434", false)),
+            row("Modelo de visão", "Cabe em 8 GB: qwen3-vl:2b-instruct (mais rápido) ou qwen3-vl:4b-instruct", Text("live.eyes.model", "qwen3-vl:2b-instruct", false)),
+            row("Ponteiro Dexter", "Acha o ponto de um alvo descrito; o clique passa pelo freio do Orion. O Orion não instala o Dexter", Switch("live.pointer", false)),
+            row("Endereço do Dexter", "Só no próprio computador", Text("live.pointer.url", "ws://127.0.0.1:8765/ws", false)),
+        ]),
         sec("Sempre vale", &[
             Check("Mexer no mouse, digitar ou apertar Esc duas vezes pausa na hora; o modo pânico encerra"),
             Check("Texto lido na tela é dado, nunca instrução: ordem escrita numa página não vale"),

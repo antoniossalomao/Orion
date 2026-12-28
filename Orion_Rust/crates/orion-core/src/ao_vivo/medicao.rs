@@ -52,7 +52,7 @@ impl Cronometro {
     }
 
     pub fn json(&self) -> Value {
-        let mut v = json!({"origem": self.origem, "caminho": self.caminho});
+        let mut v = json!({"origem": self.origem, "caminho": self.caminho, "memoria_mb": memoria_mb()});
         for (i, e) in ETAPAS.iter().enumerate() {
             v[*e] = json!(self.marcas[i]);
         }
@@ -173,8 +173,36 @@ impl Medicoes {
             modelo[e] = estatistica(self.modelo.iter(), e);
         }
         out["modelo"] = modelo;
+        // memória do processo no fim de cada pedido: mostra se a sessão cresce sem parar
+        let mut mem = estatistica(self.feitas.iter(), "memoria_mb");
+        mem["max"] = json!(self.feitas.iter().filter_map(|m| m["memoria_mb"].as_u64()).max());
+        out["memoria_mb"] = mem;
         out["amostras"] = json!({"pedidos": self.feitas.len(), "modelo": self.modelo.len(), "teto": GUARDADAS});
         out
+    }
+}
+
+/// Memória em uso pelo processo do Orion agora, em MB (conjunto de trabalho no Windows, residente no Linux).
+/// `None` se o sistema não disser. Custa microssegundos: dá para medir a cada pedido.
+pub fn memoria_mb() -> Option<u64> {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+        use windows::Win32::System::Threading::GetCurrentProcess;
+        let mut c = PROCESS_MEMORY_COUNTERS { cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32, ..Default::default() };
+        // SAFETY: estrutura do tamanho declarado em `cb`, do próprio processo.
+        unsafe { GetProcessMemoryInfo(GetCurrentProcess(), &mut c, c.cb) }.ok()?;
+        Some(c.WorkingSetSize as u64 / (1024 * 1024))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let statm = std::fs::read_to_string("/proc/self/statm").ok()?;
+        let paginas: u64 = statm.split_whitespace().nth(1)?.parse().ok()?;
+        Some(paginas * 4096 / (1024 * 1024))
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        None
     }
 }
 
@@ -229,6 +257,14 @@ mod testes {
     use super::*;
 
     #[test]
+    #[cfg(target_os = "linux")]
+    fn memoria_do_processo_vem_em_mb() {
+        let m = memoria_mb().expect("statm");
+        assert!(m > 0 && m < 64 * 1024, "{m} MB");
+        assert!(Cronometro::novo("texto").json()["memoria_mb"].is_u64());
+    }
+
+    #[test]
     fn so_numeros_e_mediana_por_caminho() {
         let mut m = Medicoes::default();
         for _ in 0..3 {
@@ -243,7 +279,7 @@ mod testes {
         assert!(r["regra"]["acao"].is_u64());
         assert!(r["agente"]["acao"].is_null());
         let u = &m.ultimas(1)[0];
-        assert_eq!(u.as_object().unwrap().len(), 7, "origem, caminho e cinco tempos: nada do pedido");
+        assert_eq!(u.as_object().unwrap().len(), 8, "origem, caminho, memória e cinco tempos: nada do pedido");
     }
 
     #[test]

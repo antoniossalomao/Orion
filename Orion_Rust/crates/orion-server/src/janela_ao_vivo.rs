@@ -21,6 +21,8 @@ fn caminho(texto: &str, o_que: &str) -> Result<Value, String> {
     }
     Ok(json!(texto))
 }
+/// API dos olhos locais, na ordem da tela (F28 olhos e ponteiro).
+pub const APIS_OLHOS: [&str; 2] = ["ollama", "openai"];
 
 /// A chave é desta página?
 pub fn eh_dela(key: &str) -> bool {
@@ -56,6 +58,24 @@ pub fn patch(key: &str, value: &Value) -> Result<Value, String> {
         "live.framecache" => json!({"live_mode_frame_cache": on}),
         "live.watch" => json!({"live_mode_watch": on}),
         "live.autoresume" => json!({"live_mode_auto_resume": on}),
+        // F28 olhos e ponteiro: endereços só deste computador, conferidos já ao gravar
+        "live.eyes" => json!({"live_mode_eyes": on}),
+        "live.pointer" => json!({"live_mode_pointer": on}),
+        "live.eyes.api" => json!({"live_mode_eyes_api": APIS_OLHOS.get(pick).copied().unwrap_or("ollama")}),
+        "live.eyes.url" => {
+            let u = if texto.is_empty() { orion_core::ao_vivo::olhos::URL_PADRAO.to_string() } else { texto };
+            orion_core::ao_vivo::olhos::endereco_local(&u, &["http", "https"])?;
+            json!({"live_mode_eyes_url": u})
+        }
+        "live.eyes.model" => {
+            let m = if texto.is_empty() { orion_core::ao_vivo::olhos::MODELO_PADRAO.to_string() } else { texto };
+            json!({"live_mode_eyes_model": orion_core::ao_vivo::olhos::modelo_valido(&m)?})
+        }
+        "live.pointer.url" => {
+            let u = if texto.is_empty() { orion_core::ao_vivo::dexter::URL_PADRAO.to_string() } else { texto };
+            orion_core::ao_vivo::dexter::ConfigDexter::nova(&u)?;
+            json!({"live_mode_pointer_url": u})
+        }
         "live.min" => json!({"live_mode_minutes": MINUTOS.get(pick).copied().unwrap_or(20)}),
         "live.agent" => json!({"live_mode_agent": AGENTES.get(pick).copied().unwrap_or("auto")}),
         "live.model" => {
@@ -96,6 +116,14 @@ pub fn valores(saved: &Value, v: &mut serde_json::Map<String, Value>) {
     let agente = saved["live_mode_agent"].as_str().unwrap_or("auto");
     v.insert("live.agent".into(), json!(AGENTES.iter().position(|a| *a == agente).unwrap_or(0)));
     v.insert("live.model".into(), json!(saved["live_mode_model"].as_str().unwrap_or("")));
+    // F28 olhos e ponteiro
+    v.insert("live.eyes".into(), b("live_mode_eyes", false));
+    v.insert("live.pointer".into(), b("live_mode_pointer", false));
+    let api = saved["live_mode_eyes_api"].as_str().unwrap_or("ollama");
+    v.insert("live.eyes.api".into(), json!(APIS_OLHOS.iter().position(|a| *a == api).unwrap_or(0)));
+    v.insert("live.eyes.url".into(), json!(saved["live_mode_eyes_url"].as_str().unwrap_or(orion_core::ao_vivo::olhos::URL_PADRAO)));
+    v.insert("live.eyes.model".into(), json!(saved["live_mode_eyes_model"].as_str().unwrap_or(orion_core::ao_vivo::olhos::MODELO_PADRAO)));
+    v.insert("live.pointer.url".into(), json!(saved["live_mode_pointer_url"].as_str().unwrap_or(orion_core::ao_vivo::dexter::URL_PADRAO)));
     v.insert("live.apps".into(), json!(saved["live_mode_programs"].as_str().unwrap_or(orion_core::ao_vivo::permissoes::PROGRAMAS_PADRAO)));
     // F28 voz
     let stt = saved["live_mode_stt"].as_str().unwrap_or("whisper");
@@ -160,6 +188,13 @@ mod tests {
         assert!(patch("live.piper", &json!("/opt/piper/voz.txt")).is_err(), "não é .onnx");
         #[cfg(unix)]
         assert_eq!(patch("live.parakeet", &json!("/modelos/parakeet")).unwrap(), json!({"live_mode_parakeet_dir": "/modelos/parakeet"}));
+        // F28 olhos e ponteiro: só loopback, sem modelo de nuvem
+        assert_eq!(patch("live.eyes.url", &json!("http://localhost:11434")).unwrap(), json!({"live_mode_eyes_url": "http://localhost:11434"}));
+        assert!(patch("live.eyes.url", &json!("http://192.168.0.5:11434")).is_err());
+        assert!(patch("live.eyes.model", &json!("qwen3-vl:235b-cloud")).is_err());
+        assert_eq!(patch("live.eyes.api", &json!(1)).unwrap(), json!({"live_mode_eyes_api": "openai"}));
+        assert!(patch("live.pointer.url", &json!("ws://gpu.exemplo.com:8765/ws")).is_err());
+        assert_eq!(patch("live.pointer", &json!(true)).unwrap(), json!({"live_mode_pointer": true}));
         let mut v = serde_json::Map::new();
         valores(&json!({"live_mode_minutes": 30, "live_mode_agent": "codex"}), &mut v);
         assert_eq!((v["live.min"].clone(), v["live.agent"].clone(), v["live.on"].clone()), (json!(2), json!(3), json!(false)));
