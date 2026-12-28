@@ -1,6 +1,16 @@
-# Diário de entregas (até 27/12/2026)
+# Diário de entregas (até 28/12/2026)
 
 > Registro histórico, por data, do que entrou no Orion. Era o começo do antigo `ORION.md`. O estado atual fica em [ORION.md](../ORION.md); as notas por versão, no [CHANGELOG](../../CHANGELOG.md).
+
+## F04.26: correção automática de sintaxe no código gerado — 28/12/2026
+
+Item da #118 que faltava. Pedido do Antônio ("faz todos") sobre a lista dos 9 itens restantes.
+
+- **Conferência** (`orion-core/src/sintaxe.rs`): saiu do `fs_tools`. JSON, YAML, TOML e XML pelos leitores que o Orion já usava (`quick-xml` passou a conferir XML), Rust pelo `syn` e Python, JavaScript/JSX, TypeScript/TSX, Go, Java, C, C++, C#, Shell e CSS pelo tree-sitter. O erro vem com linha e coluna. Nada do arquivo é executado.
+- **Correção sozinha** (`agent.rs`, `sintaxe::Pendencias`): cada resultado de `escrever_arquivo` com `aviso_sintaxe` fica pendente no turno. Se o modelo tenta encerrar com algo pendente, o laço ganha mais uma rodada com o pedido de correção (passo "Correção de sintaxe" na conversa). No máximo 2 pedidos por arquivo, e só pede de novo se o modelo regravou depois do pedido anterior; o que sobrar vai em `sintaxe_pendente` na proveniência. A regravação passa pela política e vira recibo com desfazer como qualquer escrita.
+- **Aviso falso:** varrendo arquivos válidos do sistema, o tree-sitter recusou cerca de 0,5% (Go muito novo, TypeScript com `out` em genérico, C com muito `#ifdef`, bash com extensões); Python e Rust não deram nenhum. Por isso, nessas linguagens o pedido diz que a conferência é aproximada e que o modelo pode manter o arquivo se o código estiver certo.
+- **Fica de fora:** a escrita que pede aprovação e retoma depois (`resume`) não leva as pendências; o aviso continua no resultado da ferramenta. Código em blocos dentro da resposta do chat não é conferido.
+- **Conferido:** `cargo clippy -p orion-core --all-targets -D warnings` e os testes novos (`sintaxe::tests` e `agent::sintaxe_tests`, com um modelo falso) no Linux. Não testado no Windows.
 
 ## F28: modo ao vivo — 27/12/2026
 
