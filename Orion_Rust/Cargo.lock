@@ -6133,6 +6133,7 @@ dependencies = [
  "futures",
  "orion-inicio",
  "orion-island",
+ "orion-platform",
  "orion-settings",
  "orion-sky",
  "orion-ui",

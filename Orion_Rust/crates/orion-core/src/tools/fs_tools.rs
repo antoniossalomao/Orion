@@ -81,10 +81,15 @@ pub fn fs_tools(vault: Option<PathBuf>) -> Vec<Tool> {
                 let existia = alvo.exists();
                 // recibo com desfazer (F04.13): o estado anterior fica guardado antes de gravar
                 let preparo = crate::desfazer::preparar(&alvo);
+                // ponto de restauração da tarefa em curso (F04.14): o estado de antes da tarefa, na primeira mudança
+                let ponto = crate::checkpoints::preparar(&alvo);
                 let mut f = std::fs::OpenOptions::new().create(true).write(true).append(modo == "a").truncate(modo == "w").open(&alvo)?;
                 f.write_all(&dados)?;
                 drop(f);
                 let desfazer_id = preparo.and_then(|p| crate::desfazer::registrar(p, modo == "a"));
+                if let Some(p) = ponto {
+                    crate::checkpoints::registrar(p);
+                }
                 // o que vale é o arquivo inteiro: em 'a' (acrescentar) lê de volta
                 // (só se o formato é conferido e o arquivo cabe no mesmo teto da escrita: nunca lê um log enorme)
                 let texto = if !crate::sintaxe::confere(&alvo) {
@@ -129,6 +134,7 @@ pub fn fs_tools(vault: Option<PathBuf>) -> Vec<Tool> {
                 let mut arquivos: Vec<std::path::PathBuf> = std::fs::read_dir(&pasta)?.flatten().map(|e| e.path()).collect();
                 arquivos.sort();
                 let mut movidos: Vec<Value> = vec![];
+                let mut pares: Vec<(std::path::PathBuf, std::path::PathBuf)> = vec![];
                 for arq in arquivos {
                     let nome = arq.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                     let link = std::fs::symlink_metadata(&arq).map(|m| m.file_type().is_symlink()).unwrap_or(true);
@@ -153,13 +159,18 @@ pub fn fs_tools(vault: Option<PathBuf>) -> Vec<Tool> {
                     if !simular {
                         std::fs::create_dir_all(pasta.join(&sub))?;
                         if std::fs::rename(&arq, &alvo).is_err() {
-                            std::fs::copy(&arq, &alvo)?;
-                            std::fs::remove_file(&arq)?;
+                            if let Err(e) = std::fs::copy(&arq, &alvo).and_then(|_| std::fs::remove_file(&arq)) {
+                                crate::checkpoints::moveu(&pares);
+                                return Err(e.into());
+                            }
                         }
+                        pares.push((arq.clone(), alvo.clone()));
                     }
                     let final_ = alvo.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                     movidos.push(json!({"de": nome, "para": format!("{sub}/{final_}")}));
                 }
+                // F04.14: os movimentos entram no ponto de restauração da tarefa
+                crate::checkpoints::moveu(&pares);
                 Ok(json!({"ok": true, "criterio": criterio, "simulado": simular, "movidos": movidos.len(), "detalhes": movidos}))
             },
         ),

@@ -1,4 +1,4 @@
-//! Janela principal no Windows (F01.25, F01.05): cor de fundo, borda, cantos e Mica pelo DWM.
+//! Janela principal no Windows (F01.25, F01.05, F01.10): cor de fundo, borda, cantos, Mica e Acrylic pelo DWM.
 //!
 //! Sem dependências extras: chamadas diretas às DLLs do sistema, como o resto do crate. Tudo aqui é
 //! estética e foco; nada lê ou envia dados. Efeitos que a versão do Windows não conhece falham em
@@ -70,6 +70,8 @@ const DWMWA_SYSTEMBACKDROP_TYPE: u32 = 38;
 const DWMWCP_ROUND: u32 = 2;
 const DWMSBT_NONE: u32 = 1;
 const DWMSBT_MAINWINDOW: u32 = 2;
+/// Acrylic do sistema (o "transient window" do DWM, o mesmo dos menus do Windows 11).
+const DWMSBT_TRANSIENTWINDOW: u32 = 3;
 const ASFW_ANY: u32 = 0xFFFF_FFFF;
 
 struct Busca {
@@ -265,20 +267,38 @@ pub fn set_mica(ligado: bool) -> bool {
 static ESTENDIDO: AtomicBool = AtomicBool::new(false);
 
 fn set_mica_em(hwnd: isize, ligado: bool) -> bool {
-    if ligado {
-        // O Mica aparece onde a janela é transparente: estende o quadro para dentro da área do app.
+    let pedido = if ligado { crate::Backdrop::Mica } else { crate::Backdrop::Solid };
+    set_backdrop(hwnd, pedido) == crate::Backdrop::Mica
+}
+
+/// Aplica o fundo do sistema (F01.10) na janela `hwnd` e devolve o que pegou.
+///
+/// Mica e Acrylic pedem o Windows 11 22H2 ou mais novo; em versão anterior o DWM recusa o atributo e
+/// a janela volta para o fundo sólido, que é a reserva. O efeito só aparece onde o app desenha com
+/// transparência, por isso quem chama deixa a página opaca quando a resposta é [`Backdrop::Solid`].
+pub fn set_backdrop(hwnd: isize, pedido: crate::Backdrop) -> crate::Backdrop {
+    let tipo = match pedido {
+        crate::Backdrop::Solid => None,
+        crate::Backdrop::Mica => Some(DWMSBT_MAINWINDOW),
+        crate::Backdrop::Acrylic => Some(DWMSBT_TRANSIENTWINDOW),
+    };
+    if let Some(tipo) = tipo {
+        // variante escura do Mica e do Acrylic, a mesma do tema do Orion
+        atributo(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, 1);
+        // O efeito aparece onde a janela é transparente: estende o quadro para dentro da área do app.
         let margens = Margins { left: -1, right: -1, top: -1, bottom: -1 };
         let estendeu = unsafe { DwmExtendFrameIntoClientArea(hwnd, &margens) } >= 0;
         ESTENDIDO.store(estendeu, Ordering::Relaxed);
-        estendeu && atributo(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_MAINWINDOW)
-    } else {
-        if ESTENDIDO.swap(false, Ordering::Relaxed) {
-            let margens = Margins { left: 0, right: 0, top: 0, bottom: 0 };
-            unsafe { DwmExtendFrameIntoClientArea(hwnd, &margens) };
+        if estendeu && atributo(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, tipo) {
+            return pedido;
         }
-        atributo(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE);
-        false
     }
+    if ESTENDIDO.swap(false, Ordering::Relaxed) {
+        let margens = Margins { left: 0, right: 0, top: 0, bottom: 0 };
+        unsafe { DwmExtendFrameIntoClientArea(hwnd, &margens) };
+    }
+    atributo(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE);
+    crate::Backdrop::Solid
 }
 
 /// Chamada por quem vai pedir a outra cópia do Orion que mostre a janela: sem isso o Windows só
