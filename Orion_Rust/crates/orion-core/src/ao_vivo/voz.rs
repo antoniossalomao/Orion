@@ -45,8 +45,9 @@ pub const FRASE_MIN_MS: u64 = 250;
 pub const CAUDA_FINAL_MS: u64 = 200;
 /// Microfone segurado depois que a fala do Orion acaba: a cauda da voz dele ainda está na sala.
 pub const SEGURA_MS: u64 = 400;
-/// Frase final que acaba até este tempo depois da fala do Orion é comparada com o que ele disse.
-pub const ECO_JANELA_MS: u64 = 2_500;
+/// Só a frase que começa durante a fala do Orion ou até este tempo depois dela (a cauda segurada e um pouco
+/// mais) é comparada com o que ele disse: uma resposta sua que repete as palavras dele, dita depois, passa.
+pub const ECO_JANELA_MS: u64 = 600;
 /// Teto do último texto falado guardado para a comparação de eco.
 pub const ECO_TEXTO_MAX: usize = 1_500;
 /// Pedidos na fila do reconhecedor (parcial, antecipada e final de uma frase; o de trás espera).
@@ -277,9 +278,11 @@ impl Frase {
         self.antecipada.as_ref().is_some_and(|a| a.texto.is_some())
     }
 
-    /// Fecha a frase (depois de `Passo::Fechou`) e diz como chegar ao texto final. A frase fica limpa.
-    pub fn fechar(&mut self) -> (Fechamento, Instant) {
+    /// Fecha a frase (depois de `Passo::Fechou`) e diz como chegar ao texto final, com a hora em que a fala
+    /// acabou e a em que começou. A frase fica limpa.
+    pub fn fechar(&mut self) -> (Fechamento, Instant, Instant) {
         let fim = self.fim_da_fala();
+        let inicio = self.inicio.unwrap_or(fim);
         let pcm = std::mem::take(&mut self.pcm);
         let antecipada = self.antecipada.take();
         let bytes_fala = self.bytes_fala;
@@ -294,7 +297,7 @@ impl Frase {
             },
             _ => Fechamento::Transcrever(pcm),
         };
-        (fechamento, fim)
+        (fechamento, fim, inicio)
     }
 
     pub fn ms(&self) -> u64 {
@@ -393,13 +396,13 @@ impl Eco {
         e.2 = false;
     }
 
-    /// A frase ouvida, que acabou em `fim_da_fala`, é a voz do Orion voltando?
-    pub fn eh_eco(&self, ouvido: &str, fim_da_fala: Instant) -> bool {
+    /// A frase ouvida, que começou em `inicio_da_fala`, é a voz do Orion voltando?
+    pub fn eh_eco(&self, ouvido: &str, inicio_da_fala: Instant) -> bool {
         let e = self.estado.lock();
         if e.0.is_empty() {
             return false;
         }
-        let perto = e.2 || e.1.is_some_and(|t| fim_da_fala <= t + Duration::from_millis(ECO_JANELA_MS));
+        let perto = e.2 || e.1.is_some_and(|t| inicio_da_fala <= t + Duration::from_millis(ECO_JANELA_MS));
         perto && parece_eco(ouvido, &e.0)
     }
 
@@ -494,6 +497,7 @@ pub fn reconhecedor(cfg: ConfigVoz) -> Result<(std::sync::mpsc::SyncSender<Pedid
 struct FinalPendente {
     id: u64,
     fim: Instant,
+    inicio: Instant,
     pcm: Option<Vec<u8>>,
 }
 
@@ -542,9 +546,9 @@ pub fn ouvir(cfg: ConfigVoz, parar: Arc<AtomicBool>, orion_falando: Arc<AtomicBo
                     este
                 })
             };
-            let entregar = |texto: Result<String, String>, fim: Instant| match texto {
+            let entregar = |texto: Result<String, String>, fim: Instant, inicio: Instant| match texto {
                 Ok(t) if !t.trim().is_empty() && !alucinacao(&t) => {
-                    if eco.eh_eco(&t, fim) {
+                    if eco.eh_eco(&t, inicio) {
                         tracing::debug!(target: "orion.ao_vivo", "frase descartada: era a voz do Orion");
                     } else {
                         ao_ouvir(Ouvido::Final { texto: t, fim_da_fala: fim });
@@ -570,14 +574,14 @@ pub fn ouvir(cfg: ConfigVoz, parar: Arc<AtomicBool>, orion_falando: Arc<AtomicBo
                             }
                         }
                         Tipo::Antecipada | Tipo::Final => match pendente.take_if(|p| p.id == r.id) {
-                            Some(FinalPendente { fim, pcm: Some(pcm), .. }) if r.texto.is_err() => {
+                            Some(FinalPendente { fim, inicio, pcm: Some(pcm), .. }) if r.texto.is_err() => {
                                 // a antecipada falhou: o final transcreve o áudio da frase
                                 match mandar(&pedidos, &mut proximo_id, &mut ocupado, Tipo::Final, pcm) {
-                                    Some(id) => pendente = Some(FinalPendente { id, fim, pcm: None }),
+                                    Some(id) => pendente = Some(FinalPendente { id, fim, inicio, pcm: None }),
                                     None => break 'escuta,
                                 }
                             }
-                            Some(p) => entregar(r.texto, p.fim),
+                            Some(p) => entregar(r.texto, p.fim, p.inicio),
                             None => frase.antecipada_chegou(r.id, r.texto.ok()),
                         },
                     }
@@ -658,12 +662,12 @@ pub fn ouvir(cfg: ConfigVoz, parar: Arc<AtomicBool>, orion_falando: Arc<AtomicBo
                     }
                     Passo::Fechou => {
                         parcial = None;
-                        let (fechamento, fim) = frase.fechar();
+                        let (fechamento, fim, inicio) = frase.fechar();
                         match fechamento {
-                            Fechamento::Pronto(t) => entregar(Ok(t), fim),
-                            Fechamento::Esperar { id, pcm } => pendente = Some(FinalPendente { id, fim, pcm: Some(pcm) }),
+                            Fechamento::Pronto(t) => entregar(Ok(t), fim, inicio),
+                            Fechamento::Esperar { id, pcm } => pendente = Some(FinalPendente { id, fim, inicio, pcm: Some(pcm) }),
                             Fechamento::Transcrever(pcm) => match mandar(&pedidos, &mut proximo_id, &mut ocupado, Tipo::Final, pcm) {
-                                Some(id) => pendente = Some(FinalPendente { id, fim, pcm: None }),
+                                Some(id) => pendente = Some(FinalPendente { id, fim, inicio, pcm: None }),
                                 None => break,
                             },
                         }
@@ -786,7 +790,7 @@ mod testes {
         }
         assert!(silencio < SILENCIO_FIM_MS, "com o texto pronto a frase fecha antes");
         assert_eq!(silencio, SILENCIO_RAPIDO_MS);
-        let (fechamento, _) = f.fechar();
+        let (fechamento, _, _) = f.fechar();
         assert_eq!(fechamento, Fechamento::Pronto("abre o bloco de notas".into()));
         assert!(f.pcm.is_empty());
     }
@@ -927,10 +931,10 @@ mod testes {
         eco.falou("Pronto. Abri o Bloco de Notas para você, é só começar a digitar.");
         assert!(eco.eh_eco("é só começar a digitar", t), "falando agora");
         eco.terminou(t);
-        assert!(eco.eh_eco("so comecar a digitar", t + Duration::from_millis(800)), "sem acento também");
-        assert!(!eco.eh_eco("fecha a calculadora agora", t + Duration::from_millis(800)), "pedido novo passa");
+        assert!(eco.eh_eco("so comecar a digitar", t + Duration::from_millis(SEGURA_MS)), "sem acento também, começando na cauda");
+        assert!(!eco.eh_eco("fecha a calculadora agora", t + Duration::from_millis(SEGURA_MS)), "pedido novo passa");
         assert!(!eco.eh_eco("para", t), "comando curto nunca é eco");
-        assert!(!eco.eh_eco("é só começar a digitar", t + Duration::from_millis(ECO_JANELA_MS + 500)), "longe da fala dele passa");
+        assert!(!eco.eh_eco("é só começar a digitar", t + Duration::from_millis(ECO_JANELA_MS + 300)), "resposta sua depois da fala dele passa");
         eco.falou(&"palavra ".repeat(2000));
         assert!(eco.estado.lock().0.chars().count() <= ECO_TEXTO_MAX);
         eco.limpar();
