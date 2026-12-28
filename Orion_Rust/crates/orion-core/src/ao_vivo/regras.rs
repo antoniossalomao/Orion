@@ -98,6 +98,10 @@ fn alvo(resto: &str) -> String {
     ];
     loop {
         let s = sem_acento(&t);
+        // "clica em" sem nada depois: a palavra de apoio sozinha não é alvo
+        if apoios.iter().any(|a| s == sem_acento(a.trim_end())) {
+            return String::new();
+        }
         let Some(a) = apoios.iter().find(|a| s.starts_with(&sem_acento(a))) else { break };
         t = t.chars().skip(a.chars().count()).collect::<String>().trim_start().to_string();
     }
