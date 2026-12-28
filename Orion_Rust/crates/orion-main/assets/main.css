@@ -112,7 +112,7 @@ html, body, #main { height: 100%; }
 .none { margin: 8px 10px; font-size: 12px; color: var(--mute); }
 .side-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-top: 1px solid rgba(255,255,255,.06); }
 .me { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.av { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font: 500 12px var(--font); color: var(--acc-ink); background: linear-gradient(180deg, #5b9faa, #437f8c); }
+.av { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font: 500 12px var(--font); color: var(--acc-ink); background: linear-gradient(180deg, #5b9faa, #4a8c99); }
 img.av { object-fit: cover; padding: 0; }
 .side-foot .me .av { transition: box-shadow .25s; } .side-foot .me:hover .av { box-shadow: 0 0 0 2px rgba(74,140,153,.35); }
 .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
@@ -138,7 +138,7 @@ img.av { object-fit: cover; padding: 0; }
 .cmp:focus-within { border-color: var(--acc-line); box-shadow: 0 0 0 3px var(--acc-soft), 0 14px 34px -20px rgba(0,0,0,.9); }
 .ta { flex: 1; min-height: 28px; max-height: 160px; resize: none; padding: 5px 0; border: 0; outline: 0; background: none; color: var(--ink); font: 400 13.5px/1.5 var(--font); user-select: text; field-sizing: content; }
 .ta::placeholder { color: var(--mute); }
-.go { flex: none; width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; background: var(--acc); color: #fff; transition: opacity .2s, transform .15s; }
+.go { flex: none; width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; background: var(--acc); color: var(--acc-ink); transition: opacity .2s, transform .15s; }
 .go:not(:disabled):hover { background: #579ead; }
 .go:disabled { background: rgba(255,255,255,.1); color: var(--mute); cursor: default; }
 .go.stop { background: rgba(255,255,255,.1); color: var(--ink); }
@@ -240,7 +240,7 @@ img.av { object-fit: cover; padding: 0; }
 .appr .at b { display: flex; align-items: center; gap: 8px; }
 .appr .at b::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--acc); }
 .ab { display: flex; gap: 4px; flex: none; }
-.appr .ab .btn.primary { background: var(--acc); border-color: transparent; color: #fff; font-weight: 500; }
+.appr .ab .btn.primary { background: var(--acc); border-color: transparent; color: var(--acc-ink); font-weight: 500; }
 .appr .ab .btn.primary:hover:not(:disabled) { background: #579ead; }
 /* F11.06: revisão antes do commit dentro do cartão de aprovação. Linha inteira sob o pedido, lista
    compacta e sóbria: crítico no vermelho do perigo, alto em terracota e aviso em cinza. Sem amarelo. */
@@ -313,3 +313,12 @@ button:focus-visible, [role="menuitem"]:focus-visible { outline: none; }
 .content .mem .top { flex-wrap: wrap; overflow: visible; row-gap: 6px; }
 .content .mem .top .flt { height: 30px; padding: 0 10px; font-size: 12.5px; gap: 6px; }
 .content .mem .search { height: 34px; }
+
+/* F01.10 · Mica e Acrylic. A janela só nasce transparente quando um deles foi escolhido, e a classe só entra
+   se o DWM aceitou (senão fica o sólido de reserva). A camada grafite continua forte (.76 no Mica, .82 no
+   Acrylic, que deixa ver mais) para o texto apagado seguir no contraste AA mesmo sobre um fundo cinza: o
+   preto continua, o efeito só tinge de leve. */
+html:has(.app.bd-mica), html:has(.app.bd-mica) body, html:has(.app.bd-mica) #main,
+html:has(.app.bd-acrylic), html:has(.app.bd-acrylic) body, html:has(.app.bd-acrylic) #main { background: transparent; }
+.app.bd-mica { background: radial-gradient(900px 520px at 78% -8%, rgba(74,140,153,.09), transparent 62%), rgba(13,15,18,.76); }
+.app.bd-acrylic { background: radial-gradient(900px 520px at 78% -8%, rgba(74,140,153,.08), transparent 62%), rgba(13,15,18,.82); }
