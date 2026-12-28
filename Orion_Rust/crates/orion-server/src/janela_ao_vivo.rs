@@ -50,6 +50,8 @@ pub fn patch(key: &str, value: &Value) -> Result<Value, String> {
             }
             json!({"voice_piper_model": caminho(&texto, "voz do Piper")?})
         }
+        // F28 laço do agente
+        "live.benchlog" => json!({"live_mode_bench_log": on}),
         "live.min" => json!({"live_mode_minutes": MINUTOS.get(pick).copied().unwrap_or(20)}),
         "live.agent" => json!({"live_mode_agent": AGENTES.get(pick).copied().unwrap_or("auto")}),
         "live.model" => {
@@ -79,6 +81,8 @@ pub fn valores(saved: &Value, v: &mut serde_json::Map<String, Value>) {
     v.insert("live.confirm".into(), b("live_mode_confirm", false));
     v.insert("live.exclusions".into(), b("live_mode_exclusions", false));
     v.insert("live.agentfull".into(), b("live_mode_agent_full", true));
+    // F28 laço do agente
+    v.insert("live.benchlog".into(), b("live_mode_bench_log", false));
     let min = saved["live_mode_minutes"].as_u64().unwrap_or(20) as u32;
     v.insert("live.min".into(), json!(MINUTOS.iter().position(|m| *m == min).unwrap_or(1)));
     let agente = saved["live_mode_agent"].as_str().unwrap_or("auto");

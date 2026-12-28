@@ -356,6 +356,9 @@ const PAIRS: &[(&str, &str)] = &[
     ("Senhas, cartões, janelas privadas e gerenciadores de senha ficam fora de alcance", "Passwords, cards, private windows and password managers stay out of reach"),
     ("Agente com arquivos e terminal", "Agent with files and terminal"),
     ("Na sua pasta de usuário, sem pedir licença; pastas bloqueadas ficam de fora", "In your user folder, without asking; blocked folders stay out"),
+    // F28 laço do agente
+    ("Gravar os tempos", "Record the timings"),
+    ("Guarda os tempos de cada pedido em ao-vivo/tempos.jsonl, na pasta de dados: só números, nada do que foi dito", "Keeps the timings of each request in ao-vivo/tempos.jsonl, in the data folder: numbers only, nothing that was said"),
     ("notepad, excel, chrome", "notepad, excel, chrome"),
     ("Sessão fechada.", "Session closed."),
     ("Voz da sessão", "Session voice"),

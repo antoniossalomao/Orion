@@ -248,6 +248,9 @@ pub struct Settings {
     pub live_mode_tts: String,
     /// Voz do Piper (`.onnx` com o `.onnx.json` ao lado); o executável `piper` vem do PATH.
     pub voice_piper_model: Option<PathBuf>,
+    // F28 laço do agente
+    /// Grava os tempos de cada pedido do modo ao vivo em `ao-vivo/tempos.jsonl` (só números). Desligado.
+    pub live_mode_bench_log: bool,
     /// Estilo das respostas (0 = mais curto/casual, 2 = neutro, 4 = mais detalhado/formal). Vira preferência, nunca política.
     pub tone_directness: u8,
     pub tone_formality: u8,
@@ -794,6 +797,7 @@ impl Settings {
                 _ => return erro("ORION_LIVE_MODE_TTS: use piper ou orion".to_string()),
             },
             voice_piper_model: e.path_opt("voice_piper_model"),
+            live_mode_bench_log: e.b("live_mode_bench_log", false)?,
             tone_directness: e.num("tone_directness", 2u8, Some(0), Some(4))?,
             tone_formality: e.num("tone_formality", 2u8, Some(0), Some(4))?,
             tone_custom: e.s("tone_custom", "").trim().to_string(),

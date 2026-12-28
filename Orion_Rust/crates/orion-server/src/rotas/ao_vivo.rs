@@ -183,11 +183,19 @@ fn abrir(st: &Estado) -> ApiResult<Value> {
         return erro(503, "audit indisponível: o modo ao vivo não abriu");
     }
     let (cfg, aviso) = config(st);
+    // F28 laço do agente: gravação dos tempos (só números), desligada por padrão
+    ao_vivo::medicao::definir_registro(st.settings.live_mode_bench_log.then(|| st.settings.data_dir.clone()));
     let rt = tokio::runtime::Handle::current();
     let s = ao_vivo::global().ligar(cfg, recursos(st), &rt).map_err(|e| ApiError::new(409, e))?;
     let mut v = s.json();
     v["aviso"] = json!(aviso);
     Ok(v)
+}
+
+/// Bancada de tempos (F28): n, p50 e p95 de cada etapa por caminho (regra ou agente) e os tempos de dentro do
+/// agente com os modelos do Orion, da sessão aberta ou da última. Só números.
+pub async fn bancada(_: Admin) -> Json<Value> {
+    Json(ao_vivo::global().bancada())
 }
 
 pub async fn encerrar(_: Admin) -> Json<Value> {

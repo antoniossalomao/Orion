@@ -109,6 +109,7 @@ pub fn router(st: Estado) -> Router {
         .route("/modo", get(modo_estado))
         // F28: modo ao vivo (abre e fecha só por gesto seu)
         .route("/ao-vivo/estado", get(ao_vivo::estado))
+        .route("/ao-vivo/bancada", get(ao_vivo::bancada))
         .route("/ao-vivo/ligar", post(ao_vivo::ligar))
         .route("/ao-vivo/encerrar", post(ao_vivo::encerrar))
         .route("/ao-vivo/alternar", post(ao_vivo::alternar))

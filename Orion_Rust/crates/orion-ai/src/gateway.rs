@@ -475,10 +475,25 @@ impl ChatGateway {
         self.stream_for_task_handoff(messages, tools, tier, task_id, preferred, excluded, None)
     }
 
+    /// Como `stream_for_task_excluding`, mas cada chamada de ferramenta sai assim que o JSON dela fica
+    /// completo, sem esperar o fim da resposta (F28, modo ao vivo: a primeira ação começa enquanto o modelo
+    /// ainda escreve as seguintes). A ordem é a mesma; o fim (`Finish`) continua por último. Uma queda no meio,
+    /// depois de uma chamada já entregue, vira erro sem passar para o próximo provedor, como acontece depois
+    /// de texto.
+    pub fn stream_live<'a>(&'a self, messages: Vec<Value>, tools: Option<Vec<Value>>, tier: Option<&'a str>, task_id: String, excluded: Vec<String>) -> EventStream<'a> {
+        self.stream_inner(messages, tools, tier, task_id, None, excluded, None, true)
+    }
+
     /// Como `stream_for_task_excluding`; com `troca`, o provedor que não é o da última resposta
     /// recebe o resumo da conversa antes do histórico (F03.06).
     #[allow(clippy::too_many_arguments)]
     pub fn stream_for_task_handoff<'a>(&'a self, messages: Vec<Value>, tools: Option<Vec<Value>>, tier: Option<&'a str>, task_id: String, preferred: Option<&'a str>, excluded: Vec<String>, troca: Option<Troca>) -> EventStream<'a> {
+        self.stream_inner(messages, tools, tier, task_id, preferred, excluded, troca, false)
+    }
+
+    /// `cedo`: entrega cada chamada de ferramenta assim que ela fica completa ([`Self::stream_live`]).
+    #[allow(clippy::too_many_arguments)]
+    fn stream_inner<'a>(&'a self, messages: Vec<Value>, tools: Option<Vec<Value>>, tier: Option<&'a str>, task_id: String, preferred: Option<&'a str>, excluded: Vec<String>, troca: Option<Troca>, cedo: bool) -> EventStream<'a> {
         Box::pin(async_stream::stream! {
             let mut tentativas: Vec<(String, String)> = vec![];
             let mut ordem = vec![];
@@ -541,7 +556,7 @@ impl ChatGateway {
                 let mut falha: Option<Falha> = None;
                 let com_resumo = troca.as_ref().and_then(|t| t.mensagens_para(&ep, &messages));
                 {
-                    let mut s = self.run(&ep, com_resumo.as_deref().unwrap_or(&messages), tools.as_deref(), &mut bytes_out, &mut bytes_in, &mut tokens);
+                    let mut s = self.run(&ep, com_resumo.as_deref().unwrap_or(&messages), tools.as_deref(), cedo, &mut bytes_out, &mut bytes_in, &mut tokens);
                     while let Some(r) = s.next().await {
                         match r {
                             Ok(ev) => {
@@ -636,6 +651,7 @@ impl ChatGateway {
         ep: &'a Endpoint,
         messages: &'a [Value],
         tools: Option<&'a [Value]>,
+        cedo: bool,
         bytes_out: &'a mut usize,
         bytes_in: &'a mut usize,
         tokens: &'a mut Option<(u64, u64)>,
@@ -737,6 +753,8 @@ impl ChatGateway {
                 return;
             }
             let mut chamadas: BTreeMap<i64, (String, String, String, Option<String>)> = BTreeMap::new();
+            // chamadas já entregues com `cedo` (sempre um começo da lista, na ordem)
+            let mut entregues: usize = 0;
             let mut razao = "stop".to_string();
             let mut houve_saida = false;
             let mut bytes = resp.bytes_stream();
@@ -812,13 +830,30 @@ impl ChatGateway {
                             razao = r.to_string();
                         }
                     }
+                    if cedo {
+                        let maior = chamadas.keys().next_back().copied();
+                        let prontas: Vec<ToolCallRequest> = chamadas
+                            .iter()
+                            .skip(entregues)
+                            .take_while(|(i, (_, nome, args, _))| chamada_pronta(**i, nome, args, maior, google))
+                            .map(|(i, (id, nome, args, signature))| {
+                                let mut call = tool_call(*i, id.clone(), nome.clone(), args);
+                                call.thought_signature = signature.clone();
+                                call
+                            })
+                            .collect();
+                        for call in prontas {
+                            entregues += 1;
+                            yield Ok(Event::ToolCall(call));
+                        }
+                    }
                 }
             }
             if !houve_saida && chamadas.is_empty() {
                 yield Err(Falha::Antes("resposta vazia".into()));
                 return;
             }
-            for (i, (id, nome, args, signature)) in chamadas {
+            for (i, (id, nome, args, signature)) in chamadas.into_iter().skip(entregues) {
                 let mut call = tool_call(i, id, nome, &args);
                 call.thought_signature = signature;
                 yield Ok(Event::ToolCall(call));
@@ -840,6 +875,20 @@ fn tipo_erro(e: &reqwest::Error) -> &'static str {
     } else {
         "HTTPError"
     }
+}
+
+/// A chamada `i` já está completa no stream? Vale quando outra, de índice maior, já começou (os provedores
+/// mandam uma de cada vez) e o JSON dela fecha, ou, fora do Google, assim que o JSON dela fecha como objeto.
+/// No Google a assinatura opaca pode vir depois dos argumentos, então ele espera a próxima chamada ou o fim.
+fn chamada_pronta(i: i64, nome: &str, args: &str, maior: Option<i64>, google: bool) -> bool {
+    if nome.is_empty() {
+        return false;
+    }
+    let fecha = |a: &str| a.trim_end().ends_with('}') && matches!(serde_json::from_str::<Value>(a), Ok(Value::Object(_)));
+    if maior.is_some_and(|m| m > i) {
+        return args.trim().is_empty() || fecha(args);
+    }
+    !google && !args.trim().is_empty() && fecha(args)
 }
 
 fn tool_call(indice: i64, id: String, nome: String, args: &str) -> ToolCallRequest {
@@ -1083,5 +1132,23 @@ mod embedded_tests {
         assert_eq!(e.mensagem, SEM_MODELO_NO_PANICO);
         assert_eq!(e.tentativas, [("nuvem".to_string(), "modo pânico".to_string())]);
         assert_eq!(chamadas(&so_nuvem, "nuvem"), 0);
+    }
+}
+
+#[cfg(test)]
+mod chamada_cedo_tests {
+    use super::chamada_pronta;
+
+    #[test]
+    fn chamada_sai_quando_o_json_fecha_ou_a_seguinte_comeca() {
+        assert!(!chamada_pronta(0, "tela_agir", "{\"acao\": \"cli", None, false), "JSON aberto espera");
+        assert!(chamada_pronta(0, "tela_agir", "{\"acao\": \"clicar\", \"item\": \"OK\"}", Some(0), false));
+        assert!(!chamada_pronta(0, "", "{}", Some(0), false), "sem nome espera");
+        assert!(!chamada_pronta(0, "tela_janelas", "", Some(0), false), "sem argumentos ainda pode vir mais");
+        assert!(chamada_pronta(0, "tela_janelas", "", Some(1), false), "a seguinte começou: a vazia está completa");
+        assert!(!chamada_pronta(0, "tela_ler", "{\"janela\": \"x\"", Some(1), false), "fragmento intercalado espera o fim");
+        assert!(!chamada_pronta(0, "tela_ler", "{\"janela\": \"x\"}", Some(0), true), "no Google a assinatura pode vir depois");
+        assert!(chamada_pronta(0, "tela_ler", "{\"janela\": \"x\"}", Some(1), true));
+        assert!(!chamada_pronta(0, "f", "[1, 2]", Some(0), false), "só objeto");
     }
 }
