@@ -91,6 +91,9 @@ fn config(st: &Estado) -> (Config, Option<String>) {
         agente_total: s.live_mode_agent_full,
         bloqueadas: st.policy.path_guard.blocked_roots.clone(),
         tela: ao_vivo::vigia_tela::Opcoes { cache: s.live_mode_frame_cache, vigia: s.live_mode_watch, retomar_sozinho: s.live_mode_auto_resume },
+        // F28 olhos e ponteiro: só com o recurso ligado e o endereço conferido (loopback)
+        olhos: s.live_mode_eyes.then(|| ao_vivo::olhos::ConfigOlhos::nova(&s.live_mode_eyes_url, &s.live_mode_eyes_api, &s.live_mode_eyes_model)).and_then(|r| r.map_err(|e| tracing::warn!("olhos locais desligados: {e}")).ok()),
+        dexter: s.live_mode_pointer.then(|| ao_vivo::dexter::ConfigDexter::nova(&s.live_mode_pointer_url)).and_then(|r| r.map_err(|e| tracing::warn!("ponteiro Dexter desligado: {e}")).ok()),
     };
     (cfg, aviso)
 }

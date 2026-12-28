@@ -86,6 +86,10 @@ orion-local.workspace = true
 hound = "3.5"
 tokenizers = { version = "0.22", default-features = false, features = ["fancy-regex"] }
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-24", "directml", "coreml"] }
+# F28 olhos e ponteiro: cliente do Dexter local
+tokio-tungstenite.workspace = true
+rmp-serde.workspace = true
+serde_bytes.workspace = true
 nokhwa = { version = "0.10.11", default-features = false, features = ["input-native"] }
 
 [target.'cfg(windows)'.dependencies]

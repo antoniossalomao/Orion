@@ -44,6 +44,8 @@ preferences! {
     live_mode_bench_log: bool,
     // F28 tela
     live_mode_frame_cache: bool, live_mode_watch: bool, live_mode_auto_resume: bool,
+    // F28 olhos e ponteiro
+    live_mode_eyes: bool, live_mode_eyes_url: String, live_mode_eyes_api: String, live_mode_eyes_model: String, live_mode_pointer: bool, live_mode_pointer_url: String,
     vision_tools: bool, camera: bool, camera_device: u32, camera_watch: bool,
     presence_enabled: bool, presence_bt: String, presence_away_min: u32, presence_lock: bool,
     presence_camera: bool, presence_camera_away_s: u32,
@@ -122,6 +124,13 @@ impl RuntimePreferences {
         // F28 voz
         anyhow::ensure!(["whisper", "parakeet"].contains(&self.live_mode_stt.as_str()), "live_mode_stt: use whisper ou parakeet");
         anyhow::ensure!(["piper", "orion"].contains(&self.live_mode_tts.as_str()), "live_mode_tts: use piper ou orion");
+        // F28 olhos e ponteiro: endereço só deste computador, mesmo com o arquivo editado à mão
+        if self.live_mode_eyes {
+            crate::ao_vivo::olhos::ConfigOlhos::nova(&self.live_mode_eyes_url, &self.live_mode_eyes_api, &self.live_mode_eyes_model).map_err(|e| anyhow::anyhow!("olhos locais: {e}"))?;
+        }
+        if self.live_mode_pointer {
+            crate::ao_vivo::dexter::ConfigDexter::nova(&self.live_mode_pointer_url).map_err(|e| anyhow::anyhow!("ponteiro Dexter: {e}"))?;
+        }
         for (value, min, max, name) in [
             (self.wake_threshold, 0.0001, 0.9999, "wake_threshold"),
             (self.wake_max_s, 3.0, 60.0, "wake_max_s"),

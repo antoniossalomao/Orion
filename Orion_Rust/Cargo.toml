@@ -91,6 +91,11 @@ orion-testkit = { path = "crates/orion-testkit" }
 orion-updater = { path = "crates/orion-updater" }
 minisign-verify = "0.2"
 minisign = "0.7"
+# F28 olhos e ponteiro: cliente do servidor Dexter local (WebSocket com MessagePack, só loopback). A mesma
+# versão do tokio-tungstenite que o axum já traz, sem TLS.
+tokio-tungstenite = { version = "=0.24.0", default-features = false, features = ["handshake"] }
+rmp-serde = "=1.3.1"
+serde_bytes = "=0.11.19"
 
 [profile.release]
 # LTO completo: executável 5% menor que com "thin" (Linux: 75,7 para 71,9 MB), abertura igual; o build

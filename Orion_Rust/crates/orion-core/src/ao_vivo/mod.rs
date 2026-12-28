@@ -21,6 +21,7 @@
 
 pub mod agente;
 pub mod canal;
+pub mod dexter;
 pub mod freio;
 #[cfg(windows)]
 pub mod ganchos_win;
@@ -28,6 +29,7 @@ pub mod limites;
 pub mod medicao;
 pub mod modelo;
 pub mod parakeet;
+pub mod olhos;
 pub mod permissoes;
 pub mod quadro;
 #[cfg(windows)]
@@ -95,6 +97,9 @@ pub struct Config {
     pub bloqueadas: Vec<PathBuf>,
     /// F28 tela: cache da leitura, vigia e volta sozinha (Configurações › Modo ao vivo).
     pub tela: vigia_tela::Opcoes,
+    // F28 olhos e ponteiro: servidores locais (só loopback), desligados por padrão (`None`)
+    pub olhos: Option<olhos::ConfigOlhos>,
+    pub dexter: Option<dexter::ConfigDexter>,
 }
 
 /// O que o núcleo de fora empresta à sessão: política e aprovações, audit, voz, pânico e avisos.
@@ -511,6 +516,9 @@ impl Sessao {
         }
         self.pasta_agente.lock().take();
         self.tela_viva.encerrar();
+        // F28 olhos e ponteiro: solta a conexão do Dexter e tira o modelo de visão da memória
+        dexter::ao_encerrar();
+        olhos::ao_encerrar();
         (self.rec.suspender_escuta)(false);
         let mut e = self.estado.lock();
         e.fase = Fase::Encerrada;
@@ -1639,7 +1647,7 @@ mod testes {
     }
 
     fn config() -> Config {
-        Config { duracao: Duration::from_secs(60), programas: vec!["notepad".into()], excluidos: vec![], agente: None, modelo: String::new(), voz: None, falar: false, parcial: true, dados: std::env::temp_dir(), exe: None, cartoes: true, exclusoes: true, agente_total: false, bloqueadas: vec![], tela: Default::default() }
+        Config { duracao: Duration::from_secs(60), programas: vec!["notepad".into()], excluidos: vec![], agente: None, modelo: String::new(), voz: None, falar: false, parcial: true, dados: std::env::temp_dir(), exe: None, cartoes: true, exclusoes: true, agente_total: false, bloqueadas: vec![], tela: Default::default(), olhos: None, dexter: None }
     }
 
     #[test]

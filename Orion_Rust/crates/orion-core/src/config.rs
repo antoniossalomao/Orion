@@ -259,6 +259,17 @@ pub struct Settings {
     pub live_mode_watch: bool,
     /// Voltar sozinho 1,5 s depois que você larga o mouse e o teclado (só a pausa pela mão). Desligado.
     pub live_mode_auto_resume: bool,
+    // F28 olhos e ponteiro: servidores locais opcionais do modo ao vivo, só em loopback, desligados por padrão
+    /// Olhos locais (`tela_ver`): um modelo de visão deste computador descreve a janela quando a leitura por texto vem vazia.
+    pub live_mode_eyes: bool,
+    /// Endereço do servidor de visão (só 127.0.0.1, localhost ou ::1).
+    pub live_mode_eyes_url: String,
+    /// `ollama` (`/api/chat`) ou `openai` (`/v1/chat/completions`).
+    pub live_mode_eyes_api: String,
+    pub live_mode_eyes_model: String,
+    /// Ponteiro Dexter (`tela_apontar_com_dexter`): servidor Dexter que você roda; o Orion não o instala.
+    pub live_mode_pointer: bool,
+    pub live_mode_pointer_url: String,
     /// Estilo das respostas (0 = mais curto/casual, 2 = neutro, 4 = mais detalhado/formal). Vira preferência, nunca política.
     pub tone_directness: u8,
     pub tone_formality: u8,
@@ -809,6 +820,12 @@ impl Settings {
             live_mode_frame_cache: e.b("live_mode_frame_cache", true)?,
             live_mode_watch: e.b("live_mode_watch", false)?,
             live_mode_auto_resume: e.b("live_mode_auto_resume", false)?,
+            live_mode_eyes: e.b("live_mode_eyes", false)?,
+            live_mode_eyes_url: e.s("live_mode_eyes_url", crate::ao_vivo::olhos::URL_PADRAO),
+            live_mode_eyes_api: e.s("live_mode_eyes_api", "ollama"),
+            live_mode_eyes_model: e.s("live_mode_eyes_model", crate::ao_vivo::olhos::MODELO_PADRAO),
+            live_mode_pointer: e.b("live_mode_pointer", false)?,
+            live_mode_pointer_url: e.s("live_mode_pointer_url", crate::ao_vivo::dexter::URL_PADRAO),
             tone_directness: e.num("tone_directness", 2u8, Some(0), Some(4))?,
             tone_formality: e.num("tone_formality", 2u8, Some(0), Some(4))?,
             tone_custom: e.s("tone_custom", "").trim().to_string(),
