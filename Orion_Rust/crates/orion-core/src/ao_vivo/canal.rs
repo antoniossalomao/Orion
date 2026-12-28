@@ -231,6 +231,9 @@ pub async fn executar_ferramenta(s: &Sessao, nome: &str, a: Value) -> Result<Val
                             feitos.push(f);
                             if let Some(t) = v.get_mut("tela_depois").filter(|t| !t.is_string() || tela.is_string()) {
                                 tela = t.take();
+                            } else if texto(p, "acao") == "janela" {
+                                // minimizar ou fechar troca a janela da frente sem relê-la
+                                tela = json!("a janela da frente mudou: use tela_ler para ver qual ficou");
                             }
                         }
                         Err(e) => return Ok(json!({"ok": false, "feitos": feitos, "parou_no_passo": n + 1, "erro": e, "janela_depois": tela})),
