@@ -21,13 +21,46 @@ pub use tray_art::CameraLight;
 #[cfg(windows)]
 mod janela;
 #[cfg(windows)]
-pub use janela::{allow_foreground, main_window, set_main_window, set_mica, style_main_window, style_island_window, style_overlay_window, overlay_keyboard, desktop_focused, window_focused, Estilo};
+pub use janela::{allow_foreground, main_window, set_backdrop, set_main_window, set_mica, style_main_window, style_island_window, style_overlay_window, overlay_keyboard, desktop_focused, window_focused, Estilo};
 #[cfg(windows)]
 pub mod som;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
 pub use windows::{parse_combo, spawn_shell, CameraTray, NativeShell, GLOBAL_ORDER};
+
+/// Fundo da janela principal (F01.10), escolhido em Configurações › Geral.
+///
+/// O sólido é o padrão e a reserva: Mica e Acrylic só valem no Windows 11 22H2 ou mais novo.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Backdrop {
+    #[default]
+    Solid,
+    /// Mica: tinge o fundo com o papel de parede, quase parado.
+    Mica,
+    /// Acrylic: vidro fosco que deixa ver, desfocado, o que está atrás da janela.
+    Acrylic,
+}
+
+impl Backdrop {
+    /// Índice da opção em Configurações (`backdrop`: 0 sólido, 1 Mica, 2 Acrylic); fora disso, sólido.
+    pub fn from_index(i: u64) -> Self {
+        match i {
+            1 => Self::Mica,
+            2 => Self::Acrylic,
+            _ => Self::Solid,
+        }
+    }
+
+    /// Classe da raiz da janela: `bd-mica` e `bd-acrylic` deixam o fundo translúcido; sólido não tem classe.
+    pub fn class(self) -> &'static str {
+        match self {
+            Self::Solid => "",
+            Self::Mica => "bd-mica",
+            Self::Acrylic => "bd-acrylic",
+        }
+    }
+}
 
 /// Fora do Windows não há DWM: tudo é no-op.
 #[cfg(not(windows))]
@@ -43,6 +76,11 @@ pub fn style_main_window(_fundo: (u8, u8, u8), _mica: bool) -> Estilo {
 #[cfg(not(windows))]
 pub fn set_mica(_ligado: bool) -> bool {
     false
+}
+/// Sem DWM o fundo é sempre o sólido.
+#[cfg(not(windows))]
+pub fn set_backdrop(_hwnd: isize, _pedido: Backdrop) -> Backdrop {
+    Backdrop::Solid
 }
 #[cfg(not(windows))]
 pub fn allow_foreground() {}
@@ -171,4 +209,25 @@ pub fn work_area(x: i32, y: i32) -> Option<(f32, f32)> {
 #[cfg(not(windows))]
 pub fn work_area(_x: i32, _y: i32) -> Option<(f32, f32)> {
     None
+}
+
+#[cfg(test)]
+mod backdrop_tests {
+    use super::Backdrop;
+
+    #[test]
+    fn indice_desconhecido_volta_para_o_solido() {
+        assert_eq!(Backdrop::from_index(0), Backdrop::Solid);
+        assert_eq!(Backdrop::from_index(1), Backdrop::Mica);
+        assert_eq!(Backdrop::from_index(2), Backdrop::Acrylic);
+        assert_eq!(Backdrop::from_index(9), Backdrop::Solid);
+        assert_eq!(Backdrop::default(), Backdrop::Solid);
+    }
+
+    #[test]
+    fn so_os_efeitos_deixam_a_raiz_translucida() {
+        assert_eq!(Backdrop::Solid.class(), "");
+        assert_eq!(Backdrop::Mica.class(), "bd-mica");
+        assert_eq!(Backdrop::Acrylic.class(), "bd-acrylic");
+    }
 }

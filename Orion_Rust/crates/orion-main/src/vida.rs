@@ -47,7 +47,7 @@ const CSS: &str = r#"
 .vd-humor { display: flex; gap: 4px; align-items: flex-end; height: 46px; margin: 4px 4px 14px; }
 .vd-humor i { flex: 1; max-width: 14px; border-radius: 3px 3px 0 0; background: rgba(255,255,255,.16); }
 .vd-humor i.pos { background: var(--ink2); }
-.vd-humor i.neg { background: #4a4f57; }
+.vd-humor i.neg { background: #60666f; }
 .vd-texto { width: 100%; min-height: 220px; resize: vertical; background: #0b0c0e; color: var(--ink); border: 1px solid rgba(255,255,255,.07); border-radius: 12px; padding: 14px; font: 400 14px/1.6 var(--font); box-sizing: border-box; }
 .vd-pergunta { margin: 4px 4px 10px; font: 400 15px var(--display); color: var(--ink2); }
 .vd-ok { margin: 0 4px 12px; font-size: 12.5px; color: var(--mute); }

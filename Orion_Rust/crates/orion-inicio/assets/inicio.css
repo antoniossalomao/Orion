@@ -148,7 +148,7 @@ html, body { background: #05060a; }
 /* o composer do chat acende no acento ao focar e o enviar é o botão do acento; o início seguia branco */
 .composer .box:focus-within { border-color: var(--acc-line); box-shadow: var(--hi), 0 24px 60px -30px #000, 0 0 0 3px rgba(74,140,153,.08); }
 .ic.send { transition: background .2s, color .2s, box-shadow .2s, transform .14s; }
-.ic.send.on { background: linear-gradient(180deg, #5b9faa, #437f8c); color: var(--acc-ink); box-shadow: 0 6px 16px -8px rgba(74,140,153,.7); }
+.ic.send.on { background: linear-gradient(180deg, #5b9faa, #4a8c99); color: var(--acc-ink); box-shadow: 0 6px 16px -8px rgba(74,140,153,.7); }
 .ic.send.on:hover { transform: translateY(-1px); box-shadow: 0 8px 20px -8px rgba(74,140,153,.85); }
 .ic:active { transform: scale(.94); }
 .chip { transition: border-color .2s, color .2s, transform .22s var(--ease-out, var(--ease)), background .2s; }
