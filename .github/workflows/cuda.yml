@@ -19,7 +19,8 @@ permissions:
   contents: read
 jobs:
   cuda:
-    runs-on: windows-latest
+    # O CUDA 12.4 só aceita o Visual Studio 2017 a 2022: o windows-latest já vem com o 2026 (VS 18).
+    runs-on: windows-2022
     timeout-minutes: 180
     defaults:
       run:
