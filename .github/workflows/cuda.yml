@@ -34,7 +34,7 @@ jobs:
       CARGO_INCREMENTAL: "0"
       CMAKE_C_COMPILER_LAUNCHER: sccache
       CMAKE_CXX_COMPILER_LAUNCHER: sccache
-      CMAKE_CUDA_COMPILER_LAUNCHER: sccache
+      # o nvcc fica sem sccache: no Windows o par sccache + nvcc falha já no teste do compilador do CMake
       CMAKE_GENERATOR: Ninja
       CMAKE_CUDA_ARCHITECTURES: 75-real;86-real;89-real;89-virtual
     steps:
