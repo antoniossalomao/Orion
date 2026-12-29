@@ -1,0 +1,91 @@
+name: Pacote CUDA (Windows)
+# Worker CUDA do modelo local, para placas NVIDIA (gerente de VRAM, 29/12/2026). Compila o `orion-llama` com
+# `--features cuda` e monta o `orion-cuda.zip`: `orion-llama-cuda.exe` e as três DLLs do CUDA que ele carrega
+# (cudart, cuBLAS e cuBLASLt), tiradas do próprio toolkit. O release (release.yml) chama este workflow,
+# publica o .zip e o `cuda.json` assinado com a mesma chave minisign; o Orion baixa por pedido seu em
+# Configurações › Modelos (orion-updater/src/cuda.rs). No PR, só prova que compila e sobe o .zip como artefato.
+# Arquiteturas: Turing (RTX 20 e GTX 16), Ampere (RTX 30), Ada (RTX 40) e PTX da Ada para as mais novas.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/cuda.yml"
+      - "Orion_Rust/crates/orion-llama/**"
+  workflow_dispatch:
+  workflow_call:
+concurrency:
+  group: cuda-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+jobs:
+  cuda:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    defaults:
+      run:
+        working-directory: Orion_Rust
+    env:
+      LIBCLANG_PATH: C:\Program Files\LLVM\bin
+      # alvo curto e próprio: não divide o cache com o build Vulkan
+      CARGO_TARGET_DIR: C:\tc
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+      CARGO_INCREMENTAL: "0"
+      CMAKE_C_COMPILER_LAUNCHER: sccache
+      CMAKE_CXX_COMPILER_LAUNCHER: sccache
+      CMAKE_CUDA_COMPILER_LAUNCHER: sccache
+      CMAKE_GENERATOR: Ninja
+      CMAKE_CUDA_ARCHITECTURES: 75-real;86-real;89-real;89-virtual
+    steps:
+      - uses: actions/checkout@v7
+      - name: Toolchain do rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          rustc -Vv
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: Orion_Rust -> C:/tc
+          key: cuda
+      - uses: mozilla-actions/sccache-action@v0.0.11
+      - name: Instalar o CUDA 12.4
+        uses: Jimver/cuda-toolkit@v0.2.24
+        with:
+          cuda: "12.4.1"
+          method: network
+          sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "nvrtc", "nvrtc_dev", "thrust", "nvtx", "visual_studio_integration"]'
+      - name: Ambiente do Visual Studio (cl.exe para o nvcc)
+        uses: ilammy/msvc-dev-cmd@v1
+      - name: Ninja
+        shell: pwsh
+        run: if (!(Get-Command ninja -ErrorAction SilentlyContinue)) { choco install ninja -y --no-progress }
+      - name: Compilar o worker CUDA
+        shell: pwsh
+        run: |
+          nvcc --version
+          cargo build --release --locked -p orion-llama --features orion-llama/cuda
+          if ($LASTEXITCODE -ne 0) { throw "cargo build falhou ($LASTEXITCODE)" }
+      - name: Montar o orion-cuda.zip
+        shell: pwsh
+        run: |
+          $pasta = 'saida-cuda\pacote'
+          New-Item -ItemType Directory -Force $pasta | Out-Null
+          Copy-Item C:\tc\release\orion-llama.exe "$pasta\orion-llama-cuda.exe"
+          foreach ($dll in 'cudart64_12.dll', 'cublas64_12.dll', 'cublasLt64_12.dll') {
+            $origem = Join-Path $env:CUDA_PATH "bin\$dll"
+            if (!(Test-Path $origem)) { throw "faltou $dll no toolkit" }
+            Copy-Item $origem "$pasta\$dll"
+          }
+          # de quais DLLs o worker depende (as do CUDA vêm no pacote; nvcuda.dll vem com o driver)
+          dumpbin /dependents "$pasta\orion-llama-cuda.exe"
+          Get-ChildItem $pasta | Format-Table Name, Length
+          Compress-Archive -Path "$pasta\*" -DestinationPath 'saida-cuda\orion-cuda.zip' -CompressionLevel Optimal
+          $tamanho = (Get-Item 'saida-cuda\orion-cuda.zip').Length
+          "orion-cuda.zip: $tamanho bytes"
+          # o Orion recusa pacote acima de MAX_PACK_BYTES (orion-updater/src/cuda.rs: 800 MiB)
+          if ($tamanho -gt 838860800) { throw "orion-cuda.zip passa de 800 MiB; o Orion recusaria" }
+          Remove-Item -Recurse $pasta
+      - uses: actions/upload-artifact@v7
+        with:
+          name: orion-cuda
+          path: Orion_Rust/saida-cuda
+          if-no-files-found: error

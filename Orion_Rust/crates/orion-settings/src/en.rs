@@ -253,6 +253,8 @@ const PAIRS: &[(&str, &str)] = &[
     ("Chave", "Key"),
     ("Obtenha em dashboard.cohere.com", "Get it at dashboard.cohere.com"),
     ("Modelo local", "Local model"),
+    ("Aceleração NVIDIA (CUDA)", "NVIDIA acceleration (CUDA)"),
+    ("Só placas NVIDIA: worker CUDA, mais rápido que o Vulkan. Baixa umas centenas de MB do release do Orion", "NVIDIA cards only: a CUDA worker, faster than Vulkan. Downloads a few hundred MB from the Orion release"),
     ("Saúde do computador", "Computer health"),
     ("O que está carregado agora, onde roda e quanto ocupa. A voz e a visão aparecem aqui quando estão na placa de vídeo.", "What is loaded right now, where it runs and how much it takes. Voice and vision show up here when they are on the graphics card."),
     ("Sem leitura neste momento.", "No reading right now."),

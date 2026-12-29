@@ -344,6 +344,7 @@ pub fn router(st: Estado) -> Router {
         .route("/modelos-locais/:id", delete(modelos::remover))
         .route("/modelos-locais/visao/baixar", post(modelos::baixar_visao))
         .route("/modelos-locais/vad/baixar", post(modelos::baixar_vad))
+        .route("/modelos-locais/cuda/baixar", post(modelos::baixar_cuda))
         .route("/modelos-locais/:id/baixar", post(modelos::baixar))
         .route("/modelos-locais/:id/pausar", post(modelos::pausar))
         .route("/modelos-locais/:id/testar", post(modelos::testar))

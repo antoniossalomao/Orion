@@ -388,6 +388,7 @@ pub async fn acao(api: &Api, dados: &Path, name: &str, arg: &Value) -> Option<Re
         }
         "local.list" => modelos_para_baixar(api).await,
         "local.get" => baixar_modelo(api, s(arg, "id")).await,
+        "local.cuda" => api.post("/modelos-locais/cuda/baixar", json!({})).await.map(|_| json!("Baixando o pacote CUDA. A próxima resposta do modelo local já usa ele.")),
         "export" => exportar(api, s(arg, "senha")).await.map_err(senha_errada),
         "avatar.pick" => trocar_avatar(dados).await,
         "voz.vad" => api.post("/modelos-locais/vad/baixar", json!({})).await.map(|_| json!("Baixando o detector de fala. Vale na próxima vez que o Orion abrir.")),

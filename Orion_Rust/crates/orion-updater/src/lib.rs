@@ -5,6 +5,8 @@
 //! o feed assinado declara; só versão **maior** que a instalada é aceita (sem downgrade); os
 //! arquivos antigos ficam como `.bak` e `rollback` os devolve. Nada baixado é executado aqui.
 
+pub mod cuda;
+
 use minisign_verify::{PublicKey, Signature};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

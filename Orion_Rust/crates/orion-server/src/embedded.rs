@@ -205,6 +205,18 @@ pub struct LocalStatus {
     pub total_camadas: Option<u32>,
     /// Respondendo agora: não dá para descarregar até terminar.
     pub ocupado: bool,
+    /// Qual worker está de pé: "CUDA", "Vulkan" ou "CPU" (vazio enquanto responde).
+    pub motor: &'static str,
+}
+
+/// Onde fica o pacote CUDA do modelo local: `<runtime>\cuda`, ao lado dos recursos de visão.
+pub fn cuda_dir() -> Option<PathBuf> {
+    orion_core::vision_runtime::runtime_dir().map(|d| d.join("cuda"))
+}
+
+/// O pacote CUDA está completo e é desta versão do Orion (o protocolo do worker muda entre versões).
+pub fn cuda_ready() -> bool {
+    cuda_dir().is_some_and(|d| orion_updater::cuda::ready(&d, env!("CARGO_PKG_VERSION")))
 }
 
 /// O que está carregado agora, sem esperar uma resposta em curso terminar. `None` sem worker de pé.
@@ -258,6 +270,8 @@ mod resident {
         /// Plano do gerente de VRAM e a reserva que ele segura (sai do orçamento junto com o worker).
         plan: orion_local::vram::LlmPlan,
         lease: Option<orion_local::vram::Lease>,
+        /// "CUDA", "Vulkan" ou "CPU": qual worker subiu.
+        motor: &'static str,
     }
 
     impl Worker {
@@ -275,6 +289,7 @@ mod resident {
             let planned = self.plan.total_layers.map_or(self.plan.layers, |t| self.plan.layers.min(t));
             if gpu_layers == 0 {
                 self.lease = None;
+                self.motor = "CPU";
             } else if gpu_layers < planned {
                 if let Some(lease) = &self.lease {
                     lease.update(self.plan.bytes / u64::from(planned) * u64::from(gpu_layers), Some((gpu_layers, self.plan.total_layers)));
@@ -316,7 +331,7 @@ mod resident {
 
     pub fn status() -> Option<super::LocalStatus> {
         let Ok(slot) = SLOT.clone().try_lock_owned() else {
-            return Some(super::LocalStatus { modelo: String::new(), pid: None, camadas: 0, total_camadas: None, ocupado: true });
+            return Some(super::LocalStatus { modelo: String::new(), pid: None, camadas: 0, total_camadas: None, ocupado: true, motor: "" });
         };
         let w = slot.as_ref()?;
         let (camadas, total) = match w.lease.as_ref().and_then(|l| orion_local::vram::leases().into_iter().find(|i| i.id == l.id())).and_then(|i| i.layers) {
@@ -330,6 +345,7 @@ mod resident {
             camadas,
             total_camadas: total,
             ocupado: false,
+            motor: w.motor,
         })
     }
 
@@ -386,7 +402,26 @@ mod resident {
         if !orion_local::admitted(bytes, system.total_memory(), system.available_memory()) {
             return Err("modelo não cabe no teto de 30% da RAM ou na memória disponível");
         }
-        let executable = std::env::current_exe().map(|p| p.with_file_name("orion-llama.exe")).map_err(|_| "executável do Orion não encontrado")?;
+        let (plan, lease, cuda) = if gpu {
+            let label = model.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let (model, label) = (model.to_path_buf(), label);
+            // lê o cabeçalho do GGUF e talvez o nvidia-smi: fora da thread do tokio
+            tokio::task::spawn_blocking(move || {
+                let (plan, lease) = orion_local::vram::reserve_llm(&label, &model, extra, context, kv_q8);
+                // placa NVIDIA com o pacote CUDA desta versão: o worker CUDA, mais rápido que o Vulkan
+                let cuda = plan.layers > 0 && orion_local::vram::detect().is_some_and(|g| g.nvidia) && super::cuda_ready();
+                (plan, lease, cuda)
+            })
+            .await
+            .unwrap_or((orion_local::vram::LlmPlan { layers: 0, total_layers: None, bytes: 0 }, None, false))
+        } else {
+            (orion_local::vram::LlmPlan { layers: 0, total_layers: None, bytes: 0 }, None, false)
+        };
+        let executable = match super::cuda_dir().filter(|_| cuda) {
+            Some(dir) => dir.join(orion_updater::cuda::EXE),
+            None => std::env::current_exe().map(|p| p.with_file_name("orion-llama.exe")).map_err(|_| "executável do Orion não encontrado")?,
+        };
+        let motor = if plan.layers == 0 { "CPU" } else if cuda { "CUDA" } else { "Vulkan" };
         let mut command = tokio::process::Command::new(executable);
         command.arg("--resident").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).env_clear().kill_on_drop(true);
         // M10: sem SystemDrive/ProgramData o Windows não expande caminhos do registro como
@@ -410,15 +445,7 @@ mod resident {
             let _ = child.kill().await;
             return Err("worker local indisponível");
         };
-        let (plan, lease) = if gpu {
-            let label = model.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            let (model, label) = (model.to_path_buf(), label);
-            // lê o cabeçalho do GGUF e talvez o nvidia-smi: fora da thread do tokio
-            tokio::task::spawn_blocking(move || orion_local::vram::reserve_llm(&label, &model, extra, context, kv_q8)).await.unwrap_or((orion_local::vram::LlmPlan { layers: 0, total_layers: None, bytes: 0 }, None))
-        } else {
-            (orion_local::vram::LlmPlan { layers: 0, total_layers: None, bytes: 0 }, None)
-        };
-        Ok(Worker { child, stdin, stdout: BufReader::new(stdout), job, model: model.to_path_buf(), gpu, plan, lease })
+        Ok(Worker { child, stdin, stdout: BufReader::new(stdout), job, model: model.to_path_buf(), gpu, plan, lease, motor })
     }
 }
 
