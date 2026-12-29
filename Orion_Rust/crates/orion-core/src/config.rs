@@ -172,6 +172,8 @@ pub struct Settings {
     pub transcribe_model: String,
     pub voice_enabled: bool,
     pub local_stt_model: Option<PathBuf>,
+    /// Whisper na placa de vídeo (padrão ligado). O gerente de VRAM (`orion_local::vram`) decide se cabe;
+    /// se não couber, ou sem placa compatível, ele carrega na CPU.
     pub local_stt_gpu: bool,
     pub voice_barge_in: bool,
     pub voice_aec_delay_ms: i32,
@@ -383,6 +385,8 @@ pub struct Settings {
     pub hotkeys: String,
     pub local_model: String,
     pub local_model_path: Option<PathBuf>,
+    /// Modelo local na placa de vídeo (padrão ligado). Quantas camadas vão para a GPU é conta do gerente de
+    /// VRAM pela memória livre; o que não cabe roda na CPU.
     pub local_model_gpu: bool,
     /// F03.14: minutos que o modelo local fica carregado depois da resposta (0 = descarrega na hora).
     pub local_model_keep_min: u32,
@@ -738,7 +742,7 @@ impl Settings {
             transcribe_model: e.s("transcribe_model", "whisper-large-v3-turbo"),
             voice_enabled: e.b("voice_enabled", false)?,
             local_stt_model: e.path_opt("local_stt_model"),
-            local_stt_gpu: e.b("local_stt_gpu", false)?,
+            local_stt_gpu: e.b("local_stt_gpu", true)?,
             voice_barge_in: e.b("voice_barge_in", false)?,
             voice_aec_delay_ms: e.num("voice_aec_delay_ms", 40i32, Some(0), Some(500))?,
             transcribe_groq_fallback: e.b("transcribe_groq_fallback", false)?,
@@ -905,7 +909,7 @@ impl Settings {
             hotkeys: e.s("hotkeys", "").trim().to_string(),
             local_model: e.s("local_model", ""),
             local_model_path: e.path_opt("local_model_path"),
-            local_model_gpu: e.b("local_model_gpu", false)?,
+            local_model_gpu: e.b("local_model_gpu", true)?,
             local_model_keep_min: e.num("local_model_keep_min", 0u32, Some(0), Some(60))?,
             local_vision_model: e.path_opt("local_vision_model"),
             local_vision_mmproj: e.path_opt("local_vision_mmproj"),

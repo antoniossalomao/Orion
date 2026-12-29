@@ -6124,6 +6124,7 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "tokio",
+ "windows 0.61.3",
  "windows-sys 0.61.2",
  "zip",
 ]

@@ -1,10 +1,12 @@
 //! REGRAS.md: modelo local é reserva sem ferramentas; opt-in não liga sozinho.
 pub mod catalog;
 pub mod download;
+pub mod gguf;
 #[cfg(windows)]
 pub mod job;
 pub mod lookup;
 pub mod protocol;
+pub mod vram;
 pub mod wake;
 
 pub const MAX_RAM_PERCENT: u64 = 30;

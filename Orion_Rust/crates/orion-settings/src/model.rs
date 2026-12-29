@@ -379,10 +379,10 @@ const MODELOS: Page = Page {
             row("Cohere", "Obtenha em dashboard.cohere.com", Btns(&[("key.cohere", "Trocar", Normal)])),
         ]),
         sec("Modelo local", &[
-            Lede("Reserva sem internet. O Orion roda só na GPU."),
+            Lede("Reserva sem internet. Roda na placa de vídeo; o que não couber nela, junto com a voz e a visão, roda na CPU."),
             Status("modelos.locais", "Nenhum modelo local instalado."),
             row("Manter carregado", "Depois de responder, o modelo fica na memória por este tempo e a próxima resposta começa mais rápido", Seg("local.keep", &["Não", "5 min", "15 min", "30 min"], 0)),
-            row("Baixar outro modelo", "Mostra só os que cabem na sua placa de vídeo", Btns(&[("local.list", "Escolher", Normal)])),
+            row("Baixar outro modelo", "Os que cabem inteiros na sua placa de vídeo vêm primeiro", Btns(&[("local.list", "Escolher", Normal)])),
         ]),
         sec("Visão sem internet", &[
             Lede("Lê imagens com um modelo deste computador, como Moondream 2 ou MiniCPM-V em GGUF. Escolha a pasta com o modelo e o projetor de imagem dele (o arquivo com mmproj no nome)."),

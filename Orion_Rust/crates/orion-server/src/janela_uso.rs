@@ -233,10 +233,12 @@ pub(crate) fn linhas_locais(lista: &Value) -> Value {
         .filter_map(|m| {
             let nome = txt(m, "nome");
             let (instalado, baixando, pausado) = (m["instalado"] == true, m["baixando"] == true, m["pausado"] == true);
+            // instalado e maior que a placa: o gerente de VRAM põe só parte das camadas na GPU
+            let parcial = if instalado && m["cabe"] == false { " · maior que a placa: parte roda na CPU" } else { "" };
             let (desc, badge, tone) = if instalado && m["ativo"] == true {
-                ("Em uso quando não há internet ou cota".to_string(), "ativo", "ok")
+                (format!("Em uso quando não há internet ou cota{parcial}"), "ativo", "ok")
             } else if instalado {
-                ("Instalado, não é o modelo em uso".to_string(), "instalado", "plain")
+                (format!("Instalado, não é o modelo em uso{parcial}"), "instalado", "plain")
             } else if baixando || pausado {
                 let total = m["bytes"].as_u64().unwrap_or(0);
                 let feito = m["baixados"].as_u64().unwrap_or(0).min(total);
@@ -377,5 +379,7 @@ mod tests {
         assert_eq!(l[3]["desc"], "100% baixado");
         assert_eq!(l[3]["badge"], "pausado");
         assert_eq!(linhas_locais(&Value::Null), json!([]));
+        let grande = json!({"modelos":[{"id":"g","nome":"Qwen 3 14B","tipo":"llm","instalado":true,"ativo":true,"cabe":false}]});
+        assert_eq!(linhas_locais(&grande)[0]["desc"], "Em uso quando não há internet ou cota · maior que a placa: parte roda na CPU");
     }
 }
