@@ -57,6 +57,7 @@ preferences! {
     clipboard_days: u32, command_history: bool,
     jobs_enabled: bool, briefing_at: String, briefing_weather: bool, briefing_audio: bool, deps_auto_update: bool, research_at: String, research_topics: String,
     sleep_at: String, weekly_ai: bool, consolidate: bool, diary_at: String, weekly_review_at: String,
+    night_summary: bool, night_summary_at: String,
     nuvem: bool, codex_env: String, nuvem_dir: String,
     skills_enabled: bool, skills_dir: Option<PathBuf>, plugins_enabled: bool, plugins_dir: Option<PathBuf>,
     mcp_enabled: bool, mcp_config: Option<PathBuf>,
@@ -209,6 +210,7 @@ impl RuntimePreferences {
             &self.briefing_at,
             &self.research_at,
             &self.sleep_at,
+            &self.night_summary_at,
             &self.diary_at,
             &self.weekly_review_at,
         ] {

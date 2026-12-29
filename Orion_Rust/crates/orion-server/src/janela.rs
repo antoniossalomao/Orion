@@ -593,6 +593,7 @@ impl Janela {
             v.insert("sub.overlay".into(), json!(saved["subtitle_overlay"].as_bool().unwrap_or(true)));
             v.insert("sub.translate".into(), json!(saved["subtitle_translate"].as_bool().unwrap_or(false)));
             v.insert("mem.sync".into(), json!(saved["vault_sync"].as_bool().unwrap_or(false)));
+            v.insert("mem.resumo".into(), json!(saved["night_summary"].as_bool().unwrap_or(false)));
             v.insert("reu.detect".into(), json!(saved["meetings"].as_bool().unwrap_or(false)));
             crate::janela_cfg::valores_recurso(&saved, &mut v);
             crate::janela_avisos::valores_telegram(&saved, &mut v);
@@ -1015,6 +1016,7 @@ fn plano_cfg(key: &str) -> Plano {
         "sub.overlay" => Plano::Runtime("subtitle_overlay"),
         "sub.translate" => Plano::Runtime("subtitle_translate"),
         "mem.sync" => Plano::Runtime("vault_sync"),
+        "mem.resumo" => Plano::Runtime("night_summary"),
         "nav.ponte" => Plano::Runtime("browser_bridge"),
         "reu.detect" => Plano::Runtime("meetings"),
         k if crate::janela_casa::INTERRUPTORES.iter().any(|(c, _)| *c == k) => {
