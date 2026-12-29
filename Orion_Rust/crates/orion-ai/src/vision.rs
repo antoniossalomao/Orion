@@ -99,7 +99,7 @@ impl Vision {
         let msgs: Vec<Value> = mensagens.as_array().cloned().unwrap_or_default();
         let gerador = local.gerador.clone();
         let futuro = async move {
-            let mut s = gerador(msgs);
+            let mut s = gerador(msgs, Vec::new());
             let mut texto = String::new();
             while let Some(ev) = s.next().await {
                 match ev {
@@ -168,7 +168,7 @@ mod tests {
     use std::sync::Arc;
 
     fn gerador(resposta: &'static str) -> LocalGenerator {
-        Arc::new(move |messages: Vec<Value>| {
+        Arc::new(move |messages: Vec<Value>, _tools: Vec<Value>| {
             let tem_imagem = messages[0]["content"].as_array().is_some_and(|p| p.iter().any(|x| x["type"] == "image_url"));
             let ev: Vec<Result<Event, GatewayError>> = if tem_imagem {
                 vec![Ok(Event::TextDelta(resposta.into())), Ok(Event::Finish { reason: "stop".into(), endpoint: "local-visao".into(), model: "m".into() })]
