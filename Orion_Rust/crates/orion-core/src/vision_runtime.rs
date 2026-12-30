@@ -120,18 +120,27 @@ fn load_session(path: &Path, cpu_only: bool, threads: usize) -> Result<(ort::ses
             .with_intra_threads(threads).map_err(|e| e.to_string())
     };
     // o erro grande é o `ort::Error<SessionBuilder>` da biblioteca, convertido em texto logo abaixo
+    // Gerente de VRAM: o DirectML só entra se o espaço do modelo couber no orçamento; senão, CPU.
+    #[cfg(windows)]
+    let lease = if cpu_only { None } else { onnx_lease(path) };
     #[cfg(windows)]
     #[allow(clippy::result_large_err)]
-    if !cpu_only {
+    if let Some(lease) = lease {
         let accelerated = builder()?.with_memory_pattern(false)
             .and_then(|b| b.with_parallel_execution(false))
             .and_then(|b| b.with_execution_providers([ort::ep::DirectML::default().with_performance_preference(ort::ep::directml::PerformancePreference::HighPerformance).build().error_on_failure()]))
             .map_err(|e| e.to_string()).and_then(ready);
         match accelerated {
-            Ok(s) => return Ok((s, Accel::DirectMl)),
+            Ok(s) => {
+                hold(path, Some(lease));
+                return Ok((s, Accel::DirectMl));
+            }
             Err(e) => tracing::info!("visão: DirectML indisponível ({e}); usando CPU"),
         }
     }
+    // na CPU (pedido ou queda da GPU), a reserva deste modelo sai do orçamento
+    #[cfg(windows)]
+    hold(path, None);
     #[cfg(target_os = "macos")]
     if !cpu_only {
         if let Ok(b) = builder()?.with_execution_providers([ort::ep::CoreML::default().build().error_on_failure()]) {
@@ -140,6 +149,38 @@ fn load_session(path: &Path, cpu_only: bool, threads: usize) -> Result<(ort::ses
     }
     let _ = cpu_only;
     ready(builder()?).map(|s| (s, Accel::Cpu))
+}
+
+/// Reservas de VRAM dos modelos na GPU, uma por arquivo. Quem segura a sessão não precisa guardar a
+/// reserva: ela é trocada quando o mesmo modelo carrega de novo e sai quando ele volta para a CPU.
+#[cfg(windows)]
+static LEASES: std::sync::LazyLock<parking_lot::Mutex<std::collections::HashMap<PathBuf, orion_local::vram::Lease>>> = std::sync::LazyLock::new(Default::default);
+
+/// Espaço que o DirectML ocupa com um modelo: os pesos em dobro (cópia de trabalho) e uma folga fixa.
+pub fn onnx_vram(path: &Path) -> u64 {
+    let bytes = path.metadata().map(|m| m.len()).unwrap_or(0);
+    bytes.saturating_mul(2) + 128 * orion_local::vram::MIB
+}
+
+#[cfg(windows)]
+fn onnx_lease(path: &Path) -> Option<orion_local::vram::Lease> {
+    // recarga do mesmo modelo: a reserva antiga sai antes de pedir a nova
+    hold(path, None);
+    let label = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    orion_local::vram::reserve(orion_local::vram::Owner::Onnx, &label, onnx_vram(path))
+}
+
+#[cfg(windows)]
+fn hold(path: &Path, lease: Option<orion_local::vram::Lease>) {
+    let mut g = LEASES.lock();
+    match lease {
+        Some(lease) => {
+            g.insert(path.to_path_buf(), lease);
+        }
+        None => {
+            g.remove(path);
+        }
+    }
 }
 
 /// Edição mínima do protobuf ONNX, direto no formato binário (sem decodificar o modelo inteiro): tira das

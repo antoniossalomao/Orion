@@ -9,6 +9,8 @@ publish.workspace = true
 [features]
 default = []
 vulkan = ["llama-cpp-2/vulkan"]
+# build NVIDIA do release (`orion-llama-cuda.exe`); o Orion escolhe ele quando a placa é NVIDIA
+cuda = ["llama-cpp-2/cuda"]
 
 [dependencies]
 orion-local.workspace = true

@@ -1,10 +1,12 @@
 //! REGRAS.md: modelo local só neste computador, sob as mesmas aprovações; opt-in não liga sozinho.
 pub mod catalog;
 pub mod download;
+pub mod gguf;
 #[cfg(windows)]
 pub mod job;
 pub mod lookup;
 pub mod protocol;
+pub mod vram;
 pub mod tools;
 pub mod wake;
 

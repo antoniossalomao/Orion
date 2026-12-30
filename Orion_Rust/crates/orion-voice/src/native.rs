@@ -144,15 +144,36 @@ impl OrionWake {
 
 pub struct LocalWhisper {
     context: WhisperContext,
+    /// Reserva no gerente de VRAM enquanto o modelo está na placa; sai junto com o contexto.
+    vram: Option<orion_local::vram::Lease>,
 }
 impl LocalWhisper {
+    /// Com `gpu`, pede ao gerente de VRAM o espaço do modelo; sem espaço, sem placa compatível ou numa
+    /// compilação sem Vulkan, carrega na CPU em vez de falhar.
     pub fn load(path: &Path, gpu: bool) -> anyhow::Result<Self> {
-        anyhow::ensure!(!gpu || cfg!(feature = "vulkan"), "esta compilação não inclui Whisper Vulkan; desative GPU ou instale o pacote Vulkan");
+        let path_str = path.to_str().context("caminho do modelo inválido")?;
+        let lease = if gpu && cfg!(feature = "vulkan") {
+            let label = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Whisper".into());
+            orion_local::vram::reserve(orion_local::vram::Owner::Whisper, &label, whisper_vram(path))
+        } else {
+            None
+        };
+        if let Some(lease) = lease {
+            let mut params = WhisperContextParameters::default();
+            params.use_gpu(true);
+            if let Ok(context) = WhisperContext::new_with_params(path_str, params) {
+                return Ok(Self { context, vram: Some(lease) });
+            }
+        }
         let mut params = WhisperContextParameters::default();
-        params.use_gpu(gpu);
-        let context = WhisperContext::new_with_params(path.to_str().context("caminho do modelo inválido")?, params)
-            .map_err(|_| anyhow!("não foi possível carregar o modelo Whisper"))?;
-        Ok(Self { context })
+        params.use_gpu(false);
+        let context = WhisperContext::new_with_params(path_str, params).map_err(|_| anyhow!("não foi possível carregar o modelo Whisper"))?;
+        Ok(Self { context, vram: None })
+    }
+
+    /// Se o modelo ficou na placa de vídeo.
+    pub fn on_gpu(&self) -> bool {
+        self.vram.is_some()
     }
     /// Trecho curto de PCM int16 mono 16 kHz (palavra de ativação): poucas threads para não pesar na
     /// escuta contínua, sem contexto anterior e sem fallback de temperatura.
@@ -200,4 +221,10 @@ impl LocalWhisper {
         state.full(params, &samples)?;
         Ok(state.as_iter().map(|s| s.to_string()).collect::<Vec<_>>().join("").trim().to_string())
     }
+}
+
+/// VRAM que o Whisper ocupa: os pesos, um quarto a mais para os estados de decodificação e uma folga fixa.
+pub fn whisper_vram(path: &Path) -> u64 {
+    let bytes = path.metadata().map(|m| m.len()).unwrap_or(0);
+    bytes + bytes / 4 + 256 * orion_local::vram::MIB
 }

@@ -18,6 +18,7 @@ use llama_cpp_2::{
 };
 use base64::Engine as _;
 use orion_local::protocol::{Request, Response, MAX_IMAGE_BYTES, MAX_REQUEST, MAX_VISION_REQUEST, MEDIA_MARKER};
+use orion_local::vram::ALL_LAYERS;
 use orion_local::tools;
 use std::io::{BufRead, Read, Write};
 use std::num::NonZeroU32;
@@ -31,10 +32,11 @@ fn emit(event: Response) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Pesos carregados e com que escolha de GPU; outro modelo ou outra escolha recarrega.
+/// Pesos carregados e com quantas camadas na GPU foram pedidas; outro modelo ou outro plano recarrega.
 /// O projetor de imagem vem antes dos pesos: é descartado primeiro, porque aponta para eles.
 struct Loaded {
     path: PathBuf,
+    wanted: u32,
     gpu: bool,
     projector: Option<(PathBuf, MtmdContext)>,
     model: LlamaModel,
@@ -55,7 +57,7 @@ pub fn worker() -> anyhow::Result<()> {
         if result.is_err() {
             // Nunca imprimir prompt, caminho, pesos ou erro nativo no protocolo/log.
             emit(Response::Error {
-                message: "inferência local falhou; confira modelo, memória e suporte Vulkan".into(),
+                message: "inferência local falhou; confira modelo, memória e o driver da placa".into(),
             })?;
             return result;
         }
@@ -97,19 +99,19 @@ fn serve(backend: &mut Option<LlamaBackend>, loaded: &mut Option<Loaded>, r: &Re
     let Some(backend) = backend.as_ref() else {
         anyhow::bail!("backend local indisponível");
     };
-    let gpu = r.gpu && cfg!(feature = "vulkan") && backend.supports_gpu_offload();
-    ensure!(!r.gpu || gpu, "Vulkan indisponível; selecione CPU explicitamente");
-    if !loaded.as_ref().is_some_and(|l| l.path == r.model && l.gpu == gpu) {
+    // Sem placa compatível (ou build sem GPU) o pedido de GPU vira CPU em vez de falhar: o gerente de VRAM
+    // do Orion já conta com isso e lê o que ficou de fato na placa pela resposta `Loaded`.
+    let offload = cfg!(any(feature = "vulkan", feature = "cuda")) && backend.supports_gpu_offload();
+    let wanted = if r.gpu && offload { r.gpu_layers.unwrap_or(ALL_LAYERS) } else { 0 };
+    if !loaded.as_ref().is_some_and(|l| l.path == r.model && l.wanted == wanted) {
         // Libera os pesos anteriores antes de carregar outros: os dois juntos podem passar do teto.
         *loaded = None;
-        // Sem mmap: a memória comprometida dos pesos entra no teto imposto pelo Windows.
-        let params = LlamaModelParams::default()
-            .with_n_gpu_layers(if gpu { 999 } else { 0 })
-            .with_use_mmap(false);
-        let model = LlamaModel::load_from_file(backend, &r.model, &params)?;
+        let (model, layers) = load_model(backend, &r.model, wanted)?;
+        emit(Response::Loaded { gpu_layers: layers })?;
         *loaded = Some(Loaded {
             path: r.model.clone(),
-            gpu,
+            wanted,
+            gpu: layers > 0,
             projector: None,
             model,
         });
@@ -123,7 +125,7 @@ fn serve(backend: &mut Option<LlamaBackend>, loaded: &mut Option<Loaded>, r: &Re
     if !current.projector.as_ref().is_some_and(|(p, _)| p == mmproj) {
         current.projector = None;
         let params = MtmdContextParams {
-            use_gpu: gpu,
+            use_gpu: current.gpu,
             print_timings: false,
             n_threads: threads(),
             media_marker: std::ffi::CString::new(MEDIA_MARKER)?,
@@ -139,6 +141,30 @@ fn serve(backend: &mut Option<LlamaBackend>, loaded: &mut Option<Loaded>, r: &Re
         anyhow::bail!("projetor de imagem não carregado");
     };
     generate_vision(backend, &current.model, projector, r)
+}
+
+/// Carrega com as camadas pedidas; se a placa recusar (memória de vídeo acabou no meio), tenta com metade
+/// e por fim na CPU. Devolve o modelo e quantas camadas ficaram de fato na GPU.
+fn load_model(backend: &LlamaBackend, path: &std::path::Path, wanted: u32) -> anyhow::Result<(LlamaModel, u32)> {
+    let mut attempts = vec![wanted];
+    if wanted > 0 {
+        attempts.push(wanted.min(256) / 2);
+        attempts.push(0);
+    }
+    attempts.dedup();
+    let mut last = None;
+    for layers in attempts {
+        // Sem mmap: a memória comprometida dos pesos entra no teto imposto pelo Windows.
+        let params = LlamaModelParams::default().with_n_gpu_layers(layers).with_use_mmap(false);
+        match LlamaModel::load_from_file(backend, path, &params) {
+            Ok(model) => {
+                let on_gpu = layers.min(model.n_layer());
+                return Ok((model, on_gpu));
+            }
+            Err(e) => last = Some(e),
+        }
+    }
+    Err(last.map(anyhow::Error::from).unwrap_or_else(|| anyhow::anyhow!("modelo local não carregou")))
 }
 
 fn threads() -> i32 {

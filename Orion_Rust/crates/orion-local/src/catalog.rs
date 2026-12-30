@@ -23,10 +23,19 @@ pub struct Artifact {
     pub extracted_sha256: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extracted_bytes: Option<u64>,
+    /// VRAM mínima, em MiB, para o modelo inteiro na placa (pesos, cache de atenção de 2.048 tokens e
+    /// buffers de cálculo, com a mesma conta do gerente de VRAM). Só modelos de conversa e de voz.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vram_mb: Option<u64>,
 }
 impl Artifact {
     pub fn url(&self) -> String {
         self.url.clone().unwrap_or_else(|| format!("https://huggingface.co/{}/resolve/{}/{}", self.repository, self.revision, self.filename))
+    }
+    /// O modelo inteiro cabe numa placa com `total` bytes de VRAM, já com a folga do Windows. Sem VRAM
+    /// mínima no catálogo (motores de visão, detector de fala), cabe.
+    pub fn fits_vram(&self, total: u64) -> bool {
+        self.vram_mb.is_none_or(|mb| mb.saturating_mul(crate::vram::MIB) <= total.saturating_sub(crate::vram::margin(total)))
     }
     /// Hash e tamanho que o arquivo final (já extraído, se for pacote) precisa ter.
     pub fn final_digest(&self) -> (&str, u64) {
@@ -79,6 +88,15 @@ mod tests {
             assert!(find(id).is_some(), "{id} fora do catálogo");
         }
         assert!(find("nao-existe").is_none());
+        for a in todos.iter().filter(|a| matches!(a.kind.as_str(), "llm" | "stt")) {
+            let mb = a.vram_mb.unwrap_or_else(|| panic!("{}: VRAM mínima", a.id));
+            assert!(mb * 1024 * 1024 > a.bytes, "{}: VRAM mínima acima dos pesos", a.id);
+        }
+        let gib = 1024 * 1024 * 1024;
+        let qwen8 = find("qwen3-8b").unwrap();
+        assert!(qwen8.fits_vram(8 * gib), "Qwen 3 8B Q4 cabe numa placa de 8 GB");
+        assert!(!find("qwen3-14b").unwrap().fits_vram(8 * gib), "o 14B não cabe inteiro em 8 GB");
+        assert!(find("silero-vad").unwrap().fits_vram(0), "sem VRAM mínima, cabe");
         let silero = find("silero-vad").unwrap();
         assert_eq!((silero.kind.as_str(), silero.filename.as_str()), ("vad", "silero_vad.onnx"));
         assert!(silero.url().starts_with("https://files.pythonhosted.org/"), "Silero do pacote oficial no PyPI");

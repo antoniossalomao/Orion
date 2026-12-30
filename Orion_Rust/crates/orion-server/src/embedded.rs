@@ -132,34 +132,41 @@ fn gerador(model: PathBuf, mmproj: Option<PathBuf>, gpu: bool, keep_min: u32) ->
                 let visao = mmproj.is_some();
                 let teto = if images.is_empty() { MAX_REQUEST } else { MAX_VISION_REQUEST };
                 let (context, max_tokens) = tamanho(visao, com_ferramentas, gpu);
-                let request = Request {
+                let kv_q8 = !visao;
+                let mut request = Request {
                     model: model.clone(), messages: chat, gpu,
                     // a imagem sozinha ocupa centenas de tokens; o rascunho de repetição não vale na visão
-                    context, max_tokens, kv_q8: !visao, draft_len: if visao { 0 } else { 8 },
-                    mmproj: mmproj.clone(), images, tools: schemas.clone(),
+                    context, max_tokens, kv_q8, draft_len: if visao { 0 } else { 8 },
+                    mmproj: mmproj.clone(), images, tools: schemas.clone(), gpu_layers: None,
                 };
                 if request.validate().is_err() {
                     yield Err(failure("pedido local inválido")); return;
                 }
-                let mut input = serde_json::to_vec(&request).unwrap_or_default();
-                if input.is_empty() || input.len() as u64 > teto {
+                // folga para as camadas que o plano acrescenta logo abaixo
+                if !serde_json::to_vec(&request).is_ok_and(|v| v.len() as u64 + 32 <= teto) {
                     yield Err(failure("conversa grande demais para o modelo local")); return;
                 }
-                // O JSON não tem quebra de linha (o texto vai escapado): a linha é o pedido inteiro.
-                input.push(b'\n');
                 // O worker sai do lugar durante a resposta e só volta se ela terminar limpa: se a conversa for
                 // cancelada no meio, ele é descartado (e morto) junto com o que ainda ia escrever.
                 let mut worker = match slot.take() {
                     Some(w) if w.serves(&model, gpu) => w,
                     other => {
+                        // o anterior sai antes do plano novo: a VRAM dele volta ao orçamento
                         if let Some(old) = other { old.close().await; }
                         let extra = mmproj.as_ref().and_then(|p| p.metadata().ok()).map_or(0, |m| m.len());
-                        match resident::spawn(&model, gpu, extra).await {
+                        match resident::spawn(&model, gpu, extra, context, kv_q8).await {
                             Ok(w) => w,
                             Err(message) => { yield Err(failure(message)); return; }
                         }
                     }
                 };
+                // o gerente de VRAM decidiu quantas camadas cabem na placa (0 = CPU)
+                let layers = worker.planned_layers();
+                request.gpu = layers > 0;
+                request.gpu_layers = request.gpu.then_some(layers);
+                let mut input = serde_json::to_vec(&request).unwrap_or_default();
+                // O JSON não tem quebra de linha (o texto vai escapado): a linha é o pedido inteiro.
+                input.push(b'\n');
                 // O primeiro pedido autoriza carregar; ele só sai daqui com o teto já aplicado.
                 if worker.stdin.write_all(&input).await.is_err() || worker.stdin.flush().await.is_err() {
                     yield Err(failure("worker local indisponível")); return;
@@ -185,12 +192,13 @@ fn gerador(model: PathBuf, mmproj: Option<PathBuf>, gpu: bool, keep_min: u32) ->
                     budget = budget.saturating_sub(size as u64);
                     if line.last() != Some(&b'\n') { problem = "resposta local grande demais"; break; }
                     match serde_json::from_slice::<Response>(&line) {
+                        Ok(Response::Loaded { gpu_layers }) => worker.loaded(gpu_layers),
                         Ok(Response::Text { text }) if com_ferramentas => {
                             for event in eventos(parser.push(&text), &mut chamadas) { yield Ok(event); }
                         }
                         Ok(Response::Text { text }) => yield Ok(Event::TextDelta(text)),
                         Ok(Response::Done) => { done = true; break; },
-                        _ => { problem = "inferência local falhou; confira modelo, RAM e Vulkan"; break; }
+                        _ => { problem = "inferência local falhou; confira modelo, RAM e o driver da placa"; break; }
                     }
                 }
                 if !done {
@@ -261,11 +269,31 @@ mod resident {
         job: orion_local::job::MemoryJob,
         model: PathBuf,
         gpu: bool,
+        /// Plano do gerente de VRAM e a reserva que ele segura (sai do orçamento junto com o worker).
+        plan: orion_local::vram::LlmPlan,
+        lease: Option<orion_local::vram::Lease>,
     }
 
     impl Worker {
         pub fn serves(&self, model: &Path, gpu: bool) -> bool {
             self.model == model && self.gpu == gpu
+        }
+
+        /// Camadas que o worker deve pôr na placa (0 = CPU; `ALL_LAYERS` = o modelo inteiro).
+        pub fn planned_layers(&self) -> u32 {
+            self.plan.layers
+        }
+
+        /// O worker contou quantas camadas ficaram de fato na GPU: a reserva passa a ser só essa parte.
+        pub fn loaded(&mut self, gpu_layers: u32) {
+            let planned = self.plan.total_layers.map_or(self.plan.layers, |t| self.plan.layers.min(t));
+            if gpu_layers == 0 {
+                self.lease = None;
+            } else if gpu_layers < planned {
+                if let Some(lease) = &self.lease {
+                    lease.update(self.plan.bytes / u64::from(planned) * u64::from(gpu_layers), Some((gpu_layers, self.plan.total_layers)));
+                }
+            }
         }
 
         pub fn holds(&self, model: &Path) -> bool {
@@ -276,7 +304,7 @@ mod resident {
         /// morto. `true` quando saiu limpo.
         pub async fn close(self) -> bool {
             // O teto (`_job`) só sai no fim, depois de o processo ter terminado.
-            let Worker { mut child, stdin, stdout, job: _job, .. } = self;
+            let Worker { mut child, stdin, stdout, job: _job, lease: _lease, .. } = self;
             drop(stdin);
             drop(stdout);
             let clean = match tokio::time::timeout(Duration::from_secs(5), child.wait()).await {
@@ -331,7 +359,8 @@ mod resident {
 
     /// Sobe o worker sem segredos e o prende ao teto de 30% da RAM antes de qualquer pedido.
     /// `extra`: bytes que entram além dos pesos (o projetor de imagem do modelo de visão).
-    pub async fn spawn(model: &Path, gpu: bool, extra: u64) -> Result<Worker, &'static str> {
+    /// Com GPU, o gerente de VRAM decide antes quantas camadas cabem e reserva esse espaço.
+    pub async fn spawn(model: &Path, gpu: bool, extra: u64, context: u32, kv_q8: bool) -> Result<Worker, &'static str> {
         let mut system = sysinfo::System::new();
         system.refresh_memory();
         let bytes = model.metadata().map(|m| m.len()).unwrap_or(u64::MAX).saturating_add(extra);
@@ -362,7 +391,15 @@ mod resident {
             let _ = child.kill().await;
             return Err("worker local indisponível");
         };
-        Ok(Worker { child, stdin, stdout: BufReader::new(stdout), job, model: model.to_path_buf(), gpu })
+        let (plan, lease) = if gpu {
+            let label = model.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let (model, label) = (model.to_path_buf(), label);
+            // lê o cabeçalho do GGUF e talvez o nvidia-smi: fora da thread do tokio
+            tokio::task::spawn_blocking(move || orion_local::vram::reserve_llm(&label, &model, extra, context, kv_q8)).await.unwrap_or((orion_local::vram::LlmPlan { layers: 0, total_layers: None, bytes: 0 }, None))
+        } else {
+            (orion_local::vram::LlmPlan { layers: 0, total_layers: None, bytes: 0 }, None)
+        };
+        Ok(Worker { child, stdin, stdout: BufReader::new(stdout), job, model: model.to_path_buf(), gpu, plan, lease })
     }
 }
 

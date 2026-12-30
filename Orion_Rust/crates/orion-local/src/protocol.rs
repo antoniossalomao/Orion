@@ -46,6 +46,10 @@ pub struct Request {
     /// Imagens em base64 (JPEG, PNG, WebP ou GIF), uma para cada `MEDIA_MARKER` no texto.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<String>,
+    /// Camadas na GPU que o gerente de VRAM liberou (`crate::vram::plan_llm`); `None` = todas, como antes.
+    /// Só vale com `gpu`; sem placa compatível o worker carrega na CPU.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu_layers: Option<u32>,
     /// F03.28: definições das ferramentas (JSON de cada uma, já compactadas por
     /// `tools::compact_tools`). Com elas, o histórico aceita mensagens `tool`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -78,6 +82,7 @@ impl Request {
         anyhow::ensure!(self.tools.is_empty() || self.mmproj.is_none(), "modelo de visão local não recebe ferramentas");
         crate::tools::validate_tools(&self.tools)?;
         anyhow::ensure!(self.draft_len <= crate::lookup::DRAFT_MAX, "rascunho fora do teto");
+        anyhow::ensure!(self.gpu_layers.is_none_or(|n| n <= crate::vram::ALL_LAYERS), "camadas na GPU fora do teto");
         anyhow::ensure!(!self.messages.is_empty() && self.messages.len() <= 128, "mensagens inválidas");
         for m in &self.messages {
             let papel_ok = ["system", "user", "assistant"].contains(&m.role.as_str()) || (m.role == "tool" && !self.tools.is_empty());
@@ -91,6 +96,8 @@ impl Request {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Response {
+    /// Pesos carregados: quantas camadas ficaram de fato na GPU (0 = CPU), para o orçamento de VRAM.
+    Loaded { gpu_layers: u32 },
     Text { text: String },
     Done,
     Error { message: String },
@@ -111,6 +118,7 @@ mod tests {
             draft_len: 0,
             mmproj: None,
             images: vec![],
+            gpu_layers: None,
             tools: vec![],
         }
     }
@@ -174,6 +182,11 @@ mod tests {
         let mut r = pedido(modelo.clone());
         r.draft_len = crate::lookup::DRAFT_MAX + 1;
         assert!(r.validate().is_err(), "rascunho acima do teto");
+        let mut r = pedido(modelo.clone());
+        r.gpu_layers = Some(20);
+        assert!(r.validate().is_ok());
+        r.gpu_layers = Some(crate::vram::ALL_LAYERS + 1);
+        assert!(r.validate().is_err(), "camadas acima do teto");
     }
 
     #[test]
@@ -227,6 +240,9 @@ mod tests {
         let com = r#"{"model":"/m.gguf","messages":[],"gpu":false,"context":512,"max_tokens":8,"tools":[]}"#;
         assert!(serde_json::from_str::<Request>(com).is_ok(), "F03.28: ferramentas são campo conhecido");
         assert_eq!(serde_json::to_string(&Response::Done).unwrap(), r#"{"type":"done"}"#);
+        assert_eq!(serde_json::to_string(&Response::Loaded { gpu_layers: 20 }).unwrap(), r#"{"type":"loaded","gpu_layers":20}"#);
+        let sem = serde_json::to_string(&pedido(PathBuf::from("/m.gguf"))).unwrap();
+        assert!(!sem.contains("gpu_layers"), "sem plano o pedido fica igual ao de antes");
         assert!(matches!(serde_json::from_str::<Response>(r#"{"type":"text","text":"a"}"#).unwrap(), Response::Text { text } if text == "a"));
     }
 }

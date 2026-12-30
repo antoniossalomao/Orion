@@ -761,9 +761,10 @@ async fn modelos_para_baixar(api: &Api) -> Result<Value, String> {
     Ok(json!({"pick": escolha_modelos(&v)}))
 }
 
-/// Modelos de conversa ainda não instalados, com o tamanho, para a escolha na tela.
+/// Modelos de conversa ainda não instalados, com o tamanho, para a escolha na tela. Os que cabem inteiros na
+/// placa de vídeo vêm primeiro; os que não cabem aparecem depois, com o aviso de que parte roda na CPU.
 pub fn escolha_modelos(v: &Value) -> Value {
-    let itens: Vec<Value> = v["modelos"]
+    let mut itens: Vec<(bool, Value)> = v["modelos"]
         .as_array()
         .map(Vec::as_slice)
         .unwrap_or(&[])
@@ -772,10 +773,17 @@ pub fn escolha_modelos(v: &Value) -> Value {
         .map(|m| {
             let gb = m["bytes"].as_u64().unwrap_or(0) as f64 / 1e9;
             let estado = if m["baixando"].as_bool().unwrap_or(false) { " · baixando" } else if m["pausado"].as_bool().unwrap_or(false) { " · pausado" } else { "" };
-            json!({"id": s(m, "id"), "title": s(m, "nome"), "desc": format!("{}{estado}", gb_br(gb))})
+            // `cabe` nulo: placa desconhecida, sem aviso
+            let nao_cabe = m["cabe"] == false;
+            let aviso = match m["vram_mb"].as_u64() {
+                Some(mb) if nao_cabe => format!(" · não cabe na placa (pede {}): parte roda na CPU, mais devagar", gb_br(mb as f64 * 1_048_576.0 / 1e9)),
+                _ => String::new(),
+            };
+            (nao_cabe, json!({"id": s(m, "id"), "title": s(m, "nome"), "desc": format!("{}{estado}{aviso}", gb_br(gb))}))
         })
         .collect();
-    json!({"title": "Baixar modelo local", "then": "local.get", "items": itens})
+    itens.sort_by_key(|(nao_cabe, _)| *nao_cabe);
+    json!({"title": "Baixar modelo local", "then": "local.get", "items": itens.into_iter().map(|(_, i)| i).collect::<Vec<_>>()})
 }
 
 async fn baixar_modelo(api: &Api, id: &str) -> Result<Value, String> {
@@ -1344,6 +1352,17 @@ mod tests {
         let modelos = escolha_modelos(&json!({"modelos":[{"id":"q","nome":"Qwen","tipo":"llm","bytes":4_700_000_000u64,"instalado":false},{"id":"w","tipo":"stt","instalado":false},{"id":"z","tipo":"llm","instalado":true}]}));
         assert_eq!(modelos["items"], json!([{"id":"q","title":"Qwen","desc":"4,7 GB"}]));
         assert_eq!(modelos["then"], "local.get");
+        // gerente de VRAM: o que não cabe na placa vai para o fim, com aviso; placa desconhecida não avisa
+        let modelos = escolha_modelos(&json!({"modelos":[
+            {"id":"g","nome":"Grande","tipo":"llm","bytes":9_000_000_000u64,"vram_mb":9664,"cabe":false,"instalado":false},
+            {"id":"p","nome":"Pequeno","tipo":"llm","bytes":2_000_000_000u64,"vram_mb":2560,"cabe":true,"instalado":false},
+            {"id":"d","nome":"Sem placa","tipo":"llm","bytes":1_000_000_000u64,"vram_mb":1344,"cabe":null,"instalado":false}
+        ]}));
+        let itens = modelos["items"].as_array().unwrap();
+        assert_eq!(itens.iter().map(|i| s(i, "id")).collect::<Vec<_>>(), ["p", "d", "g"]);
+        assert_eq!(s(&itens[0], "desc"), "2,0 GB");
+        assert_eq!(s(&itens[1], "desc"), "1,0 GB");
+        assert_eq!(s(&itens[2], "desc"), "9,0 GB · não cabe na placa (pede 10,1 GB): parte roda na CPU, mais devagar");
         let combos = ["Ctrl+Alt+Space".to_string(), "Ctrl+Alt+O".into(), "Ctrl+Alt+I".into(), "Ctrl+Alt+P".into(), "Ctrl+Alt+L".into()];
         assert_eq!(linha_atalhos(true, &combos)["desc"], "Ctrl + Alt + Espaço abre a mini barra · Ctrl + Alt + O captura rápida · Ctrl + Alt + P pânico · Ctrl + Alt + L modo ao vivo");
         assert_eq!(linha_atalhos(false, &combos)["tone"], "warn");

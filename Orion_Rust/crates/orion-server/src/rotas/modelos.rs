@@ -43,6 +43,8 @@ fn pasta(st: &Estado) -> PathBuf {
 
 pub async fn listar(_: Admin, State(st): State<Estado>) -> Json<Value> {
     let dir = pasta(&st);
+    // placa detectada agora (nvidia-smi ou DXGI): cada modelo diz se cabe inteiro nela
+    let placa = tokio::task::spawn_blocking(orion_local::vram::detect).await.ok().flatten();
     let andamento = ANDAMENTO.lock().map(|g| g.clone()).unwrap_or_default();
     let itens: Vec<Value> = orion_local::catalog::all()
         .into_iter()
@@ -55,10 +57,13 @@ pub async fn listar(_: Admin, State(st): State<Estado>) -> Json<Value> {
             let (baixados, erro) = andamento.get(&a.id).map(|b| (b.feito, b.erro.clone())).unwrap_or((0, None));
             let baixando = andamento.get(&a.id).is_some_and(Baixa::rodando) && !instalado;
             let pausado = andamento.get(&a.id).is_some_and(|b| b.pausado) && !instalado;
-            json!({"id": a.id, "nome": a.name, "tipo": a.kind, "bytes": a.bytes, "instalado": instalado, "ativo": ativo, "baixando": baixando, "pausado": pausado, "baixados": baixados, "erro": erro})
+            // sem placa conhecida (ou fora do Windows), `cabe` fica nulo: a tela não afirma nada
+            let cabe = placa.as_ref().map(|g| a.fits_vram(g.total));
+            json!({"id": a.id, "nome": a.name, "tipo": a.kind, "bytes": a.bytes, "vram_mb": a.vram_mb, "cabe": cabe, "instalado": instalado, "ativo": ativo, "baixando": baixando, "pausado": pausado, "baixados": baixados, "erro": erro})
         })
         .collect();
-    Json(json!({"pasta": dir.display().to_string(), "modelos": itens}))
+    let gpu = placa.map(|g| json!({"nome": g.name, "vram_total": g.total, "vram_livre": g.free}));
+    Json(json!({"pasta": dir.display().to_string(), "modelos": itens, "gpu": gpu}))
 }
 
 pub async fn baixar(_: Admin, State(st): State<Estado>, Path(id): Path<String>) -> ApiResult<(axum::http::StatusCode, Json<Value>)> {

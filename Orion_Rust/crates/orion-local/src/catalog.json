@@ -7,7 +7,8 @@
     "revision": "5359861c739e955e79d9a303bcbc70fb988958b1",
     "filename": "ggml-small.bin",
     "sha256": "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
-    "bytes": 487601967
+    "bytes": 487601967,
+    "vram_mb": 896
   },
   {
     "id": "whisper-large-v3-turbo",
@@ -17,7 +18,8 @@
     "revision": "5359861c739e955e79d9a303bcbc70fb988958b1",
     "filename": "ggml-large-v3-turbo-q5_0.bin",
     "sha256": "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
-    "bytes": 574041195
+    "bytes": 574041195,
+    "vram_mb": 960
   },
   {
     "id": "whisper-base-wake",
@@ -37,7 +39,8 @@
     "revision": "23749fefcc72300e3a2ad315e1317431b06b590a",
     "filename": "Qwen3-0.6B-Q8_0.gguf",
     "sha256": "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031",
-    "bytes": 639446688
+    "bytes": 639446688,
+    "vram_mb": 1216
   },
   {
     "id": "qwen3-1.7b",
@@ -47,7 +50,8 @@
     "revision": "90862c4b9d2787eaed51d12237eafdfe7c5f6077",
     "filename": "Qwen3-1.7B-Q8_0.gguf",
     "sha256": "061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a",
-    "bytes": 1834426016
+    "bytes": 1834426016,
+    "vram_mb": 2432
   },
   {
     "id": "qwen3-4b",
@@ -57,7 +61,8 @@
     "revision": "bc640142c66e1fdd12af0bd68f40445458f3869b",
     "filename": "Qwen3-4B-Q4_K_M.gguf",
     "sha256": "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5",
-    "bytes": 2497280256
+    "bytes": 2497280256,
+    "vram_mb": 3072
   },
   {
     "id": "qwen3-8b",
@@ -67,7 +72,8 @@
     "revision": "7c41481f57cb95916b40956ab2f0b139b296d974",
     "filename": "Qwen3-8B-Q4_K_M.gguf",
     "sha256": "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
-    "bytes": 5027783488
+    "bytes": 5027783488,
+    "vram_mb": 5632
   },
   {
     "id": "phi-4-mini-3.8b",
@@ -77,7 +83,8 @@
     "revision": "7ff82c2aaa4dde30121698a973765f39be5288c0",
     "filename": "microsoft_Phi-4-mini-instruct-Q4_K_M.gguf",
     "sha256": "01999f17c39cc3074afae5e9c539bc82d45f2dd7faa3917c66cbef76fce8c0c2",
-    "bytes": 2491874688
+    "bytes": 2491874688,
+    "vram_mb": 3072
   },
   {
     "id": "mistral-small-3.2-24b",
@@ -87,7 +94,8 @@
     "revision": "b3592d09be469bedab6be51f577824b3b6b76ba1",
     "filename": "mistralai_Mistral-Small-3.2-24B-Instruct-2506-Q4_K_M.gguf",
     "sha256": "80f5bda68f156f12650ca03a0a2dbfae06a215ac41caa773b8631a479f82415e",
-    "bytes": 14333915264
+    "bytes": 14333915264,
+    "vram_mb": 15040
   },
   {
     "id": "onnxruntime-directml-1.24.4",
@@ -189,7 +197,8 @@
     "revision": "6ab461498e2023f6e3c1baea90a8f0fe38ab64d0",
     "filename": "Qwen3.5-0.8B-Q8_0.gguf",
     "sha256": "0ad885ffd4bb022fc4f0d33a3308fa108ef8613159d3b3a67e23abca056b7a6c",
-    "bytes": 811843840
+    "bytes": 811843840,
+    "vram_mb": 1344
   },
   {
     "id": "qwen3.5-2b",
@@ -199,7 +208,8 @@
     "revision": "f6d5376be1edb4d416d56da11e5397a961aca8ae",
     "filename": "Qwen3.5-2B-Q8_0.gguf",
     "sha256": "1b04acba824817554f4ce23639bc8495ff70453b8fcb047900c731521021f2c1",
-    "bytes": 2012012800
+    "bytes": 2012012800,
+    "vram_mb": 2560
   },
   {
     "id": "qwen3.5-4b",
@@ -209,7 +219,8 @@
     "revision": "e87f176479d0855a907a41277aca2f8ee7a09523",
     "filename": "Qwen3.5-4B-Q4_K_M.gguf",
     "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
-    "bytes": 2740937888
+    "bytes": 2740937888,
+    "vram_mb": 3328
   },
   {
     "id": "qwen3.5-9b",
@@ -219,7 +230,8 @@
     "revision": "3885219b6810b007914f3a7950a8d1b469d598a5",
     "filename": "Qwen3.5-9B-Q4_K_M.gguf",
     "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
-    "bytes": 5680522464
+    "bytes": 5680522464,
+    "vram_mb": 6272
   },
   {
     "id": "gemma-4-e2b",
@@ -229,7 +241,8 @@
     "revision": "0314792d7f1f7e229411f620751375812bb9faf2",
     "filename": "gemma-4-E2B-it-Q4_K_M.gguf",
     "sha256": "740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8",
-    "bytes": 3106738272
+    "bytes": 3106738272,
+    "vram_mb": 3712
   },
   {
     "id": "gemma-4-e4b",
@@ -239,7 +252,8 @@
     "revision": "bfc15c382204943c3a8fff0c750b94ae2364d7a3",
     "filename": "gemma-4-E4B-it-Q4_K_M.gguf",
     "sha256": "85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87",
-    "bytes": 4977171584
+    "bytes": 4977171584,
+    "vram_mb": 5568
   },
   {
     "id": "gemma-4-12b",
@@ -249,7 +263,8 @@
     "revision": "fc034cfff751157913579611efad8462ac1be606",
     "filename": "gemma-4-12b-it-Q4_K_M.gguf",
     "sha256": "0a270ec9fe6b34f4a0d33992b6135117b484ebc4766ab76b51d4ae8c457e4c42",
-    "bytes": 7121861440
+    "bytes": 7121861440,
+    "vram_mb": 7744
   },
   {
     "id": "ministral-3-3b",
@@ -259,7 +274,8 @@
     "revision": "eb599d408350ea2bb60452cb86be7c7b2fc28227",
     "filename": "Ministral-3-3B-Instruct-2512-Q4_K_M.gguf",
     "sha256": "9ed150d4367e68df0ac8e1540f6ddc65b42d0ee26378329d1ecbca60f93fc5f8",
-    "bytes": 2147023008
+    "bytes": 2147023008,
+    "vram_mb": 2688
   },
   {
     "id": "ministral-3-8b",
@@ -269,7 +285,8 @@
     "revision": "0102285ad796bd99af90f58de616092e5630e970",
     "filename": "Ministral-3-8B-Instruct-2512-Q4_K_M.gguf",
     "sha256": "33e7a72cf5e6e2cfc2f2847075acc013d68bba023e35310cef86b5cf8fdca761",
-    "bytes": 5198911904
+    "bytes": 5198911904,
+    "vram_mb": 5824
   },
   {
     "id": "ministral-3-14b",
@@ -279,7 +296,8 @@
     "revision": "74fac473c43357d7fb2671713608183cc72496d0",
     "filename": "Ministral-3-14B-Instruct-2512-Q4_K_M.gguf",
     "sha256": "824e0f3373e69b84f2cae46fdcb9bd1ebc6ab3bfc7acc125d818b7b8178cc613",
-    "bytes": 8239593024
+    "bytes": 8239593024,
+    "vram_mb": 8896
   },
   {
     "id": "llama-3.2-1b",
@@ -289,7 +307,8 @@
     "revision": "067b946cf014b7c697f3654f621d577a3e3afd1c",
     "filename": "Llama-3.2-1B-Instruct-Q4_K_M.gguf",
     "sha256": "6f85a640a97cf2bf5b8e764087b1e83da0fdb51d7c9fab7d0fece9385611df83",
-    "bytes": 807694464
+    "bytes": 807694464,
+    "vram_mb": 1344
   },
   {
     "id": "llama-3.2-3b",
@@ -299,7 +318,8 @@
     "revision": "5ab33fa94d1d04e903623ae72c95d1696f09f9e8",
     "filename": "Llama-3.2-3B-Instruct-Q4_K_M.gguf",
     "sha256": "6c1a2b41161032677be168d354123594c0e6e67d2b9227c84f296ad037c728ff",
-    "bytes": 2019377696
+    "bytes": 2019377696,
+    "vram_mb": 2560
   },
   {
     "id": "smollm3-3b",
@@ -309,7 +329,8 @@
     "revision": "4965cb60b150737b68a0408c36aeefb65078f894",
     "filename": "SmolLM3-Q4_K_M.gguf",
     "sha256": "8334b850b7bd46238c16b0c550df2138f0889bf433809008cc17a8b05761863e",
-    "bytes": 1915305312
+    "bytes": 1915305312,
+    "vram_mb": 2496
   },
   {
     "id": "qwen3-14b",
@@ -319,7 +340,8 @@
     "revision": "530227a7d994db8eca5ab5ced2fb692b614357fd",
     "filename": "Qwen3-14B-Q4_K_M.gguf",
     "sha256": "500a8806e85ee9c83f3ae08420295592451379b4f8cf2d0f41c15dffeb6b81f0",
-    "bytes": 9001752960
+    "bytes": 9001752960,
+    "vram_mb": 9664
   },
   {
     "id": "whisper-tiny",
@@ -329,7 +351,8 @@
     "revision": "5359861c739e955e79d9a303bcbc70fb988958b1",
     "filename": "ggml-tiny.bin",
     "sha256": "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21",
-    "bytes": 77691713
+    "bytes": 77691713,
+    "vram_mb": 384
   },
   {
     "id": "whisper-base",
@@ -339,7 +362,8 @@
     "revision": "5359861c739e955e79d9a303bcbc70fb988958b1",
     "filename": "ggml-base.bin",
     "sha256": "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe",
-    "bytes": 147951465
+    "bytes": 147951465,
+    "vram_mb": 448
   },
   {
     "id": "whisper-medium-q5",
@@ -349,7 +373,8 @@
     "revision": "5359861c739e955e79d9a303bcbc70fb988958b1",
     "filename": "ggml-medium-q5_0.bin",
     "sha256": "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f",
-    "bytes": 539212467
+    "bytes": 539212467,
+    "vram_mb": 960
   },
   {
     "id": "whisper-large-v3-q5",
@@ -359,7 +384,8 @@
     "revision": "5359861c739e955e79d9a303bcbc70fb988958b1",
     "filename": "ggml-large-v3-q5_0.bin",
     "sha256": "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1",
-    "bytes": 1081140203
+    "bytes": 1081140203,
+    "vram_mb": 1600
   },
   {
     "id": "whisper-large-v3-turbo-q8",
@@ -369,6 +395,7 @@
     "revision": "5359861c739e955e79d9a303bcbc70fb988958b1",
     "filename": "ggml-large-v3-turbo-q8_0.bin",
     "sha256": "317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1",
-    "bytes": 874188075
+    "bytes": 874188075,
+    "vram_mb": 1344
   }
 ]
