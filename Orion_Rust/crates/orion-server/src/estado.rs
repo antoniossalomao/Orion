@@ -113,7 +113,7 @@ pub struct AppState {
     pub agenda: Arc<orion_core::google_agenda::GoogleAgenda>,
     pub foco: Arc<orion_core::vida::Foco>,
     pub vida_canal: Arc<orion_core::vida::VidaCanal>,
-    /// Só o modelo deste computador (REGRAS.md: modelo local é reserva sem ferramentas).
+    /// Só o modelo deste computador (REGRAS.md: modelo local só neste computador, sob as mesmas aprovações).
     pub gateway_local: Option<Arc<dyn orion_core::memory::Completer>>,
     pub historicos: Arc<orion_core::historicos::Historicos>,
     pub downloads: Arc<orion_core::downloads::Downloads>,
@@ -270,7 +270,9 @@ fn local(settings: &Settings, timeout: f64) -> Endpoint {
         api_key: None,
         timeout_s: timeout,
         tier: CAMADA_LOCAL.into(),
-        tools: false,
+        // F03.28: só o modelo embutido recebe ferramentas; o Ollama segue como reserva de texto
+        // (REGRAS.md: modelo local só neste computador, sob as mesmas aprovações).
+        tools: settings.local_model_tools && settings.local_model_path.is_some(),
         provedor: String::new(),
     }
 }

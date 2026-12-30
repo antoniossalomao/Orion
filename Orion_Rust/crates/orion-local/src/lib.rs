@@ -1,10 +1,11 @@
-//! REGRAS.md: modelo local é reserva sem ferramentas; opt-in não liga sozinho.
+//! REGRAS.md: modelo local só neste computador, sob as mesmas aprovações; opt-in não liga sozinho.
 pub mod catalog;
 pub mod download;
 #[cfg(windows)]
 pub mod job;
 pub mod lookup;
 pub mod protocol;
+pub mod tools;
 pub mod wake;
 
 pub const MAX_RAM_PERCENT: u64 = 30;

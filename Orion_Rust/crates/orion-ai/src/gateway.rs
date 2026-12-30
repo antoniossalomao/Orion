@@ -8,8 +8,10 @@
 //!   fila: o chat nunca é bloqueado (REGRAS.md: custo zero (sem API paga)).
 //!
 //! Falha no meio do texto não troca de endpoint e vira `GatewayError`. Cada tentativa vira uma
-//! linha no registro de saída. O modelo local entra como camada `local`: sempre o último e nunca
-//! recebe `tools` (REGRAS.md: modelo local é reserva sem ferramentas).
+//! linha no registro de saída. O modelo local entra como camada `local`: sempre o último. Com
+//! `tools` ligado no endpoint (F03.28), o modelo embutido recebe as mesmas ferramentas do turno e as
+//! chamadas dele seguem pelas mesmas aprovações; desligado, ele é reserva só de texto
+//! (REGRAS.md: modelo local só neste computador, sob as mesmas aprovações).
 
 use crate::saidas;
 use futures::{Stream, StreamExt};
@@ -41,7 +43,7 @@ pub struct Endpoint {
     pub timeout_s: f64,
     /// Camada de roteamento: "rapido", "pesado", "visao", "local" ou vazio (padrão).
     pub tier: String,
-    /// `false`: a requisição sai sem `tools` (modelo local).
+    /// `false`: a requisição sai sem `tools` (modelo local em reserva, visão local).
     pub tools: bool,
     /// id em `provedores`; vazio = endpoint avulso (`ORION_GATEWAY_URL`).
     pub provedor: String,
@@ -186,7 +188,8 @@ impl GatewayError {
 }
 
 pub type EventStream<'a> = Pin<Box<dyn Stream<Item = Result<Event, GatewayError>> + Send + 'a>>;
-pub type LocalGenerator = Arc<dyn Fn(Vec<Value>) -> EventStream<'static> + Send + Sync>;
+/// Gerador do modelo embutido: mensagens e as ferramentas do turno (vazio = só texto, F03.28).
+pub type LocalGenerator = Arc<dyn Fn(Vec<Value>, Vec<Value>) -> EventStream<'static> + Send + Sync>;
 
 /// Orçamento diário por provedor: `false` = já gastou o de hoje.
 pub type Orcamento = Arc<dyn Fn(&Endpoint) -> bool + Send + Sync>;
@@ -668,12 +671,15 @@ impl ChatGateway {
                     yield Err(Falha::Antes("backend embarcado não disponível nesta compilação".into()));
                     return;
                 };
-                // REGRAS.md: modelo local é reserva sem ferramentas. O callback só recebe mensagens.
-                let mut local = generator(msgs);
+                // F03.28: ferramentas só no modelo de texto com `tools` ligado; a chamada que ele fizer segue
+                // pelas mesmas aprovações (REGRAS.md: modelo local só neste computador, sob as mesmas aprovações).
+                let ferramentas: Vec<Value> = tools.filter(|_| ep.tools && !ep.e_visao_local()).map(<[Value]>::to_vec).unwrap_or_default();
+                let com_ferramentas = !ferramentas.is_empty();
+                let mut local = generator(msgs, ferramentas);
                 let mut saiu = false;
                 while let Some(result) = local.next().await {
                     match result {
-                        Ok(Event::ToolCall(_)) => {
+                        Ok(Event::ToolCall(_)) if !com_ferramentas => {
                             yield Err(Falha::Antes("backend local tentou usar ferramentas".into()));
                             return;
                         }
@@ -997,8 +1003,8 @@ mod embedded_tests {
         visao.tier = CAMADA_LOCAL.into();
         visao.tools = false;
         let g = ChatGateway::new(vec![visao]).unwrap();
-        *g.embedded_local.lock() = Some(Arc::new(|_| panic!("o local de texto não vê imagem")));
-        *g.embedded_vision.lock() = Some(Arc::new(|messages| {
+        *g.embedded_local.lock() = Some(Arc::new(|_, _| panic!("o local de texto não vê imagem")));
+        *g.embedded_vision.lock() = Some(Arc::new(|messages, _| {
             assert!(messages.iter().any(|m| m["content"].as_array().is_some_and(|p| p.iter().any(|x| x["type"] == "image_url"))));
             Box::pin(futures::stream::iter([
                 Ok(Event::TextDelta("um gato".into())),
@@ -1035,7 +1041,7 @@ mod embedded_tests {
         local.tier = CAMADA_LOCAL.into();
         local.tools = false;
         let g = ChatGateway::new(vec![local]).unwrap();
-        *g.embedded_local.lock() = Some(Arc::new(|messages| {
+        *g.embedded_local.lock() = Some(Arc::new(|messages, _| {
             assert!(messages.iter().any(|m| m["content"] == "[RESUMO] antes"));
             Box::pin(futures::stream::iter([
                 Ok(Event::TextDelta("ok".into())),
@@ -1055,8 +1061,9 @@ mod embedded_tests {
         ep.tier = CAMADA_LOCAL.into();
         ep.tools = false;
         let gateway = ChatGateway::new(vec![ep]).unwrap();
-        *gateway.embedded_local.lock() = Some(Arc::new(|messages| {
+        *gateway.embedded_local.lock() = Some(Arc::new(|messages, tools| {
             assert_eq!(messages[0]["content"], AVISO_RESERVA);
+            assert!(tools.is_empty(), "reserva não recebe ferramentas");
             assert!(messages.iter().all(|m| m.get("tools").is_none()));
             Box::pin(futures::stream::iter([
                 Ok(Event::TextDelta("local".into())),
@@ -1083,7 +1090,7 @@ mod embedded_tests {
         ep.tier = CAMADA_LOCAL.into();
         ep.tools = false;
         let gateway = ChatGateway::new(vec![ep]).unwrap();
-        *gateway.embedded_local.lock() = Some(Arc::new(|_| Box::pin(futures::stream::iter(Vec::<Result<Event, GatewayError>>::new()))));
+        *gateway.embedded_local.lock() = Some(Arc::new(|_, _| Box::pin(futures::stream::iter(Vec::<Result<Event, GatewayError>>::new()))));
         assert!(gateway.complete(vec![json!({"role":"user","content":"teste"})]).await.is_err());
     }
 
@@ -1093,10 +1100,36 @@ mod embedded_tests {
         ep.tier = CAMADA_LOCAL.into();
         ep.tools = false;
         let gateway = ChatGateway::new(vec![ep]).unwrap();
-        *gateway.embedded_local.lock() = Some(Arc::new(|_| {
+        *gateway.embedded_local.lock() = Some(Arc::new(|_, _| {
             Box::pin(futures::stream::iter([Ok(Event::ToolCall(ToolCallRequest { id: "x".into(), name: "executar".into(), arguments: Map::new(), error: None, thought_signature: None }))]))
         }));
         assert!(gateway.complete(vec![json!({"role":"user","content":"teste"})]).await.is_err());
+    }
+
+    /// F03.28: com `tools` ligado, o modelo embutido recebe as ferramentas do turno, sem o aviso de
+    /// reserva, e a chamada dele chega ao agente como qualquer outra.
+    #[tokio::test]
+    async fn local_com_ferramentas_recebe_e_chama() {
+        let mut ep = Endpoint::new("local", "embedded://llama.cpp", "qwen3-8b.gguf");
+        ep.tier = CAMADA_LOCAL.into();
+        let gateway = ChatGateway::new(vec![ep]).unwrap();
+        *gateway.embedded_local.lock() = Some(Arc::new(|messages, tools| {
+            assert!(messages.iter().all(|m| m["content"] != AVISO_RESERVA));
+            if !tools.is_empty() {
+                assert_eq!(tools.len(), 1);
+                assert_eq!(tools[0]["function"]["name"], "ler_arquivo");
+            }
+            Box::pin(futures::stream::iter([
+                Ok(Event::ToolCall(ToolCallRequest { id: "local_0".into(), name: "ler_arquivo".into(), arguments: Map::new(), error: None, thought_signature: None })),
+                Ok(Event::Finish { reason: "tool_calls".into(), endpoint: "local".into(), model: "qwen3-8b.gguf".into() }),
+            ]))
+        }));
+        let schema = json!({"type":"function","function":{"name":"ler_arquivo","parameters":{"type":"object"}}});
+        let events: Vec<_> = gateway.stream(vec![json!({"role":"user","content":"leia"})], Some(vec![schema]), None).collect().await;
+        assert!(matches!(events[0].as_ref().unwrap(), Event::ToolCall(c) if c.name == "ler_arquivo"));
+        assert!(events.iter().all(Result::is_ok));
+        // Turno sem ferramentas (um job de texto): chamada continua recusada.
+        assert!(gateway.complete(vec![json!({"role":"user","content":"resuma"})]).await.is_err());
     }
 
     #[test]
@@ -1115,7 +1148,7 @@ mod embedded_tests {
         local.tools = false;
         let nuvem = Endpoint::new("nuvem", "http://192.0.2.1:9/v1", "m");
         let gateway = ChatGateway::new(vec![nuvem.clone(), local]).unwrap();
-        *gateway.embedded_local.lock() = Some(Arc::new(|_| {
+        *gateway.embedded_local.lock() = Some(Arc::new(|_, _| {
             Box::pin(futures::stream::iter([
                 Ok(Event::TextDelta("daqui".into())),
                 Ok(Event::Finish { reason: "stop".into(), endpoint: "local".into(), model: "modelo.gguf".into() }),
