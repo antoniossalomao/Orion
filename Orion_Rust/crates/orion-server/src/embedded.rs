@@ -1,10 +1,12 @@
-//! REGRAS.md: modelo local é reserva sem ferramentas; segredos nunca em processo filho.
+//! REGRAS.md: modelo local só neste computador, sob as mesmas aprovações; segredos nunca em processo filho.
+//! F03.28: com ferramentas no turno, o modelo de texto recebe as definições compactadas, contexto de
+//! até 16 mil tokens (cache em 8 bits) e o histórico com chamadas e resultados; o texto que volta passa
+//! pelo `CallParser`, e cada chamada vira `Event::ToolCall` para o agente aplicar a política de sempre.
 //! F03.14: o worker pode ficar com o modelo carregado por alguns minutos depois da resposta
 //! (`local_model_keep_min`); 0 encerra o processo ao fim de cada resposta e devolve a memória na hora.
 //! O teto de 30% da RAM (Job Object) vale o tempo todo em que o processo existe.
-use orion_ai::gateway::{EventStream, GatewayError, LocalGenerator};
-#[cfg(windows)]
-use orion_ai::gateway::Event;
+use orion_ai::gateway::{Event, EventStream, GatewayError, LocalGenerator, ToolCallRequest};
+use orion_local::tools::Piece;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -36,8 +38,10 @@ pub fn vision_generator(model: PathBuf, mmproj: PathBuf, gpu: bool, keep_min: u3
 /// Texto e imagens das mensagens no formato do worker. Só a última mensagem com imagem leva as
 /// imagens (até `MAX_IMAGES`, as últimas); nas outras, a imagem vira a palavra "[imagem]". Marcador de
 /// imagem escrito no texto sai, para ninguém forjar uma imagem.
+/// F03.28: com `com_ferramentas`, as chamadas do assistente entram no texto dele (`<tool_call>`) e os
+/// resultados viram mensagens `tool`; sem, os dois ficam de fora, como antes.
 #[cfg_attr(not(windows), allow(dead_code))] // só o worker do Windows usa; os testes rodam em todo sistema
-pub fn mensagens_do_worker(messages: &[serde_json::Value], com_imagem: bool) -> (Vec<orion_local::protocol::Message>, Vec<String>) {
+pub fn mensagens_do_worker(messages: &[serde_json::Value], com_imagem: bool, com_ferramentas: bool) -> (Vec<orion_local::protocol::Message>, Vec<String>) {
     use orion_local::protocol::{Message, MAX_IMAGES, MEDIA_MARKER};
     let partes_de_imagem = |m: &serde_json::Value| -> Vec<String> {
         m["content"].as_array().map(|p| p.iter().filter(|x| x["type"] == "image_url").filter_map(|x| x["image_url"]["url"].as_str()).filter_map(|u| u.split_once(";base64,").filter(|(cab, _)| cab.starts_with("data:image/")).map(|(_, b)| b.to_string())).collect()).unwrap_or_default()
@@ -47,8 +51,9 @@ pub fn mensagens_do_worker(messages: &[serde_json::Value], com_imagem: bool) -> 
     let mut imagens = Vec::new();
     for (i, message) in messages.iter().enumerate() {
         let role = message["role"].as_str().unwrap_or("");
-        if !["system", "assistant", "user"].contains(&role) { continue; }
-        let texto = match &message["content"] {
+        if !(["system", "assistant", "user"].contains(&role) || (com_ferramentas && role == "tool")) { continue; }
+        let chamadas = message["tool_calls"].as_array().filter(|_| com_ferramentas && role == "assistant");
+        let mut texto = match &message["content"] {
             serde_json::Value::String(t) => t.replace(MEDIA_MARKER, ""),
             serde_json::Value::Array(partes) => {
                 let mut linhas: Vec<String> = vec![];
@@ -67,17 +72,54 @@ pub fn mensagens_do_worker(messages: &[serde_json::Value], com_imagem: bool) -> 
                 }
                 linhas.join("\n")
             }
+            serde_json::Value::Null if chamadas.is_some() => String::new(),
             _ => continue,
         };
+        for call in chamadas.into_iter().flatten() {
+            let nome = call["function"]["name"].as_str().unwrap_or("");
+            let argumentos = call["function"]["arguments"].as_str().and_then(|a| serde_json::from_str(a).ok()).unwrap_or_else(|| serde_json::json!({}));
+            if !texto.is_empty() { texto.push('\n'); }
+            texto.push_str(&orion_local::tools::render_call(nome, &argumentos));
+        }
+        if role == "assistant" && texto.is_empty() { continue; }
         chat.push(Message { role: role.into(), content: texto });
     }
     (chat, imagens)
 }
 
+/// Os pedaços do `CallParser` como eventos do gateway. `chamadas` conta as chamadas desta resposta (o
+/// id de cada uma).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn eventos(pieces: Vec<Piece>, chamadas: &mut usize) -> Vec<Event> {
+    pieces
+        .into_iter()
+        .map(|piece| match piece {
+            Piece::Text(text) => Event::TextDelta(text),
+            Piece::Call(call) => {
+                *chamadas += 1;
+                Event::ToolCall(ToolCallRequest { id: format!("local_{}", *chamadas), name: call.name, arguments: call.arguments, error: call.error, thought_signature: None })
+            }
+        })
+        .collect()
+}
+
+/// Contexto e resposta do pedido: visão, ferramentas (16 mil na GPU, 8 mil na CPU) ou só texto.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn tamanho(visao: bool, com_ferramentas: bool, gpu: bool) -> (u32, u32) {
+    use orion_local::tools::{TEXT_CONTEXT, TOOLS_CONTEXT_CPU, TOOLS_CONTEXT_GPU, TOOLS_MAX_TOKENS};
+    match (visao, com_ferramentas) {
+        (true, _) => (4096, 512),
+        (false, true) => (if gpu { TOOLS_CONTEXT_GPU } else { TOOLS_CONTEXT_CPU }, TOOLS_MAX_TOKENS),
+        (false, false) => (TEXT_CONTEXT, 512),
+    }
+}
+
 fn gerador(model: PathBuf, mmproj: Option<PathBuf>, gpu: bool, keep_min: u32) -> LocalGenerator {
     KEEP_SECS.store(u64::from(keep_min.min(KEEP_MAX_MIN)) * 60, Ordering::SeqCst);
-    Arc::new(move |messages| {
+    Arc::new(move |messages, tools: Vec<serde_json::Value>| {
         let (model, mmproj, messages) = (model.clone(), mmproj.clone(), messages);
+        // O modelo de visão continua só com texto.
+        let schemas = if mmproj.is_some() { Vec::new() } else { orion_local::tools::compact_tools(&tools) };
         Box::pin(async_stream::stream! {
             #[cfg(windows)]
             {
@@ -85,15 +127,17 @@ fn gerador(model: PathBuf, mmproj: Option<PathBuf>, gpu: bool, keep_min: u32) ->
                 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
                 // Um modelo por vez: o lugar do worker fica reservado durante toda a resposta.
                 let mut slot = resident::acquire().await;
-                let (chat, images) = mensagens_do_worker(&messages, mmproj.is_some());
+                let com_ferramentas = !schemas.is_empty();
+                let (chat, images) = mensagens_do_worker(&messages, mmproj.is_some(), com_ferramentas);
                 let visao = mmproj.is_some();
                 let teto = if images.is_empty() { MAX_REQUEST } else { MAX_VISION_REQUEST };
-                // a imagem sozinha ocupa centenas de tokens; o rascunho de repetição não vale na visão
-                let (context, kv_q8) = if visao { (4096, false) } else { (2048, true) };
+                let (context, max_tokens) = tamanho(visao, com_ferramentas, gpu);
+                let kv_q8 = !visao;
                 let mut request = Request {
                     model: model.clone(), messages: chat, gpu,
-                    context, max_tokens: 512, kv_q8, draft_len: if visao { 0 } else { 8 },
-                    mmproj: mmproj.clone(), images, gpu_layers: None,
+                    // a imagem sozinha ocupa centenas de tokens; o rascunho de repetição não vale na visão
+                    context, max_tokens, kv_q8, draft_len: if visao { 0 } else { 8 },
+                    mmproj: mmproj.clone(), images, tools: schemas.clone(), gpu_layers: None,
                 };
                 if request.validate().is_err() {
                     yield Err(failure("pedido local inválido")); return;
@@ -127,7 +171,10 @@ fn gerador(model: PathBuf, mmproj: Option<PathBuf>, gpu: bool, keep_min: u32) ->
                 if worker.stdin.write_all(&input).await.is_err() || worker.stdin.flush().await.is_err() {
                     yield Err(failure("worker local indisponível")); return;
                 }
-                let deadline = tokio::time::sleep(std::time::Duration::from_secs(180));
+                // Com ferramentas o texto do pedido é bem maior: a leitura dele na CPU leva mais tempo.
+                let deadline = tokio::time::sleep(std::time::Duration::from_secs(if com_ferramentas { 300 } else { 180 }));
+                let mut parser = orion_local::tools::CallParser::new();
+                let mut chamadas = 0usize;
                 tokio::pin!(deadline);
                 let mut budget = (MAX_RESPONSE * 2) as u64;
                 let mut done = false;
@@ -146,6 +193,9 @@ fn gerador(model: PathBuf, mmproj: Option<PathBuf>, gpu: bool, keep_min: u32) ->
                     if line.last() != Some(&b'\n') { problem = "resposta local grande demais"; break; }
                     match serde_json::from_slice::<Response>(&line) {
                         Ok(Response::Loaded { gpu_layers }) => worker.loaded(gpu_layers),
+                        Ok(Response::Text { text }) if com_ferramentas => {
+                            for event in eventos(parser.push(&text), &mut chamadas) { yield Ok(event); }
+                        }
                         Ok(Response::Text { text }) => yield Ok(Event::TextDelta(text)),
                         Ok(Response::Done) => { done = true; break; },
                         _ => { problem = "inferência local falhou; confira modelo, RAM e o driver da placa"; break; }
@@ -157,7 +207,9 @@ fn gerador(model: PathBuf, mmproj: Option<PathBuf>, gpu: bool, keep_min: u32) ->
                     drop(slot);
                     yield Err(failure(problem)); return;
                 }
-                let finish = Event::Finish { reason: "stop".into(), endpoint: "local".into(), model: model.file_name().unwrap_or_default().to_string_lossy().into_owned() };
+                for event in eventos(parser.finish(), &mut chamadas) { yield Ok(event); }
+                let reason = if chamadas > 0 { "tool_calls" } else { "stop" };
+                let finish = Event::Finish { reason: reason.into(), endpoint: "local".into(), model: model.file_name().unwrap_or_default().to_string_lossy().into_owned() };
                 if resident::keep().is_zero() {
                     // Como antes: ao fim da resposta o processo termina e devolve a memória.
                     let clean = worker.close().await;
@@ -172,7 +224,7 @@ fn gerador(model: PathBuf, mmproj: Option<PathBuf>, gpu: bool, keep_min: u32) ->
             }
             #[cfg(not(windows))]
             {
-                let _ = (model, mmproj, messages, gpu);
+                let _ = (model, mmproj, messages, gpu, schemas);
                 yield Err(failure("inferência embarcada disponível no Windows"));
             }
         }) as EventStream<'static>
@@ -371,7 +423,7 @@ mod tests {
             json!({"role": "tool", "content": "ignorado"}),
             json!({"role": "user", "content": [{"type": "text", "text": "e esta?"}, imagem("QkJC"), imagem("Q0ND"), imagem("RERE")]}),
         ];
-        let (chat, imagens) = mensagens_do_worker(&msgs, true);
+        let (chat, imagens) = mensagens_do_worker(&msgs, true, false);
         assert_eq!(chat.len(), 4, "papel fora da lista sai");
         assert_eq!(chat[0].content, "persona ");
         assert_eq!(chat[1].content, "antes\n[imagem]");
@@ -379,15 +431,46 @@ mod tests {
         assert_eq!(imagens, ["Q0ND", "RERE"], "ficam as últimas");
         assert_eq!(chat[3].content.matches(MEDIA_MARKER).count(), MAX_IMAGES);
         assert!(chat[3].content.ends_with("e esta?"));
-        let (texto, nenhuma) = mensagens_do_worker(&msgs, false);
+        let (texto, nenhuma) = mensagens_do_worker(&msgs, false, false);
         assert!(nenhuma.is_empty());
         assert!(texto.iter().all(|m| !m.content.contains(MEDIA_MARKER)), "o modelo de texto não recebe marcador");
+    }
+
+    /// F03.28: com ferramentas, chamada do assistente e resultado entram no histórico do worker.
+    #[test]
+    fn historico_com_ferramentas_leva_chamada_e_resultado() {
+        let msgs = vec![
+            json!({"role": "user", "content": "leia a.txt"}),
+            json!({"role": "assistant", "content": null, "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "ler_arquivo", "arguments": "{\"caminho\":\"a.txt\"}"}}]}),
+            json!({"role": "tool", "tool_call_id": "c1", "content": "olá"}),
+        ];
+        let (chat, _) = mensagens_do_worker(&msgs, false, true);
+        assert_eq!(chat.len(), 3);
+        assert!(chat[1].content.starts_with("<tool_call>\n") && chat[1].content.contains("\"ler_arquivo\"") && chat[1].content.contains("a.txt"));
+        assert_eq!((chat[2].role.as_str(), chat[2].content.as_str()), ("tool", "olá"));
+        let (sem, _) = mensagens_do_worker(&msgs, false, false);
+        assert_eq!(sem.len(), 1, "sem ferramentas, chamada e resultado ficam de fora");
+    }
+
+    #[test]
+    fn eventos_e_tamanho_do_pedido() {
+        let mut parser = orion_local::tools::CallParser::new();
+        let mut n = 0;
+        let mut ev = eventos(parser.push("Abrindo.\n<tool_call>{\"name\":\"abrir\",\"arguments\":{}}</tool_call>"), &mut n);
+        ev.extend(eventos(parser.finish(), &mut n));
+        assert_eq!(ev[0], Event::TextDelta("Abrindo.".into()));
+        assert!(matches!(&ev[1], Event::ToolCall(c) if c.name == "abrir" && c.id == "local_1" && c.error.is_none()));
+        assert_eq!(n, 1);
+        assert_eq!(tamanho(false, true, true), (16384, 1024));
+        assert_eq!(tamanho(false, true, false), (8192, 1024));
+        assert_eq!(tamanho(false, false, true), (8192, 512));
+        assert_eq!(tamanho(true, true, true).0, 4096, "visão não muda");
     }
 
     #[test]
     fn so_data_url_de_imagem_vira_imagem() {
         let msgs = vec![json!({"role": "user", "content": [{"type": "text", "text": "x"}, {"type": "image_url", "image_url": {"url": "https://exemplo.invalid/a.png"}}, {"type": "image_url", "image_url": {"url": "data:text/plain;base64,QQ=="}}]})];
-        let (chat, imagens) = mensagens_do_worker(&msgs, true);
+        let (chat, imagens) = mensagens_do_worker(&msgs, true, false);
         assert!(imagens.is_empty(), "endereço de fora ou outro tipo não vira imagem");
         assert_eq!(chat[0].content, "x\n[imagem]\n[imagem]");
     }

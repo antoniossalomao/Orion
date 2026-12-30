@@ -6,13 +6,15 @@
   // painéis refeito a cada uma); `fps` 60 ou mais só durante um movimento rápido. Sem o foco da janela, 20 bastam.
   // Os quadros caem numa grade comum de tempo, para o céu e a esfera saírem juntos em vez de se intercalarem.
   // Na bateria (efeitos automáticos, F17.04) os dois seguem vivos, mas a 5 quadros por segundo.
+  // Com a janela escondida ou minimizada (orion-ui/assets/pausa.js), o quadro fica guardado até ela voltar.
+  function pede(f) { if (window.OrionPausa) OrionPausa.quadro(f); else requestAnimationFrame(f); }
   function proximo(f, fps) {
     if (window.OrionEfeitos && OrionEfeitos.economia()) fps = 5;
     else if (!document.hasFocus()) fps = Math.min(fps, 20);
-    if (fps >= 60) { requestAnimationFrame(f); return; }
+    if (fps >= 60) { pede(f); return; }
     var p = 1000 / fps, espera = p - (performance.now() + 10) % p;
     if (espera < p / 3) espera += p; // o quadro saiu um pouco antes da marca: espera a seguinte
-    setTimeout(function () { requestAnimationFrame(f); }, espera);
+    setTimeout(function () { pede(f); }, espera);
   }
   function prng(seed) { return function () { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }; }
 
@@ -28,6 +30,7 @@
     var met = null, nextMet = 2500 + rnd() * 4000;
     function frame(t) {
       if (!canvas.isConnected) return;
+      if (!canvas.clientWidth) { proximo(frame, 2); return; } // fora da tela (escondido pelo CSS): só confere a volta
       if (canvas.width !== Math.round(canvas.clientWidth * dpr)) size();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
       for (var i = 0; i < stars.length; i++) {
@@ -52,7 +55,7 @@
       }
       if (!reduce) proximo(frame, met ? 60 : 15); // a cintilação leva de 9 a 30 s: 15 quadros não se notam
     }
-    size(); requestAnimationFrame(frame);
+    size(); pede(frame);
   };
 
   // ---- esfera: ~1500 pontos num reticulado de Fibonacci, giro lento, respiração e halo azul tênue ----
@@ -83,6 +86,7 @@
     }
     function frame(t) {
       if (!canvas.isConnected) { window.removeEventListener('mousemove', onMove); return; }
+      if (!canvas.clientWidth) { last = 0; proximo(frame, 2); return; } // fora da tela: só confere a volta
       var dt = last ? Math.min(0.05, (t - last) / 1000) : 0.016; last = t;
       var s = t / 1000;
       readVoice(t);
@@ -125,6 +129,6 @@
       var agita = energy > 0.03 || target > 0 || Math.abs(mx * 0.16 - tx) + Math.abs(my * 0.12 - ty) > 0.004;
       if (!reduce) proximo(frame, agita ? 60 : 30);
     }
-    requestAnimationFrame(frame);
+    pede(frame);
   };
 })();

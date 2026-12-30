@@ -102,6 +102,9 @@ enum Cmd {
         model: PathBuf,
         #[arg(long)]
         gpu: bool,
+        /// F03.28: confere se o modelo chama uma ferramenta de teste (nada é executado).
+        #[arg(long)]
+        ferramentas: bool,
     },
     /// Servidor HTTP local (só para desenvolvimento e acesso remoto; o produto não abre porta).
     #[cfg(feature = "http")]
@@ -674,23 +677,39 @@ async fn serve_state(
 }
 
 fn rodar(cli: Cli) -> anyhow::Result<i32> {
-    if let Some(Cmd::LocalTest { model, gpu }) = &cli.cmd {
+    if let Some(Cmd::LocalTest { model, gpu, ferramentas }) = &cli.cmd {
         use futures::StreamExt;
         return tokio::runtime::Runtime::new()?.block_on(async {
             let path = std::fs::canonicalize(model)?;
             let generator = embedded::generator(path, *gpu, 0);
-            let mut stream = generator(vec![serde_json::json!({"role": "system", "content": orion_ai::gateway::AVISO_RESERVA}), serde_json::json!({"role": "user", "content": "Responda apenas o resultado: 2 + 2. /no_think"})]);
+            let (messages, tools) = if *ferramentas {
+                // A ferramenta de teste só existe aqui: a chamada é conferida e nunca executada.
+                let somar = serde_json::json!({"type": "function", "function": {"name": "somar", "description": "Soma dois números.", "parameters": {"type": "object", "properties": {"a": {"type": "number"}, "b": {"type": "number"}}, "required": ["a", "b"]}}});
+                (vec![serde_json::json!({"role": "user", "content": "Use a ferramenta somar para calcular 2 + 3."})], vec![somar])
+            } else {
+                (vec![serde_json::json!({"role": "system", "content": orion_ai::gateway::AVISO_RESERVA}), serde_json::json!({"role": "user", "content": "Responda apenas o resultado: 2 + 2. /no_think"})], vec![])
+            };
+            let mut stream = generator(messages, tools);
             let mut text = String::new();
             let mut finished = false;
+            let mut chamada = None;
             while let Some(event) = stream.next().await {
                 match event? {
                     orion_ai::gateway::Event::TextDelta(delta) => text.push_str(&delta),
                     orion_ai::gateway::Event::Finish { .. } => finished = true,
+                    orion_ai::gateway::Event::ToolCall(call) if *ferramentas => chamada = Some(call),
                     _ => anyhow::bail!("modelo local tentou usar ferramentas"),
                 }
             }
-            anyhow::ensure!(finished && !text.trim().is_empty(), "modelo não completou a resposta");
-            println!("Teste local concluído; worker encerrado e pesos liberados.");
+            anyhow::ensure!(finished, "modelo não completou a resposta");
+            if *ferramentas {
+                let call = chamada.ok_or_else(|| anyhow::anyhow!("o modelo respondeu sem chamar a ferramenta (modelo sem ChatML fica só com texto)"))?;
+                anyhow::ensure!(call.name == "somar" && call.error.is_none(), "chamada inválida: {:?}", call.error);
+                println!("Teste local concluído: o modelo chamou somar com {}; nada foi executado.", serde_json::Value::Object(call.arguments));
+            } else {
+                anyhow::ensure!(!text.trim().is_empty(), "modelo não completou a resposta");
+                println!("Teste local concluído; worker encerrado e pesos liberados.");
+            }
             Ok(0)
         });
     }

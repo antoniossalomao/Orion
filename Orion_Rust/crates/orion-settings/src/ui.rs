@@ -28,7 +28,7 @@ struct En(bool);
 
 /// Abre a janela e só volta quando ela fecha.
 pub fn run(launch: Launch) {
-    let dir = std::env::temp_dir().join("orion-settings-webview");
+    let dir = orion_ui::webview_data_dir();
     let cfg = orion_ui::window_config(&format!("Orion · {}", t(launch.en, "Configurações")), dir, CSS);
     dioxus::LaunchBuilder::desktop().with_cfg(cfg).with_context(launch).launch(App);
 }
@@ -53,6 +53,7 @@ fn icon(id: &str) -> &'static str {
 #[component]
 fn App() -> Element {
     let launch = use_context::<Launch>();
+    orion_ui::use_pause_when_hidden();
     let window = use_window();
     use_hook({
         let w = window.clone();

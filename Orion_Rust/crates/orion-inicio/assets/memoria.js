@@ -270,7 +270,8 @@
       // o brilho (F17.02) lê os nós de onde eles são desenhados: o canvas da placa de vídeo ou o 2D
       if (S.dirty && !busyGpu) { S.dirty = false; var t0 = performance.now(); draw(); meter.ms += performance.now() - t0; meter.draws++; if (window.OrionEfeitos) OrionEfeitos.quadro(gpu ? gpu.canvas : canvas); }
       if (t - meter.t0 >= 1000) { if (S.perf) emitPerf(t); meter.t0 = t; meter.draws = 0; meter.ms = 0; }
-      requestAnimationFrame(frame);
+      // com a janela escondida ou minimizada (orion-ui/assets/pausa.js), o laço espera ela voltar
+      if (window.OrionPausa) OrionPausa.quadro(frame); else requestAnimationFrame(frame);
     }
     function atRest() { if (S.fitAtRest) { S.fitAtRest = false; fit(); } stats(); S.dirty = true; }
     function noop() { /* falha já tratada em `lost` */ }
