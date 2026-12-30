@@ -19,6 +19,8 @@ pub const STACKYARD_JS: &str = include_str!("../assets/stackyard.js");
 /// Foco nas camadas: entra no menu ou diálogo que abre, Tab circula dentro, setas nos menus e volta ao fechar.
 pub const KEYBOARD_JS: &str = include_str!("../assets/keyboard.js");
 pub const SKY_JS: &str = include_str!("../assets/sky.js");
+/// Pausa dos laços de animação com a janela escondida ou minimizada (veja `use_pause_when_hidden`).
+pub const PAUSE_JS: &str = include_str!("../assets/pausa.js");
 /// Símbolo Obelyx (assets/obelyx/favicon.svg): selo "por OBELYX".
 pub const OBELYX_SVG: &str = include_str!("../../../../assets/obelyx/favicon.svg");
 const GEIST: &[u8] = include_bytes!("../assets/fonts/geist-latin-wght-normal.woff2");
@@ -55,7 +57,112 @@ pub fn head_html(extra_css: &str) -> String {
         base64(GEIST),
         base64(GEIST_MONO)
     );
-    format!("<meta charset=\"utf-8\"><style>{fonts}{CSS}{extra_css}{STACKYARD_CSS}{MOTION_CSS}</style><script>{SKY_JS}</script><script>{STACKYARD_JS}</script><script>{KEYBOARD_JS}</script>")
+    format!("<meta charset=\"utf-8\"><style>{fonts}{CSS}{extra_css}{STACKYARD_CSS}{MOTION_CSS}</style><script>{PAUSE_JS}</script><script>{SKY_JS}</script><script>{STACKYARD_JS}</script><script>{KEYBOARD_JS}</script>")
+}
+
+/// Pasta única de dados do WebView2 para todas as janelas do Orion (principal, ilha, sobreposições,
+/// Configurações, primeiro uso). Com a mesma pasta e as mesmas opções de ambiente, o WebView2 junta os
+/// processos de todas num só grupo (um navegador, uma GPU, um utilitário de rede) em vez de um grupo por
+/// janela. O nome continua o da janela principal para ela não perder o que guardou (a escolha do grafo
+/// na placa de vídeo, em `localStorage`). O instalador fica de fora: pode rodar como administrador, e o
+/// WebView2 recusa dividir a pasta entre níveis de permissão diferentes.
+pub fn webview_data_dir() -> std::path::PathBuf {
+    std::env::temp_dir().join(SHARED_WEBVIEW_DIR)
+}
+
+const SHARED_WEBVIEW_DIR: &str = "orion-main-webview";
+
+/// Pastas de WebView2 por janela das versões anteriores, que a pasta única substituiu.
+pub const OLD_WEBVIEW_DIRS: [&str; 5] = ["orion-island-webview", "orion-sobreposicao-webview", "orion-settings-webview", "orion-onboarding-webview", "orion-inicio-webview"];
+
+/// Apaga, sem esperar e sem reclamar, as pastas antigas de WebView2 por janela. Uma que ainda esteja
+/// em uso (processo antigo aberto) falha agora e sai na próxima abertura.
+pub fn remove_old_webview_dirs() {
+    let _ = std::thread::Builder::new().name("orion-webview-limpeza".into()).spawn(|| {
+        let tmp = std::env::temp_dir();
+        for name in OLD_WEBVIEW_DIRS {
+            let dir = tmp.join(name);
+            if dir.is_dir() {
+                let _ = std::fs::remove_dir_all(dir);
+            }
+        }
+    });
+}
+
+/// Pausa as animações da janela (esfera, céu, constelação, grafo) enquanto ela está escondida ou
+/// minimizada, e as solta quando volta. Chame uma vez no componente raiz de cada janela.
+///
+/// Escondida (bandeja, ilha e sobreposições recolhidas, presença na mesa): os laços em JavaScript param
+/// de agendar quadros (`assets/pausa.js`). Minimizada: além disso o WebView fica invisível para o
+/// WebView2, que deixa de compor a página e pode devolver memória. A conferência é feita no fim de cada
+/// volta do laço de eventos, então pega também o que o próprio Dioxus esconde ou mostra; janela parada
+/// não acorda o laço, e a conferência custa duas chamadas leves ao sistema.
+pub fn use_pause_when_hidden() {
+    let window = use_window();
+    let state = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(PauseState::default())));
+    // Antes do primeiro desenho a página ainda não tem o script: só avisa depois dele.
+    use_effect({
+        let state = state.clone();
+        move || {
+            let mut s = state.get();
+            s.ready = true;
+            s.sent = None;
+            state.set(s);
+        }
+    });
+    let id = window.id();
+    dioxus::desktop::use_wry_event_handler(move |event, _| {
+        use dioxus::desktop::tao::event::{Event, WindowEvent};
+        let relevant = match event {
+            Event::MainEventsCleared => true,
+            Event::WindowEvent { window_id, event: WindowEvent::Resized(_), .. } => *window_id == id,
+            _ => false,
+        };
+        if !relevant {
+            return;
+        }
+        let mut s = state.get();
+        if !s.ready {
+            return;
+        }
+        let now = Visibility { hidden: !window.is_visible(), minimized: window.is_minimized() };
+        if s.sent == Some(now) {
+            return;
+        }
+        if s.webview_hidden != now.minimized {
+            // O WebView nasce visível; só muda ao minimizar e volta assim que a janela sai do ícone,
+            // antes do primeiro quadro restaurado, para a página não aparecer em branco.
+            let _ = window.webview.set_visible(!now.minimized);
+            s.webview_hidden = now.minimized;
+        }
+        let _ = window.webview.evaluate_script(&pause_script(now.paused()));
+        s.sent = Some(now);
+        state.set(s);
+    });
+}
+
+#[derive(Clone, Copy, Default)]
+struct PauseState {
+    ready: bool,
+    sent: Option<Visibility>,
+    webview_hidden: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Visibility {
+    hidden: bool,
+    minimized: bool,
+}
+
+impl Visibility {
+    fn paused(self) -> bool {
+        self.hidden || self.minimized
+    }
+}
+
+/// Script que liga ou solta a pausa; grava a marca também quando `pausa.js` ainda não rodou.
+fn pause_script(paused: bool) -> String {
+    format!("window.__orionOculta={paused};window.OrionPausa&&OrionPausa.definir({paused});")
 }
 
 /// Janela sem borda de 960×600, com o ícone do Orion, fundo escuro e dados do WebView em `data_dir`.
@@ -275,5 +382,40 @@ mod contraste {
         assert!(razao(token("--acc-ink"), token("--acc")) >= 4.5, "texto do botão principal");
         let chip = sobre(token("--acc"), 0.12, token("--raise"));
         assert!(razao(token("--acc-text"), chip) >= 4.5, "texto de acento no fundo do acento");
+    }
+}
+
+#[cfg(test)]
+mod pausa {
+    use super::*;
+
+    #[test]
+    fn pasta_unica_nao_e_nenhuma_das_antigas() {
+        let dir = webview_data_dir();
+        assert!(dir.ends_with(SHARED_WEBVIEW_DIR));
+        assert!(!OLD_WEBVIEW_DIRS.contains(&SHARED_WEBVIEW_DIR), "a limpeza apagaria a pasta em uso");
+    }
+
+    #[test]
+    fn escondida_ou_minimizada_pausa() {
+        let v = |hidden, minimized| Visibility { hidden, minimized }.paused();
+        assert!(!v(false, false));
+        assert!(v(true, false));
+        assert!(v(false, true));
+        assert!(v(true, true));
+    }
+
+    #[test]
+    fn script_grava_a_marca_mesmo_sem_pausa_js() {
+        assert_eq!(pause_script(true), "window.__orionOculta=true;window.OrionPausa&&OrionPausa.definir(true);");
+        assert!(pause_script(false).contains("definir(false)"));
+    }
+
+    #[test]
+    fn head_carrega_a_pausa_antes_dos_lacos() {
+        let head = head_html("");
+        let pausa = head.find("window.OrionPausa").expect("pausa.js no head");
+        let sky = head.find(SKY_JS).expect("sky.js no head");
+        assert!(pausa < sky);
     }
 }

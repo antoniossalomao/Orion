@@ -421,13 +421,14 @@ const USO: Page = Page {
 const MEMORIA: Page = Page {
     id: "memoria",
     label: "Memória e fontes",
-    keywords: "vault fatos grafo pasta commit diário calendário email web repositório sincronizar backup extensão navegador chrome edge captura",
+    keywords: "vault fatos grafo pasta commit resumo noite noturno condensar diário calendário email web repositório sincronizar backup extensão navegador chrome edge captura",
     sections: &[
         sec("Memória no vault", &[
             Lede("A memória é o vault: notas ligadas por wikilinks."),
             row("Usar fatos nas respostas", "", Switch("mem.facts", true)),
             row("Usar conversas anteriores", "", Switch("mem.conversations", true)),
             row("Sincronizar o vault com o GitHub", "Pull, commit e push sozinho: ao abrir, a cada 15 minutos e ao fechar", Switch("mem.sync", true)),
+            row("Resumo da noite", "Com o PC parado, o modelo deste computador relê as notas que mudaram no dia e grava um resumo novo em Resumos da noite. As notas não mudam e nada sai do computador.", Switch("mem.resumo", false)),
             row("Backup do vault", "Gera um zip na pasta de backups, sem o .git", Btns(&[("vault.backup", "Gerar zip", Normal)])),
             row("Grafo", "Abre o grafo das notas do vault", Btns(&[("graph.open", "Abrir", Normal)])),
         ]),

@@ -14,6 +14,10 @@ pub const MAX_VISION_REQUEST: u64 = MAX_REQUEST + (MAX_IMAGES * (MAX_IMAGE_BYTES
 pub const MEDIA_MARKER: &str = "<__media__>";
 /// Contexto do modelo de visão: a imagem sozinha ocupa centenas de tokens.
 pub const MAX_VISION_CONTEXT: u32 = 8192;
+/// Contexto do modelo de texto (F03.28): com ferramentas, até 16 mil tokens (cache em 8 bits).
+pub const MAX_TEXT_CONTEXT: u32 = crate::tools::TOOLS_CONTEXT_GPU;
+/// Resposta máxima, em tokens.
+pub const MAX_TOKENS: u32 = 2048;
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -46,6 +50,10 @@ pub struct Request {
     /// Só vale com `gpu`; sem placa compatível o worker carrega na CPU.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gpu_layers: Option<u32>,
+    /// F03.28: definições das ferramentas (JSON de cada uma, já compactadas por
+    /// `tools::compact_tools`). Com elas, o histórico aceita mensagens `tool`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<String>,
 }
 impl Request {
     pub fn validate(&self) -> anyhow::Result<()> {
@@ -63,20 +71,22 @@ impl Request {
         }
         let markers: usize = self.messages.iter().map(|m| m.content.matches(MEDIA_MARKER).count()).sum();
         anyhow::ensure!(markers == self.images.len(), "marcadores e imagens não batem");
-        let teto = if self.mmproj.is_some() { MAX_VISION_CONTEXT } else { 4096 };
+        let teto = if self.mmproj.is_some() { MAX_VISION_CONTEXT } else { MAX_TEXT_CONTEXT };
         anyhow::ensure!((256..=teto).contains(&self.context), "contexto fora do teto");
         anyhow::ensure!(
-            self.max_tokens > 0 && self.max_tokens <= 1024 && self.max_tokens < self.context,
+            self.max_tokens > 0 && self.max_tokens <= MAX_TOKENS && self.max_tokens < self.context,
             "limite de resposta inválido"
         );
+        // O modelo de visão continua só com texto (REGRAS.md: modelo local só neste computador, sob as
+        // mesmas aprovações).
+        anyhow::ensure!(self.tools.is_empty() || self.mmproj.is_none(), "modelo de visão local não recebe ferramentas");
+        crate::tools::validate_tools(&self.tools)?;
         anyhow::ensure!(self.draft_len <= crate::lookup::DRAFT_MAX, "rascunho fora do teto");
         anyhow::ensure!(self.gpu_layers.is_none_or(|n| n <= crate::vram::ALL_LAYERS), "camadas na GPU fora do teto");
         anyhow::ensure!(!self.messages.is_empty() && self.messages.len() <= 128, "mensagens inválidas");
         for m in &self.messages {
-            anyhow::ensure!(
-                ["system", "user", "assistant"].contains(&m.role.as_str()),
-                "modelo local não recebe ferramentas"
-            );
+            let papel_ok = ["system", "user", "assistant"].contains(&m.role.as_str()) || (m.role == "tool" && !self.tools.is_empty());
+            anyhow::ensure!(papel_ok, "resultado de ferramenta sem ferramentas no pedido");
             anyhow::ensure!(!m.content.contains('\0'), "mensagem inválida");
         }
         Ok(())
@@ -109,6 +119,7 @@ mod tests {
             mmproj: None,
             images: vec![],
             gpu_layers: None,
+            tools: vec![],
         }
     }
 
@@ -163,7 +174,7 @@ mod tests {
         r.model = d.path().join("nao-existe.gguf");
         assert!(r.validate().is_err(), "modelo ausente");
 
-        for (ctx, max) in [(128, 64), (8192, 256), (512, 0), (2048, 2048), (2048, 4096)] {
+        for (ctx, max) in [(128, 64), (16385, 256), (512, 0), (2048, 2048), (2048, 4096), (16384, 4096)] {
             let mut r = pedido(modelo.clone());
             (r.context, r.max_tokens) = (ctx, max);
             assert!(r.validate().is_err(), "contexto {ctx} e resposta {max}");
@@ -197,12 +208,37 @@ mod tests {
         assert!(r.validate().is_err());
     }
 
+    /// F03.28: com ferramentas, o modelo de texto recebe resultados e contexto de até 16 mil.
+    #[test]
+    fn ferramentas_liberam_resultado_e_contexto_maior_so_no_texto() {
+        let d = tempfile::tempdir().unwrap();
+        let modelo = d.path().join("m.gguf");
+        let projetor = d.path().join("mmproj.gguf");
+        std::fs::write(&modelo, b"x").unwrap();
+        std::fs::write(&projetor, b"x").unwrap();
+        let ferramenta = r#"{"type":"function","function":{"name":"ler","description":"","parameters":{"type":"object"}}}"#.to_string();
+        let mut r = pedido(modelo.clone());
+        r.messages.push(Message { role: "tool".into(), content: "resultado".into() });
+        assert!(r.validate().is_err(), "resultado sem ferramentas");
+        r.tools = vec![ferramenta.clone()];
+        (r.context, r.max_tokens) = (MAX_TEXT_CONTEXT, crate::tools::TOOLS_MAX_TOKENS);
+        assert!(r.validate().is_ok());
+        r.tools = vec!["{}".into()];
+        assert!(r.validate().is_err(), "definição inválida");
+        let mut v = pedido(modelo);
+        v.mmproj = Some(projetor);
+        v.tools = vec![ferramenta];
+        assert!(v.validate().is_err(), "visão sem ferramentas");
+    }
+
     #[test]
     fn campo_desconhecido_e_recusado_na_leitura() {
         let ok = r#"{"model":"/m.gguf","messages":[],"gpu":false,"context":512,"max_tokens":8}"#;
         assert!(serde_json::from_str::<Request>(ok).is_ok(), "kv_q8 e draft_len têm padrão");
-        let extra = r#"{"model":"/m.gguf","messages":[],"gpu":false,"context":512,"max_tokens":8,"tools":[]}"#;
+        let extra = r#"{"model":"/m.gguf","messages":[],"gpu":false,"context":512,"max_tokens":8,"tool_choice":"auto"}"#;
         assert!(serde_json::from_str::<Request>(extra).is_err());
+        let com = r#"{"model":"/m.gguf","messages":[],"gpu":false,"context":512,"max_tokens":8,"tools":[]}"#;
+        assert!(serde_json::from_str::<Request>(com).is_ok(), "F03.28: ferramentas são campo conhecido");
         assert_eq!(serde_json::to_string(&Response::Done).unwrap(), r#"{"type":"done"}"#);
         assert_eq!(serde_json::to_string(&Response::Loaded { gpu_layers: 20 }).unwrap(), r#"{"type":"loaded","gpu_layers":20}"#);
         let sem = serde_json::to_string(&pedido(PathBuf::from("/m.gguf"))).unwrap();

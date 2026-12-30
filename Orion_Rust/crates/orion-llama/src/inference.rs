@@ -3,6 +3,8 @@
 //! quando ele termina é o Orion, fechando a entrada depois do prazo sem uso.
 //! F03.27: com o projetor de imagem (`mmproj`), o mesmo worker lê imagens (Moondream 2, MiniCPM-V)
 //! pelo `mtmd` do llama.cpp. A imagem chega pela entrada e nunca sai do processo.
+//! F03.28: com ferramentas, o texto vai em ChatML com as definições; a resposta sai como texto e o Orion
+//! separa as chamadas (o worker nunca executa nada).
 use anyhow::ensure;
 use llama_cpp_2::{
     context::params::{KvCacheType, LlamaContextParams},
@@ -10,13 +12,14 @@ use llama_cpp_2::{
     token::LlamaToken,
     llama_backend::LlamaBackend,
     llama_batch::LlamaBatch,
-    model::{params::LlamaModelParams, LlamaChatMessage, LlamaModel},
+    model::{params::LlamaModelParams, LlamaChatMessage, LlamaChatTemplate, LlamaModel},
     mtmd::{MtmdBitmap, MtmdContext, MtmdContextParams, MtmdInputText},
     sampling::LlamaSampler,
 };
 use base64::Engine as _;
 use orion_local::protocol::{Request, Response, MAX_IMAGE_BYTES, MAX_REQUEST, MAX_VISION_REQUEST, MEDIA_MARKER};
 use orion_local::vram::ALL_LAYERS;
+use orion_local::tools;
 use std::io::{BufRead, Read, Write};
 use std::num::NonZeroU32;
 use std::path::PathBuf;
@@ -263,13 +266,8 @@ fn generate_vision(backend: &LlamaBackend, model: &LlamaModel, projector: &mut M
 /// Uma resposta com o modelo já carregado. O contexto (cache de atenção) é desta resposta só e sai
 /// da memória ao terminar; os pesos ficam.
 fn generate(backend: &LlamaBackend, model: &LlamaModel, r: &Request) -> anyhow::Result<()> {
-    let messages = r
-        .messages
-        .iter()
-        .map(|m| LlamaChatMessage::new(m.role.clone(), m.content.clone()))
-        .collect::<Result<Vec<_>, _>>()?;
     let template = model.chat_template(None)?;
-    let prompt = model.apply_chat_template(&template, &messages, true)?;
+    let prompt = text_prompt(model, &template, r)?;
     let vocab = model.vocab();
     let tokens = vocab.tokenize(prompt.as_bytes(), true, true);
     ensure!(
@@ -353,6 +351,23 @@ fn generate(backend: &LlamaBackend, model: &LlamaModel, r: &Request) -> anyhow::
         })?;
     }
     emit(Response::Done)
+}
+
+/// O texto do pedido no formato do modelo. F03.28: com ferramentas e modelo ChatML (Qwen, Hermes), o
+/// Orion monta o texto com as ferramentas, porque o llama.cpp embutido não aplica o modelo Jinja com
+/// ferramentas; em outro modelo, segue só com texto, com o aviso de reserva e os resultados como dado.
+fn text_prompt(model: &LlamaModel, template: &LlamaChatTemplate, r: &Request) -> anyhow::Result<String> {
+    let chat = |messages: &[orion_local::protocol::Message]| {
+        messages.iter().map(|m| LlamaChatMessage::new(m.role.clone(), m.content.clone())).collect::<Result<Vec<_>, _>>()
+    };
+    if r.tools.is_empty() {
+        return Ok(model.apply_chat_template(template, &chat(&r.messages)?, true)?);
+    }
+    let text = template.to_str().unwrap_or("");
+    if tools::is_chatml(text) {
+        return Ok(tools::chatml_prompt(&r.messages, &r.tools, tools::has_thinking(text)));
+    }
+    Ok(model.apply_chat_template(template, &chat(tools::reserve_messages(&r.messages).as_slice())?, true)?)
 }
 
 /// Valor de `LLAMA_FLASH_ATTN_TYPE_ENABLED` (llama.h).

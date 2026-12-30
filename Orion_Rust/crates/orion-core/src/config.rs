@@ -362,6 +362,10 @@ pub struct Settings {
     pub screen_allow_unknown_title: bool,
     pub screen_ocr_langs: String,
     pub sleep_at: String,
+    /// ORION_NIGHT_SUMMARY: resumo da noite do vault pelo modelo local, com o PC parado (desligado por padrão).
+    pub night_summary: bool,
+    /// ORION_NIGHT_SUMMARY_AT: a partir de quando a janela de 6 h do resumo da noite abre (HH:MM).
+    pub night_summary_at: String,
     pub weekly_ai: bool,
     pub research_at: String,
     /// F23.11: lembrete de água a cada N minutos, das 8h às 22h; 0 desliga (opt-in).
@@ -390,6 +394,9 @@ pub struct Settings {
     pub local_model_gpu: bool,
     /// F03.14: minutos que o modelo local fica carregado depois da resposta (0 = descarrega na hora).
     pub local_model_keep_min: u32,
+    /// F03.28: ORION_LOCAL_MODEL_TOOLS (padrão ligado): o modelo embutido recebe as ferramentas do turno,
+    /// com as mesmas aprovações; desligado, é reserva só de texto. Só vale com modelo ChatML (Qwen, Hermes).
+    pub local_model_tools: bool,
     /// F03.27: ORION_LOCAL_VISION_MODEL e ORION_LOCAL_VISION_MMPROJ, o modelo de visão deste computador
     /// (Moondream 2 ou MiniCPM-V em GGUF) e o projetor de imagem dele. Só vale com os dois.
     pub local_vision_model: Option<PathBuf>,
@@ -621,7 +628,7 @@ impl Settings {
         }
         let local_url = e.s("local_url", "http://127.0.0.1:11434/v1").trim().to_string();
         {
-            // REGRAS.md: modelo local é reserva sem ferramentas; o endereço só aceita loopback
+            // REGRAS.md: modelo local só neste computador, sob as mesmas aprovações; o endereço só aceita loopback
             let u = url::Url::parse(&local_url).map_err(|_| ConfigError("ORION_LOCAL_URL inválida".into()))?;
             let h = u.host_str().unwrap_or("").trim_matches(['[', ']']).to_string();
             if !matches!(u.scheme(), "http" | "https") || !LOCAIS.contains(&h.as_str()) {
@@ -886,6 +893,8 @@ impl Settings {
             screen_allow_unknown_title: e.b("screen_allow_unknown_title", false)?,
             screen_ocr_langs: e.s("screen_ocr_langs", "por+eng"),
             sleep_at: e.s("sleep_at", ""),
+            night_summary: e.b("night_summary", false)?,
+            night_summary_at: e.s("night_summary_at", "03:00"),
             weekly_ai: e.b("weekly_ai", false)?,
             research_at: e.s("research_at", ""),
             water_every_min: e.num("water_every_min", 0u32, Some(0), Some(600))?,
@@ -911,6 +920,7 @@ impl Settings {
             local_model_path: e.path_opt("local_model_path"),
             local_model_gpu: e.b("local_model_gpu", true)?,
             local_model_keep_min: e.num("local_model_keep_min", 0u32, Some(0), Some(60))?,
+            local_model_tools: e.b("local_model_tools", true)?,
             local_vision_model: e.path_opt("local_vision_model"),
             local_vision_mmproj: e.path_opt("local_vision_mmproj"),
             vision_offline: e.b("vision_offline", false)?,

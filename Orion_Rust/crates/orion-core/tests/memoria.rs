@@ -854,3 +854,60 @@ fn k_menor_nao_quebra() {
 fn avaliacao_padrao_embutida_alcanca_recall_alto() {
     assert!(avaliar(None, None, 5)["recall_at_k"].as_f64().unwrap() >= 0.9);
 }
+
+// ── resumo da noite do vault ───────────────────────────────────────────────
+fn nota_com_data(raiz: &std::path::Path, rel: &str, texto: &str, quando: f64) {
+    let p = raiz.join(rel);
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(&p, texto).unwrap();
+    let t = std::time::UNIX_EPOCH + std::time::Duration::from_secs_f64(quando);
+    std::fs::File::options().write(true).open(&p).unwrap().set_modified(t).unwrap();
+}
+
+fn resumo_noite(s: &Sono, vault: &std::path::Path, m: Arc<Modelo>) -> orion_core::memory::night_summary::NightSummary {
+    orion_core::memory::night_summary::NightSummary::new(s.store.clone(), s.ops.clone(), vault.to_path_buf(), vec![], m as Arc<dyn Completer>, "03:00").unwrap().com_ocioso(Arc::new(|| Some(3_600.0)))
+}
+
+#[tokio::test]
+async fn resumo_da_noite_le_so_as_notas_do_dia_e_grava_nota_nova() {
+    let s = sono();
+    let v = tmp();
+    nota_com_data(v.path(), "01 Projetos/Plano.md", "# Plano\nTerminei o cartão de aprovação do Orion.", hora(1, 0));
+    nota_com_data(v.path(), "Pessoal/Diario.md", "# Diário\ncoisa minha", hora(1, 10));
+    nota_com_data(v.path(), "04 Arquivo/Velha.md", "# Velha\nantiga", hora(1, 20));
+    nota_com_data(v.path(), "00 Inbox/Ontem.md", "# Ontem\nde antes", hora(1, 0) - 3.0 * 86_400.0);
+    nota_com_data(v.path(), ".obsidian/x.md", "# Oculta\nnão", hora(1, 30));
+    let modelo = Modelo::ok(&["- Terminei o cartão de aprovação do Orion"]);
+    let r = resumo_noite(&s, v.path(), modelo.clone());
+    assert!(r.devida());
+    let res = r.run().await;
+    assert!(res.ok, "{res:?}");
+    assert_eq!(res.notas, 1);
+    let arquivo = res.arquivo.expect("gravou a nota");
+    assert!(arquivo.starts_with(orion_vault::NIGHT_SUMMARY_DIR));
+    let md = std::fs::read_to_string(v.path().join(&arquivo)).unwrap();
+    assert!(md.contains("[[Plano]]") && md.contains("cartão de aprovação") && md.contains("gerado_por: modelo-local"));
+    let enviado = modelo.pedidos.lock().unwrap()[0][1]["content"].as_str().unwrap().to_string();
+    assert!(enviado.contains("Plano") && !enviado.contains("coisa minha") && !enviado.contains("antiga") && !enviado.contains("de antes") && !enviado.contains("Oculta"));
+    assert!(enviado.starts_with("[NOTAS]"));
+    // a nota lida não mudou e a noite não roda de novo
+    assert!(std::fs::read_to_string(v.path().join("01 Projetos/Plano.md")).unwrap().starts_with("# Plano"));
+    assert!(!r.devida());
+}
+
+#[tokio::test]
+async fn resumo_da_noite_espera_o_pc_parado_e_para_na_conversa() {
+    let s = sono();
+    let v = tmp();
+    nota_com_data(v.path(), "Plano.md", "# Plano\nalgo do dia", hora(1, 0));
+    let modelo = Modelo::ok(&["- algo do dia"]);
+    let r = resumo_noite(&s, v.path(), modelo.clone()).com_ocioso(Arc::new(|| Some(30.0)));
+    assert!(!r.devida(), "com teclado e mouse em uso não começa");
+    let r = resumo_noite(&s, v.path(), modelo.clone()).com_ocioso(Arc::new(|| None));
+    assert!(!r.devida(), "sem leitura de tempo parado não começa");
+    let r = resumo_noite(&s, v.path(), modelo.clone()).com_parada(Arc::new(|| true));
+    let res = r.run().await;
+    assert!(!res.ok);
+    assert!(modelo.pedidos.lock().unwrap().is_empty(), "nada foi ao modelo");
+    assert_eq!(s.store.counter_get(orion_core::memory::night_summary::MARCA_NOITE), 0, "tenta de novo na mesma noite");
+}

@@ -28,7 +28,7 @@ pub struct Launch {
 
 /// Abre a janela do primeiro uso e só volta quando ela fecha.
 pub fn run(launch: Launch) {
-    let dir = std::env::temp_dir().join("orion-onboarding-webview");
+    let dir = orion_ui::webview_data_dir();
     let cfg = orion_ui::window_config("Orion", dir, CSS);
     dioxus::LaunchBuilder::desktop().with_cfg(cfg).with_context(launch).launch(App);
 }
@@ -290,6 +290,7 @@ fn open_link(link: Link, url: &'static str) {
 #[component]
 fn App() -> Element {
     let launch = consume_context::<Launch>();
+    orion_ui::use_pause_when_hidden();
     let window = use_window();
     let st = use_signal({
         let launch = launch.clone();
