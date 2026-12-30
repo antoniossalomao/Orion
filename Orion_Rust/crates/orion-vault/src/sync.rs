@@ -13,6 +13,18 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+/// Pasta dos resumos da noite, relativa ao vault.
+pub const NIGHT_SUMMARY_DIR: &str = "03 Recursos/Orion/Memória/Resumos da noite";
+
+/// Uma nota lida para o resumo da noite: só o corpo (sem o frontmatter) e o título.
+#[derive(Debug, Clone)]
+pub struct ChangedNote {
+    pub rel_path: String,
+    pub title: String,
+    pub body: String,
+    pub modified_epoch: f64,
+}
+
 /// Estatísticas de notas do Vault.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct VaultStats {
@@ -363,6 +375,77 @@ impl VaultManager {
             unchanged,
             content_sha256: format!("{:x}", Sha256::digest(md.as_bytes())),
         })
+    }
+
+    /// Resumo da noite: uma nota por noite em `Memória/Resumos da noite`, nunca sobrescreve uma existente
+    /// (se já existe, devolve `unchanged`) e não faz commit nem push. REGRAS.md: o Orion nunca sobrescreve o
+    /// que você editou; o resumo é nota nova e as notas lidas não mudam.
+    pub fn save_night_summary(&self, date_str: &str, hora: &str, notes_read: usize, markdown: &str) -> Result<SyncResult, VaultError> {
+        chrono::NaiveDate::parse_from_str(date_str, "%Y-%m-%d").map_err(|_| VaultError::InvalidFormat("data inválida; use AAAA-MM-DD".into()))?;
+        if chrono::NaiveTime::parse_from_str(hora, "%H:%M").is_err() {
+            return Err(VaultError::InvalidFormat("hora inválida; use HH:MM".into()));
+        }
+        let md = format!(
+            "---\ntype: resumo\ndate: {date_str}\nhora: \"{hora}\"\nfonte: orion\ngerado_por: modelo-local\nnotas_lidas: {notes_read}\nprojeto: \"[[Orion]]\"\ntags: [orion, resumo-da-noite]\nresumo: Resumo da noite de {date_str}\n---\n\n{markdown}"
+        );
+        SecretScanner::scan(&md).map_err(|e| VaultError::SecretDetected(e.to_string()))?;
+        let rel = Path::new(NIGHT_SUMMARY_DIR).join(format!("{date_str} - Resumo da noite.md"));
+        let target = crate::safe_path::checked(&self.config.path, &rel, true)?;
+        let unchanged = match publish_new(&target, &md) {
+            Ok(()) => false,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => true,
+            Err(e) => return Err(e.into()),
+        };
+        Ok(SyncResult {
+            file_path: rel.to_string_lossy().replace('\\', "/"),
+            commit_hash: None,
+            pushed: false,
+            warning: None,
+            conflict: None,
+            unchanged,
+            content_sha256: format!("{:x}", Sha256::digest(md.as_bytes())),
+        })
+    }
+
+    /// Notas `.md` alteradas no intervalo `[since, until)` (segundos desde 1970), da mais antiga para a mais
+    /// nova, no máximo `limit`. Ficam de fora: pastas ocultas e atalhos (como na indexação), notas privadas
+    /// (tag `privado`, `.private`, `Pessoal`), o arquivo morto (`04 Arquivo`), os próprios resumos da noite,
+    /// os prefixos em `skip_prefixes` e qualquer nota com cara de segredo (REGRAS.md: segredos nunca em log,
+    /// audit ou processo filho; o modelo nem chega a ver).
+    pub fn notes_changed_between(&self, since: f64, until: f64, skip_prefixes: &[String], limit: usize) -> Vec<ChangedNote> {
+        let root = self.config.path.clone();
+        let Ok(files) = walk_md_files(&root) else { return vec![] };
+        let mut found: Vec<(f64, PathBuf, String)> = vec![];
+        for file in files {
+            let Ok(rel) = file.strip_prefix(&root) else { continue };
+            let rel_str = rel.to_string_lossy().replace('\\', "/");
+            if rel_str.starts_with(NIGHT_SUMMARY_DIR) || skip_prefixes.iter().any(|p| !p.is_empty() && rel_str.starts_with(p.as_str())) {
+                continue;
+            }
+            let Some(modified) = std::fs::metadata(&file).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs_f64()) else { continue };
+            if modified < since || modified >= until {
+                continue;
+            }
+            found.push((modified, file, rel_str));
+        }
+        found.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut notes = vec![];
+        for (modified, file, rel_str) in found {
+            if notes.len() >= limit {
+                break;
+            }
+            let Ok(content) = crate::safe_path::read_note(&file) else { continue };
+            let parsed = VaultParser::parse(&rel_str, &content);
+            if parsed.metadata.is_private || parsed.metadata.is_archive || SecretScanner::scan(&content).is_err() {
+                continue;
+            }
+            let body = parsed.body_content.trim().to_string();
+            if body.is_empty() {
+                continue;
+            }
+            notes.push(ChangedNote { rel_path: rel_str, title: parsed.metadata.title, body, modified_epoch: modified });
+        }
+        notes
     }
 
     /// Faz uma indexação rápida de todas as notas `.md` do Vault.

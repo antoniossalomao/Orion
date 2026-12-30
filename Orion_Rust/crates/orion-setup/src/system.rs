@@ -354,7 +354,7 @@ fn model_blurb(id: &str, llm: bool) -> (&'static str, &'static str) {
         "whisper-medium-q5" => ("Transcrição mais precisa, ainda moderada.", "More accurate transcription, still moderate."),
         "whisper-large-v3-turbo" | "whisper-large-v3-turbo-q8" => ("Large-v3 turbo: precisão alta com boa velocidade.", "Large-v3 turbo: high accuracy with good speed."),
         "whisper-large-v3-q5" => ("Large-v3: a transcrição mais precisa.", "Large-v3: the most accurate transcription."),
-        _ if llm => ("Reserva local, sem ferramentas. Teto de 30% da RAM.", "Local fallback, no tools. Limited to 30% of RAM."),
+        _ if llm => ("Modelo deste computador; Qwen também usa ferramentas. Teto de 30% da RAM.", "Runs on this computer; Qwen also uses tools. Limited to 30% of RAM."),
         _ => ("Transcrição local em português, na GPU (Vulkan).", "Local Portuguese transcription, on the GPU (Vulkan)."),
     }
 }

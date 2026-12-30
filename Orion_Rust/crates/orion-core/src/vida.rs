@@ -772,7 +772,7 @@ pub fn lancar_fatura(financas: &Financas, linhas: &[Value], confirmado: bool) ->
     Ok(linhas.len())
 }
 
-/// Fallback do parser: o modelo LOCAL (REGRAS.md: modelo local é reserva sem ferramentas) extrai
+/// Fallback do parser: o modelo LOCAL (REGRAS.md: modelo local só neste computador, sob as mesmas aprovações) extrai
 /// valor e descrição. Sem gateway local, ou resposta inválida, `None`. O texto vai ao modelo local,
 /// nunca à nuvem.
 pub async fn gasto_por_modelo(texto: &str, gateway: Option<&Arc<dyn Completer>>) -> Option<Value> {

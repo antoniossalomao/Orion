@@ -53,7 +53,8 @@ pub struct Launch {
 
 /// Abre a janela principal e só volta quando ela fecha.
 pub fn run(launch: Launch) {
-    let dir = std::env::temp_dir().join("orion-main-webview");
+    let dir = orion_ui::webview_data_dir();
+    orion_ui::remove_old_webview_dirs();
     let icon = Icon::from_rgba(orion_sky::generate_belt_icon_rgba(64), 64, 64).ok();
     // F01.10: Mica e Acrylic só aparecem numa janela criada transparente; o sólido segue opaco como sempre.
     let translucida = pedido_de_fundo(&launch.init) != Backdrop::Solid;
@@ -779,6 +780,7 @@ fn icon(name: &str) -> Element {
 #[component]
 fn App() -> Element {
     let launch = use_context::<Launch>();
+    orion_ui::use_pause_when_hidden();
     use_context_provider(crate::mcp_app::Principal::default);
     let window = use_window();
     use_hook({
