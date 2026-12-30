@@ -631,9 +631,16 @@ const LOGS: Item = row("Logs de depuração", "Arquivos de log detalhados para s
 const SISTEMA: Page = Page {
     id: "sistema",
     label: "Sistema",
-    keywords: "ram memória inicialização atalho bandeja atualizações backup drive pastas versão atalhos teclado comandos terminais maestro agentes sobre obelyx licença dependências bibliotecas segurança falhas rustsec cargo",
+    keywords: "ram memória saúde vram placa vídeo gpu cuda descarregar inicialização atalho bandeja atualizações backup drive pastas versão atalhos teclado comandos terminais maestro agentes sobre obelyx licença dependências bibliotecas segurança falhas rustsec cargo",
     sections: &[
-        sec("Memória RAM", &[Num("sys.ram", "em uso agora pelo Orion"), Bars("sys.ram.partes", "Sem leitura de memória neste momento.")]),
+        sec("Saúde do computador", &[
+            Lede("O que está carregado agora, onde roda e quanto ocupa. A voz e a visão aparecem aqui quando estão na placa de vídeo."),
+            Status("saude.itens", "Sem leitura neste momento."),
+            Num("sys.ram", "de RAM em uso agora pelo Orion"),
+            Bars("sys.ram.partes", "Sem leitura de memória neste momento."),
+            Bars("saude.vram", "Sem leitura da placa de vídeo."),
+            row("Descarregar o modelo local", "Tira o modelo da placa e da RAM agora; a próxima resposta local carrega de novo", Btns(&[("saude.descarregar", "Descarregar", Normal), ("saude.atualizar", "Atualizar", Normal)])),
+        ]),
         sec("Janela", &[
             Status("sys.atalhos", "Atalhos globais indisponíveis neste sistema."),
             row("Iniciar com o Windows", "Abre minimizado na bandeja; fechar a janela também vai para a bandeja", Switch("sys.boot", false)),

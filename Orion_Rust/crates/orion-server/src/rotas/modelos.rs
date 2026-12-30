@@ -255,3 +255,44 @@ pub async fn testar(_: Admin, State(st): State<Estado>, Path(id): Path<String>) 
     };
     Ok(Json(json!({"id": id, "ok": ok, "estado": estado, "integro": integridade.is_ok(), "cabe": cabe, "mensagem": mensagem})))
 }
+
+/// Painel de saúde: a placa de vídeo (total e livre agora), o que o gerente de VRAM reservou, o modelo
+/// local de pé e a RAM do computador e do Orion. Só leitura; números que o sistema não informa ficam nulos.
+pub async fn saude(_: Admin, State(_st): State<Estado>) -> Json<Value> {
+    let gpu = tokio::task::spawn_blocking(orion_local::vram::detect).await.ok().flatten();
+    let reservas = orion_local::vram::leases();
+    let local = crate::embedded::status();
+    let worker_pid = local.as_ref().and_then(|l| l.pid);
+    let ram = tokio::task::spawn_blocking(move || memoria_agora(worker_pid)).await.unwrap_or(Value::Null);
+    Json(json!({
+        "gpu": gpu.map(|g| json!({"nome": g.name, "total": g.total, "livre": g.free, "nvidia": g.nvidia})),
+        "reservas": reservas.iter().map(|r| json!({
+            "id": r.id, "dono": r.owner, "rotulo": r.label, "bytes": r.bytes,
+            "camadas": r.layers.map(|l| l.0), "total_camadas": r.layers.and_then(|l| l.1),
+        })).collect::<Vec<_>>(),
+        "modelo_local": local,
+        "ram": ram,
+    }))
+}
+
+/// RAM do computador, do processo do Orion, das janelas filhas e do worker do modelo local, em bytes.
+fn memoria_agora(worker_pid: Option<u32>) -> Value {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+    let mut sys = System::new();
+    sys.refresh_memory();
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::new().with_memory());
+    let eu = Pid::from_u32(std::process::id());
+    let worker = worker_pid.map(Pid::from_u32);
+    let nucleo = sys.process(eu).map(|p| p.memory());
+    let modelo = worker.and_then(|w| sys.process(w)).map(|p| p.memory());
+    let janelas: u64 = sys.processes().iter().filter(|(pid, p)| p.parent() == Some(eu) && Some(**pid) != worker).map(|(_, p)| p.memory()).sum();
+    json!({"total": sys.total_memory(), "usada": sys.used_memory(), "nucleo": nucleo, "janelas": janelas, "modelo_local": modelo})
+}
+
+/// Descarrega o modelo local agora, a pedido seu no painel de saúde. Não corta uma resposta em curso.
+pub async fn descarregar(_: Admin, State(_st): State<Estado>) -> ApiResult<Json<Value>> {
+    match crate::embedded::unload_now().await {
+        Ok(havia) => Ok(Json(json!({"descarregado": havia}))),
+        Err(e) => erro(409, e),
+    }
+}

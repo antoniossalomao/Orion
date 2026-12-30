@@ -246,6 +246,44 @@ pub async fn unload(model: &std::path::Path) {
     let _ = model;
 }
 
+/// O modelo local como o painel de saúde mostra.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct LocalStatus {
+    /// Nome do arquivo do modelo (nunca o caminho inteiro).
+    pub modelo: String,
+    pub pid: Option<u32>,
+    /// Camadas na GPU (0 = CPU) e total do modelo, quando o GGUF informa.
+    pub camadas: u32,
+    pub total_camadas: Option<u32>,
+    /// Respondendo agora: não dá para descarregar até terminar.
+    pub ocupado: bool,
+}
+
+/// O que está carregado agora, sem esperar uma resposta em curso terminar. `None` sem worker de pé.
+pub fn status() -> Option<LocalStatus> {
+    #[cfg(windows)]
+    {
+        resident::status()
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// Descarrega o modelo local agora (painel de saúde). `Ok(true)` quando havia um carregado; `Err` quando
+/// ele está respondendo: a resposta não é cortada pelo painel.
+pub async fn unload_now() -> Result<bool, &'static str> {
+    #[cfg(windows)]
+    {
+        resident::unload_now().await
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(false)
+    }
+}
+
 /// O worker que fica de pé entre respostas, com o relógio de inatividade.
 #[cfg(windows)]
 mod resident {
@@ -326,6 +364,39 @@ mod resident {
         let slot = SLOT.clone().lock_owned().await;
         USES.fetch_add(1, Ordering::SeqCst);
         slot
+    }
+
+    pub fn status() -> Option<super::LocalStatus> {
+        let Ok(slot) = SLOT.clone().try_lock_owned() else {
+            return Some(super::LocalStatus { modelo: String::new(), pid: None, camadas: 0, total_camadas: None, ocupado: true });
+        };
+        let w = slot.as_ref()?;
+        let (camadas, total) = match w.lease.as_ref().and_then(|l| orion_local::vram::leases().into_iter().find(|i| i.id == l.id())).and_then(|i| i.layers) {
+            Some((on, total)) => (on, total),
+            None if w.lease.is_none() => (0, w.plan.total_layers),
+            None => (w.plan.layers, w.plan.total_layers),
+        };
+        Some(super::LocalStatus {
+            modelo: w.model.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            pid: w.child.id(),
+            camadas,
+            total_camadas: total,
+            ocupado: false,
+        })
+    }
+
+    pub async fn unload_now() -> Result<bool, &'static str> {
+        let Ok(mut slot) = SLOT.clone().try_lock_owned() else {
+            return Err("o modelo local está respondendo agora");
+        };
+        USES.fetch_add(1, Ordering::SeqCst);
+        match slot.take() {
+            Some(worker) => {
+                worker.close().await;
+                Ok(true)
+            }
+            None => Ok(false),
+        }
     }
 
     pub fn keep() -> Duration {

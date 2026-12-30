@@ -189,11 +189,7 @@ pub async fn valores(api: &Api, dados: &Path, saved: &Value, v: &mut Map<String,
     if let Ok(a) = api.get("/aprendizado").await {
         valores_aprendizado(&a, v);
     }
-    let (total, partes) = memoria();
-    if total > 0 {
-        v.insert("sys.ram".into(), json!(mb(total)));
-        v.insert("sys.ram.partes".into(), barras_memoria(total, &partes));
-    }
+    valores_saude(api, v).await;
     if cfg!(windows) {
         let ativos = crate::segundo_plano::ATALHOS_ATIVOS.load(std::sync::atomic::Ordering::Relaxed);
         let combos = orion_client::keys::GLOBAL.map(|a| orion_client::keys::effective(a.id));
@@ -366,6 +362,9 @@ pub async fn acao(api: &Api, dados: &Path, name: &str, arg: &Value) -> Option<Re
     }
     if name.starts_with("ordem.") {
         return Some(acao_ordem(api, name, s(arg, "id")).await);
+    }
+    if name == "saude.descarregar" || name == "saude.atualizar" {
+        return Some(acao_saude(api, name).await);
     }
     Some(match name {
         // F02.17: o modo autônomo liga pelas Configurações só com a senha confirmada no diálogo
@@ -1128,7 +1127,8 @@ fn mb(bytes: u64) -> String {
     format!("{} MB", (bytes as f64 / 1_048_576.0).round() as u64)
 }
 
-/// Memória do processo do Orion e das janelas filhas (interface, ilha) agora, por nome.
+/// Memória do processo do Orion, das janelas filhas (interface, ilha) e do modelo local agora, por nome.
+/// O worker do modelo local é filho do Orion, mas não é janela: fica numa parte própria.
 fn memoria() -> (u64, Vec<(String, u64)>) {
     use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
     let mut sys = System::new();
@@ -1136,11 +1136,44 @@ fn memoria() -> (u64, Vec<(String, u64)>) {
     let eu = Pid::from_u32(std::process::id());
     let Some(nucleo) = sys.process(eu) else { return (0, vec![]) };
     let mut partes = vec![("Núcleo".to_string(), nucleo.memory())];
-    let filhos: u64 = sys.processes().values().filter(|p| p.parent() == Some(eu)).map(|p| p.memory()).sum();
-    if filhos > 0 {
-        partes.push(("Janelas (interface e ilha)".to_string(), filhos));
+    let filhos = sys.processes().values().filter(|p| p.parent() == Some(eu));
+    let (modelo, janelas): (Vec<_>, Vec<_>) = filhos.partition(|p| p.name().to_string_lossy().starts_with("orion-llama"));
+    let janelas: u64 = janelas.iter().map(|p| p.memory()).sum();
+    let modelo: u64 = modelo.iter().map(|p| p.memory()).sum();
+    if janelas > 0 {
+        partes.push(("Janelas (interface e ilha)".to_string(), janelas));
+    }
+    if modelo > 0 {
+        partes.push(("Modelo local".to_string(), modelo));
     }
     (partes.iter().map(|p| p.1).sum(), partes)
+}
+
+/// Painel de saúde (Configurações › Sistema): RAM do Orion por parte, VRAM por reserva e o que está
+/// carregado, lidos agora.
+async fn valores_saude(api: &Api, v: &mut Map<String, Value>) {
+    let (total, partes) = tokio::task::spawn_blocking(memoria).await.unwrap_or_default();
+    if total > 0 {
+        v.insert("sys.ram".into(), json!(mb(total)));
+        v.insert("sys.ram.partes".into(), barras_memoria(total, &partes));
+    }
+    if let Ok(saude) = api.get("/saude").await {
+        v.insert("saude.vram".into(), crate::janela_uso::barras_vram(&saude));
+        v.insert("saude.itens".into(), crate::janela_uso::linhas_saude(&saude));
+    }
+}
+
+/// "Descarregar" e "Atualizar" do painel de saúde: a resposta já traz os números novos.
+async fn acao_saude(api: &Api, name: &str) -> Result<Value, String> {
+    let toast = if name == "saude.descarregar" {
+        let r = api.post("/saude/descarregar", json!({})).await?;
+        if r["descarregado"] == true { "Modelo local descarregado: a placa e a RAM ficaram livres." } else { "O modelo local já estava fora da memória." }
+    } else {
+        "Atualizado."
+    };
+    let mut values = Map::new();
+    valores_saude(api, &mut values).await;
+    Ok(json!({"toast": toast, "values": values}))
 }
 
 /// Partes da memória em barras proporcionais ao total.

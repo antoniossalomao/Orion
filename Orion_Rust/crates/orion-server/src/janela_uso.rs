@@ -253,9 +253,125 @@ pub(crate) fn linhas_locais(lista: &Value) -> Value {
     json!(itens)
 }
 
+/// Bytes em GB com vírgula, como na tela: 5_368_709_120 → "5,0 GB".
+fn gb(bytes: u64) -> String {
+    format!("{:.1} GB", bytes as f64 / 1_073_741_824.0).replace('.', ",")
+}
+
+fn nome_dono(dono: &str) -> &'static str {
+    match dono {
+        "llm" => "Modelo local",
+        "whisper" => "Voz (Whisper)",
+        "onnx" => "Visão (DirectML)",
+        _ => "Outro",
+    }
+}
+
+/// Painel de saúde: barras da VRAM (rota `/saude`). Uma por reserva do gerente, mais o que o resto do
+/// computador usa e o que está livre. Sem placa conhecida, nenhuma barra (a tela diz que não há leitura).
+pub(crate) fn barras_vram(saude: &Value) -> Value {
+    let Some(total) = saude["gpu"]["total"].as_u64().filter(|t| *t > 0) else { return json!([]) };
+    let livre = saude["gpu"]["livre"].as_u64().unwrap_or(0).min(total);
+    let barra = |label: String, bytes: u64, detail: String| json!({"label": label, "pct": pct(bytes as i64, total as i64), "detail": detail});
+    let mut out = vec![];
+    let mut reservado = 0u64;
+    for r in arr(&saude["reservas"]) {
+        let bytes = r["bytes"].as_u64().unwrap_or(0);
+        reservado = reservado.saturating_add(bytes);
+        out.push(barra(format!("{} · {}", nome_dono(txt(r, "dono")), txt(r, "rotulo")), bytes, format!("{} reservados", gb(bytes))));
+    }
+    let resto = total.saturating_sub(livre).saturating_sub(reservado);
+    out.push(barra("Windows, janelas e outros programas".into(), resto, gb(resto)));
+    out.push(barra("Livre".into(), livre, format!("{} de {}", gb(livre), gb(total))));
+    json!(out)
+}
+
+/// Painel de saúde: o que está carregado e onde (rota `/saude`).
+pub(crate) fn linhas_saude(saude: &Value) -> Value {
+    let mut out = vec![];
+    match saude["gpu"].as_object() {
+        Some(g) => {
+            let total = g.get("total").and_then(Value::as_u64).unwrap_or(0);
+            let livre = g.get("livre").and_then(Value::as_u64).unwrap_or(0);
+            let nome = g.get("nome").and_then(Value::as_str).unwrap_or("Placa de vídeo");
+            out.push(json!({"title": nome, "desc": format!("{} livres de {}", gb(livre), gb(total)), "badge": "placa de vídeo", "tone": "plain"}));
+        }
+        None => out.push(json!({"title": "Placa de vídeo", "desc": "Nenhuma placa dedicada detectada: o modelo local, a voz e a visão rodam na CPU", "badge": "sem placa", "tone": "warn"})),
+    }
+    let local = &saude["modelo_local"];
+    let ram_local = saude["ram"]["modelo_local"].as_u64();
+    if local["ocupado"] == true {
+        out.push(json!({"title": "Modelo local", "desc": "Respondendo agora", "badge": "em uso", "tone": "ok"}));
+    } else if local.is_object() {
+        let camadas = local["camadas"].as_u64().unwrap_or(0);
+        let total = local["total_camadas"].as_u64();
+        let (onde, badge) = match total {
+            _ if camadas == 0 => ("tudo na CPU".to_string(), "CPU"),
+            Some(t) if camadas < t => (format!("{camadas} de {t} camadas na GPU, o resto na CPU"), "GPU + CPU"),
+            _ => ("inteiro na GPU".to_string(), "GPU"),
+        };
+        let ram = ram_local.map(|b| format!(" · {} de RAM", gb(b))).unwrap_or_default();
+        out.push(json!({"title": "Modelo local", "desc": format!("{} · {onde}{ram}", txt(local, "modelo")), "badge": badge, "tone": "ok"}));
+    } else {
+        out.push(json!({"title": "Modelo local", "desc": "Fora da memória; carrega na próxima resposta local", "badge": "descarregado", "tone": "plain"}));
+    }
+    for r in arr(&saude["reservas"]).iter().filter(|r| txt(r, "dono") != "llm") {
+        out.push(json!({"title": nome_dono(txt(r, "dono")), "desc": format!("{} · na GPU · {} reservados", txt(r, "rotulo"), gb(r["bytes"].as_u64().unwrap_or(0))), "badge": "GPU", "tone": "ok"}));
+    }
+    json!(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn saude_exemplo() -> Value {
+        let gib = 1_073_741_824u64;
+        json!({
+            "gpu": {"nome": "RTX 2060 SUPER", "total": 8 * gib, "livre": 2 * gib, "nvidia": true},
+            "reservas": [
+                {"id": 1, "dono": "llm", "rotulo": "Qwen3-8B-Q4_K_M.gguf", "bytes": 5 * gib, "camadas": 30, "total_camadas": 36},
+                {"id": 2, "dono": "whisper", "rotulo": "ggml-small.bin", "bytes": gib / 2}
+            ],
+            "modelo_local": {"modelo": "Qwen3-8B-Q4_K_M.gguf", "pid": 42, "camadas": 30, "total_camadas": 36, "ocupado": false},
+            "ram": {"total": 64 * gib, "usada": 20 * gib, "nucleo": gib, "janelas": gib / 2, "modelo_local": 2 * gib}
+        })
+    }
+
+    #[test]
+    fn saude_mostra_reservas_resto_e_livre() {
+        let b = barras_vram(&saude_exemplo());
+        let b = b.as_array().unwrap();
+        assert_eq!(b.len(), 4);
+        assert_eq!(b[0], json!({"label": "Modelo local · Qwen3-8B-Q4_K_M.gguf", "pct": 63, "detail": "5,0 GB reservados"}));
+        assert_eq!(b[1]["label"], "Voz (Whisper) · ggml-small.bin");
+        // 8 − 2 livres − 5,5 reservados
+        assert_eq!(b[2]["detail"], "0,5 GB");
+        assert_eq!(b[3], json!({"label": "Livre", "pct": 25, "detail": "2,0 GB de 8,0 GB"}));
+        assert_eq!(barras_vram(&json!({"gpu": null})), json!([]), "sem placa, sem barra inventada");
+    }
+
+    #[test]
+    fn saude_diz_onde_cada_coisa_roda() {
+        let l = linhas_saude(&saude_exemplo());
+        let l = l.as_array().unwrap();
+        assert_eq!(l[0]["desc"], "2,0 GB livres de 8,0 GB");
+        assert_eq!(l[1], json!({"title": "Modelo local", "desc": "Qwen3-8B-Q4_K_M.gguf · 30 de 36 camadas na GPU, o resto na CPU · 2,0 GB de RAM", "badge": "GPU + CPU", "tone": "ok"}));
+        assert_eq!(l[2]["title"], "Voz (Whisper)");
+        assert_eq!(l.len(), 3, "o modelo local não aparece duas vezes");
+        let mut cpu = saude_exemplo();
+        cpu["modelo_local"]["camadas"] = json!(0);
+        assert_eq!(linhas_saude(&cpu)[1]["badge"], "CPU");
+        let mut inteiro = saude_exemplo();
+        inteiro["modelo_local"]["camadas"] = json!(999);
+        assert_eq!(linhas_saude(&inteiro)[1]["badge"], "GPU");
+        let mut ocupado = saude_exemplo();
+        ocupado["modelo_local"] = json!({"ocupado": true});
+        assert_eq!(linhas_saude(&ocupado)[1]["badge"], "em uso");
+        let vazio = linhas_saude(&json!({"gpu": null, "reservas": [], "modelo_local": null}));
+        assert_eq!(vazio[0]["tone"], "warn");
+        assert_eq!(vazio[1]["badge"], "descarregado");
+    }
 
     fn ordem_exemplo() -> Value {
         json!({"ordem": ["gemini", "groq", "cohere"], "fixa": false, "por_tipo": {

@@ -339,6 +339,8 @@ pub fn router(st: Estado) -> Router {
         .route("/plugins/:id", delete(remover))
         .route("/plugins/:id/diagnostics", get(diagnostico))
         .route("/modelos-locais", get(modelos::listar))
+        .route("/saude", get(modelos::saude))
+        .route("/saude/descarregar", post(modelos::descarregar))
         .route("/modelos-locais/:id", delete(modelos::remover))
         .route("/modelos-locais/visao/baixar", post(modelos::baixar_visao))
         .route("/modelos-locais/vad/baixar", post(modelos::baixar_vad))
