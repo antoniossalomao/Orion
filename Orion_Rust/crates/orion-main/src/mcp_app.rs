@@ -202,7 +202,7 @@ fn abrir_janela(s: Separada, titulo: &str) {
         .with_menu(None)
         .with_disable_context_menu(true)
         .with_background_color((10, 11, 13, 255))
-        .with_data_directory(std::env::temp_dir().join("orion-main-webview"))
+        .with_data_directory(orion_ui::webview_data_dir())
         .with_custom_head(orion_ui::head_html(crate::ui::CSS));
     let dom = VirtualDom::new(JanelaSeparada).with_root_context(s);
     let _ = window().new_window(dom, cfg);
@@ -212,6 +212,7 @@ fn abrir_janela(s: Separada, titulo: &str) {
 #[component]
 fn JanelaSeparada() -> Element {
     let s = use_context::<Separada>();
+    orion_ui::use_pause_when_hidden();
     let link = use_signal(|| s.link.clone());
     let w = window();
     // sem a janela principal não há núcleo para responder: fecha junto

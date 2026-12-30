@@ -23,7 +23,7 @@ pub use note::{ConversationNote, NoteFrontmatter, NoteMetadata};
 pub use parser::{ParsedNote, VaultParser};
 pub use project::ProjectNote;
 pub use scanner::{ScanError, SecretScanner};
-pub use sync::{full_sync_enabled, set_full_sync, LinkSuggestion, NoteConflict, SyncResult, VaultManager, VaultStats};
+pub use sync::{full_sync_enabled, set_full_sync, ChangedNote, LinkSuggestion, NoteConflict, SyncResult, VaultManager, VaultStats, NIGHT_SUMMARY_DIR};
 
 #[derive(Debug, thiserror::Error)]
 pub enum VaultError {

@@ -60,7 +60,7 @@ pub fn run() {
         .with_menu(None)
         .with_disable_context_menu(true)
         .with_background_color(if child { (0, 0, 0, 0) } else { (10, 11, 13, 255) })
-        .with_data_directory(std::env::temp_dir().join("orion-island-webview"))
+        .with_data_directory(orion_ui::webview_data_dir())
         .with_custom_head(head);
     dioxus::LaunchBuilder::desktop().with_cfg(cfg).with_context(launch).launch(App);
 }
@@ -91,6 +91,7 @@ fn layout(w: &DesktopContext, mode: Mode) {
 #[component]
 fn App() -> Element {
     let launch = use_context::<Launch>();
+    orion_ui::use_pause_when_hidden();
     match launch.scene.clone() {
         Some(scene) => rsx! { Preview { scene, en: launch.english, shortcut: launch.shortcut } },
         None => rsx! { Desktop { launch } },

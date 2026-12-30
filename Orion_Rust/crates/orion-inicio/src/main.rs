@@ -27,7 +27,7 @@ fn main() {
         .with_menu(None)
         .with_disable_context_menu(true)
         .with_background_color((5, 6, 10, 255))
-        .with_data_directory(std::env::temp_dir().join("orion-inicio-webview"))
+        .with_data_directory(orion_ui::webview_data_dir())
         .with_custom_head(if cpu { format!("<script>window.ORION_GRAFO_CPU=true</script>{}", orion_inicio::head_html()) } else { orion_inicio::head_html() });
     dioxus::LaunchBuilder::desktop().with_cfg(cfg).with_context(args).launch(App);
 }
@@ -35,6 +35,7 @@ fn main() {
 #[component]
 fn App() -> Element {
     let args = use_context::<Args>();
+    orion_ui::use_pause_when_hidden();
     let mut tela = use_signal(|| args.tela.clone());
     let hora = { use chrono::Timelike; chrono::Local::now().hour() };
     rsx! {

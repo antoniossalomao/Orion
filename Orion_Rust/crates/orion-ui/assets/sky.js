@@ -220,11 +220,13 @@
     raf = 1; // marcado: `start` não abre um segundo laço enquanto o próximo quadro espera
     // O balanço da câmera e a cintilação são lentos: 30 quadros por segundo bastam (20 sem o foco da janela).
     // O ritmo da tela fica para estrela nascendo, linha crescendo, meteoro e mouse.
-    if (moving()) { requestAnimationFrame(frame); return; }
+    if (moving()) { pede(frame); return; }
     var p = document.hasFocus() ? 1000 / 30 : 50, wait = p - (performance.now() + 10) % p;
     if (wait < p / 3) wait += p;
-    setTimeout(function () { requestAnimationFrame(frame); }, wait);
+    setTimeout(function () { pede(frame); }, wait);
   }
+  // Com a janela escondida ou minimizada (pausa.js), o quadro fica guardado até ela voltar.
+  function pede(f) { if (window.OrionPausa) OrionPausa.quadro(f); else requestAnimationFrame(f); }
   function moving() {
     if (S.shoot || Math.abs(S.tx - S.px) + Math.abs(S.ty - S.py) > 0.004) return true;
     if (stars.some(function (s) { return s.step < S.lit && s.a < 0.99; })) return true;

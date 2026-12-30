@@ -1526,6 +1526,18 @@ pub async fn montar_with_runtime(mut settings: Settings, preserve_extensions:boo
             sono.sonhos = true; // E10.9: o sono também sonha uma ideia (fica pendente até o 'boa')
             j = j.com_sono(Arc::new(sono));
         }
+        // resumo da noite do vault: só com o modelo local e o vault; a rodada cede à conversa, ao modo jogo e ao
+        // pânico (REGRAS.md: o texto do vault não sai do computador)
+        if settings.night_summary {
+            if let (Some(vault), Some(gw)) = (settings.vault_dir.clone().or_else(orion_vault::detect_vault_path), local_gateway(&settings, 900.0)) {
+                let bloqueadas: Vec<std::path::PathBuf> = settings.blocked_roots.iter().map(|p| std::path::PathBuf::from(orion_policy::paths::norm(&p.to_string_lossy()))).collect();
+                let resumo = orion_core::memory::night_summary::NightSummary::new(memory.clone(), ops.clone(), vault, bloqueadas, Arc::new(gw), &settings.night_summary_at).map_err(|e| anyhow::anyhow!(e))?;
+                let (conversa, modos) = (conversa.clone(), modos.clone());
+                j = j.com_resumo_noite(Arc::new(resumo.com_parada(Arc::new(move || conversa.deve_ceder() || modos.jogando() || modos.panico()))));
+            } else {
+                tracing::info!("resumo da noite ligado, mas sem vault ou sem modelo local: não roda");
+            }
+        }
         if let Some(p) = &pesquisa {
             j = j.com_pesquisa(p.clone());
         }

@@ -360,6 +360,10 @@ pub struct Settings {
     pub screen_allow_unknown_title: bool,
     pub screen_ocr_langs: String,
     pub sleep_at: String,
+    /// ORION_NIGHT_SUMMARY: resumo da noite do vault pelo modelo local, com o PC parado (desligado por padrão).
+    pub night_summary: bool,
+    /// ORION_NIGHT_SUMMARY_AT: a partir de quando a janela de 6 h do resumo da noite abre (HH:MM).
+    pub night_summary_at: String,
     pub weekly_ai: bool,
     pub research_at: String,
     /// F23.11: lembrete de água a cada N minutos, das 8h às 22h; 0 desliga (opt-in).
@@ -885,6 +889,8 @@ impl Settings {
             screen_allow_unknown_title: e.b("screen_allow_unknown_title", false)?,
             screen_ocr_langs: e.s("screen_ocr_langs", "por+eng"),
             sleep_at: e.s("sleep_at", ""),
+            night_summary: e.b("night_summary", false)?,
+            night_summary_at: e.s("night_summary_at", "03:00"),
             weekly_ai: e.b("weekly_ai", false)?,
             research_at: e.s("research_at", ""),
             water_every_min: e.num("water_every_min", 0u32, Some(0), Some(600))?,
