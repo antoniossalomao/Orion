@@ -51,6 +51,8 @@ pub struct TickReport {
     pub pesquisa: Option<String>,
     pub tela: Option<String>,
     pub sono: Option<Value>,
+    /// Resumo da noite do vault pelo modelo local ("iniciado").
+    pub resumo_noite: Option<String>,
     /// F26.05: rodada diária da automelhoria de inteligência ("iniciada").
     pub aprendizado: Option<String>,
     pub downloads: usize,
@@ -136,6 +138,9 @@ pub struct JobRunner {
     briefing_audio: Option<Arc<crate::briefing_audio::BriefingAudio>>,
     weekly_ai: Option<Arc<dyn Completer>>,
     sleep: Option<Arc<crate::memory::sleep::SleepCycle>>,
+    /// Resumo da noite do vault: roda fora do tick (pode levar minutos com o modelo local).
+    resumo_noite: Option<Arc<crate::memory::night_summary::NightSummary>>,
+    resumo_noite_em_curso: Mutex<Option<tokio::task::AbortHandle>>,
     /// F26.05: automelhoria de inteligência, uma rodada por dia fora do tick.
     aprendizado: Option<Arc<crate::learning::Learner>>,
     research: Option<Arc<crate::research::NightResearch>>,
@@ -195,6 +200,8 @@ impl JobRunner {
             briefing_audio: None,
             weekly_ai: None,
             sleep: None,
+            resumo_noite: None,
+            resumo_noite_em_curso: Mutex::new(None),
             aprendizado: None,
             research: None,
             pesquisa_em_curso: Mutex::new(None),
@@ -244,6 +251,10 @@ impl JobRunner {
     }
     pub fn com_sono(mut self, c: Arc<crate::memory::sleep::SleepCycle>) -> Self {
         self.sleep = Some(c);
+        self
+    }
+    pub fn com_resumo_noite(mut self, r: Arc<crate::memory::night_summary::NightSummary>) -> Self {
+        self.resumo_noite = Some(r);
         self
     }
     pub fn com_aprendizado(mut self, a: Arc<crate::learning::Learner>) -> Self {
@@ -386,6 +397,21 @@ impl JobRunner {
             if self.pode(&mut rel, "o ciclo de sono", &["gateway"]) {
                 let r = sono.run().await;
                 rel.sono = Some(json!({"duplicados": r.duplicados, "relacoes": r.relacoes, "padroes": r.padroes, "ok": r.ok}));
+            }
+        }
+        // resumo da noite: só o modelo local, só com o PC parado; roda fora do tick e cede à conversa
+        if let Some(r) = self.resumo_noite.clone() {
+            let livre = self.resumo_noite_em_curso.lock().as_ref().is_none_or(|h| h.is_finished());
+            // ler o tempo parado pode chamar o sistema: fora do laço assíncrono
+            let r2 = r.clone();
+            let devida = livre && tokio::task::spawn_blocking(move || r2.devida()).await.unwrap_or(false);
+            if devida && self.pode(&mut rel, "o resumo da noite", &[]) {
+                let h = tokio::spawn(async move {
+                    let res = r.run().await;
+                    tracing::info!("resumo da noite: {} notas, {} de fora, ok={} {}", res.notas, res.de_fora, res.ok, res.motivo.unwrap_or_default());
+                });
+                *self.resumo_noite_em_curso.lock() = Some(h.abort_handle());
+                rel.resumo_noite = Some("iniciado".into());
             }
         }
         // F26.05: só mede e ajusta parâmetros locais, sem modelo nem rede; roda fora do tick (pode levar
@@ -932,6 +958,9 @@ impl JobRunner {
         impl Drop for Cancela {
             fn drop(&mut self) {
                 if let Some(h) = self.0.pesquisa_em_curso.lock().take() {
+                    h.abort();
+                }
+                if let Some(h) = self.0.resumo_noite_em_curso.lock().take() {
                     h.abort();
                 }
             }

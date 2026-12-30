@@ -304,6 +304,8 @@ const PAIRS: &[(&str, &str)] = &[
     ("Desparear", "Unpair"),
     ("Fontes", "Sources"),
     ("Só fontes ligadas entram na busca de memória e nas ferramentas relacionadas.", "Only sources that are on are used in memory search and related tools."),
+    ("Resumo da noite", "Night summary"),
+    ("Com o PC parado, o modelo deste computador relê as notas que mudaram no dia e grava um resumo novo em Resumos da noite. As notas não mudam e nada sai do computador.", "While the PC is idle, this computer's model rereads the notes that changed during the day and writes a new summary in Resumos da noite. Your notes stay as they are and nothing leaves the computer."),
     ("Notas do vault", "Vault notes"),
     ("Notas e diário guardados no vault", "Notes and journal kept in the vault"),
     ("Calendário", "Calendar"),
