@@ -381,7 +381,7 @@ pub fn run() {
         .with_menu(None)
         .with_disable_context_menu(true)
         .with_background_color(if launch.preview { (24, 26, 30, 255) } else { (0, 0, 0, 0) })
-        .with_data_directory(std::env::temp_dir().join("orion-sobreposicao-webview"))
+        .with_data_directory(orion_ui::webview_data_dir())
         .with_custom_head(head);
     dioxus::LaunchBuilder::desktop().with_cfg(cfg).with_context(launch).launch(App);
 }
@@ -418,6 +418,7 @@ const PREVIEW_CSS: &str = "html,body{overflow:hidden}.pvo{position:fixed;inset:0
 #[component]
 fn App() -> Element {
     let launch = use_context::<Launch>();
+    orion_ui::use_pause_when_hidden();
     let body = match launch.kind {
         Kind::Voice => rsx! { VoiceOverlay { launch: launch.clone() } },
         Kind::Captions => rsx! { CaptionOverlay { launch: launch.clone() } },

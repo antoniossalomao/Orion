@@ -15,6 +15,8 @@
     pausado:   { c: [120, 124, 134], e: 0,    g: 0, apagada: true }
   };
   var PADRAO = { c: [132, 150, 230], e: 0.2, g: 1 };
+  // Com a ilha ou a bolinha escondida (orion-ui/assets/pausa.js), o quadro fica guardado até ela voltar.
+  function pede(f) { if (window.OrionPausa) OrionPausa.quadro(f); else requestAnimationFrame(f); }
 
   function liga(canvas) {
     if (canvas.dataset.on) return;
@@ -32,6 +34,7 @@
     }
     function frame(t) {
       if (!canvas.isConnected) return;
+      if (!canvas.clientWidth) { last = 0; setTimeout(function () { pede(frame); }, 500); return; } // fora da tela
       if (!W || canvas.width !== Math.round(canvas.clientWidth * dpr)) size();
       var dt = last ? Math.min(0.05, (t - last) / 1000) : 0.016; last = t;
       var s = t / 1000, f = FASES[canvas.dataset.st] || PADRAO, lv = Math.max(0, Math.min(1, parseFloat(canvas.dataset.lv) || 0));
@@ -70,13 +73,13 @@
         }
         ctx.fill();
       }
-      if (reduce) { setTimeout(function () { requestAnimationFrame(frame); }, 500); return; }
+      if (reduce) { setTimeout(function () { pede(frame); }, 500); return; }
       // calma, 24 quadros bastam; com voz ou agindo, 60. Sem foco da janela, no máximo 24.
       var fps = energy > 0.45 || lv > 0.05 ? 60 : 24;
-      if (fps >= 60 && document.hasFocus()) requestAnimationFrame(frame);
-      else setTimeout(function () { requestAnimationFrame(frame); }, 1000 / 24);
+      if (fps >= 60 && document.hasFocus()) pede(frame);
+      else setTimeout(function () { pede(frame); }, 1000 / 24);
     }
-    size(); requestAnimationFrame(frame);
+    size(); pede(frame);
   }
 
   function procura(raiz) {

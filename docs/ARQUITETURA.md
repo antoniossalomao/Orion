@@ -14,7 +14,7 @@
 
 ## Visão geral
 
-Um só executável em Rust, sem porta aberta e sem Python no produto. O `orion.exe` é o processo principal: carrega o núcleo (agente, política, memória, voz, visão, canais) e abre cada janela como um processo filho em Dioxus (WebView2), que conversa com ele por uma linha JSON por mensagem em stdin/stdout.
+Um só executável em Rust, sem porta aberta e sem Python no produto. O `orion.exe` é o processo principal: carrega o núcleo (agente, política, memória, voz, visão, canais) e abre cada janela como um processo filho em Dioxus (WebView2), que conversa com ele por uma linha JSON por mensagem em stdin/stdout. Todas as janelas, menos o instalador, usam a mesma pasta de dados do WebView2 (`orion_ui::webview_data_dir`), e por isso dividem um só grupo de processos do navegador (29/12/2026).
 
 ```mermaid
 flowchart LR
