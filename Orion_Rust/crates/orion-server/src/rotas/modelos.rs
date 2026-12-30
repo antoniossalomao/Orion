@@ -62,8 +62,13 @@ pub async fn listar(_: Admin, State(st): State<Estado>) -> Json<Value> {
             json!({"id": a.id, "nome": a.name, "tipo": a.kind, "bytes": a.bytes, "vram_mb": a.vram_mb, "cabe": cabe, "instalado": instalado, "ativo": ativo, "baixando": baixando, "pausado": pausado, "baixados": baixados, "erro": erro})
         })
         .collect();
-    let gpu = placa.map(|g| json!({"nome": g.name, "vram_total": g.total, "vram_livre": g.free}));
-    Json(json!({"pasta": dir.display().to_string(), "modelos": itens, "gpu": gpu}))
+    // pacote CUDA (só placas NVIDIA): instalado e desta versão, baixando ou com erro
+    let cuda = placa.as_ref().filter(|g| g.nvidia).map(|_| {
+        let b = andamento.get(CUDA);
+        json!({"pronto": crate::embedded::cuda_ready(), "baixando": b.is_some_and(Baixa::rodando), "erro": b.and_then(|b| b.erro.clone())})
+    });
+    let gpu = placa.map(|g| json!({"nome": g.name, "vram_total": g.total, "vram_livre": g.free, "nvidia": g.nvidia}));
+    Json(json!({"pasta": dir.display().to_string(), "modelos": itens, "gpu": gpu, "cuda": cuda}))
 }
 
 pub async fn baixar(_: Admin, State(st): State<Estado>, Path(id): Path<String>) -> ApiResult<(axum::http::StatusCode, Json<Value>)> {
@@ -187,6 +192,57 @@ pub async fn baixar_vad(_: Admin, State(st): State<Estado>) -> ApiResult<(axum::
         }
     });
     Ok((axum::http::StatusCode::ACCEPTED, Json(json!({"id": ID, "estado": "baixando"}))))
+}
+
+/// Id do pacote CUDA no estado dos downloads (não é arquivo do catálogo: vem do release, `cuda.json`).
+const CUDA: &str = "cuda";
+
+/// Pacote CUDA do modelo local, por pedido seu (só placas NVIDIA): baixa do release do Orion o worker CUDA e
+/// as DLLs dele, conferindo a assinatura minisign do `cuda.json` e o SHA-256 do pacote com a mesma chave das
+/// atualizações (`update.json`, gravado pelo instalador). Sem essa chave, nada é baixado.
+pub async fn baixar_cuda(_: Admin, State(st): State<Estado>) -> ApiResult<(axum::http::StatusCode, Json<Value>)> {
+    if let Err(e) = orion_ai::rede::exigir_online("o download do pacote CUDA") {
+        return erro(503, e.to_string()); // F27.02
+    }
+    let nvidia = tokio::task::spawn_blocking(orion_local::vram::detect).await.ok().flatten().is_some_and(|g| g.nvidia);
+    if !nvidia {
+        return erro(409, "o pacote CUDA só serve para placas NVIDIA");
+    }
+    let Some(dir) = crate::embedded::cuda_dir() else { return erro(409, "pasta dos recursos do Orion indisponível") };
+    let config: orion_updater::UpdateConfig = match std::fs::read(st.settings.data_dir.join("update.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()) {
+        Some(c) => c,
+        None => return erro(409, "sem a configuração de atualização do instalador: instale pelo Orion Setup para baixar o pacote CUDA"),
+    };
+    let (Some(feed), Some(chave)) = (config.feed_url.clone(), config.public_key.clone()) else {
+        return erro(409, "sem o endereço ou a chave do release: nada é baixado sem conferir a assinatura");
+    };
+    {
+        let mut g = ANDAMENTO.lock().map_err(|_| ApiError::new(500, "estado dos downloads indisponível"))?;
+        if g.values().any(Baixa::rodando) {
+            return erro(409, "já há um download em andamento");
+        }
+        g.insert(CUDA.into(), Baixa { feito: 0, erro: None, pausado: false, cancela: Arc::new(AtomicBool::new(false)) });
+    }
+    tokio::spawn(async move {
+        let r = tokio::task::spawn_blocking(move || orion_updater::cuda::install(&feed, &chave, &orion_updater::HttpFetch, &dir, env!("CARGO_PKG_VERSION")).map_err(|e| e.to_string()))
+            .await
+            .unwrap_or_else(|_| Err("download interrompido".into()));
+        if r.is_ok() {
+            // o worker Vulkan de pé sai: a próxima resposta local já sobe o CUDA
+            let _ = crate::embedded::unload_now().await;
+        }
+        if let Ok(mut g) = ANDAMENTO.lock() {
+            match r {
+                Ok(_) => {
+                    g.remove(CUDA);
+                }
+                Err(e) => {
+                    g.insert(CUDA.into(), Baixa { feito: 0, erro: Some(e), pausado: false, cancela: Arc::new(AtomicBool::new(false)) });
+                }
+            }
+        }
+    });
+    Ok((axum::http::StatusCode::ACCEPTED, Json(json!({"id": CUDA, "estado": "baixando"}))))
 }
 
 pub async fn remover(_: Admin, State(st): State<Estado>, Path(id): Path<String>) -> ApiResult<Json<Value>> {

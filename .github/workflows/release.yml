@@ -1,6 +1,7 @@
 name: Release Windows e macOS
 # Publica o instalador e o app no GitHub Releases (F10.11) e, desde a F27.05, o .dmg do macOS
 # (job `macos`, que chama o macos.yml em modo universal; assinatura e notarização Apple só com os segredos).
+# Desde 29/12/2026 também o pacote CUDA do modelo local (job `cuda`, cuda.yml) com o feed `cuda.json` assinado.
 # O macOS não trava o release: se ele falhar, o Windows sai mesmo assim, com aviso no resumo.
 # O instalador pequeno baixa o app daqui:
 # o feed `latest.json` (e as cópias legadas `latest-cpu/vulkan.json`) é assinado com minisign.
@@ -142,9 +143,14 @@ jobs:
       universal: true
     secrets: inherit
 
+  # Pacote CUDA do modelo local (placas NVIDIA): opcional, não trava o release
+  cuda:
+    needs: versao
+    uses: ./.github/workflows/cuda.yml
+
   publicar:
-    needs: [build, macos]
-    # o Windows manda; o macOS entra se tiver dado certo
+    needs: [build, macos, cuda]
+    # o Windows manda; o macOS e o pacote CUDA entram se tiverem dado certo
     if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
@@ -165,6 +171,30 @@ jobs:
         with:
           name: Orion-macOS
           path: saida-macos
+      - uses: actions/download-artifact@v8
+        if: needs.cuda.result == 'success'
+        with:
+          name: orion-cuda
+          path: saida-cuda
+      - name: Juntar o pacote CUDA e montar o cuda.json
+        env:
+          CUDA_RESULTADO: ${{ needs.cuda.result }}
+        run: |
+          set -euo pipefail
+          if [ "$CUDA_RESULTADO" != "success" ]; then
+            echo "::warning::o pacote CUDA terminou em '$CUDA_RESULTADO'; o release sai sem ele (o Orion segue no Vulkan)"
+            echo "⚠️ Sem pacote CUDA neste release (job cuda: $CUDA_RESULTADO)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          a=saida-cuda/orion-cuda.zip
+          test -s "$a"
+          cp "$a" saida/
+          versao="${TAG#v}"
+          base="https://github.com/${{ github.repository }}/releases/download/$TAG"
+          # o Orion só aceita o pacote da própria versão (protocolo do worker), assinado com a chave do release
+          jq -cn --arg version "$versao" --arg url "$base/orion-cuda.zip" --arg sha "$(sha256sum "$a" | cut -d' ' -f1)" --argjson bytes "$(stat -c%s "$a")" \
+            '{version: $version, file: {name: "orion-cuda.zip", url: $url, sha256: $sha, bytes: $bytes}}' > saida/cuda.json
+          cat saida/cuda.json; echo
       - name: Juntar o .dmg do macOS
         env:
           MACOS_RESULTADO: ${{ needs.macos.result }}
@@ -217,7 +247,10 @@ jobs:
           printf '%s\n' "$MINISIGN_SECRET_KEY" > "$chave"
           trap 'rm -f "$chave"' EXIT
           pub=Orion_Rust/crates/orion-setup/release/minisign.pub
-          for v in latest latest-vulkan latest-cpu; do
+          feeds="latest latest-vulkan latest-cpu"
+          # o cuda.json só existe quando o pacote CUDA saiu
+          if [ -f saida/cuda.json ]; then feeds="$feeds cuda"; fi
+          for v in $feeds; do
             feed="saida/$v.json"
             printf '%s\n' "${MINISIGN_PASSWORD:-}" | minisign -S -s "$chave" -m "$feed" -x "$feed.minisig" -t "Orion $TAG"
             # a chave do segredo tem de ser o par do minisign.pub que vai dentro do instalador
@@ -240,6 +273,7 @@ jobs:
           set -euo pipefail
           cat > notas.md <<TXT
           **Windows:** instale com **Orion-Setup.exe**: ele baixa o app (com GPU via Vulkan) e confere a assinatura minisign e o SHA-256.
+          **Placas NVIDIA:** o **orion-cuda.zip** é o worker CUDA do modelo local, mais rápido que o Vulkan. Não precisa baixar à mão: o Orion baixa e confere em Configurações › Modelos › Aceleração NVIDIA (CUDA).
           O Windows pode avisar "app não reconhecido" (SmartScreen) porque os executáveis não são assinados com certificado: clique em Mais informações → Executar assim mesmo.
           TXT
           if ls saida/*.dmg >/dev/null 2>&1; then

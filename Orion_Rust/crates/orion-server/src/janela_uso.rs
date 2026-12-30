@@ -250,6 +250,20 @@ pub(crate) fn linhas_locais(lista: &Value) -> Value {
             Some(json!({"title": nome, "desc": desc, "badge": badge, "tone": tone}))
         })
         .collect();
+    let mut itens = itens;
+    // só com placa NVIDIA a rota manda `cuda`
+    if let Some(c) = lista["cuda"].as_object() {
+        let (desc, badge, tone) = if c.get("pronto") == Some(&json!(true)) {
+            ("Instalada: o modelo local usa CUDA, mais rápido que o Vulkan nesta placa".to_string(), "instalada", "ok")
+        } else if c.get("baixando") == Some(&json!(true)) {
+            ("Baixando o pacote CUDA do release do Orion".to_string(), "baixando", "plain")
+        } else if let Some(e) = c.get("erro").and_then(Value::as_str) {
+            (format!("Não instalou: {e}"), "erro", "warn")
+        } else {
+            ("Placa NVIDIA: baixe o pacote CUDA para mais tokens por segundo que o Vulkan".to_string(), "não instalada", "plain")
+        };
+        itens.push(json!({"title": "Aceleração NVIDIA (CUDA)", "desc": desc, "badge": badge, "tone": tone}));
+    }
     json!(itens)
 }
 
@@ -311,7 +325,8 @@ pub(crate) fn linhas_saude(saude: &Value) -> Value {
             _ => ("inteiro na GPU".to_string(), "GPU"),
         };
         let ram = ram_local.map(|b| format!(" · {} de RAM", gb(b))).unwrap_or_default();
-        out.push(json!({"title": "Modelo local", "desc": format!("{} · {onde}{ram}", txt(local, "modelo")), "badge": badge, "tone": "ok"}));
+        let motor = Some(txt(local, "motor")).filter(|m| !m.is_empty() && *m != "CPU").map(|m| format!(" ({m})")).unwrap_or_default();
+        out.push(json!({"title": "Modelo local", "desc": format!("{} · {onde}{motor}{ram}", txt(local, "modelo")), "badge": badge, "tone": "ok"}));
     } else {
         out.push(json!({"title": "Modelo local", "desc": "Fora da memória; carrega na próxima resposta local", "badge": "descarregado", "tone": "plain"}));
     }
@@ -333,7 +348,7 @@ mod tests {
                 {"id": 1, "dono": "llm", "rotulo": "Qwen3-8B-Q4_K_M.gguf", "bytes": 5 * gib, "camadas": 30, "total_camadas": 36},
                 {"id": 2, "dono": "whisper", "rotulo": "ggml-small.bin", "bytes": gib / 2}
             ],
-            "modelo_local": {"modelo": "Qwen3-8B-Q4_K_M.gguf", "pid": 42, "camadas": 30, "total_camadas": 36, "ocupado": false},
+            "modelo_local": {"modelo": "Qwen3-8B-Q4_K_M.gguf", "pid": 42, "camadas": 30, "total_camadas": 36, "ocupado": false, "motor": "CUDA"},
             "ram": {"total": 64 * gib, "usada": 20 * gib, "nucleo": gib, "janelas": gib / 2, "modelo_local": 2 * gib}
         })
     }
@@ -356,7 +371,7 @@ mod tests {
         let l = linhas_saude(&saude_exemplo());
         let l = l.as_array().unwrap();
         assert_eq!(l[0]["desc"], "2,0 GB livres de 8,0 GB");
-        assert_eq!(l[1], json!({"title": "Modelo local", "desc": "Qwen3-8B-Q4_K_M.gguf · 30 de 36 camadas na GPU, o resto na CPU · 2,0 GB de RAM", "badge": "GPU + CPU", "tone": "ok"}));
+        assert_eq!(l[1], json!({"title": "Modelo local", "desc": "Qwen3-8B-Q4_K_M.gguf · 30 de 36 camadas na GPU, o resto na CPU (CUDA) · 2,0 GB de RAM", "badge": "GPU + CPU", "tone": "ok"}));
         assert_eq!(l[2]["title"], "Voz (Whisper)");
         assert_eq!(l.len(), 3, "o modelo local não aparece duas vezes");
         let mut cpu = saude_exemplo();
@@ -497,5 +512,12 @@ mod tests {
         assert_eq!(linhas_locais(&Value::Null), json!([]));
         let grande = json!({"modelos":[{"id":"g","nome":"Qwen 3 14B","tipo":"llm","instalado":true,"ativo":true,"cabe":false}]});
         assert_eq!(linhas_locais(&grande)[0]["desc"], "Em uso quando não há internet ou cota · maior que a placa: parte roda na CPU");
+        // pacote CUDA: só aparece com placa NVIDIA (a rota manda `cuda`)
+        let cuda = |c: Value| linhas_locais(&json!({"modelos": [], "cuda": c}));
+        assert_eq!(cuda(json!({"pronto": true}))[0]["badge"], "instalada");
+        assert_eq!(cuda(json!({"pronto": false, "baixando": true}))[0]["badge"], "baixando");
+        assert_eq!(cuda(json!({"pronto": false, "erro": "SHA-256 de orion-cuda.zip não confere"}))[0]["tone"], "warn");
+        assert_eq!(cuda(json!({"pronto": false}))[0]["badge"], "não instalada");
+        assert_eq!(linhas_locais(&json!({"modelos": [], "cuda": null})), json!([]));
     }
 }

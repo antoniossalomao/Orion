@@ -356,7 +356,7 @@ const PRIVACIDADE: Page = Page {
 const MODELOS: Page = Page {
     id: "modelos",
     label: "Modelos",
-    keywords: "auto claude codex gemini groq cohere openrouter nvidia orion provedores ordem chaves llama.cpp qwen fallback baixar locais gpu manter carregado memória ram minutos automelhoria inteligência aprender roteador avaliação versão tipo pedido rápido pesado imagem visão moondream minicpm mmproj offline",
+    keywords: "auto claude codex gemini groq cohere openrouter nvidia cuda vulkan orion provedores ordem chaves llama.cpp qwen fallback baixar locais gpu manter carregado memória ram minutos automelhoria inteligência aprender roteador avaliação versão tipo pedido rápido pesado imagem visão moondream minicpm mmproj offline",
     sections: &[
         sec("Seletor do chat", &[
             Lede("Claude e Codex usam as assinaturas pelas CLIs oficiais e aceitam só texto. Auto e Orion usam as APIs gratuitas e o modelo local."),
@@ -383,6 +383,7 @@ const MODELOS: Page = Page {
             Status("modelos.locais", "Nenhum modelo local instalado."),
             row("Manter carregado", "Depois de responder, o modelo fica na memória por este tempo e a próxima resposta começa mais rápido", Seg("local.keep", &["Não", "5 min", "15 min", "30 min"], 0)),
             row("Baixar outro modelo", "Os que cabem inteiros na sua placa de vídeo vêm primeiro", Btns(&[("local.list", "Escolher", Normal)])),
+            row("Aceleração NVIDIA (CUDA)", "Só placas NVIDIA: worker CUDA, mais rápido que o Vulkan. Baixa cerca de 540 MB do release do Orion", Btns(&[("local.cuda", "Baixar", Normal)])),
         ]),
         sec("Visão sem internet", &[
             Lede("Lê imagens com um modelo deste computador, como Moondream 2 ou MiniCPM-V em GGUF. Escolha a pasta com o modelo e o projetor de imagem dele (o arquivo com mmproj no nome)."),
