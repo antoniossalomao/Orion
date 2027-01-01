@@ -49,7 +49,7 @@ jobs:
           key: cuda
       - uses: mozilla-actions/sccache-action@v0.0.11
       - name: Instalar o CUDA 12.4
-        uses: Jimver/cuda-toolkit@v0.2.24
+        uses: Jimver/cuda-toolkit@v0.2.36
         with:
           cuda: "12.4.1"
           method: network
